@@ -3,7 +3,15 @@
 #
 # ex08_pvBackendCheck -- assert the render backend is the one you asked for
 #
-# WHY THIS VIGNETTE EXISTS
+# WHAT YOU WILL LEARN
+#
+#   - the difference between GPU (EGL) and software (Mesa/OSMesa) rendering
+#     on a cluster, and why a silent fallback costs so much time
+#   - how to read the OpenGL vendor, renderer and version from a running
+#     ParaView and decide whether rendering is hardware accelerated
+#   - how to check that a saved image has the resolution you asked for
+#
+# WHY IT IS TESTED
 #
 #   The most expensive failure in HPC visualization is silent: a job requests
 #   a GPU, the EGL context fails to initialise, Mesa's llvmpipe picks up the

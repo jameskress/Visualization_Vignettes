@@ -3,7 +3,15 @@
 #
 # ex10_pvColormapFidelity -- four transfer function configurations, one field
 #
-# WHY THIS VIGNETTE EXISTS
+# WHAT YOU WILL LEARN
+#
+#   - how to apply a colour map preset by name and rescale it to the data
+#   - how to import your own colour map (ImportPresets)
+#   - how to use a log scale safely (the range must be positive)
+#   - how to colour categories with an indexed map and annotations
+#   - how to show and format a colour legend
+#
+# WHY IT IS TESTED
 #
 #   Colour mapping is the most version-fragile part of a ParaView script and
 #   the single most common source of "the picture changed after the upgrade".

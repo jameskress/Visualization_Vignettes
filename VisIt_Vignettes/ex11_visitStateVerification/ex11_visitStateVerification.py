@@ -4,7 +4,14 @@
 # ex11_visitStateVerification -- restore a saved session headlessly, step
 #                                time, render, disconnect cleanly
 #
-# WHY THIS VIGNETTE EXISTS
+# WHAT YOU WILL LEARN
+#
+#   - how to restore a saved VisIt session (RestoreSession) from a script
+#   - how to step the time slider and save a frame per state
+#   - how to run under a virtual X server (Xvfb) and close the engine
+#     cleanly at the end
+#
+# WHY IT IS TESTED
 #
 #   The VisIt counterpart to ex11_pvStateVerification. Session files are how
 #   users carry a visualization between machines and between VisIt versions,

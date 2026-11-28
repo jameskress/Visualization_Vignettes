@@ -3,6 +3,13 @@
 #
 # ex05_pvMultiTimeStepFile -- read a multi-timestep database and save extracts per step
 #
+# WHAT YOU WILL LEARN
+#
+#   - how to read a time series (PVDReader) and label frames with the time
+#     (PythonAnnotation)
+#   - how extractors (CreateExtractor, SaveExtracts) write one image per
+#     timestep without an explicit loop
+#
 # Demonstrates ParaView's extractor mechanism over a time series:
 # CreateExtractor plus SaveExtracts, writing one JPEG per timestep.
 #

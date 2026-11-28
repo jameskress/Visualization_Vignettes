@@ -3,6 +3,12 @@
 #
 # ex02_visitAnimation -- render an animation and encode it to a movie
 #
+# WHAT YOU WILL LEARN
+#
+#   - how to move the camera smoothly along a spline path
+#     (EvalCubicSpline) and save a numbered frame sequence
+#   - how to encode frames into a movie with visit_utils.encoding
+#
 # Flies a camera around the noise dataset, saves a numbered PNG
 # sequence, and encodes it with visit_utils.encoding.
 #

@@ -3,6 +3,12 @@
 #
 # ex03_visitIsosurfaceAnimation -- sweep an isosurface value and render each frame
 #
+# WHAT YOU WILL LEARN
+#
+#   - how to add an operator (Isosurface) to a plot and set its options
+#   - how to sweep the contour value in a loop and save a frame per value,
+#     the pattern behind any parameter study
+#
 # Applies an Isosurface operator to a Pseudocolor plot and steps the
 # contour value, rendering one frame per step before encoding a movie.
 #

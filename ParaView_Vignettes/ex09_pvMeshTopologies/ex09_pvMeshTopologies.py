@@ -3,6 +3,14 @@
 #
 # ex09_pvMeshTopologies -- one pipeline, four mesh topologies
 #
+# WHAT YOU WILL LEARN
+#
+#   - the main mesh types (unstructured, AMR, polygonal surface, multiblock)
+#     and how one pipeline behaves on each
+#   - how to open any supported file with OpenDataFile and inspect its
+#     arrays, point and cell counts
+#   - why uneven domain decompositions matter when you test parallel code
+#
 # WHAT THIS VIGNETTE DEMONSTRATES
 #
 #   Everything else in this repository reads a uniform or rectilinear grid.

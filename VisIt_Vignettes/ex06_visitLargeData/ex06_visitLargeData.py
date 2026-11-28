@@ -3,6 +3,13 @@
 #
 # ex06_visitLargeData -- render a large dataset from a saved session
 #
+# WHAT YOU WILL LEARN
+#
+#   - how to restore a session saved in the VisIt GUI from a script
+#   - how to point a saved session at data in a different location
+#     (RestoreSessionWithDifferentSources)
+#   - how a large dataset renders from batch
+#
 # Restores visitCyclone.session and renders the cyclone dataset.
 #
 # Requires the large dataset. Fetch it once with data/fetchData.sh.

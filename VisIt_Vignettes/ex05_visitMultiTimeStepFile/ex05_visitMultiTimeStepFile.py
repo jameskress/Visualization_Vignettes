@@ -3,6 +3,13 @@
 #
 # ex05_visitMultiTimeStepFile -- read a multi-timestep database, query it, and save each step
 #
+# WHAT YOU WILL LEARN
+#
+#   - how to step through a time series with the time slider
+#     (TimeSliderGetNStates, TimeSliderSetState)
+#   - how to run queries at every timestep and save a frame per step
+#   - how to add a text annotation to the window
+#
 # Walks a 20-step time series, running the full query set and saving a
 # window at every step.
 #

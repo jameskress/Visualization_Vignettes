@@ -3,6 +3,12 @@
 #
 # ex01_pvScreenshot -- render a single screenshot
 #
+# WHAT YOU WILL LEARN
+#
+#   - the shape of every pvbatch script: source, Show, view, SaveScreenshot
+#   - how to render without a display (--force-offscreen-rendering)
+#   - how to size the image you save
+#
 # The smallest useful ParaView vignette: create a source, show it in a
 # render view, and save one screenshot. Start here when you want the
 # minimum viable pvbatch script.

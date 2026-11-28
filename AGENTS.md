@@ -222,6 +222,12 @@ where it can be; `sites/shaheen/README.md` has the measurements.
 * Environment-dependent facts go in `ctx.notes`, not `ctx.add_metric()`.
   `metrics` is a correctness gate; recording how the engine was launched there
   makes every rank change look like a regression.
+* **Every vignette header opens with `WHAT YOU WILL LEARN`** straight after
+  its title: a short list of what a reader takes away, in plain words. Why it
+  is tested comes after (`WHY IT IS TESTED`). Teaching comes first; a new
+  vignette without the section fails `Testing/test_vignette_headers.py`.
+  Header and comment edits are not vignette changes: `code_digest` ignores
+  comments and docstrings, so they never start a vignette's history again.
 * Comments explain **why**, especially where the code looks wrong and is not.
   Most of this file exists because someone later will reasonably think "that
   defensive branch is pointless" and delete it.

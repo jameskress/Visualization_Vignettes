@@ -3,6 +3,12 @@
 #
 # ex04_visitStreamlineAnimation -- seed and render streamlines through a vector field
 #
+# WHAT YOU WILL LEARN
+#
+#   - how to trace streamlines with the IntegralCurve operator
+#   - how to add context with a ThreeSlice operator
+#   - how to run a heavier pipeline on several compute-engine ranks
+#
 # Builds an integral curve plot over a vector field and animates it.
 # The heaviest of the classic VisIt vignettes -- its submission scripts
 # request four engine ranks.
