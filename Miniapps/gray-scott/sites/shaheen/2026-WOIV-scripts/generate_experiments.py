@@ -3135,10 +3135,20 @@ def generate_scripts(args):
         total_nodes = exp["sim_nodes"] + exp.get("stage_nodes", 0)
         combined_total_ranks = sim_ranks + total_stage_ranks
 
-        # Conditionally inject the global cpus-per-task header ONLY for inline runs
+        # No job-wide --cpus-per-task or --hint=nomultithread (Paper 1 aside): each
+        # srun sets its own. With them (inline jobs until 29 Nov 2026) Slurm
+        # allocates one hardware thread per core (192 CPUs per node, not 384),
+        # and the simulation's identical srun line then binds each rank to 3
+        # whole cores instead of 3 hardware threads; at 1024 nodes that layout
+        # spent a third of each step in the kernel and ran the simulation step
+        # in 0.088 s against 0.032 s (A/B, both arms at once, sites/shaheen/
+        # README.md "Inline and in transit simulation layout"). The in transit
+        # jobs never had them, so inline and in transit now run the same layout.
+        # Paper 1 jobs keep the header they ran with (#71).
+        paper1 = exp.get("paper") == "paper1"
         cpus_line = (
             f"#SBATCH --cpus-per-task={SYSTEM_CONFIG['omp_threads']}"
-            if exp["type"] == "inline"
+            if paper1 and exp["type"] == "inline"
             else ""
         )
 
@@ -3182,11 +3192,10 @@ def generate_scripts(args):
             account=args.account,
             partition=SYSTEM_CONFIG["partition"],
             qos_line=f"#SBATCH --qos={LARGE_RUN_QOS}" if large else "",
-            # A job-wide nomultithread would refuse the reader's second
-            # hardware threads; the simulation's srun still asks for it.
-            hint_line=""
-            if reader_smt(exp) and exp["type"] == "intransit"
-            else "#SBATCH --hint=nomultithread",
+            # Never job-wide but in Paper 1 (see cpus_line above): it changes
+            # the simulation's binding, and would refuse the SMT reader's
+            # second hardware threads.
+            hint_line="#SBATCH --hint=nomultithread" if paper1 else "",
             total_nodes=total_nodes,
             total_ranks=combined_total_ranks
             if exp["type"] == "intransit"
