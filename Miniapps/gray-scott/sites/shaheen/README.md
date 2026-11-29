@@ -8,6 +8,7 @@ Builds and runs here use one stack; `config.bash` and `MODULES.sh` point at it:
 - Ascent 0.9.6 (Conduit 0.9.9, Viskores, 32-bit IDs), built with GCC 13 and our patch `patches/ascent-0.9.6-local-mesh-index.patch` (see "Building Ascent": without it inline Ascent at 64 ranks per node runs out of memory above about 150,000 ranks). Its build script brings HDF5 2.0.0 (`libhdf5.so.320`), while ParaView ships HDF5 1.14 (`libhdf5.so.310`). So a reader with Catalyst loaded holds both, with the same function names; with Ascent 0.9.5 both were `.310` and one copy loaded. It is the first suspect for any HDF5 error or crash at exit in a Catalyst run (under test, 17 Nov 2026).
 - Darshan is still the GCC 12.3 build in `software/darshan-3.4.7-install`; it is only preloaded for `--telemetry`. `build-darshan.sh` now installs to `darshan-3.4.7-gcc<major>-install` and refuses to overwrite, so a GCC 13 rebuild cannot replace the install earlier telemetry ran with; pass the new prefix with `--darshan-prefix`.
 - `generate_experiments.py --bin-path` must be a Gray-Scott build against the same ParaView as `CATALYST_LIB_PATH`; the settings check refuses a results directory whose runs used another Catalyst.
+- Every component is built by a script here (`build-ascent.sh`, `build-adios2.sh`, `build-paraview.sh`, `build-gray-scott.sh`, `build-darshan.sh`) that checks the compiler and writes `build-provenance.json` into its install ("Build provenance"). The installs above were made before these scripts, by the `software/build-*.sh` scripts named here; they have no `build-provenance.json` yet.
 
 Paper 1 Catalyst jobs generated from this tree also use this 6.2.1 build. Reproducing the published Paper 1 runs needs the older trees and the 6.0.1 superbuild.
 
@@ -60,32 +61,26 @@ tree, 1 to 4 ranks).
 
 # Building Ascent
 Ascent 0.9.6 from its tag, with our patch, in Release (`build_ascent.sh`
-defaults to Debug), GCC 13, MPI, OpenMP and 32-bit IDs. Build on login5.
-Ascent did not pass the `cc` and `CC` compiler wrappers to all of its sub
-builds, hence `CC`/`CXX` and the host config.
+defaults to Debug), GCC 13, MPI, OpenMP and 32-bit IDs, with
+`build-ascent.sh`. Build on login5. Ascent did not pass the `cc` and `CC`
+compiler wrappers to all of its sub builds, hence `CC`/`CXX` and a host
+config with the C++17 and filesystem flags, which the script writes.
 
 ```bash
-module load PrgEnv-gnu/8.6.0 gcc-native/13.2 cmake/3.28.3
-module unload cray-libsci cray-python
-export CRAYPE_LINK_TYPE=dynamic
-export CC=$(which cc) CXX=$(which CC)
-
-git clone --recursive -b v0.9.6 https://github.com/alpine-dav/ascent.git
-cd ascent
-git apply <repo>/Miniapps/gray-scott/sites/shaheen/patches/ascent-0.9.6-local-mesh-index.patch
-
-cat > shaheen-host-config.cmake << EOL
-# Forcefully add the C++17 standard flag to the compiler flags.
-# This is more direct than CMAKE_CXX_STANDARD and harder for Umpire to ignore.
-set(CMAKE_CXX_FLAGS "\${CMAKE_CXX_FLAGS} -std=c++17" CACHE STRING "C++ Compiler Flags" FORCE)
-# Also add the filesystem library to the linker flags for good measure.
-set(CMAKE_EXE_LINKER_FLAGS "\${CMAKE_EXE_LINKER_FLAGS} -lstdc++fs" CACHE STRING "Linker Flags" FORCE)
-EOL
-
-env prefix=<build root> install_dir=<install dir> build_config=Release build_jobs=16 \
-    enable_mpi=ON enable_openmp=ON enable_64bit_ids=OFF \
-    ./scripts/build_ascent/build_ascent.sh -H shaheen-host-config.cmake
+# everything: Ascent with Conduit 0.9.9, Viskores 1.2 and the rest
+ssh login5 "setsid nohup <repo>/Miniapps/gray-scott/sites/shaheen/build-ascent.sh \
+    <software>/ascent-0.9.6-gcc13-install > <software>/build-ascent.log 2>&1 &"
+# Ascent only, reusing an install's dependencies
+build-ascent.sh <software>/ascent-0.9.6-gcc13-<name>-install --reuse-deps <software>/ascent-0.9.6-gcc13-install
 ```
+
+The script loads the environment with `module swap` (MODULES.sh), checks
+the compiler before it configures, checks every object it installed, and
+writes `build-provenance.json` into each install directory it made
+("Build provenance" below). Do not build Ascent by hand with
+`module load PrgEnv-gnu`: on a login node PrgEnv-cray is loaded, the load
+fails with a module conflict, the script goes on, and CCE builds the whole
+of Ascent. That happened on 23 Nov 2026.
 
 `build_ascent.sh` skips any dependency whose install directory already
 exists, so to rebuild only Ascent, point `install_dir` at a directory that
@@ -159,6 +154,92 @@ cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUSE_SYSTEM_mpi=ON -DUSE_SYSTEM_python3
 ```
 
 
+
+# Build provenance
+
+Every build script for the stack sources `build-provenance.sh` and
+`build-gray-scott.sh` checks the programs it installs:
+
+| Script | Builds | Install gets |
+| :--- | :--- | :--- |
+| `build-ascent.sh` | Ascent 0.9.6 with the mesh-index patch, and Conduit 0.9.9, Viskores 1.2, RAJA, Umpire, MFEM, HDF5 and the rest when not reused | `build-provenance.json` in `ascent-checkout/` and in each dependency directory it built |
+| `build-adios2.sh` | ADIOS2 from a checkout at the pinned commit, minimal transport options | `build-provenance.json` |
+| `build-paraview.sh` | the ParaView 6.2.1 superbuild, Viskores off | `install/build-provenance.json` |
+| `build-gray-scott.sh` | `gray-scott` and `analysis-reader` with `config.bash` (extra CMake arguments override it) | `build-provenance.json`, `build-libraries.json` |
+| `build-darshan.sh` | Darshan 3.4.7 | `build-provenance.json` |
+
+Each one, before it configures, loads the environment with `module swap`
+and then **checks it rather than trusting the load** (`bp_check_compiler`):
+`PE_ENV` is `GNU`, PrgEnv-gnu and no other PrgEnv is in the module list,
+both wrappers' `--version` is GCC 13, and a small OpenMP program compiled
+with `CC -fopenmp` is read back as built by GCC 13 and needing `libgomp`.
+Any failure stops the build. After installing, `bp_check_install` reads
+every ELF file in the install (its `.comment` names the compiler; its
+`DT_NEEDED` the runtimes) and stops on an object built by CCE or another
+GCC major, or needing `libcraymp` or `libmpi_cray`. Prebuilt binaries a
+build downloads are listed instead (the superbuild's ISPC and uv, built
+with GCC 7 and 10). `build-provenance.json` then records the component,
+the compiler (`cc`/`CC --version`, `PE_ENV`, craype and cray-mpich
+versions), the loaded modules, the source commit and `describe` with any
+local diff (the patch), the configure arguments, the script and its
+checksum, the log, the host, the user, the date and the install check's
+result. `build-gray-scott.sh` also runs the library check below on the
+installed programs and stops if they mix builds, so the CCE-built Ascent
+would have been refused when the sweep's `install-meshindex` was linked.
+
+**Every run records the libraries it loads.** Each generated job runs
+`2026-WOIV-scripts/library_provenance.py` on its two programs before the run,
+with the job's own library path, and writes `<id>_libraries.json` beside the
+results: every library, the compiler that built it, the
+`build-provenance.json` it came from (the nearest one in its directory or a
+parent), and per program the OpenMP runtimes and MPI libraries loaded. If a
+process loads more than one OpenMP runtime or MPI library, or libraries of
+ours (outside `/usr`, `/lib` and `/opt`) built by more than one compiler or
+not by GCC 13, it prints `WARNING: BUILD PROVENANCE` lines in a banner of
+`!` to the job's output. The job goes on: the check never stops a run, and
+it uses the node's system `python3` (3.6), never the venv, and takes 1 to 6 s
+before the run starts (29 Nov 2026, a compute node, both A/B builds). The generator
+makes the same check once on `--bin-path` and refuses to write the jobs if
+it fails; `--allow-mixed-builds` overrides that for a deliberate A/B.
+`corpus_index.py` adds `build_warnings` and `openmp_runtimes` columns from
+`<id>_libraries.json`. A run from before can be checked from its ldd
+capture: `library_provenance.py --ldd-file runs/<id>_tel_ldd.txt` (the
+OpenMP and MPI checks need only the names; compilers are read from the
+files as they are now). Libraries preloaded with `LD_PRELOAD` (Darshan,
+still the GCC 12 build) and modules loaded with `dlopen` (OSPRay's) are not
+in ldd's list and not checked.
+
+**Why (23-29 Nov 2026).** The mesh-index Ascent the sweep used from
+23 Nov (`vv-ascent-index/build.sh`) ran `module load PrgEnv-gnu/8.6.0`,
+which failed against the login node's PrgEnv-cray. CMake found
+`CrayClang 19.0.0` and `OpenMP_CXX_LIB_NAMES=craymp`, and every Ascent
+library needed `libcraymp.so.2` and `libmpi_cray.so.12` while the rest of
+the stack was GCC 13 with `libgomp` and `libmpi_gnu_123`. Every Ascent rank
+of the sweep held both pairs. Inline Ascent volume runs spun for hours at
+the first execute; the others ran, slower. Nothing flagged it: the run
+metadata records Gray-Scott's own compiler (GNU 13.3.1), the job's module
+list was PrgEnv-gnu, and the libraries list and the telemetry's ldd capture
+showed `libmpi_cray` and `libcraymp` in every run without anything reading
+them. All 248 Ascent runs in the results from 23 to 28 Nov are affected
+(`library_provenance.py` on their `_tel_ldd.txt`). The 261 Catalyst and
+ADIOS2 runs of the same days load the same libraries but never call Ascent,
+so no CCE OpenMP region runs in them; their timings are not expected to
+change (not measured).
+
+A/B on 29 Nov 2026, the same sweep job scripts and binaries, only the Ascent
+libraries swapped (each binary's `$ORIGIN/../lib`), two runs per build
+interleaved, steps after the first (two per run):
+
+| Configuration | Ascent time per step, CCE build | GNU build | CCE / GNU | Images |
+| :--- | :--- | :--- | :--- | :--- |
+| inline slices render, weak N0064 (64 nodes, 4096 ranks x 3 threads; Ascent `execute`, mean over ranks) | 0.81, 0.60 s | 0.54, 0.42 s | 1.5 | identical (6 of 6 per step) |
+| in transit slices render, 64 + 4 nodes (32 reader ranks x 48 threads; reader `Vis_Time`) | 4.20, 4.25 s | 0.66, 0.68 s | 6.3 | identical except 1 to 3 pixels at one spot, which also differ between runs of one build |
+
+The sweep's own CCE runs of the same configurations agree (inline 0.71 to
+1.10 s, in transit 4.19 to 4.28 s). First steps: inline 3.0 and 3.9 s
+(CCE) against 3.4 and 4.2 s (GNU), in transit 6.7 and 7.4 s against 3.0
+and 2.9 s. Every CCE rank printed Cray's OpenMP "oversubscription" warning;
+no GNU rank did.
 
 # Performance scripts
 

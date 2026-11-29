@@ -177,8 +177,8 @@ measurements in `Testing/LOCAL_VALIDATION.md` §4 and §4b.
 **Runs at scale (Shaheen III, Paper 2 sweep, November 2026)**
 
 The same few mistakes caused most of the sweep's lost days. Each rule below
-is pinned by `Miniapps/gray-scott/sites/shaheen/tests/test_generated_scripts.py`
-where it can be; `sites/shaheen/README.md` has the measurements.
+is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts.py`,
+`test_build_provenance.py`) where it can be; `sites/shaheen/README.md` has the measurements.
 
 * **Cleanup must not depend on the job finishing.** Anything that frees
   disk or files has to run when the job is killed (node failure, time
@@ -203,6 +203,18 @@ where it can be; `sites/shaheen/README.md` has the measurements.
 * **A run that dies mid-way is often the machine.** Check
   `sacctmgr show event` for the job's nodes before debugging the code; three
   failures on 24 Nov 2026 were two faulty boards just returned to service.
+* **Check what a build made, not what it was told to make.** A failed
+  `module load PrgEnv-gnu` (it conflicts with the login node's PrgEnv-cray)
+  does not stop a script: on 23 Nov 2026 CCE built the sweep's Ascent, every
+  Ascent rank then held libgomp and libcraymp, and for six days inline
+  volume hung and in transit renders ran 6x slower per frame, while ldd
+  showed it in every run's telemetry. Build the stack only with the
+  `sites/shaheen/build-*.sh` scripts: they `module swap`, check the compiler
+  and every installed object, and write `build-provenance.json`. Each job
+  writes `<id>_libraries.json` and warns when one process mixes OpenMP
+  runtimes, MPI libraries or compilers; read that warning, and the
+  generator's refusal, as a stop. Validate a new build with the run's own
+  thread settings, not `OMP_NUM_THREADS=1`, which hid the contention.
 * **Size the quota before the run, from the generated scripts.** Output
   bytes and file counts per run are known before submission (one file per
   rank per step for Catalyst and Ascent); 2M files and 30 TiB went faster
