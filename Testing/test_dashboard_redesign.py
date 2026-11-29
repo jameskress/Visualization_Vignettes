@@ -327,5 +327,18 @@ class VignettePagePanels(unittest.TestCase):
                 self.assertTrue(title and unit)
 
 
+class VignettePanelScopes(unittest.TestCase):
+    """CodeRabbit on #197: a vignette-page figure with a measurement scope
+    must have it in SCOPE_FIELD, or runs measured differently are drawn as
+    comparable."""
+
+    def test_every_scoped_panel_figure_is_registered(self):
+        for _group, _note, metrics in dashboard.VIGNETTE_GROUPS:
+            for metric in metrics:
+                scope = dashboard.drift.scope_of(metric)
+                if scope:
+                    self.assertEqual(dashboard.SCOPE_FIELD.get(metric), scope, metric)
+
+
 if __name__ == "__main__":
     unittest.main()

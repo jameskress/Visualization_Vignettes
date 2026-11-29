@@ -122,9 +122,14 @@ CHARTS = [
 ]
 # Every compared or charted figure that has a scope: a chart fades points
 # measured another way than the latest run (slurm_memory_mb included).
+# The vignette pages also chart figures outside CHARTS (EXTRA_CHART_INFO,
+# defined further down); they are listed here by name so their points are
+# faded when measured under another scope, as on the machine pages.
 SCOPE_FIELD = {
     metric: drift.scope_of(metric)
-    for metric in list(drift.METRICS) + [chart[0] for chart in CHARTS]
+    for metric in list(drift.METRICS)
+    + [chart[0] for chart in CHARTS]
+    + ["energy_pm_node_joules", "gpu_power_peak_w"]
     if drift.scope_of(metric)
 }
 
