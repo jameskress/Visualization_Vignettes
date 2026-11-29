@@ -876,7 +876,8 @@ record. It is not a log of everything you ran.
   few times a year (drivers, modules, OS). A recorded run just before and
   just after a maintenance window, same build, isolates what the system
   change did; the records' `machine_info` (kernel, OS, GPU driver,
-  governor) and `build.id` show what changed.
+  governor) and `build.id` show what changed. The full recipe is
+  "Maintenance regression run" below.
 - **`--machine_name` names a machine and a rendering configuration, never a
   tool version.** Both tool versions belong in the same file; the version is
   recorded inside each record.
@@ -887,6 +888,77 @@ Undo a recorded run:
 python3 Testing/manage_metrics.py --list-runs
 python3 Testing/manage_metrics.py --remove-run <run-id> -y
 ```
+
+### Maintenance regression run
+
+The suites as a before-and-after check of a system maintenance, run by the
+site's admins (or by us in their window) on an otherwise empty machine. The
+point is that nothing changes between the two runs except the system, so the
+dashboard shows what the maintenance did.
+
+- **When:** once just before the maintenance starts and once just after it
+  ends, with the same clones, the same build (`MODULES.sh` defaults) and the
+  same commands.
+- **Run ids name the maintenance:** `<configuration>-maint-<YYYY-MM-DD>-before`
+  and `-after`, the date being the maintenance's first day, for example
+  `ibex-cpu-maint-2026-12-14-before`. They then sort together in
+  `manage_metrics.py --list-runs` and on the dashboard.
+- **`--repeat 3`**, as for every recorded run.
+- **Whole nodes:** add `--exclusive` to the `sbatch` line on Shaheen `ppn`
+  and for `ibex-cpu` (the scripts take it from the caller; the default stays
+  shared, because Ibex charges the whole node and `ppn` has four GPU
+  nodes). Shaheen `workq` jobs always own their node. Ibex refuses
+  `--exclusive` for GPU jobs ("exclusive access is not permitted with GPU
+  jobs", `sbatch --test-only`, 29 Nov 2026), so `ibex-egl-*` and `ibex-gpu`
+  stay shared; their GPU energy is still their own GPU's. For CPU jobs Ibex
+  accepts it but prints that it is discouraged, so agree it with the Ibex
+  admins (ibex@hpc.kaust.edu.sa) as part of the maintenance. On a whole node
+  the node-wide figures describe this run alone; on a shared node they would
+  include whoever else was there.
+- **One job per configuration**, chained with `--dependency=afterany:` where
+  two share a clone, so the runs do not compete with each other.
+- **Pin the node kind** each configuration's history ran on, or a change of
+  node will read as a change of system. Ibex A100 (section 5):
+  `--constraint="a100&cpu_amd_epyc_7713p"` for `ibex-gpu`,
+  `--constraint="a100&cpu_amd_epyc_7713"` for `ibex-egl-a100`; the other
+  GPU types and the `ppn` nodes as sections 5 and 7 say, and otherwise the
+  `machine_info.node` and `cpu_model` of the configuration's last records.
+  `ibex-cpu` ran on EPYC 9655 nodes on 15 and 23 Nov 2026
+  (`cpu_amd_epyc_9655`); an unconstrained job can land on any of Ibex's CPU
+  kinds (a 128-CPU node in a test on 29 Nov).
+
+On Ibex, for example (from each clone's `Testing/`; `M=maint-2026-12-14-before`):
+
+```bash
+sbatch --exclusive --constraint=cpu_amd_epyc_9655 \
+  --export=ALL,EXTRA="--run-id ibex-cpu-$M --repeat 3" ibex_pv_suite.sbat
+sbatch --gres=gpu:1 --constraint="a100&cpu_amd_epyc_7713" --ntasks=4 --cpus-per-task=4 \
+  --export=ALL,VARIANT=egl,GPU=a100,EXTRA="--run-id ibex-egl-a100-$M --repeat 3" ibex_pv_suite.sbat
+sbatch --gres=gpu:1 --constraint="a100&cpu_amd_epyc_7713p" --ntasks=8 --cpus-per-task=2 --mem=90G \
+  --export=ALL,VARIANT=gpu,EXTRA="--run-id ibex-gpu-$M --repeat 3" ibex_visit_suite.sbat
+```
+
+and on Shaheen `ppn`:
+
+```bash
+sbatch --exclusive --export=ALL,VARIANT=mesa,EXTRA="--run-id shaheen3-mesa-ppn-$M --repeat 3" shaheen_ppn_pv_suite.sbat
+```
+
+What each site can measure of energy (the fields are in `Testing/README.md`,
+Metrics):
+
+| Site | Node, CPU and memory | CPU package | GPU |
+| :--- | :--- | :--- | :--- |
+| Shaheen `workq` | yes: Cray `pm_counters` (`energy_joules`, `energy_cpu_joules`, `energy_memory_joules`, `power_mean_node_w`) | through `pm_counters` (CPU) | no GPU |
+| Shaheen `ppn` | no: no `pm_counters`, and whole-node power (iLO) is not open to users | with `--exclusive` only: `amd_energy` socket counters (`rapl_package_joules`, `rapl_source` `amd_energy`) | yes (`gpu_energy_joules`) |
+| Ibex | no: RAPL, perf and IPMI are root-only, and Slurm's energy plugin records 0 (24 Nov 2026) | no, for the same reason | yes (`gpu_energy_joules`) |
+| Workstation | no: the board reports 0 W | RAPL `powercap` (`rapl_package_joules`) | yes (`gpu_energy_joules`) |
+
+So for now a maintenance run on `ppn` without `--exclusive`, and on Ibex
+with or without it, records GPU energy only. Execution time, CPU time and
+memory are measured the same way on a whole node as on a shared one; only
+the noise from other jobs goes away, so a before-and-after pair is also the
+cleanest reading of how much the shared runs wander.
 
 ---
 
