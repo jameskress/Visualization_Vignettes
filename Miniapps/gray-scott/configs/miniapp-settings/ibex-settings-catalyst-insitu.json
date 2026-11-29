@@ -9,7 +9,7 @@
     "steps": 100,
     "noise": 0.0000001,
     "output_file_name": "",
-    "output_type": "catalyst",
+    "output_type": "catalyst_insitu",
     "catalyst_script_path": "/ibex/scratch/kressjm/grayScott/KAUST_Visualization_Vignettes/Miniapps/gray-scott/configs/catalyst_scripts/catalyst-extract-jpg.py",
     "catalyst_lib_path": "/sw/vis/ibex-gpu/paraview-buildMesa-5.11.1/install/lib/catalyst",
     "checkpoint": false,

@@ -47,6 +47,79 @@ void printUsage(int argc, char **argv, int rank, int numTasks)
     MPI_Abort(MPI_COMM_WORLD, -1);
 }
 
+// output_type values this binary can run, from the same macros as the
+// writer selection below, and the CMake option that adds each optional one.
+struct OutputTypeInfo
+{
+    const char *name;
+    const char *cmake_option; // nullptr: always built
+    bool built;
+};
+
+static const std::vector<OutputTypeInfo> &output_types()
+{
+    static const std::vector<OutputTypeInfo> types = {
+        {"none", nullptr, true},
+        {"pvti", nullptr, true},
+#ifdef USE_ASCENT
+        {"ascent", "ENABLE_ASCENT", true},
+#else
+        {"ascent", "ENABLE_ASCENT", false},
+#endif
+#ifdef USE_CATALYST
+        {"catalyst_io", "ENABLE_CATALYST", true},
+        {"catalyst_insitu", "ENABLE_CATALYST", true},
+#else
+        {"catalyst_io", "ENABLE_CATALYST", false},
+        {"catalyst_insitu", "ENABLE_CATALYST", false},
+#endif
+#ifdef USE_ADIOS2
+        {"adios", "ENABLE_ADIOS2", true},
+#else
+        {"adios", "ENABLE_ADIOS2", false},
+#endif
+#ifdef USE_KOMBYNE
+        {"kombyne", "ENABLE_KOMBYNELITE", true},
+#else
+        {"kombyne", "ENABLE_KOMBYNELITE", false},
+#endif
+    };
+    return types;
+}
+
+// Stop before the simulation allocates or reads a checkpoint when this
+// binary cannot run the requested output_type. Every rank reads the same
+// settings, so every rank reaches the same verdict; rank 0 explains it.
+static void check_output_type(const std::string &output_type, MPI_Comm app_comm, int rank)
+{
+    std::string built;
+    const OutputTypeInfo *match = nullptr;
+    for (const auto &t : output_types())
+    {
+        if (t.built)
+            built += (built.empty() ? "" : ", ") + std::string(t.name);
+        if (output_type == t.name)
+            match = &t;
+    }
+    if (match && match->built)
+        return;
+    if (rank == 0)
+    {
+        if (output_type.empty())
+            std::cerr << "Error: output_type not set.";
+        else if (match)
+            std::cerr << "Error: output_type \"" << output_type << "\" needs a build configured with "
+                      << match->cmake_option << "=ON; this one was not.";
+        else
+            std::cerr << "Error: unknown output_type \"" << output_type << "\".";
+        std::cerr << " This binary supports: " << built << "." << std::endl;
+    }
+    // Let rank 0 finish writing before any rank's abort ends the job. Only the
+    // simulation's ranks get here (an in transit reader may share the world).
+    MPI_Barrier(app_comm);
+    MPI_Abort(MPI_COMM_WORLD, 1);
+}
+
 // method to check user input args and set up the program
 void checkArgs(int argc, char **argv, int rank, int numTasks)
 {
@@ -219,6 +292,7 @@ int main(int argc, char **argv)
     //--
 
     Settings settings = Settings::from_json(fileName);
+    check_output_type(settings.output_type, app_comm, rank);
     // The checkpoint test is completed % checkpoint_freq; zero would divide by zero.
     if (settings.checkpoint && settings.checkpoint_freq <= 0)
     {
@@ -286,12 +360,9 @@ int main(int argc, char **argv)
     // ------------------- Writer creation -------------------
     perf.start("create_writer");
     std::shared_ptr<Writer> writer_main;
-    if (settings.output_type.empty())
-    {
-        std::cerr << "Error: output_type not set!" << std::endl;
-        exit(1);
-    }
-    else if (settings.output_type == "pvti")
+    // check_output_type() has already stopped on an empty, unknown or
+    // not-built output_type, so one of these branches matches.
+    if (settings.output_type == "pvti")
     {
         writer_main = WriterType::Create(WriterType::WRITER_TYPE_PVTI);
     }
@@ -328,8 +399,9 @@ int main(int argc, char **argv)
     }
     else
     {
-        std::cerr << "Invalid output_type: " << settings.output_type << std::endl;
-        exit(1);
+        // Unreachable while output_types() matches the branches above.
+        std::cerr << "Internal error: no writer for output_type " << settings.output_type << std::endl;
+        MPI_Abort(MPI_COMM_WORLD, 1);
     }
 
     writer_main->CreateWriter(settings, sim, app_comm, rank);

@@ -338,6 +338,14 @@ ranges (the shipped values sit inside them).
 | `adios` | ADIOS2 | BP5 files, or SST staging to the in transit reader |
 | `kombyne` | Kombyne-lite | whatever the Kombyne script asks for |
 
+A build has only the optional backends it was configured with (`none` and
+`pvti` are always there). Asking for one it lacks stops the run at start-up,
+before any checkpoint is read, with a message such as
+`Error: output_type "kombyne" needs a build configured with
+ENABLE_KOMBYNELITE=ON; this one was not. This binary supports: none, pvti,
+catalyst_io, catalyst_insitu, ascent, adios.` Rebuild with that option, or
+pick one of the listed types.
+
 How to run each one, with example settings, scripts and expected results, is
 in the [build and run guide](docs/build-and-run-guide.md). That guide also
 covers Docker, checkpoint and restart, and the in transit reader.
