@@ -227,8 +227,9 @@ def main():
         print(f"No {args.backend} run in {args.script_dir} matches these filters.")
         if args.backend == "kombyne":
             print(
-                "Kombyne jobs exist only when generate_experiments.py found Kombyne in the "
-                "gray-scott build (or was given --kombyne on); the Shaheen build has none."
+                "Note: generate_experiments.py writes Kombyne jobs (Paper 1 only) only for a "
+                "gray-scott build that has Kombyne, which a Shaheen build cannot; the other "
+                "filters may also exclude them."
             )
         return
 

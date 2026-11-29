@@ -137,13 +137,14 @@ from the binary in `--bin-path`, and writes Paper 1's two Kombyne jobs only
 when `kombynelite` is in it (`--kombyne auto`, the default; it prints what
 it found). `--kombyne on` (or `--with-kombyne`) requires Kombyne and stops
 if the build lacks it; `--kombyne off` never writes the jobs. A binary built
-before the backend list was recorded, or one that cannot be read, counts as
-having no Kombyne. When the
+before the backend list was recorded counts as having no Kombyne; one that
+cannot be read stops the generator (unknown is not "no Kombyne"), unless
+`--kombyne off` is given. When the
 jobs are not written, the generator deletes
 `paper1_func_N0064_inline_kombyne_data.sbat` and `_render.sbat` from
 `--output-dir` if an earlier generation left them, since `orchestrate.py`
 submits every `*.sbat` it finds there. `orchestrate.py --backend kombyne`
-then says why it finds no Kombyne runs and submits nothing, not even the
+then says it finds no Kombyne runs (and where they come from) and submits nothing, not even the
 initialisations (which the backend filter otherwise lets through).
 
 Before #165 the generator always wrote those two jobs. With a build without

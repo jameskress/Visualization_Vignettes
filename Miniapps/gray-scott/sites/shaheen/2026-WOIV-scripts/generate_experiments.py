@@ -3429,7 +3429,7 @@ if __name__ == "__main__":
         parser.error("--repeats must be between 1 and 99")
     # The binary records its enabled backends as "pvti,catalyst,...,kombynelite"
     # (CMakeLists.txt, gs_build_info); a binary built before that has no list
-    # and counts as having no Kombyne.
+    # and counts as having no Kombyne. One that cannot be read stops the run.
     args.with_kombyne = False
     if args.kombyne != "off":
         gs_exe = os.path.join(args.bin_path, "gray-scott")
@@ -3443,7 +3443,12 @@ if __name__ == "__main__":
                 )
             found = "lists kombynelite" if args.with_kombyne else "has no Kombyne"
         except (OSError, ValueError) as e:
-            found = f"could not be read ({e})"
+            # Unknown is not "no Kombyne": stop rather than drop (and delete)
+            # the Kombyne scripts on a failed reading.
+            parser.error(
+                f"--kombyne {args.kombyne}: cannot read {gs_exe} ({e}) to see whether it "
+                "has Kombyne; fix --bin-path or pass --kombyne off"
+            )
         if args.kombyne == "on" and not args.with_kombyne:
             parser.error(
                 f"--kombyne on: {gs_exe} {found}; it must list kombynelite among its enabled "

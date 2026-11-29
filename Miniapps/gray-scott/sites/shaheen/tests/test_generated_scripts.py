@@ -304,7 +304,7 @@ class KombyneSelection(unittest.TestCase):
         "paper1_func_N0064_inline_kombyne_render",
     }
 
-    def generate(self, backends, *flags, stale=False):
+    def generate(self, backends, *flags, stale=False, unreadable=False):
         tmp = tempfile.mkdtemp(prefix="vv-gen-kombyne-")
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         bin_dir = os.path.join(tmp, "bin")
@@ -315,6 +315,8 @@ class KombyneSelection(unittest.TestCase):
             f"# {backends}\nexit 0" if backends else "exit 0",
         )
         write_stub(os.path.join(bin_dir, "analysis-reader"), "exit 0")
+        if unreadable:
+            os.chmod(os.path.join(bin_dir, "gray-scott"), 0o311)
         scripts = os.path.join(tmp, "scripts")
         if stale:
             os.makedirs(scripts)
@@ -362,6 +364,17 @@ class KombyneSelection(unittest.TestCase):
             r, _ = self.generate("pvti,catalyst,ascent,adios2", *flag)
             self.assertEqual(r.returncode, 2, flag)
             self.assertIn("has no Kombyne", r.stderr)
+
+    def test_an_unreadable_binary_stops_auto(self):
+        # A failed reading is unknown, not "no Kombyne": it must not drop or
+        # delete the Kombyne scripts. The build provenance check would stop
+        # first, so let it through to reach the Kombyne check.
+        r, ids = self.generate(
+            "pvti,kombynelite", "--allow-mixed-builds", stale=True, unreadable=True
+        )
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("cannot read", r.stderr)
+        self.assertTrue(self.KOMBYNE_IDS <= ids)
 
     def test_off_skips_kombyne_even_when_built(self):
         r, ids = self.generate("pvti,kombynelite", "--kombyne", "off")
