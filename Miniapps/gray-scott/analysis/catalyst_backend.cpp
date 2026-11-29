@@ -1,4 +1,5 @@
 #include "catalyst_backend.h"
+#include "fatal_error.h"
 #include <catalyst.hpp>
 #include <array>
 #include <cstdint>
@@ -176,6 +177,11 @@ CatalystBackend::CatalystBackend(const BackendOptions &opts)
 
 CatalystBackend::~CatalystBackend()
 {
+    // catalyst_finalize ends ParaView's pipelines, which can communicate.
+    // While an exception is in flight the other ranks may be elsewhere; skip
+    // it, the job is about to be aborted (fatal_error.h, #199).
+    if (ReaderUnwinding())
+        return;
     conduit_cpp::Node final_params;
     catalyst_finalize(conduit_cpp::c_node(&final_params));
 }

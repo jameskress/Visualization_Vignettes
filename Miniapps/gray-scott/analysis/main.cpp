@@ -1,5 +1,6 @@
 #include "analysis_backend_interface.h"
 #include "adios_reader.h"
+#include "fatal_error.h"
 #include <mpi.h>
 #include <getopt.h>
 #include <nlohmann/json.hpp>
@@ -9,6 +10,7 @@
 #include <memory>
 #include <stdexcept>
 #include <iomanip>
+#include <cerrno>
 
 #include "../common/teardown_guard.hpp"
 #include "../common/run_metadata_string.hpp"
@@ -287,7 +289,24 @@ int main(int argc, char **argv)
             }
         }
 
-        backend->Run();
+        // Catch here, while the backend is alive: an exception that reached
+        // main's catch below first destroyed the backend, whose destructors
+        // call collectives (Close, catalyst_finalize). When only some ranks
+        // had thrown, as on a failed BP5 write, that hid the error behind an
+        // MPI error or a hang (fatal_error.h, #199).
+        try
+        {
+            backend->Run();
+        }
+        catch (const std::exception &e)
+        {
+            const int saved_errno = errno;
+            AbortReader("", e, saved_errno);
+        }
+        catch (...)
+        {
+            AbortReader("unknown exception in the analysis backend");
+        }
         // Run() has written every output and the timings. Bound the rest:
         // destroying the backend (SST close, catalyst_finalize) and
         // MPI_Finalize (#75).

@@ -162,4 +162,17 @@ if(TARGET analysis-reader)
       endforeach()
     endforeach()
   endforeach()
+
+  # A write error on some reader ranks is printed and aborts the job, rather
+  # than hanging or ending in an MPI collective error (#199). The script
+  # kills a hung run itself after --timeout seconds.
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME gs_reader_write_error
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reader_write_error/reader_write_error.py
+              --sim $<TARGET_FILE:gray-scott> --reader $<TARGET_FILE:analysis-reader>
+              --workdir ${CMAKE_CURRENT_BINARY_DIR}/reader_write_error --timeout 60
+              --mpiexec ${MPIEXEC_EXECUTABLE} "--mpiexec-numproc-flag=${MPIEXEC_NUMPROC_FLAG}"
+              ${_gs_py_mpi_preflags} "--mpiexec-preflags=${GS_TEST_MPIEXEC_PREFLAGS}")
+    set_tests_properties(gs_reader_write_error PROPERTIES LABELS reader PROCESSORS 4 TIMEOUT 300)
+  endif()
 endif()
