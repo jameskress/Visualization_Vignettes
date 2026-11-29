@@ -214,17 +214,11 @@ def main():
     selected_scripts.sort()
     print(f"Selected {len(selected_scripts)} experiments matching criteria.")
 
-    # The backend filter does not apply to initialisations. A backend with no
-    # runs at all would otherwise pass unnoticed behind them, and the inits
-    # would be submitted for nothing.
+    # The type and backend filters do not apply to initialisations, so a
+    # selection that matches no run would otherwise send them out alone.
     # An init-only selection (--mode init or --paper init) wants no runs.
-    if (
-        args.backend != "all"
-        and args.mode != "init"
-        and args.paper != "init"
-        and runs_selected == 0
-    ):
-        print(f"No {args.backend} run in {args.script_dir} matches these filters.")
+    if args.mode != "init" and args.paper != "init" and runs_selected == 0:
+        print(f"No run in {args.script_dir} matches these filters; submitting nothing.")
         if args.backend == "kombyne":
             print(
                 "Note: generate_experiments.py writes Kombyne jobs (Paper 1 only) only for a "
