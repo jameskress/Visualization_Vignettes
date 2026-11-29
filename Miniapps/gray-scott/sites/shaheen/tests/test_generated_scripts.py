@@ -316,7 +316,11 @@ class KombyneSelection(unittest.TestCase):
         )
         write_stub(os.path.join(bin_dir, "analysis-reader"), "exit 0")
         if unreadable:
-            os.chmod(os.path.join(bin_dir, "gray-scott"), 0o311)
+            # A directory cannot be opened as a file even by root, where a
+            # chmod would be bypassed (CAP_DAC_OVERRIDE).
+            gs = os.path.join(bin_dir, "gray-scott")
+            os.remove(gs)
+            os.makedirs(gs)
         scripts = os.path.join(tmp, "scripts")
         if stale:
             os.makedirs(scripts)
