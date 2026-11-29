@@ -619,7 +619,8 @@ How a run is sized (`run_output_estimate`):
   ghost array on points, uncompressed. Kombyne data is sized the same way.
   Neither is measured: the baselines write nothing, and Shaheen has no
   Kombyne.
-* **Renders**: one image per output step, 8 MB allowed (2 to 5 MB written).
+* **Renders**: one image per output step (three for Paper 1's Kombyne render:
+  x, y and z slices), 8 MB allowed (2 to 5 MB written).
 * **Every run**: 2 MB and 2 files per node, plus 512 MB and 200 files, for
   logs, the per-node timings and telemetry before the reduction tars them
   (6.8 GB and about 8,230 files at their largest for a 4096-node run).

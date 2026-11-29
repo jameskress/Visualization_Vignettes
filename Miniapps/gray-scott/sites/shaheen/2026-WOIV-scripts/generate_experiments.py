@@ -1501,6 +1501,16 @@ def _per_rank_files(geometry, point_bytes, cell_bytes, ranks, steps, ratio=1.0):
     return int(steps * per_step), steps * (ranks + 1)
 
 
+def images_per_step(exp):
+    """Images a render writes per output step: one for every template,
+    except Paper 1's Kombyne render, which writes an x, a y and a z slice
+    (copy_pipeline_files picks that template for it). Counted from the
+    template, so a view added there is counted here."""
+    if exp.get("paper") == "paper1" and exp["backend"] == "kombyne":
+        return PAPER1_KOMBYNE_RENDER_TEMPLATE.count("file_pattern:")
+    return 1
+
+
 def run_output_estimate(exp, config, config_stage, restart_step):
     """Bytes and files a run leaves on /scratch at most, from the settings
     it is generated with (run_settings) and the step it restarts from.
@@ -1554,7 +1564,7 @@ def run_output_estimate(exp, config, config_stage, restart_step):
                 geom(), FIELD_BYTES, 4, ranks, kept, ASCENT_HDF5_RATIO
             )
         if renders:
-            images = steps
+            images = steps * images_per_step(exp)
     data_bytes, data_files = data
     return {
         "bytes": data_bytes
@@ -3476,9 +3486,19 @@ def generate_scripts(args):
         )
         return
     if refuse:
-        for exp in EXPERIMENTS:
-            stale = os.path.join(args.output_dir, f"{exp['id']}.sbat")
-            if not sizes[exp["id"]]["fits"] and os.path.exists(stale):
+        # Every layout of a refused configuration: <id>.sbat from a
+        # generation with --repeats 1 and <id>_rNN.sbat from any repeat
+        # count, not only this generation's IDs (CodeRabbit on #209). The
+        # repeats of a configuration have the same size, so none of them fits.
+        refused = {
+            e.get("repeat_of", e["id"])
+            for e in EXPERIMENTS
+            if not sizes[e["id"]]["fits"]
+        }
+        for name in sorted(os.listdir(args.output_dir)):
+            match = re.fullmatch(r"(.+?)(_r\d\d)?\.sbat", name)
+            if match and match.group(1) in refused:
+                stale = os.path.join(args.output_dir, name)
                 os.remove(stale)
                 print(f"Removed {stale} from an earlier generation")
         EXPERIMENTS = [e for e in EXPERIMENTS if sizes[e["id"]]["fits"]]

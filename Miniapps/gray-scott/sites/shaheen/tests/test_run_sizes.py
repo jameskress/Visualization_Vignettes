@@ -315,6 +315,29 @@ class Estimator(unittest.TestCase):
         self.assertEqual(s["images"], 3)
         self.assertLess(s["bytes"], 0.01 * TIB)
 
+    def test_paper1_kombyne_render_counts_three_images_per_step(self):
+        # Its template writes an x, a y and a z slice each output step
+        # (CodeRabbit on #209); every other render writes one.
+        kombyne = inline(
+            "paper1_func_N0064_inline_kombyne_render",
+            64,
+            2048,
+            "kombyne",
+            "rendering",
+            "paper1",
+            501,
+        )
+        catalyst = dict(
+            kombyne, id="paper1_func_N0064_inline_catalyst_render", backend="catalyst"
+        )
+        sizes = self.sizes([INITS[2048], kombyne, catalyst])
+        self.assertEqual(sizes[kombyne["id"]]["output_steps"], 26)
+        self.assertEqual(sizes[kombyne["id"]]["images"], 78)
+        self.assertEqual(sizes[catalyst["id"]]["images"], 26)
+        self.assertEqual(
+            sizes[kombyne["id"]]["files"] - sizes[catalyst["id"]]["files"], 52
+        )
+
     def test_reader_overwrite_keeps_one_step(self):
         run = transit(
             "paper2_transit_hero_N4096_catalyst_data_r01",
@@ -431,6 +454,21 @@ class Generated(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(g.out, "runs", HERO)))
         self.assertIn("paper2_strong_N0256_adios_data", g.ids)
         self.assertEqual(g.ids, {i for i, r in g.rows.items() if r["fits"] == "yes"})
+
+    def test_quota_refusal_removes_every_repeat_layout(self):
+        # Scripts of the same configuration from a generation with another
+        # repeat count (CodeRabbit on #209); a fitting run's are kept.
+        kept = "paper2_strong_N0256_adios_data_r01"
+        g = self.generate(
+            "layouts",
+            "--quota-tib",
+            "31",
+            stale=[HERO + "_r01", HERO + "_r03", kept],
+        )
+        scripts = os.path.join(g.out, "scripts")
+        self.assertFalse(os.path.exists(os.path.join(scripts, HERO + "_r01.sbat")))
+        self.assertFalse(os.path.exists(os.path.join(scripts, HERO + "_r03.sbat")))
+        self.assertTrue(os.path.exists(os.path.join(scripts, kept + ".sbat")))
 
     def test_quota_files_refuses_runs_with_too_many_files(self):
         g = self.generate("files", "--quota-files", "300000")
