@@ -236,10 +236,14 @@ runs ex11 under Xvfb where the node has it.
 | Configuration (`--machine_name`) | ParaView | VisIt |
 | :--- | :--- | :--- |
 | Ibex CPU (`ibex-cpu`) | `sbatch ibex_pv_suite.sbat` | `sbatch ibex_visit_suite.sbat` |
-| Ibex GPU (`ibex-egl-<gpu>`; VisIt `ibex-gpu`) | `sbatch --gres=gpu:1 --constraint=<gpu> --ntasks=4 --cpus-per-task=4 --export=ALL,VARIANT=egl,GPU=<gpu> ibex_pv_suite.sbat`; for the A100, `--constraint="a100&cpu_amd_epyc_7713"` (the node kind of `ibex-egl-a100`'s history, RUNBOOK section 5) | `sbatch --gres=gpu:1 --constraint="a100&cpu_amd_epyc_7713p" --ntasks=8 --cpus-per-task=2 --mem=90G --export=ALL,VARIANT=gpu ibex_visit_suite.sbat` (one node kind per configuration: RUNBOOK section 5) |
+| Ibex GPU (`ibex-egl-<gpu>`; VisIt `ibex-gpu`) | `sbatch --gres=gpu:1 --constraint=<gpu> --ntasks=4 --cpus-per-task=4 --export=ALL,VARIANT=egl,GPU=<gpu> ibex_pv_suite.sbat`; for the A100, `--constraint="a100&cpu_amd_epyc_7713"`, the V100 `--constraint="v100&cpu_intel_gold_6142"` and the GTX 1080 Ti `--constraint="gtx1080ti&cpu_intel_e5_2699_v3"` (the node kind of each configuration's history, RUNBOOK section 5) | `sbatch --gres=gpu:1 --constraint="a100&cpu_amd_epyc_7713p" --ntasks=8 --cpus-per-task=2 --mem=90G --export=ALL,VARIANT=gpu ibex_visit_suite.sbat` (one node kind per configuration: RUNBOOK section 5) |
 | Shaheen `workq` (`shaheen3-cpu`) | `sbatch shaheen_pv_suite.sbat` | `sbatch shaheen_visit_suite.sbat` |
-| Shaheen `ppn`, Mesa (`shaheen3-mesa-ppn`) | `sbatch --export=ALL,VARIANT=mesa shaheen_ppn_pv_suite.sbat` | |
-| Shaheen `ppn`, GPU (`shaheen3-ppn-gpu-L40`; VisIt `shaheen3-ppn`) | `sbatch shaheen_ppn_pv_suite.sbat` | `sbatch shaheen_ppn_visit_suite.sbat` |
+| Shaheen `ppn`, Mesa (`shaheen3-mesa-ppn`) | `sbatch --nodelist=ppn14 --export=ALL,VARIANT=mesa shaheen_ppn_pv_suite.sbat` (one node per configuration: RUNBOOK section 7) | |
+| Shaheen `ppn`, GPU (`shaheen3-ppn-gpu-L40`; VisIt `shaheen3-ppn`) | `sbatch --nodelist=ppn14 shaheen_ppn_pv_suite.sbat` | `sbatch --nodelist=ppn13 shaheen_ppn_visit_suite.sbat` |
+
+* The `ppn` `--nodelist` and the Ibex V100, GTX 1080 Ti and A100 CPU features are for
+  recorded runs, so each configuration's history stays on one node kind; a debugging
+  or `--no-metrics` run can drop them and take any free node.
 
 * The scripts do not use the environments from the setup above. They
   activate their own: on Ibex `$VV_IBEX_SW/venvs/vv` (default

@@ -10,7 +10,9 @@
 #SBATCH --time=02:00:00
 #SBATCH --output=vv-pv-ppn.%j.out
 # ParaView regression suite on a Shaheen ppn GPU node as a batch job (RUNBOOK.md section 7).
-#   cd /scratch/$USER/<clone>/Testing && sbatch shaheen_ppn_pv_suite.sbat
+#   cd /scratch/$USER/<clone>/Testing && sbatch --nodelist=ppn14 shaheen_ppn_pv_suite.sbat
+#   (a recorded run pins its node: each ppn GPU node is a kind of its own, and shaheen3-ppn-gpu-L40
+#   and shaheen3-mesa-ppn keep ppn14, the node of their history; RUNBOOK section 7)
 #   Run ex08 first (TESTS="8"): it proves the EGL backend found the L40; without that the
 #   whole run is llvmpipe wearing a GPU label. GPU=<name> sets the machine name suffix (L40).
 #   TESTS="5 6" sbatch shaheen_pv_suite.sbat          # a subset

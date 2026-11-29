@@ -310,8 +310,29 @@ Check the record's
 `machine_info.node` and `cpu_model` against the configuration's history before
 reading a change in time. When a node kind retires, give its successor a new
 configuration name rather than mixing kinds in one history (list the features
-with `sinfo -N -o "%N %f %G"`). The other GPU types may span node kinds as
-well; check before their next recorded run.
+with `sinfo -N -o "%N %f %G"`).
+
+The other GPU types were checked the same way on 29 Nov 2026 (`sinfo`, and
+`machine_info.node` and `cpu_model` in the ParaView 6.2.1 records). Two of
+them span node kinds that time differently and are pinned to the kind of
+their 23 Nov record; the other two come in one kind and need only the GPU:
+
+| Configuration | GPU nodes by kind (Slurm feature) | Constraint for a recorded run |
+| :--- | :--- | :--- |
+| `ibex-egl-v100` | 16 with 3 or 4 GPUs (`cpu_intel_gold_6142`), 81 with 8 GPUs (`cpu_intel_platinum_8260`), 1 `cpu_intel_gold_6248` | `--constraint="v100&cpu_intel_gold_6142"` |
+| `ibex-egl-gtx1080ti` | 11 with 3 or 4 GPUs (`cpu_intel_e5_2699_v3`), 8 with 8 GPUs (`cpu_intel_gold_6142`) | `--constraint="gtx1080ti&cpu_intel_e5_2699_v3"` |
+| `ibex-egl-p100` | 10, all `cpu_intel_e5_2699_v3` | `--constraint=p100` |
+| `ibex-egl-rtx2080ti` | 4, all `cpu_intel_gold_6142` | `--constraint=rtx2080ti` |
+
+On the GTX 1080 Ti the Gold 6142 node ran the long vignettes 7 to 15% faster
+than the E5-2699 v3 node (ex04 72.8 s against 85.2 s), even though it ran on
+the earlier dates. On the V100 the Gold 6142 node was 8 to 14% faster than
+the Platinum 8260 nodes on ex02 to ex04, though not on ex06; part of that may be the date (the P100, on one node
+kind throughout, was about 11% faster on 23 Nov than on 13 to 15 Nov), but a
+mixed history would hide it either way. Both histories are mixed before
+29 Nov: `ibex-egl-v100` ran on Platinum 8260 nodes from 13 to 17 Nov and on
+Gold 6142 on 23 Nov; `ibex-egl-gtx1080ti` on Gold 6142 from 13 to 15 Nov and
+on E5-2699 v3 from 17 Nov.
 
 VisIt on a GPU node records `ibex-gpu`, with `--hw-accel` passed to the
 vignettes so ex08 demands a hardware offscreen context (the others ignore it),
@@ -640,9 +661,10 @@ directory, not through its own path (fixed 21 Oct 2026; before that every
 
 ## 7. Shaheen III, GPU (`ppn`)
 
-The `ppn` partition has the GPUs: two NVIDIA L40 (46 GB, driver 580) on a
-256-core AMD EPYC 9534 node with 3 TB (25 Oct 2026; the partition also holds
-GPU-less highmem nodes, so always ask for `--gres=gpu:1`). It worked without
+The `ppn` partition has the GPUs: NVIDIA L40 (46 GB, driver 580), one or two
+per node on four AMD EPYC 9534 nodes (`ppn13` to `ppn16`, sizes in the table
+below; 25 Oct and 29 Nov 2026). The partition also holds GPU-less highmem
+nodes with 3 TB (`ppn9` to `ppn12`), so always ask for `--gres=gpu:1`. It worked without
 the `video` Unix group that day (`AllowGroups=ALL`); if a submission is
 refused, that group is the first thing to ask help@hpc.kaust.edu.sa for.
 
@@ -692,6 +714,36 @@ python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
 A pass means the rest of the run measured a GPU. A failure means everything
 after it would have been llvmpipe wearing a GPU label, which is the one
 result worse than no result.
+
+**Pin the node for a recorded run.** `ppn` defines no CPU features, and each
+of its four GPU nodes is a kind of its own (`sinfo` and `scontrol`, 29 Nov
+2026), so the pin is a node name:
+
+| Node | CPUs | GPUs | Memory |
+| :--- | :--- | :--- | :--- |
+| `ppn13` | 256 (2 x 64 cores) | 1 | 768 GB |
+| `ppn14` | 224 (2 x 56 cores) | 2 | 768 GB |
+| `ppn15` | 256 (2 x 64 cores) | 1 | 384 GB |
+| `ppn16` | 256 (2 x 64 cores) | 2 | 384 GB |
+
+Mesa renders on the CPU, and `shaheen3-mesa-ppn` ran 5 to 68% slower on
+`ppn14` than on `ppn13`; `shaheen3-ppn-gpu-L40` matched within 4% on the long
+vignettes but was up to 27% slower on the short ones on `ppn14`. Each
+configuration keeps the node of its recent history for a recorded run
+(debugging and `--no-metrics` runs can take any GPU node):
+
+| Configuration | Node selection |
+| :--- | :--- |
+| `shaheen3-ppn-gpu-L40` | `--nodelist=ppn14` |
+| `shaheen3-mesa-ppn` | `--nodelist=ppn14` |
+| `shaheen3-ppn` (VisIt) | `--nodelist=ppn13` |
+
+`shaheen3-ppn` has no GPU-node history yet (it ran on the highmem nodes until
+29 Nov); `ppn13` is the GPU node closest to those (2 x 64 cores, the larger
+memory). A pin to one node waits when that node is busy or down; that is
+the price of a history that compares, and there is no second node of the
+same kind to fall back on. If the node is gone for good, start a new history
+rather than mixing nodes.
 
 ---
 
