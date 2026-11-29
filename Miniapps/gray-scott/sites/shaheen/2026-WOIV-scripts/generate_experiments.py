@@ -2735,15 +2735,16 @@ def generate_scripts(args):
     )
 
     # Kombyne-lite is a prebuilt Open MPI binary and does not link with Cray
-    # MPICH, so the Shaheen build has no Kombyne and a Kombyne job only dies
-    # with "Invalid output_type: kombyne". Paper 1's Kombyne points were run
-    # on Ibex. Generate them only on request, for a build that has Kombyne
-    # (sites/shaheen/README.md, Kombyne).
+    # MPICH, so the Shaheen build has no Kombyne and a Kombyne job would stop
+    # at start-up. Paper 1's Kombyne points were run on Ibex. The command line
+    # sets with_kombyne from the build's recorded backends (--kombyne auto)
+    # or on request (sites/shaheen/README.md, Kombyne).
     p1_backends = ["ascent", "catalyst"]
     if getattr(args, "with_kombyne", False):
         p1_backends.append("kombyne")
+        print("Paper 1: with its two Kombyne jobs")
     else:
-        print("Paper 1: no Kombyne jobs (pass --with-kombyne for a build with Kombyne)")
+        print("Paper 1: no Kombyne jobs")
         # A script left by an earlier generation would still be found by
         # orchestrate.py (it submits every *.sbat here), so remove it.
         for workload in ("data", "render"):
@@ -3364,11 +3365,20 @@ if __name__ == "__main__":
         help="Give measured runs the _r01 suffix even with --repeats 1, so a later generation with more repeats extends the same IDs",
     )
     parser.add_argument(
+        "--kombyne",
+        choices=("auto", "on", "off"),
+        default="auto",
+        help="Paper 1's two Kombyne inline jobs: auto (the default) generates them when the "
+        "gray-scott in --bin-path lists kombynelite among its recorded backends, on requires "
+        "that and stops otherwise, off never generates them. The prebuilt Kombyne-lite "
+        "does not link with Cray MPICH, so the Shaheen builds so far have no Kombyne",
+    )
+    parser.add_argument(
         "--with-kombyne",
-        action="store_true",
-        help="Generate Paper 1's two Kombyne inline jobs. Needs a gray-scott built with "
-        "ENABLE_KOMBYNELITE=ON, which Kombyne-lite's Open MPI binary cannot give on Shaheen "
-        "(default off: Paper 1 has no Kombyne points here)",
+        dest="kombyne",
+        action="store_const",
+        const="on",
+        help="Same as --kombyne on",
     )
     parser.add_argument(
         "--perf-env",
@@ -3417,23 +3427,34 @@ if __name__ == "__main__":
     check_bin_path_builds(args.bin_path, args.allow_mixed_builds)
     if args.repeats < 1 or args.repeats > 99:
         parser.error("--repeats must be between 1 and 99")
-    if args.with_kombyne:
-        # The binary records its enabled backends as "pvti,catalyst,...,kombynelite"
-        # (CMakeLists.txt, gs_build_info); refuse rather than write jobs that fail.
+    # The binary records its enabled backends as "pvti,catalyst,...,kombynelite"
+    # (CMakeLists.txt, gs_build_info); a binary built before that has no list
+    # and counts as having no Kombyne. One that cannot be read stops the run.
+    args.with_kombyne = False
+    if args.kombyne != "off":
         gs_exe = os.path.join(args.bin_path, "gray-scott")
         try:
             with open(gs_exe, "rb") as f, mmap.mmap(
                 f.fileno(), 0, access=mmap.ACCESS_READ
             ) as m:
-                has_kombyne = (
+                args.with_kombyne = (
                     re.search(rb"pvti(,[a-z0-9]+)*,kombynelite(?![a-z0-9_])", m)
                     is not None
                 )
+            found = "lists kombynelite" if args.with_kombyne else "has no Kombyne"
         except (OSError, ValueError) as e:
-            parser.error(f"--with-kombyne: cannot read {gs_exe}: {e}")
-        if not has_kombyne:
+            # Unknown is not "no Kombyne": stop rather than drop (and delete)
+            # the Kombyne scripts on a failed reading.
             parser.error(
-                f"--with-kombyne: {gs_exe} does not list kombynelite among its enabled backends "
-                "(built with ENABLE_KOMBYNELITE=OFF, or too old to record its backends)"
+                f"--kombyne {args.kombyne}: cannot read {gs_exe} ({e}) to see whether it "
+                "has Kombyne; fix --bin-path or pass --kombyne off"
             )
+        if args.kombyne == "on" and not args.with_kombyne:
+            parser.error(
+                f"--kombyne on: {gs_exe} {found}; it must list kombynelite among its enabled "
+                "backends (built with ENABLE_KOMBYNELITE=ON, recent enough to record them)"
+            )
+        print(f"Kombyne ({args.kombyne}): {gs_exe} {found}")
+    else:
+        print("Kombyne (off): not checked")
     generate_scripts(args)

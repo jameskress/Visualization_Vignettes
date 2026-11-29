@@ -92,7 +92,7 @@ class GeneratedScripts(unittest.TestCase):
         self.assertTrue(any(i.startswith("init_") for i in self.ids))
         self.assertFalse(
             any("kombyne" in i for i in self.ids),
-            "Kombyne jobs on Shaheen need --with-kombyne (#165)",
+            "a gray-scott without Kombyne gets no Kombyne jobs (#165)",
         )
 
     def test_every_script_parses(self):
@@ -289,6 +289,101 @@ class GeneratedScripts(unittest.TestCase):
         r, owner = self.run_loop(live_polls=0)
         self.assertEqual(r.returncode, 0)
         self.assertNotIn("Waiting", r.stdout)
+
+
+class KombyneSelection(unittest.TestCase):
+    """Paper 1's Kombyne jobs follow the backends gray-scott records (#165).
+
+    The Shaheen build cannot have Kombyne, and a Kombyne job there stops at
+    start-up, so the generator reads the backend list the binary records
+    ("pvti,...,kombynelite", from gs_build_info) unless told otherwise.
+    """
+
+    KOMBYNE_IDS = {
+        "paper1_func_N0064_inline_kombyne_data",
+        "paper1_func_N0064_inline_kombyne_render",
+    }
+
+    def generate(self, backends, *flags, stale=False, unreadable=False):
+        tmp = tempfile.mkdtemp(prefix="vv-gen-kombyne-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        bin_dir = os.path.join(tmp, "bin")
+        os.makedirs(bin_dir)
+        # The stub carries the list as the real binary does: a plain string.
+        write_stub(
+            os.path.join(bin_dir, "gray-scott"),
+            f"# {backends}\nexit 0" if backends else "exit 0",
+        )
+        write_stub(os.path.join(bin_dir, "analysis-reader"), "exit 0")
+        if unreadable:
+            # A directory cannot be opened as a file even by root, where a
+            # chmod would be bypassed (CAP_DAC_OVERRIDE).
+            gs = os.path.join(bin_dir, "gray-scott")
+            os.remove(gs)
+            os.makedirs(gs)
+        scripts = os.path.join(tmp, "scripts")
+        if stale:
+            os.makedirs(scripts)
+            for i in self.KOMBYNE_IDS:
+                open(os.path.join(scripts, i + ".sbat"), "w").close()
+        r = subprocess.run(
+            [
+                sys.executable,
+                GENERATOR,
+                "--repo-path",
+                REPO,
+                "--bin-path",
+                bin_dir,
+                "--results-dir",
+                os.path.join(tmp, "runs"),
+                "--output-dir",
+                scripts,
+                *flags,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        ids = {
+            os.path.basename(j)[:-5] for j in glob.glob(os.path.join(scripts, "*.sbat"))
+        }
+        return r, ids
+
+    def test_auto_follows_the_recorded_backends(self):
+        r, ids = self.generate("pvti,catalyst,ascent,adios2,kombynelite")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.KOMBYNE_IDS <= ids)
+
+    def test_auto_without_kombyne_removes_stale_scripts(self):
+        r, ids = self.generate("pvti,catalyst,ascent,adios2", stale=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.KOMBYNE_IDS & ids)
+
+    def test_a_binary_without_a_backend_list_has_no_kombyne(self):
+        r, ids = self.generate("")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.KOMBYNE_IDS & ids)
+
+    def test_on_stops_for_a_build_without_kombyne(self):
+        for flag in (["--kombyne", "on"], ["--with-kombyne"]):
+            r, _ = self.generate("pvti,catalyst,ascent,adios2", *flag)
+            self.assertEqual(r.returncode, 2, flag)
+            self.assertIn("has no Kombyne", r.stderr)
+
+    def test_an_unreadable_binary_stops_auto(self):
+        # A failed reading is unknown, not "no Kombyne": it must not drop or
+        # delete the Kombyne scripts. The build provenance check would stop
+        # first, so let it through to reach the Kombyne check.
+        r, ids = self.generate(
+            "pvti,kombynelite", "--allow-mixed-builds", stale=True, unreadable=True
+        )
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("cannot read", r.stderr)
+        self.assertTrue(self.KOMBYNE_IDS <= ids)
+
+    def test_off_skips_kombyne_even_when_built(self):
+        r, ids = self.generate("pvti,kombynelite", "--kombyne", "off")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.KOMBYNE_IDS & ids)
 
 
 class AuditRuns(unittest.TestCase):

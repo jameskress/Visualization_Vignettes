@@ -130,19 +130,30 @@ Kombyne jobs on 32 nodes (1,024 ranks, the footnote in
 64 ranks. Running Kombyne at scale here needs a build of the full Kombyne
 from source against Cray MPICH.
 
-So `generate_experiments.py` writes no Kombyne jobs by default, and Paper 1
-on Shaheen has no Kombyne points. Before this, it always wrote
-`paper1_func_N0064_inline_kombyne_data` and `_render`, and with a build
-without Kombyne every rank stopped at once with
-`Invalid output_type: kombyne` (srun then reports the remaining tasks as
-`Killed`; it is not an out-of-memory kill). `--with-kombyne` adds the two
-jobs back for a build configured with `ENABLE_KOMBYNELITE=ON`; the
-generator then checks that the `gray-scott` in `--bin-path` records
-`kombynelite` among its enabled backends and stops if it does not (a
-binary built before the run metadata recorded its backends also stops).
-Without the flag, the generator also deletes those two scripts from
+So Paper 1 on Shaheen has no Kombyne points. `generate_experiments.py`
+reads the backend list that `gray-scott` records at build time
+(`pvti,catalyst,...,kombynelite`, the run metadata's `enabled_backends`)
+from the binary in `--bin-path`, and writes Paper 1's two Kombyne jobs only
+when `kombynelite` is in it (`--kombyne auto`, the default; it prints what
+it found). `--kombyne on` (or `--with-kombyne`) requires Kombyne and stops
+if the build lacks it; `--kombyne off` never writes the jobs. A binary built
+before the backend list was recorded counts as having no Kombyne; one that
+cannot be read stops the generator (unknown is not "no Kombyne"), unless
+`--kombyne off` is given. When the
+jobs are not written, the generator deletes
+`paper1_func_N0064_inline_kombyne_data.sbat` and `_render.sbat` from
 `--output-dir` if an earlier generation left them, since `orchestrate.py`
-submits every `*.sbat` it finds there.
+submits every `*.sbat` it finds there. `orchestrate.py --backend kombyne`
+then says it finds no Kombyne runs (and where they come from) and submits
+nothing. Any selection that matches no run does the same rather than send
+out the initialisations alone, which the type and backend filters let
+through (`--mode init` and `--paper init` still submit them; `--clean`
+without `--submit` still cleans).
+
+Before #165 the generator always wrote those two jobs. With a build without
+Kombyne every rank stopped at start-up with
+`Invalid output_type: kombyne` (srun then reports the remaining tasks as
+`Killed`; it is not an out-of-memory kill).
 
 # ParaView
 The superbuild configuration used on Shaheen III:
@@ -372,7 +383,9 @@ Large runs (since 21 Nov 2026):
   run at that size before queueing its repeats). `orchestrate.py` holds anything
   above 3500 nodes except the sizes in `APPROVED_SIZES` (3536) (the 4096-node strong, weak, hero and staging-sweep
   runs) unless `--allow-over-limit <name part>` names it, which needs his
-  approval for those runs.
+  approval for those runs. If that holds every selected run, it submits
+  nothing rather than the initialisations alone (`--mode init` and
+  `--paper init` still submit them).
 * The in transit ladders (`SCALE_CONFIGS`, `PIPE_CONFIGS`,
   `ADIOS_SWEEP_CONFIGS`) run to 2048 + 128, 3072 + 192 and 3328 + 208 nodes
   (13 dragonfly groups), 4096^3 inline strong scaling adds 2048, 3072 and 3328 nodes, and `hero3072` (3072 +

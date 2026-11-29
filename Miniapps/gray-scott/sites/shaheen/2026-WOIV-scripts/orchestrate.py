@@ -129,6 +129,7 @@ def main():
 
     # 2. Filter Scripts
     selected_scripts = []
+    runs_selected = 0  # selected scripts that are not initialisations
     for s in scripts:
         basename = os.path.basename(s).replace(".sbat", "")
         parts = basename.split("_")
@@ -207,9 +208,28 @@ def main():
                 continue
 
         selected_scripts.append(s)
+        if not is_init:
+            runs_selected += 1
 
     selected_scripts.sort()
     print(f"Selected {len(selected_scripts)} experiments matching criteria.")
+
+    # The type and backend filters do not apply to initialisations, so a
+    # selection that matches no run would otherwise send them out alone.
+    # An init-only selection (--mode init or --paper init) wants no runs.
+    # Only submission stops: --clean without --submit still cleans.
+    no_runs = args.mode != "init" and args.paper != "init" and runs_selected == 0
+    if no_runs:
+        print(f"No run in {args.script_dir} matches these filters.")
+        if args.backend == "kombyne":
+            print(
+                "Note: generate_experiments.py writes Kombyne jobs (Paper 1 only) only for a "
+                "gray-scott build that has Kombyne (the prebuilt Kombyne-lite does not link "
+                "with Cray MPICH); the other filters may also exclude them."
+            )
+        if args.submit:
+            print("Submitting nothing (the initialisations alone are not worth a job).")
+            return
 
     if len(selected_scripts) == 0:
         return
@@ -231,6 +251,18 @@ def main():
                 continue
             kept.append(s)
         selected_scripts = kept
+        # Same rule after the hold: if every run was held, do not send the
+        # initialisations out alone.
+        held_all_runs = runs_selected > 0 and all(
+            os.path.basename(s).startswith("init_") or "_init" in os.path.basename(s)
+            for s in selected_scripts
+        )
+        if held_all_runs and args.mode != "init" and args.paper != "init":
+            print(
+                "Every selected run is held above the node limit; not submitting "
+                "the initialisations alone."
+            )
+            return
 
     # The log goes in the results directory: refuse before submitting anything
     # if it is missing, rather than stop half way with a job unrecorded.
