@@ -129,6 +129,7 @@ def main():
 
     # 2. Filter Scripts
     selected_scripts = []
+    runs_selected = 0  # selected scripts that are not initialisations
     for s in scripts:
         basename = os.path.basename(s).replace(".sbat", "")
         parts = basename.split("_")
@@ -207,9 +208,23 @@ def main():
                 continue
 
         selected_scripts.append(s)
+        if not is_init:
+            runs_selected += 1
 
     selected_scripts.sort()
     print(f"Selected {len(selected_scripts)} experiments matching criteria.")
+
+    # The backend filter does not apply to initialisations. A backend with no
+    # runs at all would otherwise pass unnoticed behind them, and the inits
+    # would be submitted for nothing.
+    if args.backend != "all" and args.mode != "init" and runs_selected == 0:
+        print(f"No {args.backend} run in {args.script_dir} matches these filters.")
+        if args.backend == "kombyne":
+            print(
+                "Kombyne jobs exist only when generate_experiments.py found Kombyne in the "
+                "gray-scott build (or was given --kombyne on); the Shaheen build has none."
+            )
+        return
 
     if len(selected_scripts) == 0:
         return
