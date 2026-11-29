@@ -226,7 +226,10 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
 * **Size the quota before the run, from the generated scripts.** Output
   bytes and file counts per run are known before submission (one file per
   rank per step for Catalyst and Ascent); 2M files and 30 TiB went faster
-  than expected twice.
+  than expected twice. `generate_experiments.py` writes them to
+  `run_sizes.tsv` and leaves out runs that cannot fit with `--quota-tib`
+  (#198); a feeder reads them with `large-runs/feed_sizes.sh`, never a
+  table of name patterns.
 
 ---
 

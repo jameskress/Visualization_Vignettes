@@ -567,6 +567,136 @@ Large runs (since 21 Nov 2026):
   count that is not a power of two splits L unevenly by at most one cell
   per rank (at 3072 nodes, 85 or 86 cells in z at 4096^3).
 
+## Disk sizing (#198)
+
+The generator computes every run's disk need from the settings it writes,
+before any file is written, and records it three ways:
+
+* `<output-dir>/run_sizes.tsv`, one line per run (refused runs too):
+  `id`, `nodes` (simulation plus staging), `bytes`, `files` (the most the
+  run holds at once), then `data_bytes`, `data_files` (the backend output
+  alone; for an initialisation, its checkpoint), `output_steps`,
+  `held_bytes`, `held_files` (the checkpoints held beside it) and `fits`
+  (`yes` or `no`). Columns may be added; read them by name.
+* `expected_output` in each run's `settings.json`: the same numbers plus
+  the quota used. The programs ignore the key.
+* A line per configuration that cannot fit the quota less the checkpoints
+  held (`WARNING: cannot fit <id> (x3): needs ...`). With `--quota-tib` or
+  `--quota-files` (either turns refusal on; the other keeps its default of
+  31 TiB or 2,000,000 files, Shaheen's `lfs quota -u` limits on 29 Nov
+  2026) such runs are left out instead (`Refusing <id> ...`): no script and
+  no run directory, and a script left by an earlier generation is removed,
+  because `orchestrate.py` submits every `*.sbat`. They stay in
+  `run_sizes.tsv` with `fits` `no`.
+
+`--sizes-only` writes `run_sizes.tsv` and nothing else, for a sweep that is
+already generated (pass the flags it was generated with: `--repeats`,
+`--transit-data-overwrite`, `--reader-decomposition`).
+
+How a run is sized (`run_output_estimate`):
+
+* **Output steps**: every step from the restart step (the parent
+  checkpoint's) to `steps` that is a multiple of `plotgap`, as
+  `simulation/main.cpp` loops; 3 for the Paper 2 runs, none for a baseline
+  (its `plotgap` is past its last step). With `overwrite_last_step` (Paper 1
+  inline data, or the reader with `--transit-data-overwrite`) one step is
+  kept.
+* **ADIOS2 (BP5)**: u and v, doubles, each point once: 16 L^3 bytes per
+  step, plus 2 kB of metadata per writer rank per step; `NumAggregators`
+  subfiles plus 4 (`md.0`, `md.idx`, `mmd.0`, `profiling.json`), however
+  many steps. Inline the simulation writes (one aggregator per simulation
+  node); in transit the reader does (`adios_writer`, one per staging node).
+* **Catalyst data**: one `.vti` per rank per step plus a `.vtpd`, with u and
+  v on points and `vtkGhostType` (1 byte) on cells over each rank's ghosted
+  block. Split over p ranks along an axis, the simulation's blocks hold
+  L + 2p points (one halo layer each side) and the reader's pieces
+  L + p - 1 (one shared plane), so the ghosts cost 0.3 to 5%.
+* **Ascent data**: the same files and blocks, u and v plus the int32
+  `ascent_ghosts`, times 0.66: Conduit's HDF5 relay compresses large
+  arrays, measured 0.652 to 0.658 of raw on the sweep's fields. This ratio
+  depends on the data; a much noisier state would compress less.
+* **PVTI** (Paper 1 baselines with output): as Catalyst plus a 1-byte
+  ghost array on points, uncompressed. Kombyne data is sized the same way.
+  Neither is measured: the baselines write nothing, and Shaheen has no
+  Kombyne.
+* **Renders**: one image per output step, 8 MB allowed (2 to 5 MB written).
+* **Every run**: 2 MB and 2 files per node, plus 512 MB and 200 files, for
+  logs, the per-node timings and telemetry before the reduction tars them
+  (6.8 GB and about 8,230 files at their largest for a 4096-node run).
+* **Checkpoints held**: every initialisation the runs restart from, sized
+  as a one-step BP5 write (9.14 TiB for 1024^3 to 8192^3). The existing
+  checkpoints were written with one subfile per node by an older
+  `adios2.xml`, so they hold about 3,150 more files than estimated.
+
+Against what the sweep wrote (`runs/<id>_data_output.json`, the files and
+bytes each reduction deleted; checkpoints under `runs/init_*/data`;
+22 to 29 Nov 2026; every repeat of a configuration wrote the same within
+1 MB):
+
+| Run | Written | Estimated | Bytes | Files |
+| :--- | ---: | ---: | ---: | ---: |
+| `paper2_strong_N0256_adios_data` (inline, 4096^3) | 3.2986 TB, 260 files | 3.2986 TB, 260 | +0.00% | same |
+| `paper2_strong_N4096_adios_data_r01` | 3.2993 TB, 4,100 | 3.3001 TB, 4,100 | +0.03% | same |
+| `paper2_transit_small_N0064_adios_data` (64 + 4, 2048^3) | 0.4123 TB, 8 | 0.4123 TB, 8 | +0.00% | same |
+| `paper2_transit_compressed_N0512_adios_data` (512 + 32) | 3.2985 TB, 36 | 3.2985 TB, 36 | +0.00% | same |
+| `paper2_strong_N0256_catalyst_data` | 3.6393 TB, 49,155 | 3.6393 TB, 49,155 | +0.00% | same |
+| `paper2_strong_N4096_catalyst_data_r01` | 3.8345 TB, 786,435 | 3.8351 TB, 786,435 | +0.02% | same |
+| `paper2_transit_compressed_N0512_catalyst_data` | 3.5193 TB, 771 | 3.5183 TB, 771 | -0.03% | same |
+| `paper1_func_N0064_inline_catalyst_data` (overwrite) | 0.1528 TB, 4,097 | 0.1528 TB, 4,097 | +0.00% | same |
+| `paper2_weak_N0008_ascent_data` (1024^3) | 0.0440 TB, 1,539 | 0.0443 TB, 1,539 | +0.81% | same |
+| `paper2_strong_N0256_ascent_data` | 2.7924 TB, 49,155 | 2.8182 TB, 49,155 | +0.92% | same |
+| `paper2_strong_N2048_ascent_data` | 2.9090 TB, 393,219 | 2.9180 TB, 393,219 | +0.31% | same |
+| `paper2_transit_compressed_N0512_ascent_data` | 2.6961 TB, 771 | 2.7299 TB, 771 | +1.26% | same |
+| `paper1_func_N0064_inline_ascent_data` (overwrite) | 0.1178 TB, 4,097 | 0.1182 TB, 4,097 | +0.35% | same |
+| baselines | 0 | 0 | | |
+| `init_N2048_L8192` checkpoint | 8.7963 TB, 2,052 | 8.7964 TB, 5 | +0.00% | older layout |
+| `init_N1024_L4096` checkpoint | 1.0996 TB, 1,028 | 1.0996 TB, 5 | +0.00% | older layout |
+| `paper2_transit_hero3072_N3072_adios_data` | 21.85 TB, 195, stopped at the quota | 26.39 TB (24.0 TiB), 196 | | |
+
+Runs that died part way (the inline Ascent data runs at 3072 and 3328
+nodes, section 1 of the 29 Nov investigation) wrote less and are left out.
+
+At the 31 TiB quota with the 9.14 TiB of checkpoints held, 21.86 TiB is
+left, and the generator reports 12 configurations (36 runs) that cannot
+fit: every 8192^3 ADIOS2 data run (24.0 TiB: inline weak N4096, hero,
+hero3072 and the three staging-sweep sizes) and every 8192^3 Catalyst data
+run (25.6 to 26.7 TiB). `--transit-data-overwrite` brings the in transit
+Catalyst ones to one step (8.5 TiB). The 8192^3 Ascent data runs need
+19.9 to 20.7 TiB: they fit, but only on an otherwise empty quota.
+
+### Feeding a sweep with the sizes
+
+`large-runs/feed_sizes.sh`, sourced by a feeder, defines `need_of` (TiB,
+rounded up), `files_of` and `size_refused` from the `run_sizes.tsv` beside
+each script, so `generated_scripts/` and `generated_scripts_flash/` each
+use their own. A run with no row is unknown, not small: it counts as the
+whole quota (`FEED_UNKNOWN_TIB`, `FEED_UNKNOWN_FILES`), so it is never
+submitted, and a line on stderr names it. To use it in the sweep's
+`feed.sh`:
+
+1. Write the manifests without touching the sweep:
+   `generate_experiments.py --sizes-only` with the sweep's flags and
+   `--output-dir` set to each scripts directory.
+2. Delete the feeder's `need_of() {...}` and `files_of() {...}` lines
+   (they are redefined on every pass, so they would override the sourced
+   ones) and source the file once, near the top:
+   `. <repo>/Miniapps/gray-scott/sites/shaheen/large-runs/feed_sizes.sh`.
+3. Reserve for every queued sweep job, not only ADIOS2 data runs: change
+   `grep -E 'generated_scripts(_flash)?/.*adios_data'` in the reservation
+   loop to `grep -E 'generated_scripts(_flash)?/'` (renders need well
+   under 1 TiB, which `need_of` rounds up to 1).
+4. Refuse instead of waiting forever, first thing in the candidate loop:
+
+   ```bash
+   if size_refused "$cand"; then
+     echo "$(date +%FT%T) refusing $(basename "$cand" .sbat): needs $(need_of "$cand") TiB and $(files_of "$cand") files, more than the quota less the checkpoints (run_sizes.tsv)"
+     echo "$cand" >> feed-done.txt; continue
+   fi
+   ```
+
+The feeder's own free-space arithmetic is unchanged: it reads the real
+usage from `lfs quota`, which already includes the checkpoints.
+
 ## Transport matrix (#72 step 1)
 `--paper xport` selects 16 short in transit jobs (101 steps, 6 outputs):
 
