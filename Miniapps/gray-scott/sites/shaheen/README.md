@@ -236,8 +236,11 @@ v1 got wrong:
   and times only the fallback, so the reference sort is not run twice;
 - each sort is one vtkLogger scope, `vtkBlockSortHelper::Sort`, at the
   verbosity of `PARAVIEW_LOG_RENDERING_VERBOSITY` (one integer comparison
-  when that is off). With `GS_CATALYST_TIMERS=1`, `catalyst_timers.py`
-  reports it as `block_sort`, summed over the two calls per frame.
+  when that is off). The variable is read from the environment once;
+  setting the verbosity through the `vtkPVLogger` API does not reach this
+  VTK header. With `GS_CATALYST_TIMERS=1`, `catalyst_timers.py` reports it
+  as `block_sort`, summed over every call in the step: two per frame for
+  the rank ordering, plus any multi-block volume mapper's own block sort.
 
 The cost is the number of pairs visited. For very uneven layouts it can
 reach O(P^2): up to 64 visits per pair, and O(G P) for G boxes with invalid
@@ -269,7 +272,8 @@ tar -xJf ParaView-v6.2.1.tar.xz
 #   -Dparaview_SOURCE_SELECTION=source -Dparaview_SOURCE_DIR=$PWD/ParaView-v6.2.1
 ```
 
-The install is `software/paraview-6.2.1-gcc13-blocksort-build/install`
+The sweep's install, built from v1 (not from the v2 recipe above), is
+`software/paraview-6.2.1-gcc13-blocksort-build/install`
 (`BLOCKSORT_PROVENANCE.txt` there), its staging tarball
 `software/paraview-6.2.1-gcc13-blocksort-build-lib.tar`. `CATALYST_LIB_PATH`
 and `config.bash` name it. Gray-Scott and the reader must load the same
@@ -1281,8 +1285,9 @@ mean and maximum over ranks of `execute` (`Vis_Time`), `overhead` (the
 Blueprint check and Catalyst's bookkeeping, about 1 ms; the zero-copy
 conversion to VTK runs inside `update`), `update` (the filters), `render`,
 `icet_pass`, `icet_render` (the local OSPRay render), `icet_composite`,
-`capture`, `png_write` and, with the v2 block sort patch, `block_sort` (the
-rank ordering for ordered compositing, inside `icet_pass`). At 256 + 16 nodes the slice step after the fix
+`capture`, `png_write` and, with the v2 block sort patch, `block_sort` (all
+`vtkBlockSortHelper::Sort` calls: the rank ordering for ordered compositing,
+inside `icet_pass`, and any multi-block volume mapper's block sort). At 256 + 16 nodes the slice step after the fix
 is filters 1.6 to 1.8 s, IceT's composite about 2.5 s (128 ranks at
 2048 x 2048) and the PNG 0.24 s.
 

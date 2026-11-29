@@ -86,6 +86,11 @@ call is cheap and the other is the 41-53 s one at P=4096.
 `VTK/Rendering/Volume/vtkBlockSortHelper.h`, +351/-1, sha256
 `31c26196258d2f8533a4a7920f5352d5a541605878ae6b0c8292739f2ba8b911`):
 
+> Since #203 this v1 patch is `patches/paraview-6.2.1-blocksort-v1.patch`;
+> `patches/paraview-6.2.1-blocksort.patch` now holds the reviewed v2 (see
+> `../README.md`, "ParaView"). The sweep's install was built from v1.
+
+
 * The original function is kept verbatim as `SortBruteForce`.
 * The new `Sort` returns **the same order** (and the same output when the
   relation has a cycle):

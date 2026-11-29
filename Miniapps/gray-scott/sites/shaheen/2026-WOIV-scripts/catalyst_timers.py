@@ -17,10 +17,11 @@ timed scopes in those logs into one row per step:
   icet_composite ICET_COMPOSITE_TIME: the composite, waits for peers included
   capture     Capture image: update, render and the read back
   png_write   Save captured image (rank 0 only)
-  block_sort  vtkBlockSortHelper::Sort, the ordering of the ranks for ordered
-              compositing, inside the IceT pass (patched ParaView builds,
-              patches/paraview-6.2.1-blocksort.patch v2, only; summed over
-              its calls in the step, two per frame)
+  block_sort  every vtkBlockSortHelper::Sort call in the step, summed: the
+              ordering of the ranks for ordered compositing (inside the
+              IceT pass, two per frame) and any multi-block volume mapper's
+              block sort (patched builds, patches/paraview-6.2.1-blocksort.patch
+              v2, only)
 
 Each timer is reported as its mean and maximum over the ranks that logged
 it. Step numbers are Catalyst's timestep (the reader's output step). The

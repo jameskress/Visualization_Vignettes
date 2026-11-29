@@ -497,6 +497,7 @@ class OneParaView(unittest.TestCase):
         self.assertTrue(
             {
                 "paraview-6.2.1-blocksort.patch",
+                "paraview-6.2.1-blocksort-v1.patch",
                 "conduit-0.9.9-write-mesh-local-index.patch",
                 "ascent-0.9.6-local-mesh-index.patch",
             }
