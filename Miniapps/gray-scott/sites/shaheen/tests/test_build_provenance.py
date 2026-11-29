@@ -379,6 +379,18 @@ class BuildScripts(unittest.TestCase):
             self.assertEqual(r.returncode, 1, r.stdout)
             self.assertIn("is not 6.2.1", r.stdout)
             self.assertFalse(os.path.exists(os.path.join(t, "b")))
+            # a 6.2.1 tree without the patch record does not start either
+            with open(os.path.join(pv, "version.txt"), "w") as f:
+                f.write("6.2.1\n")
+            r = subprocess.run(
+                ["bash", script, sb, os.path.join(t, "b"), "--paraview-source", pv],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+            )
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("no PATCH_PROVENANCE.txt", r.stdout)
+            self.assertFalse(os.path.exists(os.path.join(t, "b")))
             r = subprocess.run(
                 ["bash", script, sb, os.path.join(t, "b"), "--bogus"],
                 stdout=subprocess.PIPE,
@@ -405,12 +417,17 @@ class BuildScripts(unittest.TestCase):
                 ["bash", "-c", find], stdout=subprocess.PIPE, universal_newlines=True
             )
             self.assertEqual(r.stdout.strip(), "")
-            for name in ("libviskores_cont.so", "libvtkm_cont-1.9.so"):
+            for name in (
+                "libviskores_cont.so",
+                "libvtkm_cont-1.9.so",
+                "libvtkmdiympi-pv6.2.so",
+                "libvtkvtkm-pv6.2.so",
+            ):
                 open(os.path.join(t, name), "w").close()
             r = subprocess.run(
                 ["bash", "-c", find], stdout=subprocess.PIPE, universal_newlines=True
             )
-            self.assertEqual(len(r.stdout.split()), 2, r.stdout)
+            self.assertEqual(len(r.stdout.split()), 4, r.stdout)
 
     def test_readme_recipe_does_not_load_a_prgenv(self):
         # The README's Ascent recipe said `module load PrgEnv-gnu`, the

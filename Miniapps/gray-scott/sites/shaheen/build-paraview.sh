@@ -14,10 +14,12 @@
 # --paraview-source builds ParaView from that tree (the 6.2.1 release with
 # our patches applied, README "ParaView") instead of the release tarball:
 # paraview_SOURCE_SELECTION=source, recorded in build-provenance.json with
-# everything else. The tree must be 6.2.1 (version.txt). Its
+# everything else. The tree must be 6.2.1 (version.txt) and have a
 # PATCH_PROVENANCE.txt (the patch and patched-file hashes, written by the
-# README recipe), from the tree or its parent, is copied into
-# <install>/PARAVIEW_SOURCE.txt.
+# README recipe) in it or its parent, or the build does not start; that file
+# is copied into <install>/PARAVIEW_SOURCE.txt before build-provenance.json
+# is written. build-provenance.json's "source" describes the superbuild
+# checkout; the patched tree's path is in its configure arguments.
 set -e
 set -o pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -40,6 +42,11 @@ if [ -n "$PVSRC" ]; then
     PVSRC=$(cd "$PVSRC" && pwd)
     [ "$(cat "$PVSRC/version.txt" 2>/dev/null)" = 6.2.1 ] \
         || { echo "$PVSRC: version.txt is not 6.2.1" >&2; exit 1; }
+    PATCHPROV=
+    for f in "$PVSRC/PATCH_PROVENANCE.txt" "$PVSRC/../PATCH_PROVENANCE.txt"; do
+        [ -f "$f" ] && { PATCHPROV=$(readlink -f "$f"); break; }
+    done
+    [ -n "$PATCHPROV" ] || { echo "$PVSRC: no PATCH_PROVENANCE.txt in it or its parent (README recipe)" >&2; exit 1; }
     SELECTION=(-Dparaview_SOURCE_SELECTION=source -Dparaview_SOURCE_DIR="$PVSRC")
 fi
 [ -e "$B/install" ] && { echo "$B/install exists; not overwriting an install runs may have used." >&2; exit 1; }
@@ -62,20 +69,21 @@ cmake -S "$SRC" -B "$B" "${CONFIG[@]}"
 nice -n 10 cmake --build "$B" -j "$JOBS"
 # Viskores and VTK-m libraries by their own names; '*vtkm*' alone also
 # matched ParaView's libvtkmetaio and stopped every 6.2.1 build (29 Nov 2026).
-if [ -n "$(find "$B/install/lib" -maxdepth 1 \( -iname '*viskores*' -o -name 'libvtkm_*' \
-    -o -name 'libvtkm-*' -o -name '*AcceleratorsVTKm*' \) -print -quit)" ]; then
+if [ -n "$(find "$B/install/lib" -maxdepth 1 \( -iname '*viskores*' -o -iname 'libvtkm_*' \
+    -o -iname 'libvtkm-*' -o -iname 'libvtkmdiy*' -o -iname 'libvtkvtkm*' \
+    -o -iname '*AcceleratorsVTKm*' \) -print -quit)" ]; then
     bp_die "Viskores or VTK-m in $B/install/lib; it would collide with Ascent's"
 fi
 # The superbuild installs ISPC and uv as their projects built them (GCC 7
 # and 10; libispcrt needs LLVM's libomp): noted, not refused.
 bp_check_install "$B/install" '/(bin/ispc|bin/uv|lib/libispcrt[^/]*)$'
-bp_write "$B/install" paraview "$SRC" -- cmake "${CONFIG[@]}"
+# the source record first: an install with build-provenance.json is complete
 if [ -n "$PVSRC" ]; then
     {
         echo "ParaView source: $PVSRC (paraview_SOURCE_SELECTION=source)"
-        for f in "$PVSRC/PATCH_PROVENANCE.txt" "$PVSRC/../PATCH_PROVENANCE.txt"; do
-            [ -f "$f" ] && { echo "--- $(readlink -f "$f")"; cat "$f"; break; }
-        done
+        echo "--- $PATCHPROV"
+        cat "$PATCHPROV"
     } > "$B/install/PARAVIEW_SOURCE.txt"
 fi
+bp_write "$B/install" paraview "$SRC" -- cmake "${CONFIG[@]}"
 echo BUILD_DONE

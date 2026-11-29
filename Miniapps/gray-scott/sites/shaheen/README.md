@@ -237,8 +237,10 @@ v1 got wrong:
 - verify mode compares input positions, not bounds. Over the cap it runs
   and times only the fallback, so the reference sort is not run twice;
 - each sort is one vtkLogger scope, `vtkBlockSortHelper::Sort`, at the
-  verbosity of `PARAVIEW_LOG_RENDERING_VERBOSITY` (one or two integer
-  comparisons when it is unset, below the cutoff or `OFF`). The variable is read from the environment once;
+  verbosity of `PARAVIEW_LOG_RENDERING_VERBOSITY`. `OFF` disables it, and
+  unset means `TRACE`, which logs only when the logger's cutoff is `TRACE`.
+  It is skipped, at the cost of one or two integer comparisons, whenever
+  its level is `OFF` or more verbose than the current cutoff. The variable is read from the environment once;
   setting the verbosity through the `vtkPVLogger` API does not reach this
   VTK header. With `GS_CATALYST_TIMERS=1`, `catalyst_timers.py` reports it
   as `block_sort`, summed over every call in the step: two per frame for
@@ -268,8 +270,11 @@ the superbuild uses (md5 `03e506bfae393c0f0c9b7692d99aa81b`), apply the
 patch, record its hashes, and pass the tree with `--paraview-source`. The
 script then configures `paraview_SOURCE_SELECTION=source` with the rest of
 its configuration unchanged, checks the compiler of every installed object,
-and writes `build-provenance.json`. It copies `PATCH_PROVENANCE.txt` to
-`install/PARAVIEW_SOURCE.txt`. For example, for v2:
+and writes `build-provenance.json`. It refuses a tree without
+`PATCH_PROVENANCE.txt`, and copies that file to
+`install/PARAVIEW_SOURCE.txt`, which is where the patch hashes live:
+`build-provenance.json` describes the superbuild checkout and lists the
+patched tree only in its configure arguments. For example, for v2:
 
 ```bash
 S=/scratch/kressjm/Visualization_Vignettes/software
@@ -281,7 +286,7 @@ sha256sum $H/patches/paraview-6.2.1-blocksort.patch \
     ParaView-v6.2.1/VTK/Rendering/Volume/vtkBlockSortHelper.h > PATCH_PROVENANCE.txt
 ssh login5 "setsid nohup bash $H/build-paraview.sh $S/paraview-superbuild-6.2.1 \
     $S/paraview-6.2.1-gcc13-blocksort2-build \
-    --paraview-source $PWD/ParaView-v6.2.1 > blocksort2-build.log 2>&1 &"
+    --paraview-source $PWD/ParaView-v6.2.1 > $PWD/blocksort2-build.log 2>&1 &"
 ```
 
 The sweep's installs were also stripped of debug info afterwards
