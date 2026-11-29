@@ -333,3 +333,63 @@ Not done; for James to decide.
 
 (James's sign-off rule is "Cheers," plus name for full messages. Kitware
 ticket texts need his OK before sending.)
+
+## Patch v2 (PR #203 review, 29 Nov 2026)
+
+CodeRabbit raised five findings on PR #203 (branch `gs-pv-blocksort`),
+and a self-review of the first fix raised more. Each one is answered in
+`patches/paraview-6.2.1-blocksort.patch` v2 (sha256
+`1381058d8e49285f64bb7acb90d0d5ce7e40791f0e279e76b75c5feda3c344f7`). The
+order is still exactly the stock sort's.
+
+| Finding | v1 behaviour | v2 |
+|---|---|---|
+| Box with overflowing squared extent ([-1e155, 1e155]) | NaN cast to `long long`, undefined behaviour (UBSan trap at -O0) | global path; `cellOf` clamps in floating point |
+| Zero or subnormal squared extent | pad too small, can miss a real blocker (wrong order) | global path; pad 0.05 h rounded outward |
+| 16,384 identical boxes | stores ~134M pairs (1 GiB) per rank | pairs evaluated as found, only edges kept, capped at 32 P + 1024 edges, then `SortBruteForce` |
+| Complexity claim | "O(P log P + K)" | O(P log P + V + K) in pairs visited; timings called measured, not guaranteed; no time cap |
+| Verify mode compared bounds | NaN singleton reported DIFFER | compares input positions through index proxies; says when the cap made it fall back |
+| (self-review) Pair cap counted global pairs | n/a | first v2: 4096 bricks + 100 invalid boxes took the O(P^3) fallback (230 s); fixed by the edge cap |
+| (CodeRabbit, 2nd round) Named timer | none | one vtkLogger scope `vtkBlockSortHelper::Sort` at `PARAVIEW_LOG_RENDERING_VERBOSITY`; `catalyst_timers.py` column `block_sort` |
+| (CodeRabbit, 2nd round) Verify over budget | ran the reference twice | the fallback runs once and is timed; the proxy sort runs only when there is a grid order |
+
+Standalone check (`/scratch/kressjm/vv-pv-blocksort/unittest/`, UBSan and
+plain builds): 391/391 layouts give the stock order. Each edge case fails
+on v1, and edge 6 on the first v2; all pass on v2. Timing at -O2 is
+unchanged: 0.0037 s at 4,096 blocks, and 0.19 s at 196,608 on an idle
+login node.
+
+On Shaheen, the first v2 build (pair cap version, same algorithm on these
+layouts) gave the same result in verify mode at 1,024 and 4,096 ranks
+(jobs 16306095, 16306096): 10,240 of 10,240 calls gave identical orders,
+and the PNGs carry the same md5 as stock (`deff790c...`, `8742405e...`).
+The final v2 build (blocksort2-build, patch `1381058d`, built 11:46 UTC)
+was re-checked on Shaheen (jobs 16309448, 16309449; 16 and 64 nodes):
+
+| P | Variant | IceT pass median (s) | Residual median (s) | block_sort mean/max per frame (s) | Verify | PNG md5 |
+|---|---|---|---|---|---|---|
+| 1024 | patched2 | 3.99 | 0.064 | 0.001 / 0.002 | | `deff790c...` (= stock) |
+| 1024 | verify2 | 5.87 | 0.438 | 0.368 / 0.386 (includes the reference sort) | 2048/2048 identical | same |
+| 4096 | patched2 | 4.69 | 0.167 | 0.004 / 0.006 | | `8742405e...` (= stock) |
+| 4096 | verify2 | 49.41 | 48.20 | 39.8 / 48.2 (includes the reference sort) | 8192/8192 identical | same |
+
+The `block_sort` timer is on in these runs (`PARAVIEW_LOG_RENDERING_VERBOSITY=INFO`).
+When it is off it costs one integer comparison; standalone grid times are
+unchanged (0.0038 s at 4,096 blocks, 0.21 s at 196,608). Two limits remain,
+documented and with no time fallback: pairs visited can reach O(P^2) for very
+uneven layouts or many identical boxes, and pairs with G invalid boxes cost
+O(G P). Neither applies to the sweep's brick layouts.
+
+PR #203 (branch `gs-pv-blocksort`, rebased on master `f4fab22`) holds both
+patches: `paraview-6.2.1-blocksort-v1.patch` (31c26196, the sweep's install)
+and `paraview-6.2.1-blocksort.patch` (v2). Their hashes are pinned, and a
+test ties the generator's install to its patch. All seven CodeRabbit threads
+are answered and resolved; the commits are e951ee3 and 5d580a3.
+
+Installs: `software/paraview-6.2.1-gcc13-blocksort-build` (v1) is
+unchanged and still used by the sweep. `software/paraview-6.2.1-gcc13-blocksort2-build`
+is v2, and its provenance is in `BLOCKSORT_PROVENANCE.txt`. Switching the
+sweep to v2 takes the same steps as above: point `CATALYST_LIB_PATH` and
+`config.bash` at blocksort2, relink or `chrpath` Gray-Scott and the
+reader, and rebuild the staging tarball. The sweep's layouts are not
+affected by these edge cases, so v1 results stay valid.
