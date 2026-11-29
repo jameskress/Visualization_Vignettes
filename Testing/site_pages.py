@@ -550,6 +550,8 @@ def headline(repo):
         "sites": len({dashboard.site_of(c) for c in active} - {"Other"}),
         "versions": versions,
         "passing": sum(c["pass"] for c in counts),
+        "failing": sum(c["fail"] + c["run_failed"] for c in counts),
+        "no_verdict": sum(c["ran_ok"] + c["unknown"] for c in counts),
         "results": sum(sum(c.values()) for c in counts),
         "records": sum(len(rows) for vs in histories.values() for rows in vs.values()),
         "since": first[:7],
@@ -586,8 +588,15 @@ def render_landing(found, placed, numbers):
             "{0:.1f}%".format(100.0 * numbers["passing"] / numbers["results"])
             if numbers["results"]
             else "-",
-            "{0} of {1} latest results pass".format(
-                numbers["passing"], numbers["results"]
+            # Every status named (28 Nov 2026): "187 of 189 pass" alone left
+            # readers asking whether the other two had failed.
+            "{0} of {1} latest results pass, {2} fail{3}".format(
+                numbers["passing"],
+                numbers["results"],
+                numbers.get("failing", 0),
+                ", {0} with no verdict (older records)".format(numbers["no_verdict"])
+                if numbers.get("no_verdict")
+                else "",
             ),
         ),
     ]

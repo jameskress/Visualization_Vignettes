@@ -674,7 +674,11 @@ Beside it, `Testing/site_pages.py` writes the Pages landing page and the
 each vignette's default baseline images (`Testing/Baseline/*.png|jpg`),
 ParaView ex00 to ex12 first, then VisIt ex00 to ex12, frames in their
 natural order, with small previews when Pillow is installed. Per-site
-baseline sets are counted, not shown. The landing page says what the project
+baseline sets are counted, not shown. The **Machines** page (`machines.html`)
+shows every configuration's entry in `Testing/machines.json`, grouped by
+site, and each configuration page opens with its own (the fields, and why
+they are mandatory: `Testing/machines.py` and ADD_YOUR_SITE.md, *Describe
+your machine*). The landing page says what the project
 is, gives the headline numbers from the records (vignettes, configurations,
 tool versions, the latest pass rate) and links to everything else. A new
 vignette number needs its one-line description in `ABOUT` in `dashboard.py`;
@@ -683,10 +687,17 @@ publishes all three, and rebuilds them when a baseline changes. The design
 (#106) was agreed from a mock-up, after a look at Codespeed, ASV, Perfherder,
 LNT and ReFrame.
 
-The **index** leads with a summary line (latest passes, failures, stale
-configurations, drift warnings, the pinned builds) and a short "How to read
-this". A tool switch shows one tool at a time; without script both show.
-Then:
+The **index** has no single "last run" date: sites run on their own
+schedules, so it shows one chip per active configuration with the date of
+its newest run (an amber dot past 30 days, `RECENT_DAYS`; red once stale,
+past `STALE_DAYS`), each linking to the configuration's page. Then a summary
+line that names every status rather than only "pass out of total": the
+latest results that pass, fail, did not finish (*run failed*), and *ran, no
+verdict* (an older record that only says the vignette finished, from before
+the gates were recorded in metrics schema 6), each count listing its cells
+underneath; then stale configurations, drift warnings and the pinned builds,
+and a short "How to read this". A tool switch shows one tool at a time;
+without script both show. Then:
 
 * *What the upgrade changed.* One version pair for every machine, named in
   the heading (for example ParaView 6.0.1 &rarr; 6.2.1), with a selector for
