@@ -386,6 +386,146 @@ class KombyneSelection(unittest.TestCase):
         self.assertFalse(self.KOMBYNE_IDS & ids)
 
 
+class RerunOnNewBuild(unittest.TestCase):
+    """29 Nov 2026: the sweep moved to a patched ParaView with most runs done.
+
+    The finished runs' settings name the stock build they ran with; a full
+    generation must refuse to overwrite them, and --only-runs regenerates
+    just the runs to be redone without touching the others.
+    """
+
+    STOCK = "/scratch/kressjm/Visualization_Vignettes/software/paraview-6.2.1-gcc13-build/install/lib/catalyst"
+    REDO = "paper2_strong_N0256_catalyst_volume_r01"
+    DONE = "paper2_strong_N0256_catalyst_render_r01"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="vv-gen-only-")
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        for b in ("gray-scott", "analysis-reader"):
+            write_stub(os.path.join(self.bin, b), "exit 0")
+        self.runs = os.path.join(self.tmp, "runs")
+        self.scripts = os.path.join(self.tmp, "scripts")
+        # A finished run on the stock build.
+        done = os.path.join(self.runs, self.DONE)
+        os.makedirs(done)
+        self.done_settings = os.path.join(done, "settings.json")
+        with open(self.done_settings, "w") as f:
+            json.dump({"catalyst_lib_path": self.STOCK}, f)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def generate(self, *extra):
+        return subprocess.run(
+            [
+                sys.executable,
+                GENERATOR,
+                "--repo-path",
+                REPO,
+                "--bin-path",
+                self.bin,
+                "--results-dir",
+                self.runs,
+                "--output-dir",
+                self.scripts,
+                "--telemetry",
+                "--repeats",
+                "3",
+                *extra,
+            ],
+            capture_output=True,
+            text=True,
+        )
+
+    def only_file(self, *ids):
+        path = os.path.join(self.tmp, "only.txt")
+        with open(path, "w") as f:
+            f.write("\n".join(ids) + "\n")
+        return path
+
+    def test_full_generation_keeps_a_finished_runs_build(self):
+        r = self.generate()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("catalyst_lib_path", r.stdout + r.stderr)
+        with open(self.done_settings) as f:
+            self.assertEqual(json.load(f)["catalyst_lib_path"], self.STOCK)
+
+    def test_only_runs_generates_just_those(self):
+        r = self.generate("--only-runs", self.only_file(self.REDO))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(os.listdir(self.scripts), [self.REDO + ".sbat"])
+        with open(self.done_settings) as f:
+            self.assertEqual(json.load(f), {"catalyst_lib_path": self.STOCK})
+        with open(os.path.join(self.runs, self.REDO, "settings.json")) as f:
+            self.assertIn("blocksort", json.load(f)["catalyst_lib_path"])
+
+    def test_only_runs_refuses_an_unknown_id(self):
+        r = self.generate(
+            "--only-runs",
+            self.only_file(self.REDO, "paper2_strong_N0256_catalyst_volme_r01"),
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("volme", r.stderr)
+        self.assertFalse(os.path.exists(self.scripts) and os.listdir(self.scripts))
+
+
+class OneParaView(unittest.TestCase):
+    """Gray-Scott, the reader and the Catalyst implementation load one VTK.
+
+    A binary built against another ParaView install than CATALYST_LIB_PATH
+    loads part of VTK from each (29 Nov 2026: stock VTK Common beside the
+    patched RemotingViews), so config.bash, which builds the binaries, and
+    the generator must name the same install, and the patches the README
+    tells a build to apply must be in patches/.
+    """
+
+    def test_config_and_generator_name_the_same_paraview(self):
+        with open(GENERATOR) as f:
+            m = re.search(r'^CATALYST_LIB_PATH = "(.*)/lib/catalyst"$', f.read(), re.M)
+        self.assertIsNotNone(m)
+        install = m.group(1)
+        with open(os.path.join(SHAHEEN, "config.bash")) as f:
+            dirs = re.findall(r"-D(?:catalyst|VTK)_DIR=(\S+)", f.read())
+        self.assertEqual(len(dirs), 2)
+        for d in dirs:
+            self.assertTrue(d.startswith(install + "/lib/cmake/"), d)
+
+    def test_patches_named_in_the_readme_exist(self):
+        with open(os.path.join(SHAHEEN, "README.md")) as f:
+            named = set(re.findall(r"patches/([A-Za-z0-9._-]+\.patch)", f.read()))
+        self.assertTrue(
+            {
+                "paraview-6.2.1-blocksort.patch",
+                "conduit-0.9.9-write-mesh-local-index.patch",
+                "ascent-0.9.6-local-mesh-index.patch",
+            }
+            <= named
+        )
+        for p in named:
+            self.assertTrue(os.path.isfile(os.path.join(SHAHEEN, "patches", p)), p)
+
+
+class PatchesByteExact(unittest.TestCase):
+    """The patches are applied byte for byte and their sha256 is recorded in
+    each build's provenance; an editor or whitespace hook that strips the
+    lone-space context lines changes the hash and breaks the hunks (29 Nov
+    2026: end-of-file-fixer did, hence the exclude in .pre-commit-config)."""
+
+    SHA256 = {
+        "ascent-0.9.6-local-mesh-index.patch": "930ee38cb97ebc86eed9cfe3893eb8eb9557626dfed099f5d8f935b612e529c8",
+        "conduit-0.9.9-write-mesh-local-index.patch": "17413df826659551b63d53641d471fa59e7b91183ec31aed54a24c7d38e507d6",
+        "paraview-6.2.1-blocksort.patch": "31c26196258d2f8533a4a7920f5352d5a541605878ae6b0c8292739f2ba8b911",
+    }
+
+    def test_patches_match_the_builds(self):
+        import hashlib
+
+        for name, want in self.SHA256.items():
+            with open(os.path.join(SHAHEEN, "patches", name), "rb") as f:
+                self.assertEqual(hashlib.sha256(f.read()).hexdigest(), want, name)
+
+
 class AuditRuns(unittest.TestCase):
     def test_killed_run_with_partial_csvs_is_not_a_success(self):
         # A killed job prints no "Run exit status", but its reduction (held

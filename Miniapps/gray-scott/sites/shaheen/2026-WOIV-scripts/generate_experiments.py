@@ -211,9 +211,16 @@ READER_MALLOC_ENV = "MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=137438953472"
 # Catalyst implementation loaded by every job (catalyst_lib_path, and its
 # lib/ on LD_LIBRARY_PATH). --bin-path must be a Gray-Scott build against the
 # same ParaView: the jobs load both into one process. Runs written before
-# 17 Nov 2026 used the 6.0.1 superbuild (LEGACY_CATALYST_LIB_PATH).
+# 17 Nov 2026 used the 6.0.1 superbuild (LEGACY_CATALYST_LIB_PATH), runs
+# written from 17 to 29 Nov 2026 the stock 6.2.1 superbuild
+# (software/paraview-6.2.1-gcc13-build). Since 29 Nov 2026 it is the same
+# 6.2.1 superbuild with patches/paraview-6.2.1-blocksort.patch: stock VTK
+# orders the ranks for translucent compositing with an O(P^3) sort, about
+# 50 s per frame at 4,096 ranks and 40 min at 16,384, so inline Catalyst
+# volume runs timed out from 256 nodes (sites/shaheen/README.md, "ParaView").
+# The patched sort gives the same order, so the same images.
 LEGACY_CATALYST_LIB_PATH = "/scratch/kressjm/Visualization_Vignettes/software/paraview-build/install/lib/catalyst"
-CATALYST_LIB_PATH = "/scratch/kressjm/Visualization_Vignettes/software/paraview-6.2.1-gcc13-build/install/lib/catalyst"
+CATALYST_LIB_PATH = "/scratch/kressjm/Visualization_Vignettes/software/paraview-6.2.1-gcc13-blocksort-build/install/lib/catalyst"
 
 # The compiler every library of ours in a run must come from (MODULES.sh:
 # gcc-native/13.2, GCC 13.3.1). Each job checks its two programs' libraries
@@ -3109,6 +3116,28 @@ def generate_scripts(args):
                 expanded.append(rep_exp)
         EXPERIMENTS = expanded
 
+    # --only-runs (29 Nov 2026): the sweep moved to a patched ParaView with
+    # most runs finished on the stock one. Those runs' settings must keep
+    # naming the build they ran with, so the settings check below refuses a
+    # full generation; generating only the runs to be redone (whose old
+    # results the caller has moved aside) leaves every other run's files as
+    # they are. An unknown ID stops the generation: a typo would otherwise
+    # silently generate nothing for that run.
+    if getattr(args, "only_runs", None):
+        try:
+            with open(args.only_runs) as f:
+                wanted = {
+                    ln.strip() for ln in f if ln.strip() and not ln.startswith("#")
+                }
+        except OSError as err:
+            raise SystemExit(f"--only-runs: cannot read {args.only_runs}: {err}")
+        unknown = sorted(wanted - {exp["id"] for exp in EXPERIMENTS})
+        if unknown:
+            raise SystemExit(
+                f"--only-runs: not runs of this generator: {', '.join(unknown)}"
+            )
+        EXPERIMENTS = [exp for exp in EXPERIMENTS if exp["id"] in wanted]
+
     # Preflight, before any file is written: a run whose existing settings
     # differ (check_settings_unchanged) stops the whole generation, so
     # nothing beside that run's results (adios2.xml included) is rewritten.
@@ -3379,6 +3408,12 @@ if __name__ == "__main__":
         action="store_const",
         const="on",
         help="Same as --kombyne on",
+    )
+    parser.add_argument(
+        "--only-runs",
+        help="File with one run ID per line (as in the job script names): generate, and check the "
+        "recorded settings of, only these runs. For rerunning some runs on a new build in the same "
+        "--results-dir after their old results are set aside; every other run's files stay untouched",
     )
     parser.add_argument(
         "--perf-env",

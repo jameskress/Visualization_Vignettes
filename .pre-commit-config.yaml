@@ -3,8 +3,12 @@ repos:
     rev: v3.2.0
     hooks:
     -   id: check-yaml
+    # A .patch is applied byte for byte: a context line for an empty source
+    # line is a lone space, and its sha256 is recorded with the builds.
     -   id: end-of-file-fixer
+        exclude: '\.patch$'
     -   id: trailing-whitespace
+        exclude: '\.patch$'
     -   id: check-case-conflict
     -   id: check-json
 -   repo: https://github.com/psf/black

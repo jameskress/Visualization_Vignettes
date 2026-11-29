@@ -1,0 +1,95 @@
+diff --git a/src/libs/relay/conduit_relay_io_blueprint.cpp b/src/libs/relay/conduit_relay_io_blueprint.cpp
+--- a/src/libs/relay/conduit_relay_io_blueprint.cpp
++++ b/src/libs/relay/conduit_relay_io_blueprint.cpp
+@@ -38,6 +38,7 @@
+ #endif
+ 
+ // std includes
++#include <functional>
+ #include <limits>
+ #include <set>
+ 
+@@ -1513,21 +1514,16 @@
+ #ifdef CONDUIT_RELAY_IO_MPI_ENABLED
+     // Rank 0 could have an empty domain, so we have to check
+     // to find someone with a data set to write out the root file.
+-    Node out;
+-    out = local_num_domains;
+-    Node rcv;
+-
+-    mpi::all_gather_using_schema(out, rcv, mpi_comm);
+-    root_file_writer = -1;
+-    int* res_ptr = (int*)rcv.data_ptr();
+-    for(int i = 0; i < par_size; ++i)
+-    {
+-        if(res_ptr[i] != 0)
+-        {
+-            root_file_writer = i;
+-            break;
+-        }
+-    }
++    //
++    // Patched (Visualization_Vignettes, Nov 2026): the writer is the
++    // lowest rank that has a domain, found with one MPI_MIN reduction.
++    // all_gather_using_schema of every rank's domain count parsed one
++    // schema per rank on every rank: O(ranks) memory per rank.
++    int writer_candidate = (local_num_domains > 0) ? par_rank : par_size;
++    int lowest_candidate = par_size;
++    MPI_Allreduce(&writer_candidate, &lowest_candidate, 1,
++                  MPI_INT, MPI_MIN, mpi_comm);
++    root_file_writer = (lowest_candidate < par_size) ? lowest_candidate : -1;
+ 
+     MPI_Barrier(mpi_comm);
+ #endif
+@@ -1552,6 +1548,43 @@
+     // it is duplicated here b/c we dont want a circular dep
+     // between conduit_blueprint_mpi and conduit_relay_io_mpi
+ #ifdef CONDUIT_RELAY_IO_MPI_ENABLED
++    //
++    // Patched (Visualization_Vignettes, Nov 2026): the all-gather below
++    // gives every rank every rank's local index and parses all of them,
++    // O(ranks) memory per rank (about 33 KB per rank in the job: 7 GB per
++    // rank at 196,608 ranks, which ran the nodes out of memory), although
++    // only root_file_writer uses the result. When every rank that has
++    // domains built the same local index (every rank publishes the same
++    // topologies, coordsets and fields), the union is that index, so the
++    // gather is skipped. One MPI_MAX reduction of a hash and the length of
++    // each rank's index JSON (and their complements, which gives the
++    // minimum too) checks that; if any rank differs, the gather runs.
++    uint64 idx_chk[4] = {0, 0, 0, 0};
++    if(local_num_domains > 0)
++    {
++        const std::string idx_json = local_bp_idx.to_json();
++        const uint64 idx_hash = (uint64)std::hash<std::string>{}(idx_json);
++        const uint64 idx_len  = (uint64)idx_json.size();
++        idx_chk[0] = idx_hash;
++        idx_chk[1] = ~idx_hash;
++        idx_chk[2] = idx_len;
++        idx_chk[3] = ~idx_len;
++    }
++    uint64 idx_chk_max[4] = {0, 0, 0, 0};
++    MPI_Allreduce(idx_chk, idx_chk_max, 4, MPI_UINT64_T, MPI_MAX, mpi_comm);
++    // ranks without domains send zeros, which never win an MPI_MAX
++    const bool idx_same_on_all = (idx_chk_max[0] == ~idx_chk_max[1]) &&
++                                 (idx_chk_max[2] == ~idx_chk_max[3]);
++
++    if(idx_same_on_all)
++    {
++        if(local_num_domains > 0)
++        {
++            bp_idx[opts_mesh_name].update(local_bp_idx);
++        }
++    }
++    else
++    {
+     // NOTE: do to save vs write cases, these updates should be
+     // single mesh only
+     Node gather_bp_idx;
+@@ -1567,6 +1600,7 @@
+         const Node &curr = itr.next();
+         bp_idx[opts_mesh_name].update(curr);
+     }
++    }
+ #else
+     // NOTE: do to save vs write cases, these updates should be
+     // single mesh only
