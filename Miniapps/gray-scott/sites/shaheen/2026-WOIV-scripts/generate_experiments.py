@@ -3370,8 +3370,8 @@ if __name__ == "__main__":
         default="auto",
         help="Paper 1's two Kombyne inline jobs: auto (the default) generates them when the "
         "gray-scott in --bin-path lists kombynelite among its recorded backends, on requires "
-        "that and stops otherwise, off never generates them. Kombyne-lite's Open MPI binary "
-        "cannot be built in on Shaheen, so auto gives no Kombyne points here",
+        "that and stops otherwise, off never generates them. The prebuilt Kombyne-lite "
+        "does not link with Cray MPICH, so the Shaheen builds so far have no Kombyne",
     )
     parser.add_argument(
         "--with-kombyne",

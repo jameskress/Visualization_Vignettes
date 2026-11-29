@@ -228,8 +228,8 @@ def main():
         if args.backend == "kombyne":
             print(
                 "Note: generate_experiments.py writes Kombyne jobs (Paper 1 only) only for a "
-                "gray-scott build that has Kombyne, which a Shaheen build cannot; the other "
-                "filters may also exclude them."
+                "gray-scott build that has Kombyne (the prebuilt Kombyne-lite does not link "
+                "with Cray MPICH); the other filters may also exclude them."
             )
         return
 
