@@ -57,6 +57,15 @@ if(NOT Conduit_FOUND AND NOT TARGET conduit::conduit)
   find_package(Conduit REQUIRED)
 endif()
 
+# Conduit 0.9.x exports no conduit::conduit_blueprint target: its
+# conduit::conduit interface already links conduit_blueprint (and relay).
+# Give the vignettes the one name either way.
+if(NOT TARGET conduit::conduit_blueprint AND TARGET conduit::conduit)
+  add_library(conduit::conduit_blueprint INTERFACE IMPORTED)
+  set_property(TARGET conduit::conduit_blueprint
+               PROPERTY INTERFACE_LINK_LIBRARIES conduit::conduit)
+endif()
+
 if(INSITU_ENABLE_ASCENT)
   find_package(Ascent REQUIRED)
 endif()
@@ -117,9 +126,9 @@ endfunction()
 # Vignettes
 #------------------------------------------------------------------------------#
 add_subdirectory(is00_zeroCopyAdapter)
+add_subdirectory(is01_ghostCorrectness)
 
 # Scheduled -- see In_Situ_Vignettes/README.md for the specification of each.
-# add_subdirectory(is01_ghostCorrectness)
 # add_subdirectory(is02_thresholdTrigger)
 # add_subdirectory(is03_inTransitFailover)
 # add_subdirectory(is04_liveSteering)
