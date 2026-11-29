@@ -217,7 +217,13 @@ def main():
     # The backend filter does not apply to initialisations. A backend with no
     # runs at all would otherwise pass unnoticed behind them, and the inits
     # would be submitted for nothing.
-    if args.backend != "all" and args.mode != "init" and runs_selected == 0:
+    # An init-only selection (--mode init or --paper init) wants no runs.
+    if (
+        args.backend != "all"
+        and args.mode != "init"
+        and args.paper != "init"
+        and runs_selected == 0
+    ):
         print(f"No {args.backend} run in {args.script_dir} matches these filters.")
         if args.backend == "kombyne":
             print(
