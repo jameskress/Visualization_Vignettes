@@ -213,33 +213,54 @@ cells, rejected ones included, and very uneven box sizes or a far outlier
 can put many boxes in one cell. VTK master still has the brute force loop
 (checked 28 Nov 2026).
 
-The patch in this directory is version 2 (sha256 `a4ca0ca4...ac22b`, 29 Nov
-2026), after review of version 1 (sha256 `31c26196...b911`, in this
-branch's history and copied into the v1 install). Version 2 changes
-nothing for the sweep's layouts. It closes edge cases v1 got wrong:
-- a box whose squared extent overflows (an undefined float-to-integer
+Two versions are kept, each with the install built from it:
+- `patches/paraview-6.2.1-blocksort-v1.patch` (sha256 `31c26196...b911`,
+  29 Nov 2026) built `software/paraview-6.2.1-gcc13-blocksort-build`, the
+  install the sweep uses.
+- `patches/paraview-6.2.1-blocksort.patch` is version 2 (sha256
+  `1381058d...44f7`), after review on #203. It built
+  `software/paraview-6.2.1-gcc13-blocksort2-build`.
+
+Version 2 gives the same order as v1 on the sweep's layouts (verified in
+place at 1,024 and 4,096 ranks, byte-identical images). It closes edge cases
+v1 got wrong:
+- a box whose squared diagonal overflows (an undefined float-to-integer
   conversion in v1) or is zero or subnormal (v1 could miss a real blocker)
   is now paired with every other box;
-- candidate storage is capped at 32 P + 1024 pairs, global pairs included,
-  and above that it falls back to `SortBruteForce`. In v1, 16,384 identical
-  boxes stored about 134 million pairs (1 GiB) per rank;
-- verify mode compares input positions, not bounds.
+- candidate pairs are evaluated as they are found, and only the "in front
+  of" edges are kept, capped at 32 P + 1024. Above the cap it falls back to
+  `SortBruteForce`. In v1, 16,384 identical boxes stored about 134 million
+  pairs (1 GiB) per rank first. Many invalid boxes (empty ranks) do not
+  count toward the cap;
+- verify mode compares input positions, not bounds. Over the cap it runs
+  and times only the fallback, so the reference sort is not run twice;
+- each sort is one vtkLogger scope, `vtkBlockSortHelper::Sort`, at the
+  verbosity of `PARAVIEW_LOG_RENDERING_VERBOSITY` (one integer comparison
+  when that is off). With `GS_CATALYST_TIMERS=1`, `catalyst_timers.py`
+  reports it as `block_sort`, summed over the two calls per frame.
 
-A standalone check against the stock sort (391 layouts, plus one test per
-edge case, which fails on v1 and passes on v2; the overflow case is caught
-with UBSan at `-O0`) is in `/scratch/kressjm/vv-pv-blocksort/unittest/`.
+The cost is the number of pairs visited. For very uneven layouts it can
+reach O(P^2): up to 64 visits per pair, and O(G P) for G boxes with invalid
+bounds. No fallback bounds that time; only memory is capped.
 
-The two installs:
-- `software/paraview-6.2.1-gcc13-blocksort-build` was built from v1. It is
-  what `CATALYST_LIB_PATH`, `config.bash` and the sweep use.
-- `software/paraview-6.2.1-gcc13-blocksort2-build` was built from v2. Before
-  the generator and `config.bash` can point at it, Gray-Scott and the reader
-  must be relinked against it (or given the `chrpath` swap below), and the
-  staging tarball rebuilt.
+A standalone check against the stock sort is in
+`/scratch/kressjm/vv-pv-blocksort/unittest/`: 391 layouts, plus one test
+per review finding, each of which fails on v1 and passes on v2. The
+overflow case is caught with UBSan at `-O0`.
+
+`CATALYST_LIB_PATH` and `config.bash` name the v1 install. To move to v2:
+- point both at `paraview-6.2.1-gcc13-blocksort2-build`;
+- relink Gray-Scott and the reader against it (or apply the `chrpath` swap
+  below);
+- rebuild the staging tarball.
+
+`test_generator_paraview_install_has_its_patch_here` checks that the
+install the generator names has its patch in `patches/`.
 
 Build: extract the same `ParaView-v6.2.1.tar.xz` the superbuild uses (md5
-`03e506bfae393c0f0c9b7692d99aa81b`), apply the patch, and point the
-superbuild at the tree; nothing else changes:
+`03e506bfae393c0f0c9b7692d99aa81b`), apply the patch (v2 below; use
+`paraview-6.2.1-blocksort-v1.patch` to rebuild the sweep's install), and
+point the superbuild at the tree; nothing else changes:
 
 ```bash
 tar -xJf ParaView-v6.2.1.tar.xz
@@ -1260,7 +1281,8 @@ mean and maximum over ranks of `execute` (`Vis_Time`), `overhead` (the
 Blueprint check and Catalyst's bookkeeping, about 1 ms; the zero-copy
 conversion to VTK runs inside `update`), `update` (the filters), `render`,
 `icet_pass`, `icet_render` (the local OSPRay render), `icet_composite`,
-`capture` and `png_write`. At 256 + 16 nodes the slice step after the fix
+`capture`, `png_write` and, with the v2 block sort patch, `block_sort` (the
+rank ordering for ordered compositing, inside `icet_pass`). At 256 + 16 nodes the slice step after the fix
 is filters 1.6 to 1.8 s, IceT's composite about 2.5 s (128 ranks at
 2048 x 2048) and the PNG 0.24 s.
 

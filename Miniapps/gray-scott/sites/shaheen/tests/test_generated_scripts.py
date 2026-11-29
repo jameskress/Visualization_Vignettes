@@ -510,12 +510,23 @@ class PatchesByteExact(unittest.TestCase):
     """The patches are applied byte for byte and their sha256 is recorded in
     each build's provenance; an editor or whitespace hook that strips the
     lone-space context lines changes the hash and breaks the hunks (29 Nov
-    2026: end-of-file-fixer did, hence the exclude in .pre-commit-config)."""
+    2026: end-of-file-fixer did, hence the exclude in .pre-commit-config).
+    A patch stays here as long as an install built from it is in use, so the
+    install the generator names can always be rebuilt from this tree."""
 
     SHA256 = {
         "ascent-0.9.6-local-mesh-index.patch": "930ee38cb97ebc86eed9cfe3893eb8eb9557626dfed099f5d8f935b612e529c8",
         "conduit-0.9.9-write-mesh-local-index.patch": "17413df826659551b63d53641d471fa59e7b91183ec31aed54a24c7d38e507d6",
-        "paraview-6.2.1-blocksort.patch": "a4ca0ca400598eae109842ff368dedcb701b7e34c3921760f61eb68a918ac22b",
+        "paraview-6.2.1-blocksort.patch": "1381058d8e49285f64bb7acb90d0d5ce7e40791f0e279e76b75c5feda3c344f7",
+        "paraview-6.2.1-blocksort-v1.patch": "31c26196258d2f8533a4a7920f5352d5a541605878ae6b0c8292739f2ba8b911",
+    }
+
+    # ParaView install (software/<name>/install) -> the patch it was built
+    # from; None for the stock build, which needs none
+    PARAVIEW_INSTALL_PATCH = {
+        "paraview-6.2.1-gcc13-build": None,
+        "paraview-6.2.1-gcc13-blocksort-build": "paraview-6.2.1-blocksort-v1.patch",
+        "paraview-6.2.1-gcc13-blocksort2-build": "paraview-6.2.1-blocksort.patch",
     }
 
     def test_patches_match_the_builds(self):
@@ -524,6 +535,52 @@ class PatchesByteExact(unittest.TestCase):
         for name, want in self.SHA256.items():
             with open(os.path.join(SHAHEEN, "patches", name), "rb") as f:
                 self.assertEqual(hashlib.sha256(f.read()).hexdigest(), want, name)
+
+    def test_generator_paraview_install_has_its_patch_here(self):
+        with open(GENERATOR) as f:
+            m = re.search(
+                r'^CATALYST_LIB_PATH = "(.*)/install/lib/catalyst"$', f.read(), re.M
+            )
+        self.assertIsNotNone(m)
+        install = os.path.basename(m.group(1))
+        self.assertIn(install, self.PARAVIEW_INSTALL_PATCH)
+        patch = self.PARAVIEW_INSTALL_PATCH[install]
+        if patch is None:
+            return
+        self.assertIn(patch, self.SHA256)
+        self.assertTrue(os.path.isfile(os.path.join(SHAHEEN, "patches", patch)), patch)
+
+
+class CatalystTimersBlockSort(unittest.TestCase):
+    """The patched ParaView logs each ordered-compositing sort as one
+    vtkLogger scope; catalyst_timers.py sums them per step as block_sort."""
+
+    def test_block_sort_scopes_are_summed_per_step(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "catalyst_timers",
+            os.path.join(SHAHEEN, "2026-WOIV-scripts", "catalyst_timers.py"),
+        )
+        ct = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ct)
+        self.assertIn("block_sort", ct.TIMERS)
+        log = "\n".join(
+            [
+                "(   1.0s) [main] vtkSMProxy.cxx:1   INFO| 'timestep' set to 7",
+                "(   1.1s) [main] vtkBlockSortHelper.h:1   INFO| . . } 0.004 s: vtkBlockSortHelper::Sort",
+                "(   1.2s) [main] vtkBlockSortHelper.h:1   INFO| . . } 0.002 s: vtkBlockSortHelper::Sort",
+                "(   1.3s) [main] vtkIceTCompositePass.cxx:1   INFO| . } 2.500 s: "
+                "vtkIceTCompositePass (0x1): Render",
+            ]
+        )
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "rank_00000.log")
+            with open(path, "w") as f:
+                f.write(log + "\n")
+            steps = ct.parse(path)
+        self.assertAlmostEqual(steps[7]["block_sort"], 0.006)
+        self.assertAlmostEqual(steps[7]["icet_pass"], 2.5)
 
 
 class AuditRuns(unittest.TestCase):
