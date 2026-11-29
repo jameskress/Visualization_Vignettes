@@ -13,7 +13,9 @@
 # --gres=gpu:1 keeps it off ppn's GPU-less highmem nodes (ppn9-ppn12): the ppn
 # configurations run on the GPU nodes (James, 24 Nov 2026). Before 29 Nov 2026
 # shaheen3-ppn ran on the highmem nodes, so its history changes node kind there.
-#   cd /scratch/$USER/<clone>/Testing && sbatch shaheen_ppn_visit_suite.sbat
+#   cd /scratch/$USER/<clone>/Testing && sbatch --nodelist=ppn13 shaheen_ppn_visit_suite.sbat
+#   (a recorded run pins its node: each ppn GPU node is a kind of its own, and shaheen3-ppn
+#   starts its GPU-node history on ppn13; RUNBOOK section 7)
 #   TESTS="5 6" sbatch ...                           # a subset (default: all but 11, then 11 under Xvfb)
 #   EXTRA="--run-id shaheen-2026-10 --repeat 3" sbatch ...       # the one recorded run; default is --no-metrics
 # ex06's VisIt baseline is blessed at 8 ranks, so RANKS defaults to 8 (see AGENTS.md).
