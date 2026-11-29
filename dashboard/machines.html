@@ -1,0 +1,252 @@
+<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Machines</title><link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap'><link rel='icon' type='image/png' href='vv_logo.png'><style>
+:root{color-scheme:light;--page:#f6f7f8;--surface:#ffffff;--ink:#0e1214;
+--ink2:#475057;--muted:#7b848a;--grid:#e1e4e6;--axis:#c2c8cc;
+--ring:rgba(14,18,20,.10);--good:#0ca30c;--warn:#fab219;--bad:#d03b3b;
+--good-soft:#d6f0d6;--bad-soft:#f7d9d9;--na:#eef1f3;--mid:#eef1f3;
+--accent:#0b5f73;--accent-ink:#ffffff;
+--fast2:#0571b0;--fast1:#92c5de;--slow1:#f4a582;--slow2:#ca0020;
+--on-strong:#ffffff;--on-mild:#0e1214;
+--v1:#86b6ef;--v2:#6da7ec;--v3:#5598e7;--v4:#3987e5;--v5:#2a78d6;--v6:#1c5cab;--v7:#0d366b;
+--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+--mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
+--s0:#2a78d6;--s1:#eb6834;--s2:#1baf7a;--s3:#eda100;--s4:#e87ba4;--s5:#008300;--s6:#6250d6;--s7:#e34948;}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--page:#0c0f10;--surface:#15191b;--ink:#eef1f2;--ink2:#b9c1c6;--muted:#848d93;--grid:#262c2f;--axis:#384045;--ring:rgba(255,255,255,.10);--good-soft:#173d17;--bad-soft:#4a1d1d;--na:#1d2326;--mid:#1d2326;--accent:#5fb7c9;--accent-ink:#061417;--fast2:#0571b0;--fast1:#92c5de;--slow1:#f4a582;--slow2:#ca0020;--on-strong:#ffffff;--on-mild:#0e1214;--v1:#184f95;--v2:#1c5cab;--v3:#256abf;--v4:#3987e5;--v5:#6da7ec;--v6:#9ec5f4;--v7:#cde2fb;--s0:#3987e5;--s1:#d95926;--s2:#199e70;--s3:#c98500;--s4:#d55181;--s5:#008300;--s6:#9085e9;--s7:#e66767;}}
+:root[data-theme="dark"]{color-scheme:dark;--page:#0c0f10;--surface:#15191b;--ink:#eef1f2;--ink2:#b9c1c6;--muted:#848d93;--grid:#262c2f;--axis:#384045;--ring:rgba(255,255,255,.10);--good-soft:#173d17;--bad-soft:#4a1d1d;--na:#1d2326;--mid:#1d2326;--accent:#5fb7c9;--accent-ink:#061417;--fast2:#0571b0;--fast1:#92c5de;--slow1:#f4a582;--slow2:#ca0020;--on-strong:#ffffff;--on-mild:#0e1214;--v1:#184f95;--v2:#1c5cab;--v3:#256abf;--v4:#3987e5;--v5:#6da7ec;--v6:#9ec5f4;--v7:#cde2fb;--s0:#3987e5;--s1:#d95926;--s2:#199e70;--s3:#c98500;--s4:#d55181;--s5:#008300;--s6:#9085e9;--s7:#e66767;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14.5px/1.55 var(--sans)}
+main{max-width:76rem;margin:0 auto;padding-block:24px 64px;
+padding-left:max(16px,env(safe-area-inset-left,0px));
+padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{text-wrap:balance;line-height:1.2}
+h1{font-size:clamp(1.6rem,1.3rem + 1.4vw,2.3rem);font-weight:700;margin:0 0 8px;
+letter-spacing:-.01em}
+h2{font-size:1.3rem;font-weight:600;margin:0 0 6px}
+section{margin-top:40px}
+h3{font-size:1rem;font-weight:600;margin:0 0 4px}
+p.lede{font-size:1.05rem;color:var(--ink2);margin:4px 0 10px;max-width:68ch}
+.note{color:var(--ink2);font-size:13.5px;margin:2px 0 10px;max-width:72ch}
+.pipe{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;
+margin:6px 0 12px;font-size:14px;max-width:80ch}
+.pipe dt{font:500 11px/1.9 var(--mono);letter-spacing:.06em;text-transform:uppercase;
+color:var(--muted)}
+.pipe dd{margin:0;color:var(--ink2)}
+h3 .unit,h4 .unit{color:var(--muted);font-weight:400;font-size:12px}
+.banner{background:var(--na);border-radius:8px;padding:8px 12px;color:var(--ink2)}
+.howto-box summary{color:var(--ink)}
+.howto{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));
+gap:6px 24px;margin:8px 0 0;font-size:13px}
+.howto div{display:flex;gap:10px}.howto dt{flex:0 0 96px;font-weight:600;color:var(--ink)}
+.howto dd{margin:0;color:var(--ink2)}
+.multiples{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));
+gap:10px;margin-top:6px}
+.panel h4{margin:0;font-size:13px;font-weight:600}.panel h4 a{text-decoration:none}
+.muted{color:var(--muted)}
+a{color:var(--ink)}
+.card{background:var(--surface);border:1px solid var(--ring);border-radius:10px;
+padding:12px 14px;margin:10px 0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tall{max-height:72vh;overflow:auto}
+table{border-collapse:separate;border-spacing:0;width:100%;
+font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--grid);
+white-space:nowrap;vertical-align:top}
+thead th{position:sticky;top:0;background:var(--surface);z-index:2;
+color:var(--ink2);font-weight:600;font-size:12px}
+td.num,th.num{text-align:right}
+tr.stale td{color:var(--muted)}
+.badge{display:inline-block;font-size:11px;font-weight:400;border-radius:4px;
+padding:0 6px;margin-left:8px;border:1px solid var(--axis);color:var(--ink2);
+white-space:nowrap;vertical-align:middle}
+.badge.stale{background:var(--na)}
+.st{font-size:12px;white-space:nowrap}
+.st-pass{color:var(--good)}.st-fail{color:var(--bad);font-weight:600}
+.st-ran-ok{color:var(--ink2)}.st-run-failed{color:var(--bad)}.st-unknown{color:var(--muted)}
+.drift-flag{color:var(--ink);background:color-mix(in srgb,var(--warn) 35%,transparent);
+border-radius:4px;padding:0 5px;font-size:12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;
+margin:14px 0}
+.tile{background:var(--surface);border:1px solid var(--ring);border-radius:10px;
+padding:10px 12px}
+.tile .v{font-size:26px;font-weight:600;line-height:1.2}
+.tile .k{font-size:12px;color:var(--ink2)}
+.grid-charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));
+gap:12px;margin-top:8px}
+.chart-box h4{margin:0;font-size:13px;font-weight:600}
+svg.chart{width:100%;height:auto;display:block}
+svg.chart.rows{max-width:860px}
+svg .grid{stroke:var(--grid);stroke-width:1}
+svg .axis{stroke:var(--axis);stroke-width:1}
+svg .rowline{stroke:var(--grid);stroke-width:1;stroke-dasharray:2 3}
+svg .tick{fill:var(--muted);font-size:10px}
+svg .rowlabel{fill:var(--ink2);font-size:11px}
+svg .ref{stroke:var(--ink2);stroke-width:1;stroke-dasharray:4 3}
+svg .line{fill:none;stroke-width:2}
+svg .dot{stroke:var(--surface);stroke-width:2}
+svg .dot.drift{stroke:var(--ink);stroke-width:2}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--ink2);
+margin:6px 0}
+.key{display:inline-flex;align-items:center;gap:6px}
+.swatch{width:10px;height:10px;border-radius:50%;display:inline-block}
+details{margin:8px 0}summary{cursor:pointer;color:var(--ink2)}
+.strip{display:flex;gap:2px;flex-wrap:nowrap}
+.cell{width:16px;height:16px;border-radius:3px;display:inline-block;
+font-size:10px;line-height:16px;text-align:center}
+.c-pass{background:var(--good);color:#fff}.c-fail{background:var(--bad);color:#fff}
+.c-ran-ok{background:var(--good-soft);color:var(--ink2)}
+.c-run-failed{background:var(--bad-soft);color:var(--bad)}
+.c-unknown{background:var(--na);color:var(--muted)}
+.cell.drift,td.hm.drift .cell{outline:2px solid var(--warn);outline-offset:-1px}
+table.heat{width:auto}
+table.heat td.hm{text-align:center;padding:2px;min-width:26px}
+table.heat td.hm .cell{width:22px;height:20px;line-height:20px;font-size:11px}
+table.heat th.col{text-align:center;vertical-align:bottom;padding:6px 2px;
+font-weight:600;font-size:12px}
+table.heat th.col span{display:inline-block;writing-mode:vertical-rl;
+transform:rotate(180deg);white-space:nowrap;overflow:hidden;
+text-overflow:ellipsis;max-height:210px}
+table.heat th.col.stale,table.heat th.col.stale a{color:var(--muted);font-weight:400}
+table.heat thead th{position:static}
+table.heat th.site{text-align:center;font-size:11px;border-bottom:2px solid var(--axis)}
+table.heat td.rowh{position:sticky;left:0;background:var(--surface);z-index:1;
+font-size:12px}
+.cell.none{background:transparent;color:var(--muted)}
+.note.empty{margin:24px 8px;color:var(--muted)}
+#tip{position:fixed;pointer-events:none;background:var(--surface);color:var(--ink);
+border:1px solid var(--ring);border-radius:6px;padding:4px 8px;font-size:12px;
+box-shadow:0 2px 8px rgba(0,0,0,.15);display:none;z-index:9;max-width:340px}
+footer{color:var(--muted);font-size:12px;margin-top:40px}
+@media (max-width:600px){h1{font-size:20px}.tile .v{font-size:22px}
+table.heat th.col span{max-height:130px}.grid-charts{grid-template-columns:1fr}}
+.s0{stroke:var(--s0)}circle.s0,rect.s0{fill:var(--s0)}.swatch.s0{background:var(--s0)}.s1{stroke:var(--s1)}circle.s1,rect.s1{fill:var(--s1)}.swatch.s1{background:var(--s1)}.s2{stroke:var(--s2)}circle.s2,rect.s2{fill:var(--s2)}.swatch.s2{background:var(--s2)}.s3{stroke:var(--s3)}circle.s3,rect.s3{fill:var(--s3)}.swatch.s3{background:var(--s3)}.s4{stroke:var(--s4)}circle.s4,rect.s4{fill:var(--s4)}.swatch.s4{background:var(--s4)}.s5{stroke:var(--s5)}circle.s5,rect.s5{fill:var(--s5)}.swatch.s5{background:var(--s5)}.s6{stroke:var(--s6)}circle.s6,rect.s6{fill:var(--s6)}.swatch.s6{background:var(--s6)}.s7{stroke:var(--s7)}circle.s7,rect.s7{fill:var(--s7)}.swatch.s7{background:var(--s7)}
+[hidden]{display:none!important}
+a{color:var(--accent)}
+a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid var(--accent);
+outline-offset:2px}
+.sitebar{background:var(--surface);border-bottom:1px solid var(--ring)}
+.sitebar .in{max-width:76rem;margin:0 auto;display:flex;flex-wrap:wrap;gap:8px 22px;
+align-items:center;padding-block:12px;padding-left:max(16px,env(safe-area-inset-left,0px));
+padding-right:max(16px,env(safe-area-inset-right,0px))}
+.brand{font-weight:700;color:var(--ink);text-decoration:none;display:flex;gap:9px;
+align-items:center}
+.brand img{width:32px;height:32px;display:block}
+.sitebar nav{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px}
+.sitebar nav a{color:var(--ink2);text-decoration:none}
+.sitebar nav a.on{color:var(--ink);font-weight:600}
+.eyebrow{font:500 11.5px/1.2 var(--mono);letter-spacing:.08em;text-transform:uppercase;
+color:var(--muted);margin:0 0 8px}
+.crumbs{font-size:13px;color:var(--muted);margin:0 0 10px}
+.summary{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:baseline;margin:6px 0 18px}
+.summary .big{font:500 2rem/1 var(--mono)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:3px 10px;
+border-radius:999px;background:var(--na);color:var(--ink2)}
+.pill .dot{width:8px;height:8px;border-radius:50%}
+.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}.dot.good{background:var(--good)}
+.freshness{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.fresh{display:inline-flex;align-items:center;gap:6px;font:12.5px var(--mono);padding:3px 8px;
+border-radius:5px;background:var(--na);color:var(--ink);text-decoration:none}
+.fresh .fd{color:var(--ink2)}.fresh.old .fd{color:var(--ink);font-weight:600}
+.fresh .dot{width:8px;height:8px;border-radius:50%}
+.summary-detail{margin:-8px 0 16px;padding-left:18px}
+.machine{margin:10px 0 18px}.machine h3{margin:0 0 4px}
+.machine dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0}
+.machine dt{color:var(--ink2)}.machine dd{margin:0}
+@media (max-width:640px){.machine dl{grid-template-columns:1fr}.machine dt{margin-top:6px}}
+.js-only{display:none}
+.js .js-only{display:flex}
+.controls{flex-wrap:wrap;gap:10px 16px;align-items:center;margin:14px 0 10px}
+.seg{display:inline-flex;border:1px solid var(--ring);border-radius:8px;overflow:hidden}
+.seg button{font:500 14px var(--sans);padding:7px 14px;border:0;background:var(--surface);
+color:var(--ink2);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+select{font:500 14px var(--sans);padding:7px 10px;border-radius:8px;
+border:1px solid var(--ring);background:var(--surface);color:var(--ink)}
+label.inline{display:inline-flex;gap:8px;align-items:center;font-size:14px;color:var(--ink2)}
+.pairtitle{font-size:1.05rem;margin:4px 0 8px}
+.pairview h3:not(.pairtitle){margin-top:22px}
+table.matrix{font-size:13px}
+table.matrix td.rowh{white-space:nowrap;padding:0 12px 0 0;position:sticky;left:0;
+background:var(--surface);z-index:1}
+table.matrix td.rowh a{color:var(--ink);text-decoration:none}
+table.matrix td.rowh a:hover{text-decoration:underline}
+.n{font-family:var(--mono);color:var(--muted);margin-right:6px}
+td.c{text-align:center;padding:0}
+td.c span{display:block;margin:2px;min-width:52px;height:30px;line-height:30px;
+border-radius:4px;font:12.5px var(--mono);color:var(--ink2)}
+td.c span.fast2,.key i.fast2,.bar b.fast2{background:var(--fast2);color:var(--on-strong)}
+td.c span.fast1,.key i.fast1,.bar b.fast1{background:var(--fast1);color:var(--on-mild)}
+td.c span.slow1,.key i.slow1,.bar b.slow1{background:var(--slow1);color:var(--on-mild)}
+td.c span.slow2,.key i.slow2,.bar b.slow2{background:var(--slow2);color:var(--on-strong)}
+td.c span.one,.key .one{text-decoration:underline dotted var(--muted);
+text-underline-offset:3px}
+td.c span.none{color:var(--axis)}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:13px;
+color:var(--ink2);margin:10px 0 2px}
+.key i{display:inline-block;width:26px;height:14px;border-radius:3px;vertical-align:-2px;
+margin-right:6px}
+.key i.plain{border:1px solid var(--axis)}
+table.list{width:100%;font-size:13.5px}
+table.list th{font-weight:500;color:var(--muted);font-size:12px;border-bottom:1px solid var(--axis)}
+.bar{display:inline-block;position:relative;width:110px;height:12px;vertical-align:-1px}
+.bar::before{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;
+background:var(--axis)}
+.bar b{position:absolute;top:0;height:12px;border-radius:2px}
+.panels{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));
+gap:12px}
+.panels.wide{grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))}
+.panel{background:var(--surface);border:1px solid var(--ring);border-radius:8px;
+padding:10px 12px 6px;min-width:0}
+.panel h4{display:flex;gap:6px;align-items:center}
+.panel .sub{font-size:12px;color:var(--muted)}
+.sub-h{font-size:14px;margin:18px 0 8px}
+svg.chart.wide{min-width:640px}
+svg .dlabel{fill:var(--ink2);font-size:11px}
+.howto{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px;font-size:13.5px}
+.howto div{display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:10px}
+.howto dt{flex:none}
+@media (max-width:760px){.howto{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:480px){.howto div{grid-template-columns:minmax(0,1fr);gap:2px}}
+svg .leader{fill:none;stroke-width:1;opacity:.55}
+svg .sys{stroke:var(--warn);stroke-width:1.5;stroke-dasharray:3 3}
+svg .hit{fill:transparent}
+svg .hollow{fill:none;stroke-width:1.4;stroke:var(--ink2)}
+.vs1{fill:var(--v1);stroke:var(--surface);stroke-width:1}.hollow.vh1{stroke:var(--v1)}.vs2{fill:var(--v2);stroke:var(--surface);stroke-width:1}.hollow.vh2{stroke:var(--v2)}.vs3{fill:var(--v3);stroke:var(--surface);stroke-width:1}.hollow.vh3{stroke:var(--v3)}.vs4{fill:var(--v4);stroke:var(--surface);stroke-width:1}.hollow.vh4{stroke:var(--v4)}.vs5{fill:var(--v5);stroke:var(--surface);stroke-width:1}.hollow.vh5{stroke:var(--v5)}.vs6{fill:var(--v6);stroke:var(--surface);stroke-width:1}.hollow.vh6{stroke:var(--v6)}.vs7{fill:var(--v7);stroke:var(--surface);stroke-width:1}.hollow.vh7{stroke:var(--v7)}
+svg .drift{stroke:var(--ink);stroke-width:2}
+svg.mk{width:14px;height:14px;display:inline-block;vertical-align:-2px;margin-right:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 14px}
+.chip{font:12.5px var(--mono);padding:3px 8px;border-radius:5px;background:var(--na)}
+.chip .sym{font-weight:600}.chip.pass .sym{color:var(--good)}
+.chip.fail .sym,.chip.run-failed .sym{color:var(--bad)}
+</style></head><body><header class='sitebar'><div class='in'><a class='brand' href='../'><img src='vv_logo.png' alt='' width='32' height='32'>Visualization Vignettes</a><nav aria-label='Site'><a href='../'>Home</a><a href='../dashboard/' class='on' aria-current='page'>Results</a><a href='../gallery/'>Gallery</a><a href='https://github.com/jameskress/Visualization_Vignettes/blob/master/Testing/ADD_YOUR_SITE.md'>Add your site</a><a href='https://github.com/jameskress/Visualization_Vignettes'>GitHub</a></nav></div></header><main><p class='crumbs'><a href='index.html'>Results</a> &rsaquo; Machines</p><h1>What each machine is</h1><p class='lede'>A configuration is one machine, node kind and way of rendering. Times from two configurations differ for reasons in these descriptions: the CPU and GPU, whether the job had the node to itself, and GPU or software rendering. Hardware is that of the node kind the suite pins (node selection), from the records and the site.</p><section><h2>Workstation</h2><div class='card machine'><h3 id='workstation'><a href='workstation.html'>workstation</a></h3><p>A single-user desktop with two workstation GPUs, run at a quiet time with the desktop session left up; the only configuration that renders through an X display.</p><dl><dt>System</dt><dd>Developer workstation (KAUST Visualization Core Lab)</dd><dt>Partition</dt><dd>none (no scheduler)</dd><dt>Node selection</dt><dd><code>the machine itself</code></dd><dt>CPU</dt><dd>AMD Ryzen Threadripper PRO 3975WX, 1 socket, 32 cores</dd><dt>Logical CPUs</dt><dd>64</dd><dt>Multithreading (SMT)</dt><dd>on</dd><dt>Memory</dt><dd>251 GB</dd><dt>GPU</dt><dd>2 x NVIDIA RTX A5000 (24 GB); one also drives the displays</dd><dt>Rendering</dt><dd>ParaView: GPU through GLX on the desktop&#x27;s X display. VisIt: its own offscreen renderer.</dd><dt>Whole node</dt><dd>yes: the run has the machine to itself (Testing/record_local_run.sh)</dd><dt>Energy recorded</dt><dd>CPU package (RAPL powercap), GPU (nvidia-smi power, integrated)</dd><dt>Operating system</dt><dd>Ubuntu 22.04</dd><dt>Scheduler</dt><dd>none</dd><dt>MPI launcher</dt><dd>mpirun</dd><dt>Tools</dt><dd>ParaView, VisIt</dd><dt>Suite script</dt><dd><code>Testing/record_local_run.sh</code></dd><dt>Notes</dt><dd>No whole-machine energy: the board management controller reports 0 W.</dd></dl></div></section><section><h2>Ibex</h2><div class='card machine'><h3 id='ibex-cpu'><a href='ibex-cpu.html'>ibex-cpu</a></h3><p>Ibex CPU nodes rendering in software with Mesa; the node kind is not pinned yet, so recent runs landed on AMD EPYC 9655 nodes and once on an Intel Xeon Gold 6148 node.</p><dl><dt>System</dt><dd>Ibex (KAUST shared cluster)</dd><dt>Partition</dt><dd>batch</dd><dt>Node selection</dt><dd><code>none (any batch node); --constraint=cpu_amd_epyc_9655 proposed</code></dd><dt>CPU</dt><dd>AMD EPYC 9655, 2 sockets, 96 cores each (most runs); Intel Xeon Gold 6148 (one run)</dd><dt>Logical CPUs</dt><dd>192</dd><dt>Multithreading (SMT)</dt><dd>off</dd><dt>Memory</dt><dd>376 GB</dd><dt>GPU</dt><dd>none</dd><dt>Rendering</dt><dd>ParaView: Mesa (software). VisIt: its own offscreen renderer (software).</dd><dt>Whole node</dt><dd>no: 8 tasks x 4 CPUs on a shared node</dd><dt>Energy recorded</dt><dd>none</dd><dt>Operating system</dt><dd>Rocky Linux 9.4</dd><dt>Scheduler</dt><dd>Slurm</dd><dt>MPI launcher</dt><dd>mpirun</dd><dt>Tools</dt><dd>ParaView, VisIt</dd><dt>Suite script</dt><dd><code>Testing/ibex_pv_suite.sbat, Testing/ibex_visit_suite.sbat</code></dd><dt>Notes</dt><dd>Ibex exposes no CPU or node energy to users; Slurm&#x27;s GPU energy plugin records 0.</dd></dl></div><div class='card machine'><h3 id='ibex-egl-a100'><a href='ibex-egl-a100.html'>ibex-egl-a100</a></h3><p>ParaView on one A100 of Ibex&#x27;s 8-GPU AMD nodes, rendering on the GPU through EGL.</p><dl><dt>System</dt><dd>Ibex (KAUST shared cluster)</dd><dt>Partition</dt><dd>batch</dd><dt>Node selection</dt><dd><code>--gres=gpu:1 --constraint=&quot;a100&amp;cpu_amd_epyc_7713&quot;</code></dd><dt>CPU</dt><dd>AMD EPYC 7713, 2 sockets, 64 cores each</dd><dt>Logical CPUs</dt><dd>128</dd><dt>Multithreading (SMT)</dt><dd>off</dd><dt>Memory</dt><dd>1007 GB</dd><dt>GPU</dt><dd>1 x NVIDIA A100-SXM4-80GB</dd><dt>Rendering</dt><dd>EGL on the GPU</dd><dt>Whole node</dt><dd>no: 4 tasks x 4 CPUs and one GPU on a shared node</dd><dt>Energy recorded</dt><dd>GPU (nvidia-smi power, integrated)</dd><dt>Operating system</dt><dd>Rocky Linux 9.4</dd><dt>Scheduler</dt><dd>Slurm</dd><dt>MPI launcher</dt><dd>mpirun</dd><dt>Tools</dt><dd>ParaView</dd><dt>Suite script</dt><dd><code>Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=a100)</code></dd><dt>Notes</dt><dd>The 4-GPU A100 nodes (EPYC 7713P) time differently; RUNBOOK section 5.</dd></dl></div><div class='card machine'><h3 id='ibex-egl-gtx1080ti'><a href='ibex-egl-gtx1080ti.html'>ibex-egl-gtx1080ti</a></h3><p>ParaView on one GTX 1080 Ti, a consumer GPU, on Ibex&#x27;s Intel Xeon E5-2699 v3 nodes, rendering through EGL.</p><dl><dt>System</dt><dd>Ibex (KAUST shared cluster)</dd><dt>Partition</dt><dd>batch</dd><dt>Node selection</dt><dd><code>--gres=gpu:1 --constraint=&quot;gtx1080ti&amp;cpu_intel_e5_2699_v3&quot;</code></dd><dt>CPU</dt><dd>Intel Xeon E5-2699 v3, 2 sockets, 18 cores each</dd><dt>Logical CPUs</dt><dd>36</dd><dt>Multithreading (SMT)</dt><dd>off</dd><dt>Memory</dt><dd>251 GB</dd><dt>GPU</dt><dd>1 x NVIDIA GeForce GTX 1080 Ti</dd><dt>Rendering</dt><dd>EGL on the GPU</dd><dt>Whole node</dt><dd>no: 4 tasks x 4 CPUs and one GPU on a shared node</dd><dt>Energy recorded</dt><dd>GPU (nvidia-smi power, integrated)</dd><dt>Operating system</dt><dd>Rocky Linux 9.4</dd><dt>Scheduler</dt><dd>Slurm</dd><dt>MPI launcher</dt><dd>mpirun</dd><dt>Tools</dt><dd>ParaView</dd><dt>Suite script</dt><dd><code>Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=gtx1080ti)</code></dd><dt>Notes</dt><dd>Runs before 23 Nov 2026 were on the 8-GPU Xeon Gold 6142 nodes, which time 7-15% faster.</dd></dl></div><div class='card machine'><h3 id='ibex-egl-p100'><a href='ibex-egl-p100.html'>ibex-egl-p100</a></h3><p>ParaView on one P100, rendering on the GPU through EGL.</p><dl><dt>System</dt><dd>Ibex (KAUST shared cluster)</dd><dt>Partition</dt><dd>batch</dd><dt>Node selection</dt><dd><code>--gres=gpu:1 --constraint=p100</code></dd><dt>CPU</dt><dd>Intel Xeon E5-2699 v3, 2 sockets, 18 cores each</dd><dt>Logical CPUs</dt><dd>36</dd><dt>Multithreading (SMT)</dt><dd>off</dd><dt>Memory</dt><dd>251 GB</dd><dt>GPU</dt><dd>1 x NVIDIA Tesla P100-PCIE-16GB</dd><dt>Rendering</dt><dd>EGL on the GPU</dd><dt>Whole node</dt><dd>no: 4 tasks x 4 CPUs and one GPU on a shared node</dd><dt>Energy recorded</dt><dd>GPU (nvidia-smi power, integrated)</dd><dt>Operating system</dt><dd>Rocky Linux 9.4</dd><dt>Scheduler</dt><dd>Slurm</dd><dt>MPI launcher</dt><dd>mpirun</dd><dt>Tools</dt><dd>ParaView</dd><dt>Suite script</dt><dd><code>Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=p100)</code></dd></dl></div><div class='card machine'><h3 id='ibex-egl-rtx2080ti'><a href='ibex-egl-rtx2080ti.html'>ibex-egl-rtx2080ti</a></h3><p>ParaView on one RTX 2080 Ti, a consumer GPU, rendering through EGL.</p><dl><dt>System</dt><dd>Ibex (KAUST shared cluster)</dd><dt>Partition</dt><dd>batch</dd><dt>Node selection</dt><dd><code>--gres=gpu:1 --constraint=rtx2080ti</code></dd><dt>CPU</dt><dd>Intel Xeon Gold 6142, 2 sockets, 16 cores each</dd><dt>Logical CPUs</dt><dd>32</dd><dt>Multithreading (SMT)</dt><dd>off</dd><dt>Memory</dt><dd>376 GB</dd><dt>GPU</dt><dd>1 x NVIDIA GeForce RTX 2080 Ti</dd><dt>Rendering</dt><dd>EGL on the GPU</dd><dt>Whole node</dt><dd>no: 4 tasks x 4 CPUs and one GPU on a shared node</dd><dt>Energy recorded</dt><dd>GPU (nvidia-smi power, integrated)</dd><dt>Operating system</dt><dd>Rocky Linux 9.4</dd><dt>Scheduler</dt><dd>Slurm</dd><dt>MPI launcher</dt><dd>mpirun</dd><dt>Tools</dt><dd>ParaView</dd><dt>Suite script</dt><dd><code>Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=rtx2080ti)</code></dd></dl></div><div class='card machine'><h3 id='ibex-egl-v100'><a href='ibex-egl-v100.html'>ibex-egl-v100</a></h3><p>ParaView on one V100 of Ibex&#x27;s Intel Xeon Gold 6142 nodes, rendering on the GPU through EGL.</p><dl><dt>System</dt><dd>Ibex (KAUST shared cluster)</dd><dt>Partition</dt><dd>batch</dd><dt>Node selection</dt><dd><code>--gres=gpu:1 --constraint=&quot;v100&amp;cpu_intel_gold_6142&quot;</code></dd><dt>CPU</dt><dd>Intel Xeon Gold 6142, 2 sockets, 16 cores each</dd><dt>Logical CPUs</dt><dd>32</dd><dt>Multithreading (SMT)</dt><dd>off</dd><dt>Memory</dt><dd>376 GB</dd><dt>GPU</dt><dd>1 x NVIDIA Tesla V100-SXM2-32GB</dd><dt>Rendering</dt><dd>EGL on the GPU</dd><dt>Whole node</dt><dd>no: 3 tasks x 2 CPUs and one GPU on a shared node</dd><dt>Energy recorded</dt><dd>GPU (nvidia-smi power, integrated)</dd><dt>Operating system</dt><dd>Rocky Linux 9.4</dd><dt>Scheduler</dt><dd>Slurm</dd><dt>MPI launcher</dt><dd>mpirun</dd><dt>Tools</dt><dd>ParaView</dd><dt>Suite script</dt><dd><code>Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=v100)</code></dd><dt>Notes</dt><dd>Runs before 23 Nov 2026 were on the 8-GPU Xeon Platinum 8260 nodes, which time 8-14% slower.</dd></dl></div><div class='card machine'><h3 id='ibex-gpu'><a href='ibex-gpu.html'>ibex-gpu</a></h3><p>VisIt on one A100 of Ibex&#x27;s 4-GPU AMD nodes, its compute engine rendering on the GPU.</p><dl><dt>System</dt><dd>Ibex (KAUST shared cluster)</dd><dt>Partition</dt><dd>batch</dd><dt>Node selection</dt><dd><code>--gres=gpu:1 --constraint=&quot;a100&amp;cpu_amd_epyc_7713p&quot;</code></dd><dt>CPU</dt><dd>AMD EPYC 7713P, 1 socket, 64 cores</dd><dt>Logical CPUs</dt><dd>64</dd><dt>Multithreading (SMT)</dt><dd>off</dd><dt>Memory</dt><dd>503 GB</dd><dt>GPU</dt><dd>1 x NVIDIA A100-SXM4-80GB</dd><dt>Rendering</dt><dd>VisIt compute engine with hardware acceleration (-hw-accel)</dd><dt>Whole node</dt><dd>no: 8 tasks x 2 CPUs and one GPU on a shared node</dd><dt>Energy recorded</dt><dd>GPU (nvidia-smi power, integrated)</dd><dt>Operating system</dt><dd>Rocky Linux 9.4</dd><dt>Scheduler</dt><dd>Slurm</dd><dt>MPI launcher</dt><dd>mpirun</dd><dt>Tools</dt><dd>VisIt</dd><dt>Suite script</dt><dd><code>Testing/ibex_visit_suite.sbat (VARIANT=gpu)</code></dd><dt>Notes</dt><dd>Its images are judged against ibex-cpu&#x27;s baselines: VisIt renders them identically.</dd></dl></div><div class='card machine'><h3 id='ibex-egl-p6000'><a href='ibex-egl-p6000.html'>ibex-egl-p6000</a></h3><p>Retired. ParaView on one Quadro P6000, rendering through EGL. Retired: the P6000 nodes left the suite&#x27;s runs on 16 Nov 2026.</p><dl><dt>System</dt><dd>Ibex (KAUST shared cluster)</dd><dt>Partition</dt><dd>batch</dd><dt>Node selection</dt><dd><code>--gres=gpu:1 --constraint=p6000</code></dd><dt>CPU</dt><dd>not recorded</dd><dt>Logical CPUs</dt><dd><span class='muted'>not recorded</span></dd><dt>Multithreading (SMT)</dt><dd>off</dd><dt>Memory</dt><dd><span class='muted'>not recorded</span></dd><dt>GPU</dt><dd>1 x NVIDIA Quadro P6000</dd><dt>Rendering</dt><dd>EGL on the GPU</dd><dt>Whole node</dt><dd>no: shared node</dd><dt>Energy recorded</dt><dd>none</dd><dt>Operating system</dt><dd>not recorded</dd><dt>Scheduler</dt><dd>Slurm</dd><dt>MPI launcher</dt><dd>mpirun</dd><dt>Tools</dt><dd>ParaView</dd><dt>Suite script</dt><dd><code>Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=p6000)</code></dd><dt>Notes</dt><dd>Retired (Testing/retired_configurations.json).</dd></dl></div></section><section><h2>Shaheen</h2><div class='card machine'><h3 id='shaheen3-cpu'><a href='shaheen3-cpu.html'>shaheen3-cpu</a></h3><p>A whole Shaheen III compute node, CPU only, rendering in software with Mesa; the one configuration with whole-node energy.</p><dl><dt>System</dt><dd>Shaheen III (HPE Cray EX)</dd><dt>Partition</dt><dd>workq</dd><dt>Node selection</dt><dd><code>--partition=workq (any compute node; a few known-bad nodes are excluded)</code></dd><dt>CPU</dt><dd>AMD EPYC 9654, 2 sockets, 96 cores each</dd><dt>Logical CPUs</dt><dd>384</dd><dt>Multithreading (SMT)</dt><dd>on</dd><dt>Memory</dt><dd>376 GB</dd><dt>GPU</dt><dd>none</dd><dt>Rendering</dt><dd>ParaView: Mesa (software). VisIt: its own offscreen renderer (software).</dd><dt>Whole node</dt><dd>yes: workq allocates whole nodes</dd><dt>Energy recorded</dt><dd>Node, CPU and memory (Cray pm_counters and Slurm)</dd><dt>Operating system</dt><dd>SUSE Linux Enterprise Server 15 SP7</dd><dt>Scheduler</dt><dd>Slurm</dd><dt>MPI launcher</dt><dd>srun</dd><dt>Interconnect</dt><dd>HPE Slingshot</dd><dt>Tools</dt><dd>ParaView, VisIt</dd><dt>Suite script</dt><dd><code>Testing/shaheen_pv_suite.sbat, Testing/shaheen_visit_suite.sbat</code></dd></dl></div><div class='card machine'><h3 id='shaheen3-mesa-ppn'><a href='shaheen3-mesa-ppn.html'>shaheen3-mesa-ppn</a></h3><p>The same ppn14 node as shaheen3-ppn-gpu-L40 but rendering in software with Mesa: the control that shows what the GPU buys.</p><dl><dt>System</dt><dd>Shaheen III (pre/post-processing nodes)</dd><dt>Partition</dt><dd>ppn</dd><dt>Node selection</dt><dd><code>--partition=ppn --gres=gpu:1 --nodelist=ppn14</code></dd><dt>CPU</dt><dd>AMD EPYC 9534, 2 sockets, 56 cores enabled each</dd><dt>Logical CPUs</dt><dd>224</dd><dt>Multithreading (SMT)</dt><dd>on</dd><dt>Memory</dt><dd>754 GB</dd><dt>GPU</dt><dd>2 x NVIDIA L40 on the node, not used for rendering</dd><dt>Rendering</dt><dd>Mesa (software)</dd><dt>Whole node</dt><dd>yes: ppn gives the job the whole node</dd><dt>Energy recorded</dt><dd>CPU package (amd_energy socket counters), GPU (nvidia-smi power, integrated)</dd><dt>Operating system</dt><dd>SUSE Linux Enterprise Server 15 SP7</dd><dt>Scheduler</dt><dd>Slurm</dd><dt>MPI launcher</dt><dd>srun</dd><dt>Tools</dt><dd>ParaView</dd><dt>Suite script</dt><dd><code>Testing/shaheen_ppn_pv_suite.sbat (VARIANT=mesa)</code></dd></dl></div><div class='card machine'><h3 id='shaheen3-ppn'><a href='shaheen3-ppn.html'>shaheen3-ppn</a></h3><p>VisIt on Shaheen&#x27;s pre/post-processing node ppn13. Runs up to 24 Nov 2026 were on the GPU-less large-memory nodes ppn9 to ppn11.</p><dl><dt>System</dt><dd>Shaheen III (pre/post-processing nodes)</dd><dt>Partition</dt><dd>ppn</dd><dt>Node selection</dt><dd><code>--partition=ppn --gres=gpu:1 --nodelist=ppn13</code></dd><dt>CPU</dt><dd>AMD EPYC 9534, 2 sockets, 64 cores each</dd><dt>Logical CPUs</dt><dd>256</dd><dt>Multithreading (SMT)</dt><dd>on</dd><dt>Memory</dt><dd>754 GB</dd><dt>GPU</dt><dd>1 x NVIDIA L40 (48 GB)</dd><dt>Rendering</dt><dd>VisIt: its own offscreen renderer</dd><dt>Whole node</dt><dd>yes: ppn gives the job the whole node</dd><dt>Energy recorded</dt><dd>CPU package (amd_energy socket counters), GPU (nvidia-smi power, integrated)</dd><dt>Operating system</dt><dd>SUSE Linux Enterprise Server 15 SP7</dd><dt>Scheduler</dt><dd>Slurm</dd><dt>MPI launcher</dt><dd>srun</dd><dt>Tools</dt><dd>VisIt</dd><dt>Suite script</dt><dd><code>Testing/shaheen_ppn_visit_suite.sbat</code></dd><dt>Notes</dt><dd>Moved to the GPU nodes on 29 Nov 2026 (PR #169); its history before then is a different node kind.</dd></dl></div><div class='card machine'><h3 id='shaheen3-ppn-gpu-L40'><a href='shaheen3-ppn-gpu-L40.html'>shaheen3-ppn-gpu-L40</a></h3><p>ParaView on an L40 GPU of Shaheen&#x27;s pre/post-processing node ppn14, rendering through EGL.</p><dl><dt>System</dt><dd>Shaheen III (pre/post-processing nodes)</dd><dt>Partition</dt><dd>ppn</dd><dt>Node selection</dt><dd><code>--partition=ppn --gres=gpu:1 --nodelist=ppn14</code></dd><dt>CPU</dt><dd>AMD EPYC 9534, 2 sockets, 56 cores enabled each</dd><dt>Logical CPUs</dt><dd>224</dd><dt>Multithreading (SMT)</dt><dd>on</dd><dt>Memory</dt><dd>754 GB</dd><dt>GPU</dt><dd>2 x NVIDIA L40 (48 GB) on the node; the job uses 1</dd><dt>Rendering</dt><dd>EGL on the GPU</dd><dt>Whole node</dt><dd>yes: ppn gives the job the whole node</dd><dt>Energy recorded</dt><dd>CPU package (amd_energy socket counters), GPU (nvidia-smi power, integrated)</dd><dt>Operating system</dt><dd>SUSE Linux Enterprise Server 15 SP7</dd><dt>Scheduler</dt><dd>Slurm</dd><dt>MPI launcher</dt><dd>srun</dd><dt>Tools</dt><dd>ParaView</dd><dt>Suite script</dt><dd><code>Testing/shaheen_ppn_pv_suite.sbat (VARIANT=egl)</code></dd><dt>Notes</dt><dd>Each ppn GPU node is its own kind (ppn13 to ppn16 differ in cores, GPUs and memory), so the suite pins one node.</dd></dl></div></section><footer>Generated 2026-11-29 06:54 from the performance_metrics records in jameskress/Visualization_Vignettes by Testing/dashboard.py. Drift rule and record fields: Testing/README.md.</footer></main>
+<div id="tip"></div>
+<script>
+document.documentElement.classList.add('js');
+(function(){
+// The tool switch shows one tool's blocks; each tool's selector shows one
+// of that tool's version pairs.
+var seg=document.getElementById('toolseg');
+function showPair(sel){var tool=sel.value.split('|')[0];
+ document.querySelectorAll('.pairview').forEach(function(v){
+  if(v.dataset.tool===tool){v.hidden=v.dataset.pair!==sel.value;}});}
+function pick(tool){
+ document.querySelectorAll('[data-tool]').forEach(function(e){
+  if(e.tagName==='BUTTON'){e.setAttribute('aria-pressed',e.dataset.tool===tool);return;}
+  if(e.classList.contains('pairview')){if(e.dataset.tool!==tool){e.hidden=true;}return;}
+  e.hidden=e.dataset.tool!==tool;});
+ document.querySelectorAll('select.pairsel').forEach(function(s){
+  if(s.value.split('|')[0]===tool){showPair(s);}});
+}
+document.querySelectorAll('select.pairsel').forEach(function(s){
+ s.addEventListener('change',function(){showPair(s);});});
+if(seg){seg.addEventListener('click',function(e){var b=e.target.closest('button');
+ if(b){pick(b.dataset.tool);}});pick(seg.querySelector('button').dataset.tool);}
+})();
+(function(){var t=document.getElementById('tip');
+document.addEventListener('mouseover',function(e){var d=e.target.closest('[data-tip]');
+if(!d){t.style.display='none';return;}t.textContent=d.getAttribute('data-tip');
+t.style.display='block';});
+document.addEventListener('mousemove',function(e){var x=e.clientX+12;
+if(x+t.offsetWidth>innerWidth-8){x=e.clientX-t.offsetWidth-12;}
+t.style.left=x+'px';t.style.top=(e.clientY+12)+'px';});
+})();
+</script>
+</body></html>
