@@ -27,6 +27,13 @@
 #
 # Per-site baseline directories must carry public names as well.
 #
+# Every configuration with results has a complete entry in
+# Testing/machines.json (Testing/machines.py, REQUIRED): what the machine is
+# is a mandatory part of a submission. A new record whose machine_info
+# disagrees with its entry (another CPU count or GPU) is printed as a note,
+# not a failure: it is either a run on another node kind or a description to
+# update, and a person decides which.
+#
 #   python3 Testing/check_submission.py                       all files
 #   python3 Testing/check_submission.py --base origin/master  and new records
 #
@@ -53,6 +60,7 @@ from dashboard import (  # noqa: E402
     public_name,
 )
 from metrics import MIN_COMPARABLE_SCHEMA  # noqa: E402
+import machines  # noqa: E402
 
 PREFIX = "performance_metrics_"
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -155,6 +163,60 @@ def check_new_record(config, timestamp, record, now):
     return problems
 
 
+def machine_problems(repo, configs):
+    """Configurations with results but no complete machines.json entry, and
+    entries that are incomplete whether or not they have results."""
+    try:
+        described = machines.load(repo)
+    except ValueError as exc:
+        return ["{0}: does not parse: {1}".format(machines.MACHINES_FILE, exc)]
+    retired = set()
+    try:
+        with open(
+            os.path.join(repo, "Testing", "retired_configurations.json")
+        ) as handle:
+            retired = {k for k in json.load(handle) if not k.startswith("_")}
+    except (OSError, ValueError):
+        pass
+    problems = []
+    for config in sorted(configs):
+        if config not in described:
+            problems.append(
+                "{0}: configuration '{1}' has results but no entry: describe the "
+                "machine (Testing/ADD_YOUR_SITE.md, 'Describe your machine')".format(
+                    machines.MACHINES_FILE, config
+                )
+            )
+    for config, entry in sorted(described.items()):
+        for problem in machines.entry_problems(config, entry, config in retired):
+            problems.append("{0}: {1}".format(machines.MACHINES_FILE, problem))
+    return problems
+
+
+def machine_notes(repo, path, base):
+    """Notes for new records whose machine_info disagrees with the entry."""
+    config = os.path.basename(path)[len(PREFIX) : -len(".json")]
+    try:
+        entry = machines.load(repo).get(config)
+        with open(os.path.join(repo, path), encoding="utf-8") as handle:
+            document = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    if not entry or not isinstance(document, dict):
+        return []
+    old = base_document(repo, base, path) or {}
+    notes = []
+    for timestamp, record in document.items():
+        if timestamp in old or not isinstance(record, dict):
+            continue
+        for note in machines.record_mismatches(
+            config, entry, record.get("machine_info")
+        ):
+            if note not in notes:
+                notes.append(note)
+    return notes
+
+
 def check_file(repo, path, base=None, now=None):
     """[problem, ...] for one history file, each prefixed with where."""
     now = now or datetime.datetime.now()
@@ -241,8 +303,18 @@ def main(argv=None):
     for path in files:
         problems.extend(check_file(args.repo, path, args.base))
     problems.extend(baseline_problems(args.repo))
+    configs = {os.path.basename(p)[len(PREFIX) : -len(".json")] for p in files}
+    problems.extend(machine_problems(args.repo, configs))
+    notes = []
+    if args.base:
+        for path in files:
+            for note in machine_notes(args.repo, path, args.base):
+                if note not in notes:
+                    notes.append(note)
     for problem in problems:
         print(problem)
+    for note in notes:
+        print("note: " + note, file=sys.stderr)
     print(
         "{0} history files checked{1}: {2}".format(
             len(files),

@@ -1,0 +1,332 @@
+{
+    "_about": "One entry per configuration that has results: what the machine is, so a reader can tell what a configuration name means and why two configurations time differently. Every field in Testing/machines.py REQUIRED is mandatory; check_submission.py refuses results of a configuration with no complete entry. Hardware fields describe the node kind the suite pins (node_selection), not every node of the system. Testing/ADD_YOUR_SITE.md, 'Describe your machine', says what each field means.",
+    "KW61316.kaust.edu.sa": {
+        "site": "Workstation",
+        "system": "Developer workstation (KAUST Visualization Core Lab)",
+        "partition": "none (no scheduler)",
+        "summary": "A single-user desktop with two workstation GPUs, run at a quiet time with the desktop session left up; the only configuration that renders through an X display.",
+        "node_selection": "the machine itself",
+        "cpu": "AMD Ryzen Threadripper PRO 3975WX, 1 socket, 32 cores",
+        "logical_cpus": 64,
+        "smt": true,
+        "memory_gb": 251,
+        "gpu": "2 x NVIDIA RTX A5000 (24 GB); one also drives the displays",
+        "rendering": "ParaView: GPU through GLX on the desktop's X display. VisIt: its own offscreen renderer.",
+        "os": "Ubuntu 22.04",
+        "scheduler": "none",
+        "launcher": "mpirun",
+        "whole_node": "yes: the run has the machine to itself (Testing/record_local_run.sh)",
+        "energy": [
+            "CPU package (RAPL powercap)",
+            "GPU (nvidia-smi power, integrated)"
+        ],
+        "tools": [
+            "ParaView",
+            "VisIt"
+        ],
+        "batch_script": "Testing/record_local_run.sh",
+        "notes": "No whole-machine energy: the board management controller reports 0 W."
+    },
+    "ibex-cpu": {
+        "site": "Ibex",
+        "system": "Ibex (KAUST shared cluster)",
+        "partition": "batch",
+        "summary": "Ibex CPU nodes rendering in software with Mesa; the node kind is not pinned yet, so recent runs landed on AMD EPYC 9655 nodes and once on an Intel Xeon Gold 6148 node.",
+        "node_selection": "none (any batch node); --constraint=cpu_amd_epyc_9655 proposed",
+        "cpu": "AMD EPYC 9655, 2 sockets, 96 cores each (most runs); Intel Xeon Gold 6148 (one run)",
+        "logical_cpus": 192,
+        "smt": false,
+        "memory_gb": 376,
+        "gpu": "none",
+        "rendering": "ParaView: Mesa (software). VisIt: its own offscreen renderer (software).",
+        "os": "Rocky Linux 9.4",
+        "scheduler": "Slurm",
+        "launcher": "mpirun",
+        "whole_node": "no: 8 tasks x 4 CPUs on a shared node",
+        "energy": [],
+        "tools": [
+            "ParaView",
+            "VisIt"
+        ],
+        "batch_script": "Testing/ibex_pv_suite.sbat, Testing/ibex_visit_suite.sbat",
+        "notes": "Ibex exposes no CPU or node energy to users; Slurm's GPU energy plugin records 0."
+    },
+    "ibex-egl-a100": {
+        "site": "Ibex",
+        "system": "Ibex (KAUST shared cluster)",
+        "partition": "batch",
+        "summary": "ParaView on one A100 of Ibex's 8-GPU AMD nodes, rendering on the GPU through EGL.",
+        "node_selection": "--gres=gpu:1 --constraint=\"a100&cpu_amd_epyc_7713\"",
+        "cpu": "AMD EPYC 7713, 2 sockets, 64 cores each",
+        "logical_cpus": 128,
+        "smt": false,
+        "memory_gb": 1007,
+        "gpu": "1 x NVIDIA A100-SXM4-80GB",
+        "rendering": "EGL on the GPU",
+        "os": "Rocky Linux 9.4",
+        "scheduler": "Slurm",
+        "launcher": "mpirun",
+        "whole_node": "no: 4 tasks x 4 CPUs and one GPU on a shared node",
+        "energy": [
+            "GPU (nvidia-smi power, integrated)"
+        ],
+        "tools": [
+            "ParaView"
+        ],
+        "batch_script": "Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=a100)",
+        "notes": "The 4-GPU A100 nodes (EPYC 7713P) time differently; RUNBOOK section 5."
+    },
+    "ibex-gpu": {
+        "site": "Ibex",
+        "system": "Ibex (KAUST shared cluster)",
+        "partition": "batch",
+        "summary": "VisIt on one A100 of Ibex's 4-GPU AMD nodes, its compute engine rendering on the GPU.",
+        "node_selection": "--gres=gpu:1 --constraint=\"a100&cpu_amd_epyc_7713p\"",
+        "cpu": "AMD EPYC 7713P, 1 socket, 64 cores",
+        "logical_cpus": 64,
+        "smt": false,
+        "memory_gb": 503,
+        "gpu": "1 x NVIDIA A100-SXM4-80GB",
+        "rendering": "VisIt compute engine with hardware acceleration (-hw-accel)",
+        "os": "Rocky Linux 9.4",
+        "scheduler": "Slurm",
+        "launcher": "mpirun",
+        "whole_node": "no: 8 tasks x 2 CPUs and one GPU on a shared node",
+        "energy": [
+            "GPU (nvidia-smi power, integrated)"
+        ],
+        "tools": [
+            "VisIt"
+        ],
+        "batch_script": "Testing/ibex_visit_suite.sbat (VARIANT=gpu)",
+        "notes": "Its images are judged against ibex-cpu's baselines: VisIt renders them identically."
+    },
+    "ibex-egl-v100": {
+        "site": "Ibex",
+        "system": "Ibex (KAUST shared cluster)",
+        "partition": "batch",
+        "summary": "ParaView on one V100 of Ibex's Intel Xeon Gold 6142 nodes, rendering on the GPU through EGL.",
+        "node_selection": "--gres=gpu:1 --constraint=\"v100&cpu_intel_gold_6142\"",
+        "cpu": "Intel Xeon Gold 6142, 2 sockets, 16 cores each",
+        "logical_cpus": 32,
+        "smt": false,
+        "memory_gb": 376,
+        "gpu": "1 x NVIDIA Tesla V100-SXM2-32GB",
+        "rendering": "EGL on the GPU",
+        "os": "Rocky Linux 9.4",
+        "scheduler": "Slurm",
+        "launcher": "mpirun",
+        "whole_node": "no: 3 tasks x 2 CPUs and one GPU on a shared node",
+        "energy": [
+            "GPU (nvidia-smi power, integrated)"
+        ],
+        "tools": [
+            "ParaView"
+        ],
+        "batch_script": "Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=v100)",
+        "notes": "Runs before 23 Nov 2026 were on the 8-GPU Xeon Platinum 8260 nodes, which time 8-14% slower."
+    },
+    "ibex-egl-p100": {
+        "site": "Ibex",
+        "system": "Ibex (KAUST shared cluster)",
+        "partition": "batch",
+        "summary": "ParaView on one P100, rendering on the GPU through EGL.",
+        "node_selection": "--gres=gpu:1 --constraint=p100",
+        "cpu": "Intel Xeon E5-2699 v3, 2 sockets, 18 cores each",
+        "logical_cpus": 36,
+        "smt": false,
+        "memory_gb": 251,
+        "gpu": "1 x NVIDIA Tesla P100-PCIE-16GB",
+        "rendering": "EGL on the GPU",
+        "os": "Rocky Linux 9.4",
+        "scheduler": "Slurm",
+        "launcher": "mpirun",
+        "whole_node": "no: 4 tasks x 4 CPUs and one GPU on a shared node",
+        "energy": [
+            "GPU (nvidia-smi power, integrated)"
+        ],
+        "tools": [
+            "ParaView"
+        ],
+        "batch_script": "Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=p100)",
+        "notes": ""
+    },
+    "ibex-egl-rtx2080ti": {
+        "site": "Ibex",
+        "system": "Ibex (KAUST shared cluster)",
+        "partition": "batch",
+        "summary": "ParaView on one RTX 2080 Ti, a consumer GPU, rendering through EGL.",
+        "node_selection": "--gres=gpu:1 --constraint=rtx2080ti",
+        "cpu": "Intel Xeon Gold 6142, 2 sockets, 16 cores each",
+        "logical_cpus": 32,
+        "smt": false,
+        "memory_gb": 376,
+        "gpu": "1 x NVIDIA GeForce RTX 2080 Ti",
+        "rendering": "EGL on the GPU",
+        "os": "Rocky Linux 9.4",
+        "scheduler": "Slurm",
+        "launcher": "mpirun",
+        "whole_node": "no: 4 tasks x 4 CPUs and one GPU on a shared node",
+        "energy": [
+            "GPU (nvidia-smi power, integrated)"
+        ],
+        "tools": [
+            "ParaView"
+        ],
+        "batch_script": "Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=rtx2080ti)",
+        "notes": ""
+    },
+    "ibex-egl-gtx1080ti": {
+        "site": "Ibex",
+        "system": "Ibex (KAUST shared cluster)",
+        "partition": "batch",
+        "summary": "ParaView on one GTX 1080 Ti, a consumer GPU, on Ibex's Intel Xeon E5-2699 v3 nodes, rendering through EGL.",
+        "node_selection": "--gres=gpu:1 --constraint=\"gtx1080ti&cpu_intel_e5_2699_v3\"",
+        "cpu": "Intel Xeon E5-2699 v3, 2 sockets, 18 cores each",
+        "logical_cpus": 36,
+        "smt": false,
+        "memory_gb": 251,
+        "gpu": "1 x NVIDIA GeForce GTX 1080 Ti",
+        "rendering": "EGL on the GPU",
+        "os": "Rocky Linux 9.4",
+        "scheduler": "Slurm",
+        "launcher": "mpirun",
+        "whole_node": "no: 4 tasks x 4 CPUs and one GPU on a shared node",
+        "energy": [
+            "GPU (nvidia-smi power, integrated)"
+        ],
+        "tools": [
+            "ParaView"
+        ],
+        "batch_script": "Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=gtx1080ti)",
+        "notes": "Runs before 23 Nov 2026 were on the 8-GPU Xeon Gold 6142 nodes, which time 7-15% faster."
+    },
+    "ibex-egl-p6000": {
+        "site": "Ibex",
+        "system": "Ibex (KAUST shared cluster)",
+        "partition": "batch",
+        "summary": "ParaView on one Quadro P6000, rendering through EGL. Retired: the P6000 nodes left the suite's runs on 16 Nov 2026.",
+        "node_selection": "--gres=gpu:1 --constraint=p6000",
+        "cpu": "not recorded",
+        "logical_cpus": null,
+        "smt": false,
+        "memory_gb": null,
+        "gpu": "1 x NVIDIA Quadro P6000",
+        "rendering": "EGL on the GPU",
+        "os": "not recorded",
+        "scheduler": "Slurm",
+        "launcher": "mpirun",
+        "whole_node": "no: shared node",
+        "energy": [],
+        "tools": [
+            "ParaView"
+        ],
+        "batch_script": "Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=p6000)",
+        "notes": "Retired (Testing/retired_configurations.json)."
+    },
+    "shaheen3-cpu": {
+        "site": "Shaheen",
+        "system": "Shaheen III (HPE Cray EX)",
+        "partition": "workq",
+        "summary": "A whole Shaheen III compute node, CPU only, rendering in software with Mesa; the one configuration with whole-node energy.",
+        "node_selection": "--partition=workq (any compute node; a few known-bad nodes are excluded)",
+        "cpu": "AMD EPYC 9654, 2 sockets, 96 cores each",
+        "logical_cpus": 384,
+        "smt": true,
+        "memory_gb": 376,
+        "gpu": "none",
+        "rendering": "ParaView: Mesa (software). VisIt: its own offscreen renderer (software).",
+        "os": "SUSE Linux Enterprise Server 15 SP7",
+        "scheduler": "Slurm",
+        "launcher": "srun",
+        "whole_node": "yes: workq allocates whole nodes",
+        "energy": [
+            "Node, CPU and memory (Cray pm_counters and Slurm)"
+        ],
+        "tools": [
+            "ParaView",
+            "VisIt"
+        ],
+        "batch_script": "Testing/shaheen_pv_suite.sbat, Testing/shaheen_visit_suite.sbat",
+        "interconnect": "HPE Slingshot",
+        "notes": ""
+    },
+    "shaheen3-ppn-gpu-L40": {
+        "site": "Shaheen",
+        "system": "Shaheen III (pre/post-processing nodes)",
+        "partition": "ppn",
+        "summary": "ParaView on an L40 GPU of Shaheen's pre/post-processing node ppn14, rendering through EGL.",
+        "node_selection": "--partition=ppn --gres=gpu:1 --nodelist=ppn14",
+        "cpu": "AMD EPYC 9534, 2 sockets, 56 cores enabled each",
+        "logical_cpus": 224,
+        "smt": true,
+        "memory_gb": 754,
+        "gpu": "2 x NVIDIA L40 (48 GB) on the node; the job uses 1",
+        "rendering": "EGL on the GPU",
+        "os": "SUSE Linux Enterprise Server 15 SP7",
+        "scheduler": "Slurm",
+        "launcher": "srun",
+        "whole_node": "yes: ppn gives the job the whole node",
+        "energy": [
+            "CPU package (amd_energy socket counters)",
+            "GPU (nvidia-smi power, integrated)"
+        ],
+        "tools": [
+            "ParaView"
+        ],
+        "batch_script": "Testing/shaheen_ppn_pv_suite.sbat (VARIANT=egl)",
+        "notes": "Each ppn GPU node is its own kind (ppn13 to ppn16 differ in cores, GPUs and memory), so the suite pins one node."
+    },
+    "shaheen3-mesa-ppn": {
+        "site": "Shaheen",
+        "system": "Shaheen III (pre/post-processing nodes)",
+        "partition": "ppn",
+        "summary": "The same ppn14 node as shaheen3-ppn-gpu-L40 but rendering in software with Mesa: the control that shows what the GPU buys.",
+        "node_selection": "--partition=ppn --gres=gpu:1 --nodelist=ppn14",
+        "cpu": "AMD EPYC 9534, 2 sockets, 56 cores enabled each",
+        "logical_cpus": 224,
+        "smt": true,
+        "memory_gb": 754,
+        "gpu": "2 x NVIDIA L40 on the node, not used for rendering",
+        "rendering": "Mesa (software)",
+        "os": "SUSE Linux Enterprise Server 15 SP7",
+        "scheduler": "Slurm",
+        "launcher": "srun",
+        "whole_node": "yes: ppn gives the job the whole node",
+        "energy": [
+            "CPU package (amd_energy socket counters)",
+            "GPU (nvidia-smi power, integrated)"
+        ],
+        "tools": [
+            "ParaView"
+        ],
+        "batch_script": "Testing/shaheen_ppn_pv_suite.sbat (VARIANT=mesa)",
+        "notes": ""
+    },
+    "shaheen3-ppn": {
+        "site": "Shaheen",
+        "system": "Shaheen III (pre/post-processing nodes)",
+        "partition": "ppn",
+        "summary": "VisIt on Shaheen's pre/post-processing node ppn13. Runs up to 24 Nov 2026 were on the GPU-less large-memory nodes ppn9 to ppn11.",
+        "node_selection": "--partition=ppn --gres=gpu:1 --nodelist=ppn13",
+        "cpu": "AMD EPYC 9534, 2 sockets, 64 cores each",
+        "logical_cpus": 256,
+        "smt": true,
+        "memory_gb": 754,
+        "gpu": "1 x NVIDIA L40 (48 GB)",
+        "rendering": "VisIt: its own offscreen renderer",
+        "os": "SUSE Linux Enterprise Server 15 SP7",
+        "scheduler": "Slurm",
+        "launcher": "srun",
+        "whole_node": "yes: ppn gives the job the whole node",
+        "energy": [
+            "CPU package (amd_energy socket counters)",
+            "GPU (nvidia-smi power, integrated)"
+        ],
+        "tools": [
+            "VisIt"
+        ],
+        "batch_script": "Testing/shaheen_ppn_visit_suite.sbat",
+        "notes": "Moved to the GPU nodes on 29 Nov 2026 (PR #169); its history before then is a different node kind."
+    }
+}

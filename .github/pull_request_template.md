@@ -28,6 +28,13 @@ organized). -->
 - [ ] Shared palette, colour-blind checked; numbers printed where colour matters
 - [ ] Rendered and looked at: light, dark, phone width
 
+## Results
+
+<!-- Only for a PR that adds records or a configuration (Testing/ADD_YOUR_SITE.md). Delete if none. -->
+
+- [ ] Every configuration has a complete entry in `Testing/machines.json` (`check_submission.py` passes)
+- [ ] The entry's `node_selection` is what the batch script really asks for
+
 ## Docs
 
 <!-- AGENTS.md: docs ship with the change, in the same PR. -->

@@ -38,6 +38,32 @@ def record(**changes):
     return rec
 
 
+def machine(**changes):
+    """A complete Testing/machines.json entry for mycluster-cpu."""
+    entry = {
+        "site": "Other",
+        "system": "My cluster",
+        "partition": "cpu",
+        "summary": "A CPU node of my cluster, rendering with Mesa.",
+        "node_selection": "--partition=cpu",
+        "cpu": "AMD EPYC 9654, 2 sockets, 96 cores each",
+        "logical_cpus": 192,
+        "smt": False,
+        "memory_gb": 384,
+        "gpu": "none",
+        "rendering": "Mesa (software)",
+        "os": "Rocky Linux 9.4",
+        "scheduler": "Slurm",
+        "launcher": "srun",
+        "whole_node": "yes",
+        "energy": [],
+        "tools": ["ParaView"],
+        "batch_script": "Testing/mycluster_pv_suite.sbat",
+    }
+    entry.update(changes)
+    return entry
+
+
 def git(repo, *args):
     subprocess.run(
         ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", *args],
@@ -60,6 +86,11 @@ class Checks(unittest.TestCase):
         with open(os.path.join(self.repo, path), "w", encoding="utf-8") as fh:
             fh.write(raw if raw is not None else json.dumps(document, indent=4))
         return path
+
+    def describe(self, **entries):
+        os.makedirs(os.path.join(self.repo, "Testing"), exist_ok=True)
+        with open(os.path.join(self.repo, "Testing", "machines.json"), "w") as fh:
+            json.dump(entries, fh)
 
     def problems(self, path, base=None):
         return cs.check_file(self.repo, path, base, now=NOW)
@@ -174,12 +205,87 @@ class Checks(unittest.TestCase):
 
     def test_main_exit_codes(self):
         out = io.StringIO()
+        self.describe(**{"mycluster-cpu": machine(), "bad name": machine()})
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             self.write("mycluster-cpu", {"2026-11-22T10:00:00": record()})
             self.assertEqual(cs.main(["--repo", self.repo]), 0)
             self.write("bad name", {"2026-11-22T10:00:00": record()})
             self.assertEqual(cs.main(["--repo", self.repo]), 1)
         self.assertIn("configuration name 'bad name'", out.getvalue())
+
+
+class MachineDescriptions(Checks):
+    """Every configuration with results has a complete machines.json entry."""
+
+    def test_results_without_a_description_fail(self):
+        self.write("mycluster-cpu", {"2026-11-22T10:00:00": record()})
+        problems = cs.machine_problems(self.repo, {"mycluster-cpu"})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("has results but no entry", problems[0])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.assertEqual(cs.main(["--repo", self.repo]), 1)
+        self.describe(**{"mycluster-cpu": machine()})
+        self.assertEqual(cs.machine_problems(self.repo, {"mycluster-cpu"}), [])
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.assertEqual(cs.main(["--repo", self.repo]), 0)
+
+    def test_every_required_field_is_checked(self):
+        for key in cs.machines.REQUIRED_KEYS:
+            entry = machine()
+            del entry[key]
+            self.describe(**{"mycluster-cpu": entry})
+            problems = cs.machine_problems(self.repo, {"mycluster-cpu"})
+            self.assertTrue(
+                any("missing '{0}'".format(key) in p for p in problems), key
+            )
+
+    def test_field_types(self):
+        cases = {
+            "logical_cpus": "192",
+            "smt": "no",
+            "energy": "none",
+            "tools": ["Blender"],
+            "site": "Mars",
+            "summary": "  ",
+        }
+        for key, bad in cases.items():
+            self.describe(**{"mycluster-cpu": machine(**{key: bad})})
+            self.assertTrue(cs.machine_problems(self.repo, {"mycluster-cpu"}), key)
+
+    def test_a_retired_configuration_may_leave_numbers_null(self):
+        entry = machine(logical_cpus=None, memory_gb=None)
+        self.describe(**{"mycluster-cpu": entry})
+        self.assertTrue(cs.machine_problems(self.repo, {"mycluster-cpu"}))
+        with open(
+            os.path.join(self.repo, "Testing", "retired_configurations.json"), "w"
+        ) as fh:
+            json.dump({"mycluster-cpu": {"since": "2026-11-01"}}, fh)
+        self.assertEqual(cs.machine_problems(self.repo, {"mycluster-cpu"}), [])
+
+    def test_a_disagreeing_record_is_a_note_not_a_failure(self):
+        self.describe(**{"mycluster-cpu": machine(gpu="1 x NVIDIA A100-SXM4-80GB")})
+        git(self.repo, "init", "-q")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "base")
+        info = {
+            "node": "cn01",
+            "logical_cpus": 64,
+            "gpus": [{"name": "NVIDIA L40"}],
+        }
+        path = self.write(
+            "mycluster-cpu", {"2026-11-22T10:00:00": record(machine_info=info)}
+        )
+        notes = cs.machine_notes(self.repo, path, "HEAD")
+        self.assertEqual(len(notes), 2)
+        self.assertIn("64 logical CPUs", notes[0])
+        self.assertIn("NVIDIA L40", notes[1])
+        same = {
+            "node": "cn01",
+            "logical_cpus": 192,
+            "gpus": [{"name": "NVIDIA A100-SXM4-80GB"}],
+        }
+        self.write("mycluster-cpu", {"2026-11-22T10:00:00": record(machine_info=same)})
+        self.assertEqual(cs.machine_notes(self.repo, path, "HEAD"), [])
 
 
 class RealRepository(unittest.TestCase):
@@ -189,6 +295,11 @@ class RealRepository(unittest.TestCase):
         for path in cs.history_files(repo):
             problems.extend(cs.check_file(repo, path))
         problems.extend(cs.baseline_problems(repo))
+        configs = {
+            os.path.basename(p)[len(cs.PREFIX) : -len(".json")]
+            for p in cs.history_files(repo)
+        }
+        problems.extend(cs.machine_problems(repo, configs))
         self.assertEqual(problems, [])
 
 

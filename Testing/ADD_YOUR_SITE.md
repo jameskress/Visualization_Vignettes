@@ -16,6 +16,7 @@ details behind each step are in [README.md](README.md) (the suite) and
 | What | Where | Required |
 | :--- | :--- | :--- |
 | One history file per vignette | `<suite>/<vignette>/Testing/performance_metrics_<name>.json` | yes |
+| A description of the machine | an entry `"<name>": {...}` in `Testing/machines.json` ([Describe your machine](#4-describe-your-machine)) | **yes** |
 | Your own image baselines, only where your renderer draws different pixels | `<suite>/<vignette>/Testing/Baseline/<name>/` | only if needed |
 
 `<name>` is your **configuration name**: one machine with one way of
@@ -113,7 +114,58 @@ what an existing one draws, judge against that one with `--baseline-machine
 <its name>` instead of adding a copy. A wrong picture is a bug to report,
 not a baseline to bless.
 
-## 4. Record one run
+## 4. Describe your machine
+
+A configuration name says where results came from, not what the machine
+is, and two machines time differently for reasons a reader cannot see from
+a name: the CPU and GPU, whether the job had the node to itself, GPU or
+software rendering. So every configuration has an entry in
+`Testing/machines.json`, keyed by its configuration name, and **every field
+below is mandatory**: the pull request check refuses results of a
+configuration without a complete entry. The dashboard shows the entry on its
+*Machines* page and at the top of the configuration's page.
+
+Describe the node kind your batch script selects, not every node of the
+system. If your cluster has several kinds of node with the same GPU, pin one
+(`--constraint`, `--nodelist`) and say how in `node_selection`: two kinds of
+node give two sets of times, and a history that mixes them looks like noise
+or a regression. Most hardware fields are in your own records'
+`machine_info` (`cpu_model`, `logical_cpus`, `memory_total_gb`, `gpus`,
+`os_release`, `smt_active`), so copy them from there.
+
+| Field | What it holds | Required |
+| :--- | :--- | :--- |
+| `site` | the site group the dashboard files it under: Workstation, Ibex, Shaheen or Other | yes |
+| `system` | the machine or cluster, in words | yes |
+| `partition` | the Slurm partition, or 'none (no scheduler)' | yes |
+| `summary` | one sentence: what this configuration is and why it is in the suite | yes |
+| `node_selection` | the exact options that pick the node kind (constraint, nodelist, gres) | yes |
+| `cpu` | CPU model, sockets and cores | yes |
+| `logical_cpus` | logical CPUs on the node (a number) | yes |
+| `smt` | whether simultaneous multithreading is on (true or false) | yes |
+| `memory_gb` | node memory in GB (a number) | yes |
+| `gpu` | GPU model and count, or 'none' | yes |
+| `rendering` | how each tool renders: EGL on the GPU, GLX, Mesa (software), OSPRay | yes |
+| `os` | operating system and version | yes |
+| `scheduler` | Slurm, PBS, ..., or 'none' | yes |
+| `launcher` | how MPI ranks start: srun, mpirun, mpiexec | yes |
+| `whole_node` | whether the job has the node to itself, and if not, what it holds | yes |
+| `energy` | the energy sources recorded (a list; empty when none) | yes |
+| `tools` | the tools this configuration runs: ParaView, VisIt | yes |
+| `batch_script` | the script that runs the suite there | yes |
+| `interconnect` | the network between nodes, when it matters | no |
+| `notes` | anything a reader comparing times should know | no |
+
+`summary` is the sentence a reader sees first: say what the configuration
+is and why it is in the suite, for example "ParaView on one A100 of the
+cluster's 8-GPU nodes, rendering on the GPU through EGL." A field you cannot
+fill is a question to ask your centre, not one to leave out; for a numbers
+field of a retired configuration whose old records never held it, `null` is
+allowed. When a new record disagrees with your entry (another CPU count, or
+another GPU), `check_submission.py` prints a note: either the run landed on
+another node kind, or the description needs updating.
+
+## 5. Record one run
 
 Once both suites pass, record one tagged run of each, with three repeats so
 the dashboard has a median and a spread:
@@ -129,7 +181,7 @@ and the same for VisIt. On a workstation, `./record_local_run.sh <run-id>
 with `python3 manage_metrics.py --remove-run <run-id> -y`
 ([README.md, Cleaning up records](README.md#cleaning-up-records-that-are-already-committed)).
 
-## 5. Check and open the pull request
+## 6. Check and open the pull request
 
 ```bash
 cd ~/Visualization_Vignettes
@@ -143,9 +195,9 @@ records; open `/tmp/vv-dashboard/index.html` to see your row.
 
 Commit the history files and any `Testing/Baseline/<name>/` directories,
 and nothing else from the run (logs, `output/`, summary reports), then open a
-pull request against `master`. In its description, give the machine
-(CPU, GPU, interconnect), how ParaView and VisIt were built or loaded, the
-renderer (GPU EGL, OSMesa, llvmpipe), and anything that failed and why.
+pull request against `master`, together with your `Testing/machines.json`
+entry. In its description, give how ParaView and VisIt were built or loaded
+and anything that failed and why; the machine itself is in the entry.
 
 ### What the pull request checks
 
@@ -157,6 +209,10 @@ the run as an artifact to look at.
   and every record in it names that vignette.
 * The configuration name, and every per-site baseline directory, is a
   public name: allowed characters, not a host name.
+* Every configuration with results has a complete entry in
+  `Testing/machines.json` (every field in the table above, of the right
+  type). A new record whose `machine_info` disagrees with its entry is
+  printed as a note, not a failure.
 * Each record the pull request adds was written by a current
   `test_suite.py` (metrics schema 5 or newer), carries a `run_id`, a
   numeric `execution_time` and a `run_succeeded`, was not filed under the

@@ -222,6 +222,11 @@ where it can be; `sites/shaheen/README.md` has the measurements.
 * Environment-dependent facts go in `ctx.notes`, not `ctx.add_metric()`.
   `metrics` is a correctness gate; recording how the engine was launched there
   makes every rank change look like a regression.
+* **Every configuration has a complete entry in `Testing/machines.json`**
+  (`Testing/machines.py`, REQUIRED). A new configuration, a new node pin or a
+  move to another node kind updates its entry in the same PR;
+  `check_submission.py` refuses results without one, and prints a note when a
+  new record's CPU count or GPU disagrees with the entry.
 * **Every vignette header opens with `WHAT YOU WILL LEARN`** straight after
   its title: a short list of what a reader takes away, in plain words. Why it
   is tested comes after (`WHY IT IS TESTED`). Teaching comes first; a new

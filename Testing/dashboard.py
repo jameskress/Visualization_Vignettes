@@ -67,6 +67,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drift  # noqa: E402
+import machines  # noqa: E402
 from vignette_about import ABOUT, PARTS, PIPELINE  # noqa: E402
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -545,7 +546,10 @@ def tag_revisions(histories, repo_root=REPO_ROOT):
 STATUS = {
     "pass": ("&#10003;", "pass"),
     "fail": ("&#10007;", "fail"),
-    "ran_ok": ("&#9679;", "ran OK"),
+    # "ran, no verdict", not "ran OK": the record says the vignette finished
+    # and nothing about whether its output was right (28 Nov 2026, James read
+    # "ran OK" next to "no failures" as a contradiction).
+    "ran_ok": ("&#9679;", "ran, no verdict"),
     "run_failed": ("&#9675;", "run failed"),
     "unknown": ("?", "unknown"),
 }
@@ -1159,7 +1163,17 @@ color:var(--muted);margin:0 0 8px}
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:3px 10px;
 border-radius:999px;background:var(--na);color:var(--ink2)}
 .pill .dot{width:8px;height:8px;border-radius:50%}
-.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}
+.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}.dot.good{background:var(--good)}
+.freshness{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.fresh{display:inline-flex;align-items:center;gap:6px;font:12.5px var(--mono);padding:3px 8px;
+border-radius:5px;background:var(--na);color:var(--ink);text-decoration:none}
+.fresh .fd{color:var(--ink2)}.fresh.old .fd{color:var(--ink);font-weight:600}
+.fresh .dot{width:8px;height:8px;border-radius:50%}
+.summary-detail{margin:-8px 0 16px;padding-left:18px}
+.machine{margin:10px 0 18px}.machine h3{margin:0 0 4px}
+.machine dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0}
+.machine dt{color:var(--ink2)}.machine dd{margin:0}
+@media (max-width:640px){.machine dl{grid-template-columns:1fr}.machine dt{margin-top:6px}}
 .js-only{display:none}
 .js .js-only{display:flex}
 .controls{flex-wrap:wrap;gap:10px 16px;align-items:center;margin:14px 0 10px}
@@ -2399,20 +2413,160 @@ def active_configs(states, configs, tool=None):
     ]
 
 
-def render_index(histories, states, generated):
+# A configuration's newest run is "recent" up to this many days old; older
+# than STALE_DAYS it is stale (config_state). Between the two it is shown as
+# older, so a reader comparing machines sees which results are not current.
+RECENT_DAYS = 30
+
+
+def latest_cells(states, status):
+    """[(config, tool, vignette, timestamp)] whose latest result has `status`,
+    on configurations that are not retired."""
+    out = []
+    for (config, tool), state in sorted(states.items()):
+        if state["retired"]:
+            continue
+        for vignette, ts, record, _drifted, _judged in state["latest"]:
+            if status_of(record)[0] == status:
+                out.append((config, tool, vignette, ts))
+    return out
+
+
+STATUS_SUMMARY = {
+    "fail": ("fail", "a comparison gate (image, numbers or CSV) failed"),
+    "run_failed": ("run failed", "the vignette did not finish"),
+    "ran_ok": (
+        "ran, no verdict",
+        "the vignette finished, but the record predates the comparison gates "
+        "(metrics schema 6), so it says nothing about whether the output was right",
+    ),
+    "unknown": ("no outcome", "the record predates outcome recording"),
+}
+
+
+def render_summary(states, totals):
+    """The headline counts: every status named, never only 'pass of total'.
+
+    Each non-pass count lists its cells in a tooltip and on a details line,
+    so "187 / 189 pass" never sits beside "no failures" unexplained.
+    """
+    total = sum(totals.values())
+    parts = [
+        "<span><span class='big'>{0}</span><span class='muted'> / {1}</span> "
+        "latest results pass</span>".format(totals["pass"], total)
+    ]
+    details = []
+    for key in ("fail", "run_failed", "ran_ok", "unknown"):
+        count = totals[key]
+        label, meaning = STATUS_SUMMARY[key]
+        if not count and key not in ("fail",):
+            continue
+        cells = latest_cells(states, key)
+        where = ", ".join(
+            "{0} {1} {2} ({3})".format(c, t, vignette_label(v), short_date(ts))
+            for c, t, v, ts in cells
+        )
+        dot = (
+            "bad"
+            if key in ("fail", "run_failed") and count
+            else ("warn" if count else "good")
+        )
+        parts.append(
+            "<span class='pill' title='{0}'><span class='dot {1}'></span>{2} {3}"
+            "</span>".format(
+                esc(meaning + (": " + where if where else "")), dot, count, esc(label)
+            )
+        )
+        if count:
+            details.append(
+                "<li><strong>{0} {1}</strong>: {2}. {3}</li>".format(
+                    count, esc(label), esc(meaning), esc(where)
+                )
+            )
+    return parts, (
+        "<ul class='note summary-detail'>{0}</ul>".format("".join(details))
+        if details
+        else ""
+    )
+
+
+def vignette_label(vignette):
+    """ex11 from ex11_pvStateVerification: short enough for a summary line."""
+    match = VIGNETTE_RE.match(vignette)
+    return "ex{0}".format(match.group(1)) if match else vignette
+
+
+def config_last_runs(states, configs):
+    """{config: newest last_ts over its tools}, retired configurations left out."""
+    out = {}
+    for config in configs:
+        stamps = [
+            states[(config, t)]["last_ts"]
+            for t in TOOLS
+            if (config, t) in states and not states[(config, t)]["retired"]
+        ]
+        if stamps:
+            out[config] = max(stamps)
+    return out
+
+
+def render_freshness(states, configs, now):
+    """One chip per active configuration with the date of its newest run.
+
+    Sites run on their own schedules, so the page has no single "last run"
+    date: each configuration's results are only as current as its own last
+    run, and a reader comparing two machines needs to see both dates. The
+    age is written out; colour (a dot) only repeats it.
+    """
+    chips = []
+    for config, ts in sorted(
+        config_last_runs(states, configs).items(), key=lambda kv: site_order(kv[0])
+    ):
+        age = (now - parse_ts(ts)).days
+        if age > STALE_DAYS:
+            cls, dot, note = "old", "bad", "stale: no run in {0} days".format(age)
+        elif age > RECENT_DAYS:
+            cls, dot, note = "old", "warn", "{0} days ago".format(age)
+        else:
+            cls, dot, note = (
+                "",
+                "",
+                "{0} day{1} ago".format(age, "" if age == 1 else "s"),
+            )
+        chips.append(
+            "<a class='fresh {0}' href='{1}' title='{2}: last run {3}, {4}'>{5}"
+            "<span class='fc'>{2}</span><span class='fd'>{6}</span></a>".format(
+                cls,
+                esc(page_name(config)),
+                esc(config),
+                esc(long_date(ts)),
+                esc(note),
+                "<span class='dot {0}'></span>".format(dot) if dot else "",
+                esc(parse_ts(ts).strftime("%d %b")),
+            )
+        )
+    return (
+        "<div class='freshness' aria-label='Last run of each configuration'>{0}"
+        "</div><p class='note'>Each configuration's newest run; sites run on their "
+        "own schedules. Amber dot: more than {1} days ago; red: stale, more than "
+        "{2} days.</p>".format("".join(chips), RECENT_DAYS, STALE_DAYS)
+    )
+
+
+def render_index(histories, states, generated, now=None):
     speed_section, speed_script = render_speed_index(histories, states)
+    now = now or datetime.datetime.now()
     configs = sorted({config for config, _ in histories}, key=site_order)
     active = active_configs(states, configs)
     retired = [c for c in configs if c not in active]
     totals = dict.fromkeys(STATUS_ORDER, 0)
-    drifting, last = 0, ""
+    drifting = 0
     for (config, _), state in states.items():
         if state["retired"]:
             continue
         for key, count in state["counts"].items():
             totals[key] += count
         drifting += state["drifting"] or 0
-        last = max(last, state["last_ts"])
     stale = [
         c
         for c in active
@@ -2425,38 +2579,32 @@ def render_index(histories, states, generated):
     pins = "ParaView {0}, VisIt {1}".format(
         CURRENT_PINS["ParaView"], CURRENT_PINS["VisIt"]
     )
-    failing = [
-        "{0} {1}".format(c, t)
-        for (c, t), st in sorted(states.items())
-        if not st["retired"] and (st["counts"]["fail"] or st["counts"]["run_failed"])
-    ]
+    summary_parts, summary_detail = render_summary(states, totals)
     body = [
         "<p class='eyebrow'>Regression suite results</p>",
         "<h1>Is every vignette still right, and still fast?</h1>",
         "<p class='lede'>{0} ParaView and {1} VisIt vignettes on {2} active "
-        "configurations at {3} sites, last run {4}.</p>".format(
+        "configurations at {3} sites, each shown at its own latest run. "
+        "<a href='machines.html'>What each machine is</a>.</p>".format(
             vignette_count["ParaView"],
             vignette_count["VisIt"],
             len(active),
             len({site_of(c) for c in active}),
-            esc(long_date(last)) if last else "never",
         ),
-        "<div class='summary'><span><span class='big'>{0}</span><span class='muted'>"
-        " / {1}</span> latest results pass</span>{2}{3}{4}<span class='pill'>Tested by default: "
-        "{5}</span></div>".format(
-            totals["pass"],
-            sum(totals.values()),
-            "<span class='pill'><span class='dot bad'></span>{0}</span>".format(
-                esc("failing: " + ", ".join(failing)) if failing else "no failures"
-            ),
-            "<span class='pill'><span class='dot warn'></span>{0} stale "
-            "configuration{1}</span>".format(
-                len(stale), "" if len(stale) == 1 else "s"
+        render_freshness(states, active, now),
+        "<div class='summary'>{0}{1}{2}<span class='pill'>Tested by default: "
+        "{3}</span></div>{4}".format(
+            "".join(summary_parts),
+            "<span class='pill'>{0}{1} stale configuration{2}</span>".format(
+                "<span class='dot warn'></span>" if stale else "",
+                len(stale),
+                "" if len(stale) == 1 else "s",
             ),
             "<span class='pill'>{0} drift warning{1}</span>".format(
                 drifting, "" if drifting == 1 else "s"
             ),
             esc(pins),
+            summary_detail,
         ),
         how_to_read(),
         "<div class='controls js-only'><div class='seg' role='group' aria-label='Tool'"
@@ -2503,7 +2651,9 @@ def render_index(histories, states, generated):
         )
     body.append("</section>")
     body.append(
-        "<section><h2>Configurations</h2><p class='note'>Drift <em>n/a</em>: no "
+        "<section><h2>Configurations</h2><p class='note'>What each machine is "
+        "(CPU, GPU, rendering, whole node or shared): <a href='machines.html'>"
+        "Machines</a>. Drift <em>n/a</em>: no "
         "vignette there has three earlier runs at the same version and measurement "
         "yet.</p>"
     )
@@ -3007,7 +3157,118 @@ def render_tool_section(tool, vignettes, state, style, system):
     return "".join(out)
 
 
-def render_config(config, tools, states, styles, generated):
+# ---------------------------------------------------------------------------
+# Machine descriptions (Testing/machines.json)
+# ---------------------------------------------------------------------------
+# What each machine field is called on the page. Every REQUIRED field is
+# shown except site (the grouping) and summary (the lede).
+MACHINE_LABELS = (
+    ("system", "System"),
+    ("partition", "Partition"),
+    ("node_selection", "Node selection"),
+    ("cpu", "CPU"),
+    ("logical_cpus", "Logical CPUs"),
+    ("smt", "Multithreading (SMT)"),
+    ("memory_gb", "Memory"),
+    ("gpu", "GPU"),
+    ("rendering", "Rendering"),
+    ("whole_node", "Whole node"),
+    ("energy", "Energy recorded"),
+    ("os", "Operating system"),
+    ("scheduler", "Scheduler"),
+    ("launcher", "MPI launcher"),
+    ("interconnect", "Interconnect"),
+    ("tools", "Tools"),
+    ("batch_script", "Suite script"),
+    ("notes", "Notes"),
+)
+
+
+def public_machines(repo_root=REPO_ROOT):
+    """{public configuration name: entry with host names scrubbed}."""
+    return {
+        public_text(config): scrub(entry)
+        for config, entry in machines.load(repo_root).items()
+    }
+
+
+def machine_value(key, value):
+    if value is None or value == "":
+        return "<span class='muted'>not recorded</span>"
+    if key == "smt":
+        return "on" if value else "off"
+    if key == "memory_gb":
+        return "{0} GB".format(esc(value))
+    if key in ("energy", "tools"):
+        return esc(", ".join(value)) if value else "none"
+    if key in ("node_selection", "batch_script"):
+        return "<code>{0}</code>".format(esc(value))
+    return esc(value)
+
+
+def render_machine(config, entry, heading=True, link=True, folded=False):
+    """One configuration's description: the summary, then every field
+    (behind a "Machine details" toggle when folded, as on the
+    configuration page, where the results come first)."""
+    rows = "".join(
+        "<dt>{0}</dt><dd>{1}</dd>".format(label, machine_value(key, entry.get(key)))
+        for key, label in MACHINE_LABELS
+        if key in entry and not (key in ("interconnect", "notes") and not entry[key])
+    )
+    title = (
+        "<h3 id='{0}'>{1}</h3>".format(
+            esc(_safe(config)),
+            "<a href='{0}'>{1}</a>".format(esc(page_name(config)), esc(config))
+            if link
+            else esc(config),
+        )
+        if heading
+        else ""
+    )
+    fields = "<dl>{0}</dl>".format(rows)
+    if folded:
+        fields = "<details><summary>Machine details</summary>{0}</details>".format(
+            fields
+        )
+    return "<div class='card machine'>{0}<p>{1}</p>{2}</div>".format(
+        title, esc(entry.get("summary", "")), fields
+    )
+
+
+def render_machines_page(described, configs, states, generated):
+    """Every configuration's machine, grouped by site, active first."""
+    active = set(active_configs(states, configs))
+    body = [
+        "<p class='crumbs'><a href='index.html'>Results</a> &rsaquo; Machines</p>",
+        "<h1>What each machine is</h1>",
+        "<p class='lede'>A configuration is one machine, node kind and way of "
+        "rendering. Times from two configurations differ for reasons in these "
+        "descriptions: the CPU and GPU, whether the job had the node to itself, "
+        "and GPU or software rendering. Hardware is that of the node kind the "
+        "suite pins (node selection), from the records and the site.</p>",
+    ]
+    for site in SITES:
+        here = [c for c in configs if site_of(c) == site and c in described]
+        if not here:
+            continue
+        body.append("<section><h2>{0}</h2>".format(esc(site)))
+        for config in sorted(here, key=lambda c: (c not in active, c)):
+            entry = dict(described[config])
+            if config not in active:
+                entry["summary"] = "Retired. " + entry.get("summary", "")
+            body.append(render_machine(config, entry))
+        body.append("</section>")
+    missing = [c for c in configs if c not in described]
+    if missing:
+        body.append(
+            "<p class='banner'>No description yet: {0}.</p>".format(
+                esc(", ".join(missing))
+            )
+        )
+    return page("Machines", "".join(body), generated)
+
+
+def render_config(config, tools, states, styles, generated, machine=None):
     retired = next(
         (
             states[(config, t)]["retired"]
@@ -3023,13 +3284,19 @@ def render_config(config, tools, states, styles, generated):
         "<p class='crumbs'><a href='index.html'>Results</a> &rsaquo; {0}</p>".format(
             esc(config)
         ),
-        "<h1>{0}</h1><p class='lede'>Site: {1}. Tools: {2}.</p>".format(
+        "<h1>{0}</h1><p class='lede'>Site: {1}. Tools: {2}. "
+        "<a href='machines.html#{3}'>All machines</a>.</p>".format(
             esc(config),
             esc(site_of(config)),
             " ".join(
                 "<a href='#{0}'>{0}</a>".format(esc(t)) for t in TOOLS if t in tools
             ),
+            esc(_safe(config)),
         ),
+        render_machine(config, machine, heading=False, folded=True)
+        if machine
+        else "<p class='banner'>This machine has no description in "
+        "Testing/machines.json yet.</p>",
         "<p class='banner'>Retired {0}{1}. Kept for its history; no runs are "
         "expected.</p>".format(
             esc(retired.get("since")),
@@ -3108,14 +3375,22 @@ def build_site(out_dir, repo_root=REPO_ROOT, generated=None, now=None):
     PAGE_NAMES.clear()
     PAGE_NAMES.update(page_names({config for config, _ in histories}))
     with open(os.path.join(out_dir, "index.html"), "w") as handle:
-        handle.write(render_index(histories, states, generated))
+        handle.write(render_index(histories, states, generated, now))
+    described = public_machines(repo_root)
+    all_configs = sorted({config for config, _ in histories}, key=site_order)
+    with open(os.path.join(out_dir, "machines.html"), "w") as handle:
+        handle.write(render_machines_page(described, all_configs, states, generated))
 
     by_config = {}
     for (config, tool), vignettes in histories.items():
         by_config.setdefault(config, {})[tool] = vignettes
     for config, tools in by_config.items():
         with open(os.path.join(out_dir, page_name(config)), "w") as handle:
-            handle.write(render_config(config, tools, states, styles, generated))
+            handle.write(
+                render_config(
+                    config, tools, states, styles, generated, described.get(config)
+                )
+            )
     vignette_pages = 0
     for tool in TOOLS:
         names = {v for (c, t), vs in histories.items() if t == tool for v in vs}

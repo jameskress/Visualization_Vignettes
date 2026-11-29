@@ -14,8 +14,11 @@
 
 
 # Visualization Vignettes
+
+**[Website](https://jameskress.github.io/Visualization_Vignettes/)** &middot; **[Results dashboard](https://jameskress.github.io/Visualization_Vignettes/dashboard/)** &middot; **[Gallery](https://jameskress.github.io/Visualization_Vignettes/gallery/)** &middot; **[Add your site](Testing/ADD_YOUR_SITE.md)**
+
 <p align="center">
-  <img src="data/images/visualization_vignettes_promo.png" alt="Visualization Vignettes Promo" style="max-width: 100%; height: auto;">
+  <a href="https://jameskress.github.io/Visualization_Vignettes/"><img src="data/images/site_front_page.png" alt="The Visualization Vignettes website: small, tested examples of scientific visualization, from a laptop to a supercomputer, with the vignette count, machine configurations and pass rate" width="720"></a>
 </p>
 
 Welcome to the **Visualization Vignettes** repository! This project is a "cookbook" of examples, best practices, and training materials for scientific and in situ visualization workflows, valuable for a global audience of researchers, students, and developers.
@@ -31,7 +34,7 @@ This repository is broadly divided into two sections:
 Every vignette is also a regression test. The [**results dashboard**](https://jameskress.github.io/Visualization_Vignettes/dashboard/) shows the latest result of all 13 ParaView and 13 VisIt vignettes on every site and GPU configuration (a workstation, Ibex and Shaheen), and how each one's time, memory and other measurements moved across tool versions and runs. It is rebuilt from the committed records on every change. The [**gallery**](https://jameskress.github.io/Visualization_Vignettes/gallery/) shows what each vignette draws, from the baseline images the suite compares every run against.
 
 <p align="center">
-  <a href="https://jameskress.github.io/Visualization_Vignettes/dashboard/"><img src="data/images/dashboard_overview.png" alt="The results dashboard: summary tiles and every ParaView vignette passing on every configuration" width="720"></a>
+  <a href="https://jameskress.github.io/Visualization_Vignettes/dashboard/"><img src="data/images/dashboard_overview.png" alt="The results dashboard: each configuration's last-run date, the headline counts with every status named, and the latest result of every ParaView vignette on every configuration" width="720"></a>
 </p>
 
 ## Table of Contents
