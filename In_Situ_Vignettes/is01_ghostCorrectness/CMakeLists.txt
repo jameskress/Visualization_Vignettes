@@ -30,13 +30,22 @@ endif()
 # Each defect the shared builder fixed, put back on purpose: the vignette
 # must catch it. Two ranks on a 37-point grid split 19 + 18, so the old
 # even-split origin is wrong there.
+#
+# Each case passes only when the check that fault targets prints its [FAIL]
+# line, not on any non-zero exit: a usage error, a failed MPI launch or a
+# crash must not count as "caught". PASS_REGULAR_EXPRESSION ignores the exit
+# code, so the match is the whole verdict.
+set(IS01_CATCHES_origin "\\[FAIL\\] every global cell is owned exactly once")
+set(IS01_CATCHES_mask   "\\[FAIL\\] every global cell is owned exactly once")
+set(IS01_CATCHES_halo   "\\[FAIL\\] halo points hold the neighbours' values")
 foreach(FAULT origin mask halo)
   add_test(NAME is01_ghostCorrectness.catches_${FAULT}
            COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
                    ${MPIEXEC_PREFLAGS} $<TARGET_FILE:is01_ghostCorrectness>
                    ${MPIEXEC_POSTFLAGS} --global=37 --fault=${FAULT})
   set_tests_properties(is01_ghostCorrectness.catches_${FAULT} PROPERTIES
-    TIMEOUT 600 PROCESSORS 2 WILL_FAIL TRUE)
+    TIMEOUT 600 PROCESSORS 2
+    PASS_REGULAR_EXPRESSION "${IS01_CATCHES_${FAULT}}")
 endforeach()
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
