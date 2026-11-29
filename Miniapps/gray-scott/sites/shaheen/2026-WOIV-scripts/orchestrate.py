@@ -217,15 +217,19 @@ def main():
     # The type and backend filters do not apply to initialisations, so a
     # selection that matches no run would otherwise send them out alone.
     # An init-only selection (--mode init or --paper init) wants no runs.
-    if args.mode != "init" and args.paper != "init" and runs_selected == 0:
-        print(f"No run in {args.script_dir} matches these filters; submitting nothing.")
+    # Only submission stops: --clean without --submit still cleans.
+    no_runs = args.mode != "init" and args.paper != "init" and runs_selected == 0
+    if no_runs:
+        print(f"No run in {args.script_dir} matches these filters.")
         if args.backend == "kombyne":
             print(
                 "Note: generate_experiments.py writes Kombyne jobs (Paper 1 only) only for a "
                 "gray-scott build that has Kombyne (the prebuilt Kombyne-lite does not link "
                 "with Cray MPICH); the other filters may also exclude them."
             )
-        return
+        if args.submit:
+            print("Submitting nothing (the initialisations alone are not worth a job).")
+            return
 
     if len(selected_scripts) == 0:
         return

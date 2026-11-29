@@ -147,7 +147,8 @@ submits every `*.sbat` it finds there. `orchestrate.py --backend kombyne`
 then says it finds no Kombyne runs (and where they come from) and submits
 nothing. Any selection that matches no run does the same rather than send
 out the initialisations alone, which the type and backend filters let
-through (`--mode init` and `--paper init` still submit them).
+through (`--mode init` and `--paper init` still submit them; `--clean`
+without `--submit` still cleans).
 
 Before #165 the generator always wrote those two jobs. With a build without
 Kombyne every rank stopped at start-up with
