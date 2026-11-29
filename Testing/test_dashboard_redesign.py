@@ -274,5 +274,71 @@ class PlotMetricsRules(unittest.TestCase):
         self.assertFalse(plot_metrics._not_comparable(record, "execution_time"))
 
 
+class VignettePagePanels(unittest.TestCase):
+    """The vignette page's I/O, power and GPU sections (#140)."""
+
+    def page(self, extra_a, extra_b):
+        import datetime
+
+        def rows(extra):
+            out = []
+            for i in range(3):
+                rec = record("r{0}".format(i), "5.14", seconds=10.0 + i)
+                rec["metrics_schema"] = 8
+                rec.update(extra)
+                out.append(("2026-11-2{0}T00:00:00".format(i), rec))
+            return out
+
+        histories = {
+            ("ibex-egl-a100", "ParaView"): {"ex01_x": rows(extra_a)},
+            ("shaheen3-cpu", "ParaView"): {"ex01_x": rows(extra_b)},
+        }
+        now = datetime.datetime(2026, 11, 29)
+        states = {
+            key: dashboard.config_state(key[1], vs, now)
+            for key, vs in histories.items()
+        }
+        return dashboard.render_vignette_page(
+            "ParaView", "ex01_x", histories, states, "now"
+        )
+
+    def test_a_group_shows_only_machines_with_values(self):
+        html = self.page(
+            {"gpu_energy_joules": 900.0, "gpu_memory_peak_mib": 2048.0},
+            {"energy_joules": 5000.0, "power_mean_node_w": 400.0},
+        )
+        gpu = html.split("<h2>GPU</h2>")[1].split("<h2>")[0]
+        self.assertIn("ibex-egl-a100", gpu)
+        self.assertNotIn("shaheen3-cpu", gpu)
+        power = html.split("<h2>Power and energy</h2>")[1].split("<h2>")[0]
+        self.assertIn("shaheen3-cpu", power)
+        self.assertNotIn("ibex-egl-a100", power)
+        # No machine recorded I/O, so no I/O section at all.
+        self.assertNotIn("<h2>Storage I/O</h2>", html)
+
+    def test_noise_under_the_floor_is_left_out(self):
+        html = self.page({"disk_write_mb": 0.001}, {"disk_write_mb": 0.002})
+        self.assertNotIn("<h2>Storage I/O</h2>", html)
+
+    def test_every_group_figure_has_a_title_and_unit(self):
+        for _, _, metrics in dashboard.VIGNETTE_GROUPS:
+            for metric in metrics:
+                title, unit, floor = dashboard.chart_info(metric)
+                self.assertTrue(title and unit)
+
+
+class VignettePanelScopes(unittest.TestCase):
+    """CodeRabbit on #197: a vignette-page figure with a measurement scope
+    must have it in SCOPE_FIELD, or runs measured differently are drawn as
+    comparable."""
+
+    def test_every_scoped_panel_figure_is_registered(self):
+        for _group, _note, metrics in dashboard.VIGNETTE_GROUPS:
+            for metric in metrics:
+                scope = dashboard.drift.scope_of(metric)
+                if scope:
+                    self.assertEqual(dashboard.SCOPE_FIELD.get(metric), scope, metric)
+
+
 if __name__ == "__main__":
     unittest.main()
