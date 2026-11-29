@@ -114,6 +114,11 @@ class GeneratedScripts(unittest.TestCase):
             s = self.read(job)
             owner = s.find("> $OUTPUT_DIR/run_job.txt")
             early = s.find("--dependency=afterany:$SLURM_JOB_ID")
+            libs = s.find("library_provenance.py")
+            if libs != -1:
+                # The library report is written only once this job owns the
+                # run directory (CodeRabbit on #201).
+                self.assertLess(owner, libs, "library report before run_job.txt")
             start = s.find('echo "PHASE run_start')
             with self.subTest(job=os.path.basename(job)):
                 self.assertNotEqual(owner, -1, "run_job.txt not written")

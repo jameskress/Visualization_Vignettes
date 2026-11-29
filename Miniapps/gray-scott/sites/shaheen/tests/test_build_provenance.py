@@ -456,5 +456,29 @@ class Generator(unittest.TestCase):
         self.assertIn("--allow-mixed-builds: generating anyway", r.stdout)
 
 
+class InspectionFailures(unittest.TestCase):
+    # CodeRabbit on #201: a program ldd cannot inspect used to pass --strict
+    # with an empty library list.
+    def test_missing_program_is_a_warning(self):
+        text, failed = lp.run_ldd(["/nonexistent/gray-scott"])
+        self.assertEqual(len(failed), 1)
+        report = lp.check(lp.parse_ldd(text), "gcc-13", failed)
+        self.assertTrue(any("could not be inspected" in w for w in report["warnings"]))
+
+    def test_strict_refuses_a_missing_program(self):
+        self.assertEqual(
+            lp.main(
+                [
+                    "--binaries",
+                    "/nonexistent/gray-scott",
+                    "--expect-compiler",
+                    "gcc-13",
+                    "--strict",
+                ]
+            ),
+            1,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

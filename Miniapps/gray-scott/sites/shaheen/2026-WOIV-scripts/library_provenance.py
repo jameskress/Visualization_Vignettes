@@ -100,8 +100,18 @@ def parse_ldd(text):
 
 
 def run_ldd(binaries):
-    chunks = []
+    """ldd output for each program, and the programs that could not be inspected.
+
+    A program that is missing, or whose ldd fails or times out, is returned in
+    the second list: check() turns each into a warning, so --strict refuses it
+    instead of passing an empty library list.
+    """
+    chunks, failed = [], []
     for b in binaries:
+        if not os.path.isfile(b):
+            failed.append((b, "no such file"))
+            chunks.append("== {}\nmissing\n".format(b))
+            continue
         try:
             r = subprocess.run(
                 ["ldd", b],
@@ -111,10 +121,17 @@ def run_ldd(binaries):
                 timeout=120,
             )
             body = r.stdout
+            # A static program (or the tests' stub scripts) has no shared
+            # libraries to check: not an inspection failure.
+            if r.returncode != 0 and "not a dynamic executable" not in body:
+                failed.append(
+                    (b, "ldd exit {}: {}".format(r.returncode, body.strip()[:200]))
+                )
         except (OSError, subprocess.SubprocessError) as err:
             body = "ldd failed: {}\n".format(err)
+            failed.append((b, "ldd failed: {}".format(err)))
         chunks.append("== {}\n{}".format(b, body))
-    return "".join(chunks)
+    return "".join(chunks), failed
 
 
 def elf_info(path):
@@ -268,19 +285,30 @@ def is_ours(path):
     return not path.startswith(SYSTEM_PREFIXES)
 
 
-def check(programs, expect=None):
-    """The report: per program, its libraries, runtimes and warnings."""
+def check(programs, expect=None, failed=()):
+    """The report: per program, its libraries, runtimes and warnings.
+
+    failed: (program, reason) pairs that could not be inspected (run_ldd);
+    each is a warning.
+    """
     report = {
         "schema": SCHEMA,
         "checked_utc": datetime.datetime.now(datetime.timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         ),
         "host": socket.gethostname(),
+        "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
         "expect_compiler": expect,
         "programs": {},
         "provenance_files": {},
         "warnings": [],
     }
+    for program, reason in failed:
+        report["warnings"].append(
+            "{}: could not be inspected ({}); its libraries are unchecked".format(
+                program, reason
+            )
+        )
     for program, libs in programs.items():
         entries, openmp, mpi, fams, missing, unprovenanced = (
             [],
@@ -528,12 +556,13 @@ def main(argv=None):
         if args.json:
             write_json(report, args.json)
         return 1 if (args.strict and report["warnings"]) else 0
+    failed = []
     if args.ldd_file:
         with open(args.ldd_file) as f:
             text = f.read()
     else:
-        text = run_ldd(args.binaries)
-    report = check(parse_ldd(text), args.expect_compiler)
+        text, failed = run_ldd(args.binaries)
+    report = check(parse_ldd(text), args.expect_compiler, failed)
     if args.ldd_file:
         report["ldd_file"] = os.path.abspath(args.ldd_file)
     print_report(report)

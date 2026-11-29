@@ -37,7 +37,11 @@ cmake --install .
 bp_check_install "$PREFIX"
 # The jobs put ParaView's lib/ on the library path (OSPRay's modules); so
 # does this check, so ldd resolves what a run loads.
-PV_LIB=$(sed -n 's|^-Dcatalyst_DIR=\(.*\)/lib/cmake/catalyst.*|\1/lib|p' "$HERE/config.bash")
+# The catalyst_DIR CMake actually used (the last -D wins, so extra arguments
+# can override config.bash's): read it from this build's cache.
+CAT_DIR=$(sed -n 's|^catalyst_DIR:[A-Z]*=||p' CMakeCache.txt)
+[ -n "$CAT_DIR" ] || bp_die "no catalyst_DIR in $(pwd)/CMakeCache.txt"
+PV_LIB=${CAT_DIR%/lib/cmake/catalyst*}/lib
 LD_LIBRARY_PATH=$PV_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} \
     bp_python "$BP_LIBPROV" --binaries "$PREFIX/gray-scott" "$PREFIX/analysis-reader" \
         --expect-compiler "gcc-$BP_GCC_MAJOR" --strict --json "$PREFIX/build-libraries.json" \

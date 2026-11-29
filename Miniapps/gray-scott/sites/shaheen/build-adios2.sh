@@ -40,8 +40,12 @@ cmake -S "$SRC" -B "$B" "${CONFIG[@]}"
 cmake --build "$B" -j "$JOBS"
 cmake --install "$B"
 echo "== system libraries linked (expect no curl, HDF5 or OpenSSL):"
-for f in "$I"/lib64/libadios2_*.so "$I"/lib/libadios2_*.so; do [ -e "$f" ] && ldd "$f"; done 2>/dev/null \
-    | awk '{print $3}' | grep -E "^/usr|^/lib" | sort -u
+# Diagnostic only: an install with only lib64/ (or lib/), or no system
+# library at all, must not stop the build under set -e and pipefail.
+for f in "$I"/lib64/libadios2_*.so "$I"/lib/libadios2_*.so; do
+    [ -e "$f" ] || continue
+    ldd "$f"
+done 2>/dev/null | awk '{print $3}' | { grep -E "^/usr|^/lib" || true; } | sort -u
 bp_check_install "$I"
 bp_write "$I" adios2 "$SRC" -- cmake "${CONFIG[@]}"
 echo BUILD_DONE
