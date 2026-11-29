@@ -276,12 +276,22 @@ and writes `build-provenance.json`. It refuses a tree without
 `build-provenance.json` describes the superbuild checkout and lists the
 patched tree only in its configure arguments. For example, for v2:
 
+Run it as a script (`bash recipe.sh`), not pasted into a login shell:
+`set -e` stops it at the first failure. Set `H` to your checkout of this
+repository. The patch is applied only if a dry run applies every hunk, so
+a failed patch stops the recipe before any hashes are recorded or a build
+starts, and leaves no partly patched tree. `build-paraview.sh` itself
+refuses a tree without `PATCH_PROVENANCE.txt`.
+
 ```bash
+set -euo pipefail
 S=/scratch/kressjm/Visualization_Vignettes/software
-H=<repo>/Miniapps/gray-scott/sites/shaheen
+H=/path/to/your/checkout/Miniapps/gray-scott/sites/shaheen   # replace
 mkdir $S/paraview-6.2.1-blocksort2-src && cd $S/paraview-6.2.1-blocksort2-src
 tar -xJf $S/paraview-6.2.1-gcc13-build/downloads/ParaView-v6.2.1.tar.xz
-(cd ParaView-v6.2.1 && patch -p1 < $H/patches/paraview-6.2.1-blocksort.patch)
+(cd ParaView-v6.2.1 &&
+    patch -p1 --dry-run < $H/patches/paraview-6.2.1-blocksort.patch &&
+    patch -p1 < $H/patches/paraview-6.2.1-blocksort.patch)
 sha256sum $H/patches/paraview-6.2.1-blocksort.patch \
     ParaView-v6.2.1/VTK/Rendering/Volume/vtkBlockSortHelper.h > PATCH_PROVENANCE.txt
 ssh login5 "setsid nohup bash $H/build-paraview.sh $S/paraview-superbuild-6.2.1 \
