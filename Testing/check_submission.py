@@ -202,7 +202,9 @@ def machine_notes(repo, path, base):
             document = json.load(handle)
     except (OSError, ValueError):
         return []
-    if not entry or not isinstance(document, dict):
+    # A malformed entry is machine_problems' failure to report; it must not
+    # crash the notes before that failure is printed.
+    if not isinstance(entry, dict) or not isinstance(document, dict):
         return []
     old = base_document(repo, base, path) or {}
     notes = []

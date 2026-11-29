@@ -287,6 +287,17 @@ class MachineDescriptions(Checks):
         self.write("mycluster-cpu", {"2026-11-22T10:00:00": record(machine_info=same)})
         self.assertEqual(cs.machine_notes(self.repo, path, "HEAD"), [])
 
+    def test_a_malformed_entry_fails_without_crashing_the_notes(self):
+        self.describe(**{"mycluster-cpu": "invalid"})
+        git(self.repo, "init", "-q")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "base")
+        path = self.write("mycluster-cpu", {"2026-11-22T10:00:00": record()})
+        self.assertEqual(cs.machine_notes(self.repo, path, "HEAD"), [])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.assertEqual(cs.main(["--repo", self.repo, "--base", "HEAD"]), 1)
+        self.assertIn("entry is not an object", out.getvalue())
+
 
 class RealRepository(unittest.TestCase):
     def test_the_committed_records_pass(self):

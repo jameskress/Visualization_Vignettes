@@ -812,7 +812,9 @@ def page_names(configs):
     (index.html, or another configuration's page, compared without case),
     gets a digest of its original name, lengthened until it is free.
     """
-    used = {"index.html", "records.json"}
+    # machines.html is the Machines page: a configuration named "machines"
+    # must not overwrite it.
+    used = {"index.html", "records.json", "machines.html"}
     names = {}
     # Unchanged names first, so a safe name is never the one displaced.
     for config in sorted(configs, key=lambda c: (_safe(c) != c, c)):
@@ -2433,7 +2435,11 @@ def latest_cells(states, status):
 
 
 STATUS_SUMMARY = {
-    "fail": ("fail", "a comparison gate (image, numbers or CSV) failed"),
+    "fail": (
+        "fail",
+        "the run or a comparison gate failed (image, numbers, CSV or text; each "
+        "cell's tooltip on the grid says which)",
+    ),
     "run_failed": ("run failed", "the vignette did not finish"),
     "ran_ok": (
         "ran, no verdict",

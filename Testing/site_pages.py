@@ -594,9 +594,7 @@ def render_landing(found, placed, numbers):
                 numbers["passing"],
                 numbers["results"],
                 numbers.get("failing", 0),
-                ", {0} ran with no verdict (older records)".format(
-                    numbers["no_verdict"]
-                )
+                ", {0} with no verdict (older records)".format(numbers["no_verdict"])
                 if numbers.get("no_verdict")
                 else "",
             ),

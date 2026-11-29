@@ -63,6 +63,10 @@ OPTIONAL = (
 SITES = ("Workstation", "Ibex", "Shaheen", "Other")
 TOOLS = ("ParaView", "VisIt")
 NUMBERS = ("logical_cpus", "memory_gb")
+# Counts are whole numbers: record_mismatches compares logical_cpus with the
+# record's integer, so 192.0 must be refused here, not silently skipped there.
+INTEGERS = ("logical_cpus",)
+VENDOR_WORDS = ("nvidia", "amd", "intel", "tesla", "geforce", "quadro", "radeon")
 
 
 def load(repo_root=None):
@@ -96,6 +100,8 @@ def entry_problems(config, entry, retired=False):
                 continue
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 problems.append("{0}: '{1}' is not a number".format(config, key))
+            elif key in INTEGERS and not isinstance(value, int):
+                problems.append("{0}: '{1}' is not a whole number".format(config, key))
         elif key == "smt":
             if not isinstance(value, bool):
                 problems.append("{0}: 'smt' is not true or false".format(config))
@@ -119,8 +125,15 @@ def entry_problems(config, entry, retired=False):
     return problems
 
 
+def _words(text):
+    """Lower-cased words of `text`, hyphens and brackets as separators."""
+    for mark in "-()/,;":
+        text = text.replace(mark, " ")
+    return text.lower().split()
+
+
 def gpu_names(entry):
-    """Lower-cased words of the entry's GPU text, for a loose match."""
+    """Lower-cased text of the entry's GPU description."""
     return str(entry.get("gpu", "")).lower()
 
 
@@ -142,16 +155,15 @@ def record_mismatches(config, entry, machine_info):
         )
     gpus = info.get("gpus") or []
     described = gpu_names(entry)
+    words = set(_words(described))
     for gpu in gpus:
-        name = str(gpu.get("name", "")).lower()
-        # "NVIDIA A100-SXM4-80GB" matches "1 x NVIDIA A100-SXM4-80GB";
-        # compare on the model token after the vendor words.
-        model = [
-            w
-            for w in name.replace("-", " ").split()
-            if w not in ("nvidia", "tesla", "geforce", "quadro")
-        ]
-        if model and model[0] not in described.replace("-", " "):
+        # Every word of the model must be in the description, not only the
+        # first: "GeForce RTX 2080 Ti" is rtx, 2080, ti, and "RTX A5000"
+        # holds rtx but not 2080. Vendor words are left out, so "NVIDIA
+        # A100-SXM4-80GB" matches "1 x NVIDIA A100-SXM4-80GB" and "Tesla
+        # P100" matches "NVIDIA Tesla P100" either way round.
+        model = [w for w in _words(str(gpu.get("name", ""))) if w not in VENDOR_WORDS]
+        if model and not set(model) <= words:
             notes.append(
                 "{0}: the record ran on a {1}, the description says '{2}'".format(
                     config, gpu.get("name"), entry.get("gpu")

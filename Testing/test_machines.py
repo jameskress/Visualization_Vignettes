@@ -205,5 +205,52 @@ class MachinePages(unittest.TestCase):
         self.assertIn("No description yet: undescribed.", out)
 
 
+class ReviewFindings(unittest.TestCase):
+    """CodeRabbit on #200, each checked failing first."""
+
+    def test_a_whole_number_of_cpus(self):
+        entry = dict(MachinePages.ENTRY, logical_cpus=192.0)
+        self.assertIn(
+            "mine: 'logical_cpus' is not a whole number",
+            machines.entry_problems("mine", entry),
+        )
+        self.assertEqual(
+            machines.entry_problems("mine", dict(MachinePages.ENTRY, memory_gb=251.5)),
+            [],
+        )
+
+    def test_the_whole_gpu_model_is_compared(self):
+        entry = dict(MachinePages.ENTRY, gpu="2 x NVIDIA RTX A5000 (24 GB)")
+        notes = machines.record_mismatches(
+            "mine", entry, {"gpus": [{"name": "NVIDIA GeForce RTX 2080 Ti"}]}
+        )
+        self.assertEqual(len(notes), 1)
+        self.assertIn("RTX 2080 Ti", notes[0])
+        for described, seen in (
+            ("1 x NVIDIA A100-SXM4-80GB", "NVIDIA A100-SXM4-80GB"),
+            ("1 x NVIDIA Tesla P100-PCIE-16GB", "Tesla P100-PCIE-16GB"),
+            ("2 x NVIDIA L40 (48 GB) on the node; the job uses 1", "NVIDIA L40"),
+            ("2 x NVIDIA RTX A5000 (24 GB)", "NVIDIA RTX A5000"),
+        ):
+            self.assertEqual(
+                machines.record_mismatches(
+                    "mine",
+                    dict(MachinePages.ENTRY, gpu=described),
+                    {"gpus": [{"name": seen}]},
+                ),
+                [],
+                seen,
+            )
+
+    def test_machines_html_is_never_a_configuration_page(self):
+        names = dashboard.page_names({"machines", "Machines"})
+        self.assertNotIn("machines.html", {n.lower() for n in names.values()})
+
+    def test_a_failure_may_be_the_run(self):
+        self.assertIn(
+            "the run or a comparison gate", dashboard.STATUS_SUMMARY["fail"][1]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
