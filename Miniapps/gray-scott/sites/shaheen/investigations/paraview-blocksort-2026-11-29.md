@@ -89,6 +89,10 @@ call is cheap and the other is the 41-53 s one at P=4096.
 > Since #203 this v1 patch is `patches/paraview-6.2.1-blocksort-v1.patch`;
 > `patches/paraview-6.2.1-blocksort.patch` now holds the reviewed v2 (see
 > `../README.md`, "ParaView"). The sweep's install was built from v1.
+> The O(P log P + K) cost below counts only the pairs kept. The work is
+> the pairs visited in the grid, rejected ones included, and it can reach
+> O(P^2) for very uneven layouts. The times below were measured on brick
+> decompositions and are not a bound for every layout.
 
 
 * The original function is kept verbatim as `SortBruteForce`.

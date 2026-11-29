@@ -199,8 +199,9 @@ in transit volume readers (8 ranks per staging node) paid 0.15 s per step
 at 512 reader ranks and 1.1 to 5.4 s at 1,024 to 1,664, up to 73% of
 Catalyst's time per step (IceT pass minus render minus composite in the
 runs' `_catalyst.csv`). The patch replaces it, in one header with no ABI
-change, with a sort that gives the same order in O(P log P): candidate
-pairs from a uniform grid, the unchanged comparison on those only, and
+change, with a sort that gives the same order and, on the brick
+decompositions measured, runs in about O(P log P) time (not a bound for
+every layout; see the cost note below): candidate pairs from a uniform grid, the unchanged comparison on those only, and
 Kahn's algorithm with a min-heap on input position (the original stays as
 `SortBruteForce`; `VTK_BLOCKSORT_BRUTE_FORCE=1` selects it and
 `VTK_BLOCKSORT_VERIFY=1` also runs it on the same input and prints whether
@@ -218,8 +219,9 @@ Two versions are kept, each with the install built from it:
   29 Nov 2026) built `software/paraview-6.2.1-gcc13-blocksort-build`, the
   install the sweep uses.
 - `patches/paraview-6.2.1-blocksort.patch` is version 2 (sha256
-  `1381058d...44f7`), after review on #203. It built
-  `software/paraview-6.2.1-gcc13-blocksort2-build`.
+  `2ad289ac...265b`), after review on #203. It built
+  `software/paraview-6.2.1-gcc13-blocksort2-build` with `build-paraview.sh`
+  (below), so that install has a `build-provenance.json`.
 
 Version 2 gives the same order as v1 on the sweep's layouts (verified in
 place at 1,024 and 4,096 ranks, byte-identical images). It closes edge cases
@@ -235,8 +237,8 @@ v1 got wrong:
 - verify mode compares input positions, not bounds. Over the cap it runs
   and times only the fallback, so the reference sort is not run twice;
 - each sort is one vtkLogger scope, `vtkBlockSortHelper::Sort`, at the
-  verbosity of `PARAVIEW_LOG_RENDERING_VERBOSITY` (one integer comparison
-  when that is off). The variable is read from the environment once;
+  verbosity of `PARAVIEW_LOG_RENDERING_VERBOSITY` (one or two integer
+  comparisons when it is unset, below the cutoff or `OFF`). The variable is read from the environment once;
   setting the verbosity through the `vtkPVLogger` API does not reach this
   VTK header. With `GS_CATALYST_TIMERS=1`, `catalyst_timers.py` reports it
   as `block_sort`, summed over every call in the step: two per frame for
@@ -260,21 +262,38 @@ overflow case is caught with UBSan at `-O0`.
 `test_generator_paraview_install_has_its_patch_here` checks that the
 install the generator names has its patch in `patches/`.
 
-Build: extract the same `ParaView-v6.2.1.tar.xz` the superbuild uses (md5
-`03e506bfae393c0f0c9b7692d99aa81b`), apply the patch (v2 below; use
-`paraview-6.2.1-blocksort-v1.patch` to rebuild the sweep's install), and
-point the superbuild at the tree; nothing else changes:
+Build the patched ParaView with `build-paraview.sh`, as for any install of
+the stack ("Build provenance"). Extract the same `ParaView-v6.2.1.tar.xz`
+the superbuild uses (md5 `03e506bfae393c0f0c9b7692d99aa81b`), apply the
+patch, record its hashes, and pass the tree with `--paraview-source`. The
+script then configures `paraview_SOURCE_SELECTION=source` with the rest of
+its configuration unchanged, checks the compiler of every installed object,
+and writes `build-provenance.json`. It copies `PATCH_PROVENANCE.txt` to
+`install/PARAVIEW_SOURCE.txt`. For example, for v2:
 
 ```bash
-tar -xJf ParaView-v6.2.1.tar.xz
-(cd ParaView-v6.2.1 && patch -p1 < <repo>/Miniapps/gray-scott/sites/shaheen/patches/paraview-6.2.1-blocksort.patch)
-# the superbuild configuration below, plus
-#   -Dparaview_SOURCE_SELECTION=source -Dparaview_SOURCE_DIR=$PWD/ParaView-v6.2.1
+S=/scratch/kressjm/Visualization_Vignettes/software
+H=<repo>/Miniapps/gray-scott/sites/shaheen
+mkdir $S/paraview-6.2.1-blocksort2-src && cd $S/paraview-6.2.1-blocksort2-src
+tar -xJf $S/paraview-6.2.1-gcc13-build/downloads/ParaView-v6.2.1.tar.xz
+(cd ParaView-v6.2.1 && patch -p1 < $H/patches/paraview-6.2.1-blocksort.patch)
+sha256sum $H/patches/paraview-6.2.1-blocksort.patch \
+    ParaView-v6.2.1/VTK/Rendering/Volume/vtkBlockSortHelper.h > PATCH_PROVENANCE.txt
+ssh login5 "setsid nohup bash $H/build-paraview.sh $S/paraview-superbuild-6.2.1 \
+    $S/paraview-6.2.1-gcc13-blocksort2-build \
+    --paraview-source $PWD/ParaView-v6.2.1 > blocksort2-build.log 2>&1 &"
 ```
 
-The sweep's install, built from v1 (not from the v2 recipe above), is
-`software/paraview-6.2.1-gcc13-blocksort-build/install`
-(`BLOCKSORT_PROVENANCE.txt` there), its staging tarball
+The sweep's installs were also stripped of debug info afterwards
+(`software/strip-paraview-6.2.1-gcc13*.sh`), because 11 GB of RelWithDebInfo
+libraries on Lustre made Catalyst's step 0 about 30 s.
+
+The sweep's install was built from v1 before `build-paraview.sh` existed, by
+`software/build-paraview-6.2.1-gcc13-blocksort.sh`. That script has the same
+options as `build-paraview.sh`, with only the source selection changed. The
+install is `software/paraview-6.2.1-gcc13-blocksort-build/install`
+(`BLOCKSORT_PROVENANCE.txt` there; no `build-provenance.json`, like the
+other installs that predate the scripts), its staging tarball
 `software/paraview-6.2.1-gcc13-blocksort-build-lib.tar`. `CATALYST_LIB_PATH`
 and `config.bash` name it. Gray-Scott and the reader must load the same
 VTK as the Catalyst implementation: a binary linked against the stock
@@ -293,7 +312,9 @@ with `--only-runs <file>`: only those runs are generated and checked.
 Catalyst numbers above about 1,000 ranks taken with the stock build include
 the sort; those taken with the patched build do not.
 
-The superbuild configuration used on Shaheen III:
+For reference only, the minimal superbuild configuration from before
+`build-paraview.sh`. Do not build an install that runs use with it:
+`build-paraview.sh` holds the configuration and the checks.
 
 ```bash
 cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUSE_SYSTEM_mpi=ON -DUSE_SYSTEM_python3=OFF \

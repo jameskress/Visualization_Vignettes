@@ -1,5 +1,5 @@
 --- a/VTK/Rendering/Volume/vtkBlockSortHelper.h	2026-11-29 06:36:35.614213575 +0300
-+++ b/VTK/Rendering/Volume/vtkBlockSortHelper.h	2026-11-29 13:35:09.130550549 +0300
++++ b/VTK/Rendering/Volume/vtkBlockSortHelper.h	2026-11-29 18:43:58.098502909 +0300
 @@ -10,11 +10,22 @@
  
  #include "vtkCamera.h"
@@ -32,7 +32,7 @@
  {
    auto start = bitr;
  
-@@ -380,6 +391,451 @@
+@@ -380,6 +391,459 @@
    // copy results to original container
    std::reverse_copy(result.begin(), result.end(), start);
  };
@@ -316,7 +316,8 @@
 + * memory stays linear.
 + *
 + * Each call is one vtkLogger scope, "vtkBlockSortHelper::Sort", at the
-+ * verbosity of PARAVIEW_LOG_RENDERING_VERBOSITY (off unless that is set).
++ * verbosity of PARAVIEW_LOG_RENDERING_VERBOSITY (off unless that is set to a
++ * level; OFF turns it off).
 + *
 + * VTK_BLOCKSORT_BRUTE_FORCE=1 in the environment selects SortBruteForce();
 + * VTK_BLOCKSORT_VERIFY=1 also runs SortBruteForce() on the same input and
@@ -338,15 +339,22 @@
 +  // Named timer: one vtkLogger scope around the whole sort, whichever path
 +  // runs (grid, forced brute force or the budget fallback), logged at the
 +  // verbosity ParaView uses for rendering (PARAVIEW_LOG_RENDERING_VERBOSITY;
-+  // TRACE when unset, as vtkPVLogger does). When that is off, the cost is one
-+  // integer comparison.
++  // TRACE when unset, as vtkPVLogger does). OFF disables the scope: it is not
++  // a message level (VERBOSITY_OFF is below every cutoff, so passing it to
++  // vtkVLogScopeF would log every sort). When disabled or below the cutoff,
++  // the cost is one or two integer comparisons.
 +  static const vtkLogger::Verbosity logVerbosity = []() {
 +    const char* v = std::getenv("PARAVIEW_LOG_RENDERING_VERBOSITY");
 +    const vtkLogger::Verbosity c =
 +      v ? vtkLogger::ConvertToVerbosity(v) : vtkLogger::VERBOSITY_INVALID;
 +    return c == vtkLogger::VERBOSITY_INVALID ? vtkLogger::VERBOSITY_TRACE : c;
 +  }();
-+  vtkVLogScopeF(logVerbosity, "vtkBlockSortHelper::Sort");
++  const bool logSort = logVerbosity != vtkLogger::VERBOSITY_OFF &&
++    logVerbosity <= vtkLogger::GetCurrentVerbosityCutoff();
++  auto sortScope = logSort
++    ? vtkLogger::LogScopeRAII(logVerbosity, __FILE__, __LINE__, "%s", "vtkBlockSortHelper::Sort")
++    : vtkLogger::LogScopeRAII();
++  (void)sortScope;
 +  if (mode == 1)
 +  {
 +    SortBruteForce(bitr, eitr, me);

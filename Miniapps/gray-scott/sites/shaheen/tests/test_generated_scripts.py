@@ -518,7 +518,7 @@ class PatchesByteExact(unittest.TestCase):
     SHA256 = {
         "ascent-0.9.6-local-mesh-index.patch": "930ee38cb97ebc86eed9cfe3893eb8eb9557626dfed099f5d8f935b612e529c8",
         "conduit-0.9.9-write-mesh-local-index.patch": "17413df826659551b63d53641d471fa59e7b91183ec31aed54a24c7d38e507d6",
-        "paraview-6.2.1-blocksort.patch": "1381058d8e49285f64bb7acb90d0d5ce7e40791f0e279e76b75c5feda3c344f7",
+        "paraview-6.2.1-blocksort.patch": "2ad289ac3561cd8ca91b96832bcdc15dd61ba739937ff1d480468e945e56265b",
         "paraview-6.2.1-blocksort-v1.patch": "31c26196258d2f8533a4a7920f5352d5a541605878ae6b0c8292739f2ba8b911",
     }
 
