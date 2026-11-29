@@ -94,7 +94,6 @@ call is cheap and the other is the 41-53 s one at P=4096.
 > O(P^2) for very uneven layouts. The times below were measured on brick
 > decompositions and are not a bound for every layout.
 
-
 * The original function is kept verbatim as `SortBruteForce`.
 * The new `Sort` returns **the same order** (and the same output when the
   relation has a cycle):
@@ -348,8 +347,9 @@ ticket texts need his OK before sending.)
 CodeRabbit raised five findings on PR #203 (branch `gs-pv-blocksort`),
 and a self-review of the first fix raised more. Each one is answered in
 `patches/paraview-6.2.1-blocksort.patch` v2 (sha256
-`1381058d8e49285f64bb7acb90d0d5ce7e40791f0e279e76b75c5feda3c344f7`). The
-order is still exactly the stock sort's.
+`2ad289ac3561cd8ca91b96832bcdc15dd61ba739937ff1d480468e945e56265b`; it was
+`1381058d...44f7` until the third review round, see below). The order is
+still exactly the stock sort's.
 
 | Finding | v1 behaviour | v2 |
 |---|---|---|
@@ -361,6 +361,7 @@ order is still exactly the stock sort's.
 | (self-review) Pair cap counted global pairs | n/a | first v2: 4096 bricks + 100 invalid boxes took the O(P^3) fallback (230 s); fixed by the edge cap |
 | (CodeRabbit, 2nd round) Named timer | none | one vtkLogger scope `vtkBlockSortHelper::Sort` at `PARAVIEW_LOG_RENDERING_VERBOSITY`; `catalyst_timers.py` column `block_sort` |
 | (CodeRabbit, 2nd round) Verify over budget | ran the reference twice | the fallback runs once and is timed; the proxy sort runs only when there is a grid order |
+| (CodeRabbit, 3rd round) `PARAVIEW_LOG_RENDERING_VERBOSITY=OFF` | n/a | `VERBOSITY_OFF` (-9) is below every cutoff, so `1381058d` logged every sort at level -9; the scope is now inactive for OFF (test "edge 7c") |
 
 Standalone check (`/scratch/kressjm/vv-pv-blocksort/unittest/`, UBSan and
 plain builds): 391/391 layouts give the stock order. Each edge case fails
@@ -372,8 +373,8 @@ On Shaheen, the first v2 build (pair cap version, same algorithm on these
 layouts) gave the same result in verify mode at 1,024 and 4,096 ranks
 (jobs 16306095, 16306096): 10,240 of 10,240 calls gave identical orders,
 and the PNGs carry the same md5 as stock (`deff790c...`, `8742405e...`).
-The final v2 build (blocksort2-build, patch `1381058d`, built 11:46 UTC)
-was re-checked on Shaheen (jobs 16309448, 16309449; 16 and 64 nodes):
+The v2 build of patch `1381058d` (built 11:46 UTC) was re-checked on
+Shaheen (jobs 16309448, 16309449; 16 and 64 nodes):
 
 | P | Variant | IceT pass median (s) | Residual median (s) | block_sort mean/max per frame (s) | Verify | PNG md5 |
 |---|---|---|---|---|---|---|
@@ -389,15 +390,22 @@ documented and with no time fallback: pairs visited can reach O(P^2) for very
 uneven layouts or many identical boxes, and pairs with G invalid boxes cost
 O(G P). Neither applies to the sweep's brick layouts.
 
-PR #203 (branch `gs-pv-blocksort`, rebased on master `f4fab22`) holds both
+Third round (VERBOSITY_OFF fix, patch `2ad289ac`): blocksort2-build was
+rebuilt from scratch with `sites/shaheen/build-paraview.sh --paraview-source`
+(17:06 UTC; compiler check passed, `build-provenance.json` and
+`PARAVIEW_SOURCE.txt` with the patch hashes in the install). Re-checked at
+1,024 ranks (job 16316597): 2048/2048 identical orders in verify mode, PNG
+`deff790c...` (= stock), `block_sort` 0.001 / 0.002 s per frame.
+
+PR #203 (branch `gs-pv-blocksort`) holds both
 patches: `paraview-6.2.1-blocksort-v1.patch` (31c26196, the sweep's install)
 and `paraview-6.2.1-blocksort.patch` (v2). Their hashes are pinned, and a
-test ties the generator's install to its patch. All seven CodeRabbit threads
-are answered and resolved; the commits are e951ee3 and 5d580a3.
+test ties the generator's install to its patch. All CodeRabbit threads are
+answered and resolved.
 
 Installs: `software/paraview-6.2.1-gcc13-blocksort-build` (v1) is
 unchanged and still used by the sweep. `software/paraview-6.2.1-gcc13-blocksort2-build`
-is v2, and its provenance is in `BLOCKSORT_PROVENANCE.txt`. Switching the
+is v2, with `build-provenance.json` and `PARAVIEW_SOURCE.txt`. Switching the
 sweep to v2 takes the same steps as above: point `CATALYST_LIB_PATH` and
 `config.bash` at blocksort2, relink or `chrpath` Gray-Scott and the
 reader, and rebuild the staging tarball. The sweep's layouts are not
