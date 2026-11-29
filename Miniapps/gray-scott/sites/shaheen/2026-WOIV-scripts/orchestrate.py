@@ -253,6 +253,18 @@ def main():
                 continue
             kept.append(s)
         selected_scripts = kept
+        # Same rule after the hold: if every run was held, do not send the
+        # initialisations out alone.
+        held_all_runs = runs_selected > 0 and all(
+            os.path.basename(s).startswith("init_") or "_init" in os.path.basename(s)
+            for s in selected_scripts
+        )
+        if held_all_runs and args.mode != "init" and args.paper != "init":
+            print(
+                "Every selected run is held above the node limit; not submitting "
+                "the initialisations alone."
+            )
+            return
 
     # The log goes in the results directory: refuse before submitting anything
     # if it is missing, rather than stop half way with a job unrecorded.

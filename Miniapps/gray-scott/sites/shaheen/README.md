@@ -380,7 +380,9 @@ Large runs (since 21 Nov 2026):
   run at that size before queueing its repeats). `orchestrate.py` holds anything
   above 3500 nodes except the sizes in `APPROVED_SIZES` (3536) (the 4096-node strong, weak, hero and staging-sweep
   runs) unless `--allow-over-limit <name part>` names it, which needs his
-  approval for those runs.
+  approval for those runs. If that holds every selected run, it submits
+  nothing rather than the initialisations alone (`--mode init` and
+  `--paper init` still submit them).
 * The in transit ladders (`SCALE_CONFIGS`, `PIPE_CONFIGS`,
   `ADIOS_SWEEP_CONFIGS`) run to 2048 + 128, 3072 + 192 and 3328 + 208 nodes
   (13 dragonfly groups), 4096^3 inline strong scaling adds 2048, 3072 and 3328 nodes, and `hero3072` (3072 +
