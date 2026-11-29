@@ -203,11 +203,39 @@ change, with a sort that gives the same order in O(P log P): candidate
 pairs from a uniform grid, the unchanged comparison on those only, and
 Kahn's algorithm with a min-heap on input position (the original stays as
 `SortBruteForce`; `VTK_BLOCKSORT_BRUTE_FORCE=1` selects it and
-`VTK_BLOCKSORT_VERIFY=1` runs both and prints whether the orders agree, for
-testing). The same order means the same images: byte-identical PNGs at
-1,024 and 4,096 ranks, and the 16,384-rank frame matches the stock sweep
-run's. At 4,096 ranks the sort went from 50.5 to 0.08 s per frame. VTK
-master still has the brute force loop (checked 28 Nov 2026).
+`VTK_BLOCKSORT_VERIFY=1` also runs it on the same input and prints whether
+both put the same input entries in the same places, for testing). The same
+order means the same images: byte-identical PNGs at 1,024 and 4,096 ranks,
+and the 16,384-rank frame matches the stock sweep run's. At 4,096 ranks the
+sort went from 50.5 to 0.08 s per frame. Those speeds are measured on brick
+decompositions, not guaranteed: the cost is the pairs visited in the grid
+cells, rejected ones included, and very uneven box sizes or a far outlier
+can put many boxes in one cell. VTK master still has the brute force loop
+(checked 28 Nov 2026).
+
+The patch in this directory is version 2 (sha256 `a4ca0ca4...ac22b`, 29 Nov
+2026), after review of version 1 (sha256 `31c26196...b911`, in this
+branch's history and copied into the v1 install). Version 2 changes
+nothing for the sweep's layouts. It closes edge cases v1 got wrong:
+- a box whose squared extent overflows (an undefined float-to-integer
+  conversion in v1) or is zero or subnormal (v1 could miss a real blocker)
+  is now paired with every other box;
+- candidate storage is capped at 32 P + 1024 pairs, global pairs included,
+  and above that it falls back to `SortBruteForce`. In v1, 16,384 identical
+  boxes stored about 134 million pairs (1 GiB) per rank;
+- verify mode compares input positions, not bounds.
+
+A standalone check against the stock sort (391 layouts, plus one test per
+edge case, which fails on v1 and passes on v2; the overflow case is caught
+with UBSan at `-O0`) is in `/scratch/kressjm/vv-pv-blocksort/unittest/`.
+
+The two installs:
+- `software/paraview-6.2.1-gcc13-blocksort-build` was built from v1. It is
+  what `CATALYST_LIB_PATH`, `config.bash` and the sweep use.
+- `software/paraview-6.2.1-gcc13-blocksort2-build` was built from v2. Before
+  the generator and `config.bash` can point at it, Gray-Scott and the reader
+  must be relinked against it (or given the `chrpath` swap below), and the
+  staging tarball rebuilt.
 
 Build: extract the same `ParaView-v6.2.1.tar.xz` the superbuild uses (md5
 `03e506bfae393c0f0c9b7692d99aa81b`), apply the patch, and point the
