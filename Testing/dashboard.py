@@ -128,6 +128,69 @@ SCOPE_FIELD = {
     if drift.scope_of(metric)
 }
 
+# The vignette page's extra run-history sections (#140): one panel per
+# machine per figure, like Execution time and Peak memory, for the figures
+# the harness records beside them. Titles, units and floors come from CHARTS;
+# two figures the machine pages do not chart are added here. A group, and a
+# figure inside it, appears only where some machine recorded values above
+# the floor. Each group's note defines its terms and says what the figures
+# are measured against, because none of them is a ratio to a baseline: every
+# point is the run's own value, compared only with the same machine's runs.
+EXTRA_CHART_INFO = {
+    "energy_pm_node_joules": (
+        "Node energy (Cray pm_counters, srun runs)",
+        "J",
+        1.0,
+    ),
+    "gpu_power_peak_w": ("Peak GPU power (busiest GPU)", "W", 1.0),
+}
+VIGNETTE_GROUPS = (
+    (
+        "Storage I/O",
+        "How much the vignette read from and wrote to storage per run (each "
+        "panel names its unit: MB, or GB past 2 GB). "
+        "Process tree: summed from <code>/proc/&lt;pid&gt;/io</code> over the "
+        "vignette's processes (a lower bound). Slurm: the job steps' disk "
+        "figures, for runs launched with srun. Two ways of counting, so they "
+        "are separate panels and never added.",
+        ("io_read_mb", "io_write_mb", "disk_read_mb", "disk_write_mb"),
+    ),
+    (
+        "Power and energy",
+        "Energy is per run, in J (kJ past 10 kJ); power is watts averaged over "
+        "the run. "
+        "Each figure covers a different part of the machine, so they are "
+        "never added: Energy and Mean node power are the whole node "
+        "(whole-node jobs only; Mean node power on Cray nodes); Node energy "
+        "(pm_counters) is the same counter recorded beside Slurm's figure for "
+        "srun runs; CPU "
+        "package energy is the CPU sockets only, no GPUs, memory or disks.",
+        (
+            "power_mean_node_w",
+            "energy_joules",
+            "energy_pm_node_joules",
+            "rapl_package_joules",
+        ),
+    ),
+    (
+        "GPU",
+        "From <code>nvidia-smi</code> once a second during the vignette. "
+        "Peak memory (MiB) and peak power (W) are the busiest GPU's; GPU energy "
+        "(J) is every GPU the job can see, idle ones included, and is part of "
+        "the node's energy where both are recorded, not extra to it.",
+        ("gpu_memory_peak_mib", "gpu_energy_joules", "gpu_power_peak_w"),
+    ),
+)
+
+
+def chart_info(metric):
+    """(title, unit, floor) for a charted figure."""
+    for name, title, unit, floor in CHARTS:
+        if name == metric:
+            return title, unit, floor
+    return EXTRA_CHART_INFO[metric]
+
+
 # Categorical slots in fixed order (dataviz reference palette). A tool
 # version, a site or a configuration keeps its slot on every page: colour
 # follows the entity. Sites take the first three slots, which stay
@@ -1085,7 +1148,7 @@ svg .dot.drift{stroke:var(--ink);stroke-width:2}
 margin:6px 0}
 .key{display:inline-flex;align-items:center;gap:6px}
 .swatch{width:10px;height:10px;border-radius:50%%;display:inline-block}
-details{margin:8px 0}summary{cursor:pointer;color:var(--ink2)}
+details{margin:8px 0}summary{cursor:pointer;color:var(--ink2)}.group>summary h2{display:inline;margin-right:6px}
 .strip{display:flex;gap:2px;flex-wrap:nowrap}
 .cell{width:16px;height:16px;border-radius:3px;display:inline-block;
 font-size:10px;line-height:16px;text-align:center}
@@ -2256,16 +2319,14 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
         )
         for c in configs
     }
-    sections = []
-    for metric, title, unit in (
-        ("execution_time", "Execution time", "s"),
-        ("memory_usage_mb", "Peak memory", "MB"),
-    ):
+
+    def metric_panels(metric, title, unit, floor=0.0):
+        """One run-history panel per machine with values of `metric`."""
         panels = []
         for c in configs:
             rows = histories[(c, tool)][vignette]
             series = comparable_rows(rows, metric)
-            if not series:
+            if not series or max(value for _, _, value, _ in series) < floor:
                 continue
             drifted = {
                 ts: drift.describe(r)
@@ -2297,10 +2358,46 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                     svg,
                 )
             )
+        return panels
+
+    sections = []
+    for metric, title, unit in (
+        ("execution_time", "Execution time", "s"),
+        ("memory_usage_mb", "Peak memory", "MB"),
+    ):
+        panels = metric_panels(metric, title, unit)
         if panels:
             sections.append(
                 "<h2>{0}</h2><div class='panels wide'>{1}</div>".format(
                     esc(title), "".join(panels)
+                )
+            )
+    for group, note, metrics in VIGNETTE_GROUPS:
+        parts = []
+        for metric in metrics:
+            title, unit, floor = chart_info(metric)
+            panels = metric_panels(metric, title, unit, floor)
+            if panels:
+                parts.append(
+                    "<h3>{0}</h3><div class='panels wide'>{1}</div>".format(
+                        esc(title), "".join(panels)
+                    )
+                )
+        if parts:
+            # Collapsed: with every machine, three groups run to dozens of
+            # panels, which on a phone buries everything below them.
+            sections.append(
+                "<details class='group'><summary><h2>{0}</h2> <span class='muted'>"
+                "{1} figure{2}</span></summary><p class='note'>{3} "
+                "Only machines that recorded the figure are shown; one whose every "
+                "value is under 1 unit (noise, such as the few bytes Slurm reports "
+                "for a vignette that writes nothing) is left out.</p>{4}"
+                "</details>".format(
+                    esc(group),
+                    len(parts),
+                    "" if len(parts) == 1 else "s",
+                    note,
+                    "".join(parts),
                 )
             )
     body = (
