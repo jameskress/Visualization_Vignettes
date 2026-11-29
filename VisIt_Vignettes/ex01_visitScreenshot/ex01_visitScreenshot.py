@@ -3,6 +3,13 @@
 #
 # ex01_visitScreenshot -- render a single screenshot
 #
+# WHAT YOU WILL LEARN
+#
+#   - the shape of every VisIt CLI script: OpenDatabase, AddPlot,
+#     DrawPlots, SaveWindow
+#   - how to set plot and annotation options and the saved image size
+#   - how to run VisIt without a window (visit -cli -nowin)
+#
 # The smallest useful VisIt vignette: open a database, add a plot, draw
 # it, and save one window. Start here when you want the minimum viable
 # VisIt CLI script.

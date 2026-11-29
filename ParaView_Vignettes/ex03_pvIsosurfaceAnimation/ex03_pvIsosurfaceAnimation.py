@@ -3,6 +3,12 @@
 #
 # ex03_pvIsosurfaceAnimation -- sweep an isosurface value and render each frame
 #
+# WHAT YOU WILL LEARN
+#
+#   - how to read a Silo file (VisItSiloReader) and contour it
+#   - how to sweep a filter parameter in a loop and save one frame per value,
+#     the pattern behind any parameter study
+#
 # Reads a Silo database, contours it at a sequence of isovalues, and
 # renders one frame per value before encoding a movie. A good template
 # for any parameter sweep that produces a frame per step.

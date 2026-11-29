@@ -4,6 +4,13 @@
 # ex07_visitScaling -- isosurface extraction with database, pipeline and
 #                      render time separated
 #
+# WHAT YOU WILL LEARN
+#
+#   - how VisIt runs in parallel: the compute engine gets the ranks, not the
+#     client, so the script is never launched under mpirun
+#   - how to time database open, pipeline and render, and what each covers
+#   - how to read query results back as numbers (GetQueryOutputValue)
+#
 # WHAT THIS VIGNETTE DEMONSTRATES
 #
 #   The same isosurface study as ex07_pvScaling, driven through VisIt's

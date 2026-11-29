@@ -3,6 +3,14 @@
 #
 # ex06_pvLargeData -- render a large multiblock dataset with OSPRay
 #
+# WHAT YOU WILL LEARN
+#
+#   - what a script traced from the ParaView GUI looks like, and that it
+#     runs unchanged in batch
+#   - how a realistic pipeline combines readers, Calculator, Slice, Glyph
+#     and WarpByScalar on a large multiblock dataset
+#   - how to switch a view to the OSPRay ray tracer (renderView.BackEnd)
+#
 # A full ParaView trace over the cyclone dataset, rendered through the
 # OSPRay ray caster. Mostly auto-generated pipeline state, kept as-is:
 # it is the realistic case of a script exported from the GUI.

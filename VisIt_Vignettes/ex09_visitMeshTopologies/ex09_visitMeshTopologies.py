@@ -3,6 +3,13 @@
 #
 # ex09_visitMeshTopologies -- one pipeline, four mesh topologies
 #
+# WHAT YOU WILL LEARN
+#
+#   - the main mesh types (unstructured, polygonal surface, uniform,
+#     multi-domain) and how one pipeline behaves on each
+#   - how a .visit file groups several blocks into one multi-domain dataset
+#   - why uneven domain decompositions matter when you test parallel code
+#
 # WHAT THIS VIGNETTE DEMONSTRATES
 #
 #   The VisIt counterpart to ex09_pvMeshTopologies. One identical pipeline --

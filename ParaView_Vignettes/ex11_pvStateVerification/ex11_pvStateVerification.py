@@ -3,7 +3,14 @@
 #
 # ex11_pvStateVerification -- load a saved state headlessly, step time, render
 #
-# WHY THIS VIGNETTE EXISTS
+# WHAT YOU WILL LEARN
+#
+#   - how to load a saved ParaView state (.pvsm) from a script (LoadState)
+#   - how to step through time in a loaded state and save a frame per step
+#   - how to run the display path headless under a virtual X server (Xvfb)
+#   - how to disconnect cleanly at the end of a script
+#
+# WHY IT IS TESTED
 #
 #   Saved states are how real users carry a visualization between machines
 #   and between sessions, and a .pvsm is version-sensitive: a state written

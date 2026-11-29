@@ -3,6 +3,13 @@
 #
 # ex04_pvStreamlineAnimation -- seed and render streamlines through a vector field
 #
+# WHAT YOU WILL LEARN
+#
+#   - how to trace streamlines through a vector field from a seed source
+#     (StreamTracerWithCustomSource) and add a slice for context
+#   - how to build a multi-view layout (CreateLayout, AssignView)
+#   - how to run a heavier pipeline on several MPI ranks
+#
 # Builds a stream tracer over a vector field, animates the seed
 # placement, and renders the result. The heaviest of the classic
 # vignettes -- its submission scripts request four ranks.

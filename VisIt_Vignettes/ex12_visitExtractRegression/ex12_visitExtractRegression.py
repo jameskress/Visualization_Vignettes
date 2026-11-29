@@ -4,7 +4,16 @@
 # ex12_visitExtractRegression -- queries, exports, and a regression test that
 #                                survives a VisIt upgrade
 #
-# WHY THIS VIGNETTE EXISTS
+# WHAT YOU WILL LEARN
+#
+#   - how to export geometry from a plot (ExportDatabase)
+#   - how to collect query results over time into a CSV
+#   - what use_actual_data changes in a query (original data or the
+#     operator's output)
+#   - how to test results with numbers and a tolerance instead of pixels,
+#     so a test survives a VisIt upgrade
+#
+# WHY IT IS TESTED
 #
 #   The VisIt counterpart to ex12_pvExtractRegression, over the same dataset
 #   and the same scalar, asserting the same quantities.

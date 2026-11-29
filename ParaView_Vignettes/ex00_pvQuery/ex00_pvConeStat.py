@@ -3,6 +3,12 @@
 #
 # ex00_pvQuery -- query cone source properties and the active OpenGL driver
 #
+# WHAT YOU WILL LEARN
+#
+#   - how to create a source in pvpython and read its properties back
+#   - how to ask ParaView which OpenGL driver it actually bound to
+#     (GetOpenGLInformation), the first thing to check on a new machine
+#
 # Reports the geometric properties of a Cone source and then prints
 # the OpenGL capability string of whatever driver ParaView bound to.
 #

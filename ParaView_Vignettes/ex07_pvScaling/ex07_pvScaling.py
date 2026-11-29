@@ -3,6 +3,14 @@
 #
 # ex07_pvScaling -- isosurface extraction with I/O and render time separated
 #
+# WHAT YOU WILL LEARN
+#
+#   - how to run one pipeline on 1, 2, 4 ... MPI ranks with pvbatch
+#   - how to time reading, filtering and rendering separately, and why one
+#     wall-clock number hides the bottleneck
+#   - how to pull numbers out of a parallel pipeline (IntegrateVariables,
+#     Fetch, GetDataInformation) and write them to a CSV
+#
 # WHAT THIS VIGNETTE DEMONSTRATES
 #
 #   Running the same isosurface pipeline across a varying number of MPI ranks

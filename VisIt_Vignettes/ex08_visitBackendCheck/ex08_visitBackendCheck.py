@@ -4,7 +4,14 @@
 # ex08_visitBackendCheck -- verify the compute engine's offscreen rendering
 #                           context actually initialised
 #
-# WHY THIS VIGNETTE EXISTS
+# WHAT YOU WILL LEARN
+#
+#   - how to check that the compute engine came up with the ranks you asked
+#     for (GetProcessAttributes)
+#   - how scalable (engine-side) rendering works and how to force it on
+#   - how to check that a saved image has the resolution you asked for
+#
+# WHY IT IS TESTED
 #
 #   The counterpart to ex08_pvBackendCheck. Same failure being hunted: a
 #   headless job that believes it is rendering on a GPU while something else

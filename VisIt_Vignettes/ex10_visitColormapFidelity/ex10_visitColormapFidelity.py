@@ -3,7 +3,16 @@
 #
 # ex10_visitColormapFidelity -- four colour table configurations, one field
 #
-# WHY THIS VIGNETTE EXISTS
+# WHAT YOU WILL LEARN
+#
+#   - how to apply a colour table by name
+#   - how to register your own colour table at run time (AddColorTable)
+#   - how to use log scaling safely (the range must be positive)
+#   - how to colour categories with a discrete colour table and a derived
+#     field (DefineScalarExpression)
+#   - how to place and format the colour legend
+#
+# WHY IT IS TESTED
 #
 #   The VisIt counterpart to ex10_pvColormapFidelity, over the same dataset
 #   and the same scalar, so the two suites can be read side by side.

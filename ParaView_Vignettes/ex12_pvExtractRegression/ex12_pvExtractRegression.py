@@ -4,7 +4,14 @@
 # ex12_pvExtractRegression -- extractors, and a regression test that survives
 #                             a ParaView upgrade
 #
-# WHY THIS VIGNETTE EXISTS
+# WHAT YOU WILL LEARN
+#
+#   - how extractors write data (.vtp), numbers (CSV) and images side by side
+#   - how to compute integrated quantities (area, volume) over time
+#   - how to test results with numbers and a tolerance instead of pixels,
+#     so a test survives a ParaView upgrade
+#
+# WHY IT IS TESTED
 #
 #   Every other vignette in this suite ultimately asserts on pixels. Pixel
 #   comparison is fragile in a way that has nothing to do with correctness: a

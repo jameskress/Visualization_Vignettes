@@ -3,6 +3,12 @@
 #
 # ex00_visitQuery -- query mesh statistics from a Silo database
 #
+# WHAT YOU WILL LEARN
+#
+#   - how to open a database and add a plot from the VisIt CLI
+#   - how to run VisIt's built-in queries (area, volume, min/max, counts)
+#     and control their number format
+#
 # Opens noise.silo, adds a Pseudocolor plot, and runs VisIt's built-in
 # queries -- surface area, average value, centroid, grid information,
 # min/max, node and zone counts, volume.

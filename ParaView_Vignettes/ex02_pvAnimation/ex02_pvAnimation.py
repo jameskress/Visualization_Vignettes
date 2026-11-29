@@ -3,6 +3,13 @@
 #
 # ex02_pvAnimation -- render an animation and encode it to a movie
 #
+# WHAT YOU WILL LEARN
+#
+#   - how to colour by an array and rescale its colour map to the data
+#   - how to animate the camera with keyframes (GetCameraTrack,
+#     CameraKeyFrame) and save the frames with SaveAnimation
+#   - how to turn a frame sequence into a movie with ffmpeg
+#
 # Flies a camera around a sphere, saves a numbered PNG sequence, and
 # encodes the frames to MP4 with ffmpeg. The encode step is skipped
 # when --machine is not 'local', because compute images frequently do
