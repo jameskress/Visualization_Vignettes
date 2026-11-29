@@ -5,7 +5,8 @@ name: Shaheen generator tests
 # the November 2026 Paper 2 sweep hit: output left by killed jobs, a held
 # reduction deleting a later run's output, Ascent output outside data/,
 # overwrite differing between inline and in transit, killed runs counted as
-# successful. They generate every job with stub binaries and stub Slurm
+# successful, an Ascent built by the wrong compiler (build provenance; the
+# compiled cases use the runner's gcc). They generate every job with stub binaries and stub Slurm
 # commands, need only Python and bash, take a few seconds, and run on a
 # GitHub-hosted runner, so they put no load on the shared self-hosted one.
 on:
@@ -41,4 +42,4 @@ jobs:
         with:
           python-version: '3.12'
       - name: Run
-        run: python -m unittest -v Miniapps/gray-scott/sites/shaheen/tests/test_generated_scripts.py
+        run: python -m unittest discover -v -s Miniapps/gray-scott/sites/shaheen/tests -p 'test_*.py'

@@ -315,6 +315,27 @@ def index_run(results_dir, run_id, fallback_topology=None):
     row["reader_git_commit"] = (rmeta.get("git") or {}).get("commit")
     libs = meta.get("libraries") or []
     row["adios2_library"] = next((lib for lib in libs if "libadios2_core" in lib), None)
+    # Build provenance (library_provenance.py, written by each job since it
+    # was added): how many warnings (mixed OpenMP runtimes, MPI libraries or
+    # compilers in one process) and which OpenMP runtimes the programs load.
+    # Empty for runs from before, whose ldd capture can be checked by hand:
+    # library_provenance.py --ldd-file <id>_tel_ldd.txt.
+    prov = _load_json(base + "_libraries.json")
+    row["build_warnings"] = len(prov.get("warnings") or []) if prov else None
+    row["openmp_runtimes"] = (
+        "+".join(
+            sorted(
+                {
+                    o
+                    for p in (prov.get("programs") or {}).values()
+                    for o in p.get("openmp_runtimes") or []
+                }
+            )
+        )
+        or None
+        if prov
+        else None
+    )
     plat = (meta.get("host") or {}).get("platform") or {}
     for key in (
         "kernel",
@@ -391,6 +412,7 @@ def index_run(results_dir, run_id, fallback_topology=None):
         ("tel_env", "_tel_env.txt"),
         ("tel_modules", "_tel_modules.txt"),
         ("tel_ldd", "_tel_ldd.txt"),
+        ("libraries", "_libraries.json"),
         ("tel_source", "_tel_source.txt"),
         ("tel_job", "_tel_job.txt"),
         ("darshan_dir", "_darshan"),

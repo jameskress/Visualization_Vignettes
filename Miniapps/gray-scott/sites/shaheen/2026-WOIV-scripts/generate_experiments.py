@@ -8,6 +8,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 
 # =============================================================================
 # CONFIGURATION: SYSTEM SPECIFICS (Shaheen III)
@@ -213,6 +214,12 @@ READER_MALLOC_ENV = "MALLOC_MMAP_MAX_=0 MALLOC_TRIM_THRESHOLD_=137438953472"
 # 17 Nov 2026 used the 6.0.1 superbuild (LEGACY_CATALYST_LIB_PATH).
 LEGACY_CATALYST_LIB_PATH = "/scratch/kressjm/Visualization_Vignettes/software/paraview-build/install/lib/catalyst"
 CATALYST_LIB_PATH = "/scratch/kressjm/Visualization_Vignettes/software/paraview-6.2.1-gcc13-build/install/lib/catalyst"
+
+# The compiler every library of ours in a run must come from (MODULES.sh:
+# gcc-native/13.2, GCC 13.3.1). Each job checks its two programs' libraries
+# against it (library_provenance.py), and so does the generator for
+# --bin-path; sites/shaheen/README.md, "Build provenance".
+EXPECTED_COMPILER = "gcc-13"
 
 # --catalyst-stage: copy ParaView's lib/ to node-local disk on the reader
 # nodes before the run, and load Catalyst from there. The first Catalyst
@@ -1167,6 +1174,23 @@ mkdir -p "{results_dir}" || exit 1
 cp "$0" "{results_dir}/{id}_job.sbat" || exit 1
 # pipefail in a subshell, so a failure anywhere in the pipeline stops the job.
 (set -o pipefail; env | grep -E '^(MALLOC_|FI_|CM_|MPICH_|Sst_|ADIOS2_|GALLIUM_|LP_)' | sort) > "{results_dir}/{id}_env.txt" || exit 1
+# Which build made every library the two programs load: per program, each
+# library's compiler (its ELF .comment) and its build's build-provenance.json,
+# the OpenMP runtimes and the MPI libraries, beside the results. A process
+# that mixes them is announced here, loudly: the CCE-built Ascent of
+# 23 Nov 2026 put libcraymp beside libgomp, and libmpi_cray beside
+# libmpi_gnu_123, in every Ascent rank for six days, and only ldd showed it
+# (sites/shaheen/README.md, "Build provenance"). The node's system python3,
+# never the venv, which breaks Catalyst in a run. The run goes on either way.
+rm -f "{results_dir}/{id}_libraries.json"
+if command -v python3 >/dev/null 2>&1; then
+    python3 -I {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/library_provenance.py \\
+        --binaries "$EXE_SIM" "$EXE_STAGE" --expect-compiler {expect_compiler} \\
+        --json "{results_dir}/{id}_libraries.json" \\
+        || echo "WARNING: BUILD PROVENANCE: the library check failed (rc $?); the run goes on unchecked"
+else
+    echo "WARNING: BUILD PROVENANCE: no python3 on $(hostname); the libraries are not checked"
+fi
 # This run directory is now this job's (run_job.txt): a reduction still queued
 # for an earlier, killed job of this run finds another job here and does
 # nothing (REDUCE_TEMPLATE). One already running holds reduce.lock; wait for
@@ -1962,6 +1986,49 @@ _STAGE_CACHE = {}
 
 # The reader that staged runs use (--bin-path), set in __main__.
 READER_BIN_PATH = None
+
+
+def check_bin_path_builds(bin_path, allow_mixed):
+    """Refuse a --bin-path whose programs mix builds in one process.
+
+    The same check every job makes (library_provenance.py), made once before
+    hundreds of jobs are written: two OpenMP runtimes, two MPI libraries, or
+    libraries of ours from more than one compiler or not EXPECTED_COMPILER.
+    The 23 Nov 2026 sweep binaries would have been refused (a CCE-built
+    Ascent beside the GCC 13 stack). With ParaView's lib/ on the library
+    path, as in the jobs. Stub programs (the tests) have no libraries.
+    """
+    script = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "library_provenance.py"
+    )
+    programs = [os.path.join(bin_path, b) for b in ("gray-scott", "analysis-reader")]
+    env = dict(os.environ)
+    pv_lib = os.path.dirname(CATALYST_LIB_PATH.rstrip("/"))
+    env["LD_LIBRARY_PATH"] = pv_lib + (
+        ":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else ""
+    )
+    r = subprocess.run(
+        [sys.executable, "-I", script, "--binaries"]
+        + programs
+        + ["--expect-compiler", EXPECTED_COMPILER, "--strict"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        universal_newlines=True,
+        env=env,
+    )
+    print(r.stdout, end="")
+    if r.returncode == 0:
+        return
+    if allow_mixed:
+        print(
+            "--allow-mixed-builds: generating anyway; every job will warn the same way."
+        )
+        return
+    raise SystemExit(
+        f"--bin-path {bin_path}: its programs mix builds (above). Rebuild them with "
+        "sites/shaheen/build-gray-scott.sh against a clean stack, or pass "
+        "--allow-mixed-builds to generate anyway."
+    )
 
 
 def check_reader_runpath():
@@ -3146,6 +3213,7 @@ def generate_scripts(args):
             if args.telemetry
             else "",
             telemetry_stop=TELEMETRY_STOP if args.telemetry else "",
+            expect_compiler=EXPECTED_COMPILER,
             catalyst_lib_path=CATALYST_LIB_PATH,
             paraview_lib_path=os.path.dirname(CATALYST_LIB_PATH.rstrip("/")),
             gallium_driver="softpipe" if exp.get("paper") == "paper1" else "llvmpipe",
@@ -3305,6 +3373,12 @@ if __name__ == "__main__":
         default=f"/scratch/{os.environ.get('USER', 'user')}/perf_env",
         help="Python venv with pandas, activated after each run to reduce its timings",
     )
+    parser.add_argument(
+        "--allow-mixed-builds",
+        action="store_true",
+        help="generate even if the --bin-path programs mix OpenMP runtimes, MPI "
+        "libraries or compilers (every job still warns); for a deliberate A/B only",
+    )
     args = parser.parse_args()
     # The jobs cd into their run directory before using these paths, so a
     # relative --results-dir would resolve from there, not from here.
@@ -3338,6 +3412,7 @@ if __name__ == "__main__":
     CATALYST_STAGE = args.catalyst_stage
     TRANSIT_DATA_OVERWRITE = args.transit_data_overwrite
     READER_BIN_PATH = args.bin_path
+    check_bin_path_builds(args.bin_path, args.allow_mixed_builds)
     if args.repeats < 1 or args.repeats > 99:
         parser.error("--repeats must be between 1 and 99")
     if args.with_kombyne:

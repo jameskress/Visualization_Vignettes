@@ -1,3 +1,8 @@
+# Configure Gray-Scott against the Shaheen stack, from a build directory one
+# level below Miniapps/gray-scott (source MODULES.sh first). Extra arguments
+# go to CMake after these and override them (the last -D of a variable wins),
+# e.g. -DCMAKE_INSTALL_PREFIX=... -DAscent_DIR=...; build-gray-scott.sh does
+# all of this and checks and records the build's provenance.
 cmake \
 -Dcatalyst_DIR=/scratch/kressjm/Visualization_Vignettes/software/paraview-6.2.1-gcc13-build/install/lib/cmake/catalyst-2.0 \
 -DVTK_DIR=/scratch/kressjm/Visualization_Vignettes/software/paraview-6.2.1-gcc13-build/install/lib/cmake/paraview-6.2/vtk \
@@ -12,4 +17,5 @@ cmake \
 -DENABLE_KOMBYNELITE=OFF \
 -DCMAKE_INSTALL_PREFIX=../install \
 -DBUILD_ANALYSIS_READER=ON \
-../
+"$@" \
+"${GS_SOURCE_DIR:-../}"

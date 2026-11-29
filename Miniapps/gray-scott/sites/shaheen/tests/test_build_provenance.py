@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""Tests for build provenance (sites/shaheen/README.md, "Build provenance").
+
+From 23 Nov 2026 the Paper 2 sweep ran an Ascent that CCE had built by
+accident: `module load PrgEnv-gnu` failed against PrgEnv-cray, the build
+script went on, and every rank then held libgomp and libcraymp (and
+libmpi_gnu_123 and libmpi_cray). Inline Ascent volume runs spun for hours and
+the in transit Ascent renders took 6x longer per frame. These tests pin the
+checks that now stop that:
+
+* build-provenance.sh stops a build whose environment or compiler is not
+  GCC 13 (it checks; it does not just load), refuses an install holding
+  objects of another compiler or runtime, and writes build-provenance.json;
+* library_provenance.py finds the mix in a program's libraries;
+* the generator puts that check in every job, and refuses a --bin-path whose
+  programs mix builds.
+
+Only Python, bash and (for the compiled cases) gcc are needed; the Cray
+`module` command and compiler wrappers are stubbed.
+
+    python -m unittest -v Miniapps/gray-scott/sites/shaheen/tests/test_build_provenance.py
+"""
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHAHEEN = os.path.dirname(HERE)
+REPO = os.path.abspath(os.path.join(SHAHEEN, "..", "..", "..", ".."))
+SCRIPTS = os.path.join(SHAHEEN, "2026-WOIV-scripts")
+GENERATOR = os.path.join(SCRIPTS, "generate_experiments.py")
+BP = os.path.join(SHAHEEN, "build-provenance.sh")
+sys.path.insert(0, SCRIPTS)
+import library_provenance as lp  # noqa: E402
+
+GCC = shutil.which("gcc")
+GXX = shutil.which("g++")
+
+
+def gcc_major():
+    out = subprocess.run(
+        [GCC, "-dumpversion"], stdout=subprocess.PIPE, universal_newlines=True
+    )
+    return out.stdout.strip().split(".")[0]
+
+
+# The ldd lines of the sweep's gray-scott with the CCE-built Ascent
+# (runs/<id>_tel_ldd.txt, 25 Nov 2026), cut to the libraries that matter.
+CCE_LDD = """== /scratch/x/install-meshindex/gray-scott
+\tlinux-vdso.so.1 (0x00007fff41ff7000)
+\tlibascent_mpi.so => /scratch/x/ascent-checkout/lib/libascent_mpi.so (0x00007f20b2189000)
+\tlibgomp.so.1 => /usr/lib64/libgomp.so.1 (0x00007f93e370d000)
+\tlibmpi_gnu_123.so.12 => /opt/cray/pe/mpich/8.1.32/ofi/gnu/12.3/lib/libmpi_gnu_123.so.12 (0x00007f93e0dd2000)
+\tlibcraymp.so.2 => /opt/cray/pe/lib64/cce/libcraymp.so.2 (0x00007f93e005c000)
+\tlibmpi_cray.so.12 => /opt/cray/pe/lib64/libmpi_cray.so.12 (0x00007f93dd880000)
+\tlibc.so.6 => /lib64/libc.so.6 (0x00007f93dc000000)
+\t/lib64/ld-linux-x86-64.so.2 (0x00007f93ecb00000)
+"""
+GNU_LDD = """== /scratch/x/install-meshindex/gray-scott
+\tlibascent_mpi.so => /scratch/x/ascent-checkout/lib/libascent_mpi.so (0x00007f20b2189000)
+\tlibgomp.so.1 => /usr/lib64/libgomp.so.1 (0x00007f93e370d000)
+\tlibmpi_gnu_123.so.12 => /opt/cray/pe/mpich/8.1.32/ofi/gnu/12.3/lib/libmpi_gnu_123.so.12 (0x00007f93e0dd2000)
+\tlibc.so.6 => /lib64/libc.so.6 (0x00007f93dc000000)
+"""
+
+
+def write_stub(path, body):
+    with open(path, "w") as f:
+        f.write("#!/bin/bash\n" + body + "\n")
+    os.chmod(path, 0o755)
+
+
+class LibraryCheck(unittest.TestCase):
+    """library_provenance.py on ldd captures (no compiler needed)."""
+
+    def test_cce_ascent_mix_is_found(self):
+        r = lp.check(lp.parse_ldd(CCE_LDD))
+        prog = r["programs"]["/scratch/x/install-meshindex/gray-scott"]
+        self.assertEqual(prog["openmp_runtimes"], ["libcraymp", "libgomp"])
+        self.assertEqual(prog["mpi_libraries"], ["libmpi_cray", "libmpi_gnu_123"])
+        text = " ".join(r["warnings"])
+        self.assertIn("2 OpenMP runtimes", text)
+        self.assertIn("2 MPI libraries", text)
+
+    def test_clean_gnu_stack_has_no_warning(self):
+        r = lp.check(lp.parse_ldd(GNU_LDD))
+        self.assertEqual(r["warnings"], [])
+
+    def test_missing_library_is_a_warning(self):
+        r = lp.check(lp.parse_ldd("== /x/prog\n\tlibfoo.so.1 => not found\n"))
+        self.assertIn("cannot find libfoo.so.1", " ".join(r["warnings"]))
+
+    def test_report_is_loud_and_job_keeps_going(self):
+        with tempfile.TemporaryDirectory() as t:
+            ldd = os.path.join(t, "ldd.txt")
+            with open(ldd, "w") as f:
+                f.write(CCE_LDD)
+            out = os.path.join(t, "libraries.json")
+            r = subprocess.run(
+                [
+                    sys.executable,
+                    os.path.join(SCRIPTS, "library_provenance.py"),
+                    "--ldd-file",
+                    ldd,
+                    "--json",
+                    out,
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+            )
+            self.assertEqual(r.returncode, 0, "without --strict a job must not stop")
+            self.assertIn("WARNING: BUILD PROVENANCE", r.stdout)
+            with open(out) as f:
+                self.assertEqual(len(json.load(f)["warnings"]), 2)
+            r = subprocess.run(
+                [
+                    sys.executable,
+                    os.path.join(SCRIPTS, "library_provenance.py"),
+                    "--ldd-file",
+                    ldd,
+                    "--strict",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+            self.assertEqual(r.returncode, 1)
+
+    def test_compiler_from_comment(self):
+        self.assertEqual(
+            lp.compiler_of(
+                ["GCC: (SUSE Linux) 11.3.0", "Cray clang version 19.0.0  (cc4d36e)"]
+            ),
+            "cce 19.0.0",
+        )
+        self.assertEqual(
+            lp.compiler_of(
+                ["GCC: (SUSE Linux) 7.5.0", "GCC: (SUSE Linux) 13.3.1 20250313"]
+            ),
+            "gcc 13.3.1",
+        )
+        self.assertIsNone(lp.compiler_of([]))
+
+
+@unittest.skipUnless(GCC and GXX, "needs gcc and g++")
+class CompiledObjects(unittest.TestCase):
+    """The ELF reader, the install scan and build-provenance.sh on real objects."""
+
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="vv-bp-test-")
+        self.want = "gcc-" + gcc_major()
+
+    def tearDown(self):
+        shutil.rmtree(self.t, ignore_errors=True)
+
+    def lib(self, name, extra_src="", libs=()):
+        src = os.path.join(self.t, name + ".c")
+        with open(src, "w") as f:
+            f.write(
+                "int %s_f(void){return 1;}\n%s\n" % (name.replace("-", "_"), extra_src)
+            )
+        out = os.path.join(self.t, "install", "lib", "lib%s.so" % name)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        # --no-as-needed: Ubuntu's gcc drops a library no symbol uses.
+        cmd = [
+            GCC,
+            "-shared",
+            "-fPIC",
+            src,
+            "-o",
+            out,
+            "-L" + self.t,
+            "-Wl,--no-as-needed",
+        ] + list(libs)
+        subprocess.run(cmd, check=True)
+        return out
+
+    def fake_runtime(self, soname):
+        """An empty shared library named like a runtime, to link against."""
+        src = os.path.join(self.t, "empty.c")
+        with open(src, "w") as f:
+            f.write("int fake_runtime_symbol(void){return 0;}\n")
+        stem = soname.split(".so")[0]
+        subprocess.run(
+            [
+                GCC,
+                "-shared",
+                "-fPIC",
+                src,
+                "-o",
+                os.path.join(self.t, stem + ".so"),
+                "-Wl,-soname," + soname,
+            ],
+            check=True,
+        )
+        return "-l" + stem[3:]
+
+    def test_elf_reader_matches_readelf(self):
+        path = self.lib("plain", libs=[self.fake_runtime("libgomp.so.1")])
+        comments, needed = lp.elf_info(path)
+        self.assertEqual(lp.family(lp.compiler_of(comments)), self.want)
+        self.assertIn("libgomp.so.1", needed)
+
+    def test_scan_refuses_cce_objects_and_runtimes(self):
+        self.lib("good")
+        # What a CCE object looks like to the check: its .comment names Cray clang.
+        self.lib(
+            "cce",
+            '__asm__(".section .comment\\n.string \\"Cray clang version 19.0.0\\"\\n.previous");',
+        )
+        self.lib("omp", libs=[self.fake_runtime("libcraymp.so.2")])
+        self.lib("mpi", libs=[self.fake_runtime("libmpi_cray.so.12")])
+        r = lp.scan(os.path.join(self.t, "install"), self.want)
+        text = "\n".join(r["warnings"])
+        self.assertIn("libcce.so: built by cce-19", text)
+        self.assertIn("libomp.so: needs libcraymp.so.2", text)
+        self.assertIn("libmpi.so: needs libmpi_cray.so.12", text)
+        self.assertNotIn("libgood.so", text)
+        # A prebuilt download can be noted instead of refused.
+        r = lp.scan(os.path.join(self.t, "install"), self.want, allow=r"/libcce\.so$")
+        self.assertNotIn("libcce.so", "\n".join(r["warnings"]))
+        self.assertIn("libcce.so", "\n".join(r["notes"]))
+
+    def run_bp(
+        self,
+        body,
+        pe_env="GNU",
+        modules="PrgEnv-gnu/8.6.0\ngcc-native/13.2",
+        cc_version=None,
+    ):
+        """Run build-provenance.sh functions with stubbed module and wrappers."""
+        bin_dir = os.path.join(self.t, "bin")
+        os.makedirs(bin_dir, exist_ok=True)
+        for w, real in (("cc", GCC), ("CC", GXX)):
+            if cc_version:
+                write_stub(
+                    os.path.join(bin_dir, w),
+                    'if [ "$1" = --version ]; then echo "%s"; exit 0; fi\nexec %s "$@"'
+                    % (cc_version, real),
+                )
+            else:
+                write_stub(os.path.join(bin_dir, w), 'exec %s "$@"' % real)
+        script = (
+            "set -e\n"
+            "module() { printf '%%b\\n' \"%s\"; }\n"
+            "export PE_ENV=%s BP_GCC_MAJOR=%s\n"
+            "source %s\n%s\n"
+        ) % (modules.replace("\n", "\\n"), pe_env, gcc_major(), BP, body)
+        env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"])
+        return subprocess.run(
+            ["bash", "-c", script],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            timeout=120,
+        )
+
+    def test_compiler_check_passes_on_gcc(self):
+        r = self.run_bp("bp_check_compiler")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("compiler checked", r.stdout)
+
+    def test_cray_environment_stops_the_build(self):
+        # The 23 Nov build: PrgEnv-gnu failed to load, PrgEnv-cray stayed.
+        r = self.run_bp(
+            "bp_check_compiler; echo GO_ON",
+            pe_env="CRAY",
+            modules="PrgEnv-cray/8.6.0\ncce/19.0.0",
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not GNU", r.stdout)
+        self.assertNotIn("GO_ON", r.stdout)
+
+    def test_two_prgenvs_stop_the_build(self):
+        r = self.run_bp(
+            "bp_check_compiler", modules="PrgEnv-gnu/8.6.0\nPrgEnv-cray/8.6.0"
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("another PrgEnv", r.stdout)
+
+    def test_cray_wrapper_stops_the_build(self):
+        r = self.run_bp("bp_check_compiler", cc_version="Cray clang version 19.0.0")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not GCC", r.stdout)
+
+    def test_wrong_gcc_major_stops_the_build(self):
+        r = self.run_bp("BP_GCC_MAJOR=99; bp_check_compiler")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not GCC 99", r.stdout)
+
+    def test_install_check_and_provenance_file(self):
+        self.lib("good")
+        inst = os.path.join(self.t, "install")
+        r = self.run_bp(
+            'bp_check_install %s; bp_write %s demo "" -- -DFOO=ON "a b"' % (inst, inst)
+        )
+        self.assertEqual(r.returncode, 0, r.stdout)
+        with open(os.path.join(inst, "build-provenance.json")) as f:
+            p = json.load(f)
+        self.assertEqual(p["component"], "demo")
+        self.assertEqual(p["configure"], ["-DFOO=ON", "a b"])
+        self.assertEqual(p["compiler"]["PE_ENV"], "GNU")
+        self.assertIn("PrgEnv-gnu/8.6.0", p["modules"])
+        self.assertEqual(p["install_check"]["compilers"], {self.want: 1})
+        for key in ("built_utc", "host", "script", "source"):
+            self.assertIn(key, p)
+        # A run's library check finds the file from the library's path.
+        self.assertEqual(
+            lp.find_provenance(os.path.join(inst, "lib", "libgood.so")),
+            os.path.join(inst, "build-provenance.json"),
+        )
+
+    def test_install_check_stops_on_a_cce_object(self):
+        self.lib(
+            "cce",
+            '__asm__(".section .comment\\n.string \\"Cray clang version 19.0.0\\"\\n.previous");',
+        )
+        inst = os.path.join(self.t, "install")
+        r = self.run_bp("bp_check_install %s; echo GO_ON" % inst)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("BUILD STOPPED", r.stdout)
+        self.assertNotIn("GO_ON", r.stdout)
+
+
+class BuildScripts(unittest.TestCase):
+    def test_every_stack_build_script_checks_and_records(self):
+        # Every build of the stack must check the compiler (not just load
+        # modules), check its install and write build-provenance.json.
+        for name in (
+            "build-ascent.sh",
+            "build-adios2.sh",
+            "build-paraview.sh",
+            "build-gray-scott.sh",
+            "build-darshan.sh",
+        ):
+            with self.subTest(script=name):
+                with open(os.path.join(SHAHEEN, name)) as f:
+                    s = f.read()
+                self.assertIn('source "$HERE/build-provenance.sh"', s)
+                self.assertIn("bp_env_gnu", s)
+                self.assertIn("bp_check_install", s)
+                self.assertIn("bp_write", s)
+                self.assertNotRegex(
+                    s,
+                    r"(?m)^\s*module load PrgEnv",
+                    "module load of a PrgEnv fails silently",
+                )
+                r = subprocess.run(["bash", "-n", os.path.join(SHAHEEN, name)])
+                self.assertEqual(r.returncode, 0)
+
+    def test_readme_recipe_does_not_load_a_prgenv(self):
+        # The README's Ascent recipe said `module load PrgEnv-gnu`, the
+        # command that failed on 23 Nov 2026 (prose may still name it).
+        with open(os.path.join(SHAHEEN, "README.md")) as f:
+            blocks = re.findall(r"(?s)```.*?```", f.read())
+        bad = [
+            line
+            for b in blocks
+            for line in b.splitlines()
+            if re.search(r"module load PrgEnv-", line)
+        ]
+        self.assertEqual(
+            bad, [], "a README recipe loads a PrgEnv instead of swapping it"
+        )
+
+
+class Generator(unittest.TestCase):
+    """The generated jobs check their libraries; the generator checks --bin-path."""
+
+    def generate(self, bin_dir, path_prefix=None, extra=()):
+        t = tempfile.mkdtemp(prefix="vv-bp-gen-")
+        self.addCleanup(shutil.rmtree, t, True)
+        env = dict(os.environ)
+        if path_prefix:
+            env["PATH"] = path_prefix + os.pathsep + env["PATH"]
+        r = subprocess.run(
+            [
+                sys.executable,
+                GENERATOR,
+                "--repo-path",
+                REPO,
+                "--bin-path",
+                bin_dir,
+                "--results-dir",
+                os.path.join(t, "runs"),
+                "--output-dir",
+                os.path.join(t, "scripts"),
+                "--telemetry",
+                "--repeats",
+                "1",
+            ]
+            + list(extra),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            env=env,
+        )
+        return r, t
+
+    def stub_bin(self):
+        d = tempfile.mkdtemp(prefix="vv-bp-bin-")
+        self.addCleanup(shutil.rmtree, d, True)
+        for b in ("gray-scott", "analysis-reader"):
+            write_stub(os.path.join(d, b), "exit 0")
+        return d
+
+    def test_every_job_checks_its_libraries_before_the_run(self):
+        r, t = self.generate(self.stub_bin())
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:])
+        jobs = sorted(glob.glob(os.path.join(t, "scripts", "*.sbat")))
+        self.assertGreater(len(jobs), 200)
+        for job in jobs:
+            with open(job) as f:
+                s = f.read()
+            run_id = os.path.basename(job)[:-5]
+            check = s.find("library_provenance.py")
+            start = s.find('echo "PHASE run_start')
+            with self.subTest(job=run_id):
+                self.assertNotEqual(check, -1, "no library provenance check")
+                self.assertLess(check, start, "the check must come before the run")
+                self.assertIn('--binaries "$EXE_SIM" "$EXE_STAGE"', s)
+                self.assertIn("--expect-compiler gcc-13", s)
+                self.assertIn("%s_libraries.json" % run_id, s)
+                self.assertNotRegex(
+                    s[check:start], r"--strict", "a job warns; it never stops on this"
+                )
+
+    def mixed_ldd(self):
+        d = tempfile.mkdtemp(prefix="vv-bp-ldd-")
+        self.addCleanup(shutil.rmtree, d, True)
+        body = CCE_LDD.split("\n", 1)[1].replace("\\t", "\t")
+        write_stub(os.path.join(d, "ldd"), "cat <<'EOF'\n%sEOF" % body)
+        return d
+
+    def test_generator_refuses_programs_that_mix_builds(self):
+        # The sweep's 23 Nov install-meshindex: CCE Ascent beside GCC 13.
+        r, t = self.generate(self.stub_bin(), path_prefix=self.mixed_ldd())
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("mix builds", r.stdout)
+        self.assertEqual(glob.glob(os.path.join(t, "scripts", "*.sbat")), [])
+
+    def test_allow_mixed_builds_is_explicit(self):
+        r, t = self.generate(
+            self.stub_bin(),
+            path_prefix=self.mixed_ldd(),
+            extra=["--allow-mixed-builds"],
+        )
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:])
+        self.assertIn("--allow-mixed-builds: generating anyway", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

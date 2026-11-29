@@ -1,0 +1,171 @@
+#!/bin/bash
+# Build provenance for the Shaheen III stack (sites/shaheen/README.md, "Build
+# provenance"). Sourced by every build script here: build-ascent.sh (Ascent
+# with Conduit and the rest of its dependencies), build-adios2.sh,
+# build-paraview.sh, build-gray-scott.sh and build-darshan.sh.
+#
+#   bp_env_gnu              load the GNU programming environment (MODULES.sh),
+#                           then bp_check_compiler
+#   bp_check_compiler       stop unless the compiler really is GCC $BP_GCC_MAJOR:
+#                           PE_ENV, the module list, both wrappers' --version,
+#                           and a probe compiled with -fopenmp, read back
+#   bp_check_install DIR    stop if any ELF file under DIR was built by another
+#                           compiler or needs another environment's OpenMP
+#                           runtime or MPI library
+#   bp_write DIR COMPONENT SRC -- CONFIGURE ARGS...
+#                           write DIR/build-provenance.json (after
+#                           bp_check_install, whose result it includes)
+#
+# A build script sources this file, calls bp_env_gnu before configuring, and
+# bp_check_install then bp_write on every install directory it made. set -e
+# in the script is assumed: every check stops the build by exiting.
+# Why checks and not just loads: the 23 Nov 2026 mesh-index Ascent build ran
+# `module load PrgEnv-gnu`, which failed against the loaded PrgEnv-cray
+# ("conflicts with the currently loaded module(s)"). The script went on, the
+# cc/CC wrappers stayed CCE, and every Ascent library came out built by
+# CrayClang 19 with libcraymp and libmpi_cray beside the GCC 13 stack. The
+# sweep then ran it for six days. A failed module command does not stop a
+# script, and a successful one does not prove what the wrappers will run;
+# only the compiler's own output does.
+
+BP_GCC_MAJOR=${BP_GCC_MAJOR:-13}   # MODULES.sh: gcc-native/13.2 is GCC 13.3.1
+BP_HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+BP_LIBPROV=$BP_HERE/2026-WOIV-scripts/library_provenance.py
+
+bp_die() {
+    echo "BUILD STOPPED: $*" >&2
+    exit 1
+}
+
+bp_python() {
+    # The system python3 (3.6 on Shaheen III) is enough; -I keeps a user's
+    # site packages and PYTHONPATH out.
+    python3 -I "$@"
+}
+
+bp_env_gnu() {
+    # shellcheck source=/dev/null
+    source "$BP_HERE/MODULES.sh"
+    bp_check_compiler
+}
+
+bp_check_compiler() {
+    local want=$BP_GCC_MAJOR w v tmp
+    [ "${PE_ENV:-}" = GNU ] \
+        || bp_die "PE_ENV is '${PE_ENV:-unset}', not GNU: PrgEnv-gnu is not loaded (module swap PrgEnv-\${PE_ENV,,} PrgEnv-gnu)"
+    local mods
+    mods=$(module -t list 2>&1)
+    echo "$mods" | grep -q '^PrgEnv-gnu' || bp_die "PrgEnv-gnu is not in the module list"
+    if echo "$mods" | grep -qE '^PrgEnv-(cray|aocc|intel|nvidia|nvhpc)'; then
+        bp_die "another PrgEnv is loaded beside PrgEnv-gnu: $(echo "$mods" | grep '^PrgEnv-' | tr '\n' ' ')"
+    fi
+    for w in cc CC; do
+        command -v $w >/dev/null || bp_die "no $w compiler wrapper on PATH"
+        v=$($w --version 2>&1 | head -1)
+        case "$v" in
+            *[Cc]ray*|*clang*) bp_die "$w is '$v', not GCC $want" ;;
+        esac
+        # GNU's own banner, e.g. "gcc-13 (SUSE Linux) 13.3.1 20250313" under
+        # PrgEnv-gnu with gcc-native/13.2 on Shaheen III.
+        echo "$v" | grep -qE "^(gcc|g\+\+|cc|c\+\+)(-[0-9]+)? \(.*\) $want\.[0-9]+" \
+            || bp_die "$w is '$v', not GCC $want"
+    done
+    # What the wrappers actually produce: a probe with OpenMP, read back.
+    tmp=$(mktemp -d)
+    printf '#include <omp.h>\nint main(){int n=0;\n#pragma omp parallel\n{n=omp_get_num_threads();}\nreturn n<0;}\n' > "$tmp/probe.cpp"
+    CC -fopenmp "$tmp/probe.cpp" -o "$tmp/probe" > "$tmp/probe.log" 2>&1 \
+        || { cat "$tmp/probe.log" >&2; rm -rf "$tmp"; bp_die "CC cannot compile an OpenMP probe"; }
+    if ! bp_python "$BP_LIBPROV" --scan "$tmp" --expect-compiler "gcc-$want" --strict; then
+        rm -rf "$tmp"
+        bp_die "the compiler wrappers do not build with GCC $want and libgomp"
+    fi
+    rm -rf "$tmp"
+    echo "build provenance: compiler checked: $(CC --version 2>&1 | head -1), PE_ENV=$PE_ENV"
+}
+
+# bp_check_install DIR [ALLOW_REGEX]
+bp_check_install() {
+    local dir=${1:?bp_check_install DIR [ALLOW_REGEX]}
+    local args=(--scan "$dir" --expect-compiler "gcc-$BP_GCC_MAJOR" --strict
+                --json "$dir/build-check.json")
+    [ -n "${2:-}" ] && args+=(--allow "$2")
+    bp_python "$BP_LIBPROV" "${args[@]}" \
+        || bp_die "$dir holds objects not built for gcc-$BP_GCC_MAJOR (see $dir/build-check.json)"
+}
+
+# bp_write DIR COMPONENT SRC -- CONFIGURE ARGS...
+# DIR: the install; COMPONENT: its name; SRC: the source tree (a git
+# checkout, or "" when there is none). Everything after -- is recorded as
+# the configure command line. The build script (the outermost file bash is
+# running) and its log ($BP_LOG, if set) are recorded with the script's
+# checksum.
+bp_write() {
+    local dir=${1:?bp_write DIR COMPONENT SRC -- ARGS} comp=${2:?} src=${3-}
+    shift 3
+    [ "${1:-}" = "--" ] && shift
+    mkdir -p "$dir"
+    BP_DIR=$dir BP_COMP=$comp BP_SRC=$src BP_SCRIPT=$(readlink -f "${BASH_SOURCE[${#BASH_SOURCE[@]}-1]:-$0}") \
+    BP_CC=$(cc --version 2>&1 | head -1) BP_CXX=$(CC --version 2>&1 | head -1) \
+    BP_MODULES=$(module -t list 2>&1) BP_LOG=${BP_LOG:-} BP_GCC_MAJOR=$BP_GCC_MAJOR \
+    bp_python - "$@" <<'EOF'
+import datetime, getpass, hashlib, json, os, socket, subprocess, sys
+
+def git(*args):
+    src = os.environ["BP_SRC"]
+    if not src or not os.path.isdir(src):
+        return None
+    try:
+        return subprocess.run(["git", "-C", src] + list(args), stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, universal_newlines=True,
+                              check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+def sha256(path):
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return None
+
+e = os.environ
+script = e["BP_SCRIPT"]
+check = os.path.join(e["BP_DIR"], "build-check.json")
+record = {
+    "schema": 1,
+    "component": e["BP_COMP"],
+    "install": os.path.abspath(e["BP_DIR"]),
+    "built_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "host": socket.gethostname(),
+    "user": getpass.getuser(),
+    "script": script,
+    "script_sha256": sha256(script),
+    "log": e["BP_LOG"] or None,
+    "compiler": {
+        "family": "gcc-" + e.get("BP_GCC_MAJOR", ""),
+        "cc": e["BP_CC"],
+        "CC": e["BP_CXX"],
+        "PE_ENV": e.get("PE_ENV"),
+        "CRAYPE_VERSION": e.get("CRAYPE_VERSION"),
+        "CRAY_MPICH_VERSION": e.get("CRAY_MPICH_VERSION"),
+    },
+    "modules": [m for m in e["BP_MODULES"].splitlines() if m and not m.endswith(":")],
+    "source": {
+        "dir": e["BP_SRC"] or None,
+        "commit": git("rev-parse", "HEAD"),
+        "describe": git("describe", "--tags", "--always", "--dirty"),
+        "diff_stat": git("diff", "--stat", "HEAD"),
+    },
+    "configure": sys.argv[1:],
+}
+if os.path.exists(check):
+    with open(check) as f:
+        c = json.load(f)
+    record["install_check"] = {k: c.get(k) for k in ("elf_files", "compilers", "allow", "notes")}
+out = os.path.join(e["BP_DIR"], "build-provenance.json")
+with open(out + ".tmp", "w") as f:
+    json.dump(record, f, indent=1, sort_keys=True)
+os.replace(out + ".tmp", out)
+print("build provenance: wrote " + out)
+EOF
+}

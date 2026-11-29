@@ -1,0 +1,46 @@
+#!/bin/bash
+# Build Gray-Scott (gray-scott and analysis-reader) against the Shaheen III
+# stack in config.bash, check it, and record its provenance.
+#
+#   build-gray-scott.sh <build dir name> <install prefix> [extra CMake args...]
+#
+# The build directory is made under Miniapps/gray-scott (config.bash is run
+# from there). Extra arguments override config.bash's, e.g.
+#   build-gray-scott.sh build-meshindex /scratch/.../install-meshindex \
+#       -DAscent_DIR=.../ascent-0.9.6-gcc13-meshindex-install/ascent-checkout/lib/cmake/ascent
+# After installing, the two programs' libraries (ldd) must not mix OpenMP
+# runtimes, MPI libraries or compilers (library_provenance.py --strict):
+# this check would have refused the CCE-built Ascent on 23 Nov 2026, when
+# the sweep's install-meshindex was linked against it. The prefix gets
+# build-provenance.json and build-libraries.json (every library, its
+# compiler and its build's provenance).
+set -e
+set -o pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+GS=$(cd "$HERE/../.." && pwd)
+NAME=${1:?usage: build-gray-scott.sh <build dir name> <install prefix> [CMake args]}
+PREFIX=${2:?usage: build-gray-scott.sh <build dir name> <install prefix> [CMake args]}
+shift 2
+case "$NAME" in */*) echo "<build dir name> is a name under $GS, not a path" >&2; exit 2 ;; esac
+mkdir -p "$PREFIX"
+PREFIX=$(cd "$PREFIX" && pwd)
+
+# shellcheck source=/dev/null
+source "$HERE/build-provenance.sh"
+bp_env_gnu
+mkdir -p "$GS/$NAME"
+cd "$GS/$NAME"
+ARGS=(-DCMAKE_C_COMPILER=cc -DCMAKE_CXX_COMPILER=CC -DCMAKE_INSTALL_PREFIX="$PREFIX" "$@")
+bash "$HERE/config.bash" "${ARGS[@]}"
+cmake --build . -j 64
+cmake --install .
+bp_check_install "$PREFIX"
+# The jobs put ParaView's lib/ on the library path (OSPRay's modules); so
+# does this check, so ldd resolves what a run loads.
+PV_LIB=$(sed -n 's|^-Dcatalyst_DIR=\(.*\)/lib/cmake/catalyst.*|\1/lib|p' "$HERE/config.bash")
+LD_LIBRARY_PATH=$PV_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} \
+    bp_python "$BP_LIBPROV" --binaries "$PREFIX/gray-scott" "$PREFIX/analysis-reader" \
+        --expect-compiler "gcc-$BP_GCC_MAJOR" --strict --json "$PREFIX/build-libraries.json" \
+    || bp_die "the installed programs mix builds (see $PREFIX/build-libraries.json)"
+bp_write "$PREFIX" gray-scott "$GS" -- bash "$HERE/config.bash" "${ARGS[@]}"
+echo BUILD_DONE
