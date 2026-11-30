@@ -1246,6 +1246,14 @@ def check_failure(test_dir, non_gpu_machine):
     if run_result is not None and run_result.get("skipped"):
         return False
 
+    # -- 0b. selected but no result --------------------------------------
+    # This run set out to run the vignette and it left no run_result.json:
+    # it did not run, whatever older outputs the comparisons below find
+    # (with --generate-metrics they can all pass). The same rule as the
+    # summary report, so the exit status and the report agree.
+    if run_result is None and os.path.realpath(test_dir) in SELECTED_THIS_RUN:
+        reasons.append("no {0}: the vignette did not run".format(RUN_RESULT_FILENAME))
+
     # -- 1. subprocess exit code ----------------------------------------
     if run_result is not None and not run_result.get("succeeded", False):
         detail = "exit code {0}".format(run_result.get("returncode"))
@@ -1356,7 +1364,10 @@ def check_failure(test_dir, non_gpu_machine):
     if not reasons:
         return False
 
-    if is_gpu_test_allowed_to_fail(test_dir) and non_gpu_machine:
+    # A GPU exemption excuses a GPU result on a CPU machine, never a
+    # vignette that did not run at all.
+    did_not_run = run_result is None and os.path.realpath(test_dir) in SELECTED_THIS_RUN
+    if is_gpu_test_allowed_to_fail(test_dir) and non_gpu_machine and not did_not_run:
         print("\tNon-GPU test failure allowed for {0}:".format(test_dir))
         for reason in reasons:
             print("\t\t- {0}".format(reason))
@@ -1757,7 +1768,10 @@ def run_test(test_dir, dir_name, args):
 
     testing_dir = os.path.join(test_dir, "Testing")
     os.makedirs(testing_dir, exist_ok=True)
-    SELECTED_THIS_RUN.add(os.path.realpath(testing_dir))
+    # Only a local run is expected to leave a run result now: a submitted job
+    # runs later, on the cluster (CodeRabbit on #213).
+    if not args.submit:
+        SELECTED_THIS_RUN.add(os.path.realpath(testing_dir))
 
     if args.submit:
         print("Submitting {0} to cluster.".format(dir_name))

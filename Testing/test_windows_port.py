@@ -184,7 +184,32 @@ class EnergyMeter(unittest.TestCase):
             self.assertIsNone(node_telemetry._windows_meter())
 
     def test_only_valid_or_new_pdh_data_counts(self):
-        self.assertEqual(node_telemetry.PDH_CSTATUS_OK, (0, 1))
+        """The real read_pwh against a fake PDH: valid (0) and new (1) data
+        are kept, anything else is None (CodeRabbit on #213)."""
+        import ctypes
+
+        class FakePdh(object):
+            def __init__(self, status, value):
+                self.status, self.value = status, value
+
+            def PdhCollectQueryData(self, query):
+                return 0
+
+            def PdhGetRawCounterValue(self, handle, kind, raw):
+                raw._obj.CStatus = self.status
+                raw._obj.FirstValue = self.value
+                return 0
+
+        meter = object.__new__(node_telemetry._WindowsEnergyMeter)
+        meter._ct = ctypes
+        meter._query = None
+        meter._counters = {"p": object()}
+        for status, expected in ((0, 1234), (1, 1234), (0xC0000BBA, None), (3, None)):
+            meter._pdh = FakePdh(status, 1234)
+            self.assertEqual(meter.read_pwh("p"), expected, hex(status))
+        meter._pdh = FakePdh(0, -5)
+        self.assertIsNone(meter.read_pwh("p"))
+        self.assertIsNone(meter.read_pwh("missing"))
 
     def test_the_source_is_named(self):
         meter = FakeMeter(self.PATHS)
@@ -341,6 +366,25 @@ class SummaryOfVignettesThatDidNotRun(unittest.TestCase):
         self.assertTrue(report["any_tests_failed"])
         self.assertIn("ex02_demo", [list(f)[0] for f in report["failed_runs"]])
         self.assertNotIn("skipped", report["test_results"]["ex02_demo"])
+
+    def test_a_missing_result_fails_the_exit_status_too(self):
+        with tempfile.TemporaryDirectory() as testing:
+            with mock.patch.object(
+                test_suite, "SELECTED_THIS_RUN", {os.path.realpath(testing)}
+            ), mock.patch("sys.stdout"):
+                self.assertTrue(test_suite.check_failure(testing, False))
+                # Even where a GPU exemption would apply.
+                with mock.patch.object(
+                    test_suite, "is_gpu_test_allowed_to_fail", return_value=True
+                ):
+                    self.assertTrue(test_suite.check_failure(testing, True))
+            # Not selected (a --test_number or --submit run): not a failure.
+            with mock.patch.object(test_suite, "SELECTED_THIS_RUN", set()):
+                self.assertFalse(test_suite.check_failure(testing, False))
+
+    def test_submitted_jobs_are_not_selected_local_runs(self):
+        source = open(os.path.join(HERE, "test_suite.py")).read()
+        self.assertIn("    if not args.submit:\n        SELECTED_THIS_RUN.add(", source)
 
     def test_a_results_list_declares_nothing(self):
         with tempfile.TemporaryDirectory() as suite:
