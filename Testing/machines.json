@@ -328,5 +328,32 @@
         ],
         "batch_script": "Testing/shaheen_ppn_visit_suite.sbat",
         "notes": "Moved to the GPU nodes on 29 Nov 2026 (PR #169); its history before then is a different node kind."
+    },
+    "render01-gpu-A6000": {
+        "site": "Workstation",
+        "system": "render-01, a Supermicro SYS-7049A-T tower workstation (KAUST Visualization Core Lab)",
+        "partition": "none (no scheduler)",
+        "summary": "A dual-socket Windows 11 workstation with two RTX A6000s, rendering on the GPU through WGL, run over SSH with no desktop session: the high-end workstation that is not a cluster, and the suite's Windows machine.",
+        "node_selection": "the machine itself",
+        "cpu": "Intel Xeon Gold 6150, 2 sockets, 18 cores each",
+        "logical_cpus": 72,
+        "smt": true,
+        "memory_gb": 190,
+        "gpu": "2 x NVIDIA RTX A6000 (48 GB), driver 597 in WDDM mode",
+        "rendering": "ParaView: GPU through WGL (OpenGL 4.5), offscreen. VisIt: its own renderer.",
+        "os": "Windows 11 Pro (an Insider-channel build, 26300)",
+        "scheduler": "none",
+        "launcher": "mpiexec (MS-MPI 10.1.3)",
+        "whole_node": "yes: the run has the machine to itself (Testing/record_local_run.ps1)",
+        "energy": [
+            "CPU package and DRAM (Windows Energy Meter, RAPL)",
+            "GPU (nvidia-smi power, integrated)"
+        ],
+        "tools": [
+            "ParaView",
+            "VisIt"
+        ],
+        "batch_script": "Testing/record_local_run.ps1 with Testing/sites/render01/site.ps1",
+        "notes": "Windows figures carry their own scopes: memory is the process tree's working set, I/O counts every read and write call. No whole-machine power: no board management controller reading."
     }
 }

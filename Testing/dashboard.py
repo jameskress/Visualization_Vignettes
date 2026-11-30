@@ -296,8 +296,32 @@ def publish_names(histories):
     return out
 
 
+_MACHINE_SITES = {}
+
+
+def _machine_sites():
+    """{configuration (private and public name): site} from machines.json."""
+    if not _MACHINE_SITES:
+        try:
+            entries = machines.load(REPO_ROOT)
+        except ValueError:
+            entries = {}
+        for config, entry in entries.items():
+            site = entry.get("site") if isinstance(entry, dict) else None
+            if site in SITES:
+                _MACHINE_SITES[config.lower()] = site
+                _MACHINE_SITES[public_text(config).lower()] = site
+        _MACHINE_SITES.setdefault("", "Other")  # loaded, even when empty
+    return _MACHINE_SITES
+
+
 def site_of(config):
+    """The site group: the machine description's `site` when it has one
+    (render-01 is a Workstation whatever its name), else the name's prefix."""
     lowered = config.lower()
+    described = _machine_sites().get(lowered)
+    if described:
+        return described
     if lowered.startswith("shaheen"):
         return "Shaheen"
     if lowered.startswith("ibex"):

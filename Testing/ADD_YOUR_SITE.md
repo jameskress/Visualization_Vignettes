@@ -48,6 +48,10 @@ the repository, a Python venv, the data and the generated fixtures.
 `python3 Testing/prepare_machine.py --check` must exit 0 (or 3, which only
 means ex06's 5.7 GB of data is absent and ex06 will report SKIPPED).
 
+**On Windows,** follow [RUNBOOK.md, A Windows workstation](RUNBOOK.md#a-windows-workstation-render-01-30-nov-2026):
+the ParaView MPI build, MS-MPI 10.1.3 and ffmpeg are needed, your paths go
+in `Testing\sites\<site>\site.ps1`, and `record_local_run.ps1` records.
+
 Use the builds the suite pins, ParaView 6.2.1 and VisIt 3.5.0. Runs of
 other versions are recorded and shown too, but the dashboard marks a
 configuration whose latest run is not on the pinned builds as stale.

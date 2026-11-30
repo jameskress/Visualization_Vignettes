@@ -96,6 +96,12 @@ def build_run_command(test_dir, args):
     )
 
     python_exec = shutil.which("python") or shutil.which("python3") or sys.executable
+    # On Windows the PATH python is the system one unless a venv is
+    # activated, which a non-interactive SSH session does not do, and without
+    # psutil run_tests.py records no CPU or memory at all (render-01, 30 Nov
+    # 2026). The interpreter running this file has the suite's packages.
+    if sys.platform == "win32":
+        python_exec = sys.executable
     cmd = [
         python_exec,
         run_tests_path,
@@ -453,9 +459,67 @@ def host_hardware():
                         break
         except (OSError, ValueError, IndexError):
             pass
+        if sys.platform == "win32":
+            info.update(windows_hardware())
         info.update(host_environment())
         _HOST_HARDWARE = info
     return dict(_HOST_HARDWARE)
+
+
+def _windows_registry(path, names):
+    """{name: value} from HKEY_LOCAL_MACHINE\\path; missing names left out."""
+    out = {}
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as key:
+            for name in names:
+                try:
+                    out[name] = winreg.QueryValueEx(key, name)[0]
+                except OSError:
+                    pass
+    except (ImportError, OSError):
+        pass
+    return out
+
+
+def windows_hardware():
+    """CPU model and memory on Windows, where /proc does not exist (render-01)."""
+    info = {}
+    cpu = _windows_registry(
+        r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", ["ProcessorNameString"]
+    )
+    if cpu.get("ProcessorNameString"):
+        info["cpu_model"] = " ".join(cpu["ProcessorNameString"].split())
+    try:
+        import psutil
+
+        info["memory_total_gb"] = round(psutil.virtual_memory().total / 2.0**30, 1)
+    except Exception:  # noqa: BLE001 - psutil is in the documented venv
+        pass
+    return info
+
+
+def windows_release():
+    """'Windows 11 Pro (build 26300.7171)' from the registry, or None.
+
+    ProductName still says "Windows 10" on Windows 11, so the major version
+    comes from the build number: 22000 and later is Windows 11.
+    """
+    reg = _windows_registry(
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+        ["ProductName", "EditionID", "CurrentBuild", "UBR"],
+    )
+    build = str(reg.get("CurrentBuild", ""))
+    if not build.isdigit():
+        return None
+    name = reg.get("ProductName", "Windows")
+    if int(build) >= 22000:
+        name = name.replace("Windows 10", "Windows 11")
+    ubr = reg.get("UBR")
+    return "{0} (build {1}{2})".format(
+        name, build, ".{0}".format(ubr) if ubr is not None else ""
+    )
 
 
 def host_environment():
@@ -474,6 +538,10 @@ def host_environment():
                     break
     except OSError:
         pass
+    if sys.platform == "win32":
+        release = windows_release()
+        if release:
+            env["os_release"] = release
     try:
         with open(
             "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", "r"
@@ -1036,6 +1104,10 @@ def declared_numeric_extracts(test_dir):
     except (ValueError, OSError):
         return []
 
+    # A run killed before it wrote its results can leave a file of another
+    # shape (render-01, 30 Nov 2026: a list crashed the whole suite here).
+    if not isinstance(document, dict):
+        return []
     declared = document.get("numeric_extracts") or []
     return [item for item in declared if isinstance(item, dict) and item.get("file")]
 
@@ -1060,6 +1132,8 @@ def declared_image_tolerance(test_dir):
     except (ValueError, OSError):
         return None
 
+    if not isinstance(document, dict):
+        return None
     value = document.get("image_tolerance")
     if value is None:
         return None
@@ -1375,6 +1449,21 @@ def create_summary_report(
         gpu_exempt = is_gpu_test_allowed_to_fail(testing_dir) and args_non_gpu_machine
 
         run_result = read_run_result(testing_dir)
+
+        # -- a vignette that did not run ----------------------------------
+        # No readable run_result.json means nothing about it passed. It used
+        # to fall through with every flag still True: a suite that crashed at
+        # ex06, and a --test_number run on a fresh clone, reported every
+        # vignette it never ran as passing (render-01, 30 Nov 2026).
+        if run_result is None:
+            reason = "not run: no readable {0}".format(RUN_RESULT_FILENAME)
+            print("\t{0}: NOT RUN, {1}".format(subdir, reason))
+            test_status["run_succeeded"] = False
+            test_status["skipped"] = True
+            test_status["skip_reason"] = reason
+            summary_report["skipped_tests"].append({subdir: reason})
+            summary_report["test_results"][subdir] = test_status
+            continue
 
         # -- a vignette that declared itself skipped ----------------------
         # Its input is absent by design (the 5.7 GB fetchData.sh download is
@@ -2011,7 +2100,7 @@ def build_parser():
     )
     exec_group.add_argument(
         "--launcher",
-        choices=("auto", "mpirun", "srun", "none"),
+        choices=("auto", "mpirun", "srun", "mpiexec", "none"),
         default="auto",
         help="How to launch pvbatch.",
     )

@@ -56,6 +56,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import subprocess
 import threading
 import time
@@ -371,12 +372,127 @@ def amd_energy_zones(directory=HWMON_DIR):
     return out
 
 
+# ---------------------------------------------------------------------------
+# Windows: the "Energy Meter" performance counters (render-01, 30 Nov 2026)
+# ---------------------------------------------------------------------------
+# Windows exposes RAPL through the Energy Meter counter set, one instance per
+# domain (rapl_package0_pkg, rapl_package0_dram, rapl_package0_pp0, ...), each
+# with Energy (cumulative, picowatt-hours), Power (milliwatts) and Time
+# (milliseconds). Units measured on render-01: over 11.0 s, Time advanced
+# 11101 and Energy 1.39e11, which at the reported 47 W per socket is 501 J =
+# 1.39e11 pWh. Read through the PDH library with ctypes, so no package beyond
+# the standard library. Zone keys start with WINDOWS_ZONE_PREFIX, and
+# read_uj() sends them here instead of to a file.
+WINDOWS_ZONE_PREFIX = "pdh:"
+PWH_TO_UJ = 3.6e-3  # 1 pWh = 3.6e-9 J = 3.6e-3 uJ
+WINDOWS_ENERGY_WRAP = 2**64
+
+
+class _WindowsEnergyMeter(object):
+    """One PDH query holding every Energy Meter Energy counter."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+
+        self._ct = ctypes
+        self._pdh = ctypes.windll.pdh
+        self._query = wintypes.HANDLE()
+        self._counters = {}
+        if self._pdh.PdhOpenQueryW(None, 0, ctypes.byref(self._query)) != 0:
+            raise OSError("PdhOpenQueryW failed")
+        for path in self._expand("\\Energy Meter(*)\\Energy"):
+            handle = wintypes.HANDLE()
+            if (
+                self._pdh.PdhAddEnglishCounterW(
+                    self._query, path, 0, ctypes.byref(handle)
+                )
+                == 0
+            ):
+                self._counters[path] = handle
+
+    def _expand(self, pattern):
+        ct = self._ct
+        size = ct.c_ulong(0)
+        self._pdh.PdhExpandWildCardPathW(None, pattern, None, ct.byref(size), 0)
+        if not size.value:
+            return []
+        buf = ct.create_unicode_buffer(size.value)
+        if self._pdh.PdhExpandWildCardPathW(None, pattern, buf, ct.byref(size), 0):
+            return []
+        return [
+            p for p in ct.wstring_at(ct.addressof(buf), size.value).split("\0") if p
+        ]
+
+    def paths(self):
+        return list(self._counters)
+
+    def read_pwh(self, path):
+        """The counter's cumulative picowatt-hours, or None."""
+        ct = self._ct
+
+        class RAW(ct.Structure):
+            _fields_ = [
+                ("CStatus", ct.c_ulong),
+                ("TimeStampLow", ct.c_ulong),
+                ("TimeStampHigh", ct.c_ulong),
+                ("FirstValue", ct.c_longlong),
+                ("SecondValue", ct.c_longlong),
+                ("MultiCount", ct.c_ulong),
+            ]
+
+        handle = self._counters.get(path)
+        if handle is None or self._pdh.PdhCollectQueryData(self._query) != 0:
+            return None
+        raw, kind = RAW(), ct.c_ulong()
+        if self._pdh.PdhGetRawCounterValue(handle, ct.byref(kind), ct.byref(raw)):
+            return None
+        return int(raw.FirstValue) if raw.FirstValue >= 0 else None
+
+
+_WINDOWS_METER = []
+
+
+def _windows_meter():
+    """The process's one _WindowsEnergyMeter, or None off Windows or on failure."""
+    if sys.platform != "win32":
+        return None
+    if not _WINDOWS_METER:
+        try:
+            _WINDOWS_METER.append(_WindowsEnergyMeter())
+        except Exception:  # noqa: BLE001 - no PDH, no counters: no energy
+            _WINDOWS_METER.append(None)
+    return _WINDOWS_METER[0]
+
+
+def windows_energy_zones(meter=None):
+    """{"pdh:<path>": (kind, wrap)} for the RAPL package and DRAM domains.
+
+    PP0 (the cores) is inside the package, so it is left out like the
+    per-core amd_energy counters.
+    """
+    meter = meter or _windows_meter()
+    out = {}
+    if meter is None:
+        return out
+    for path in meter.paths():
+        name = path.lower()
+        kind = "package" if "_pkg)" in name else "dram" if "_dram)" in name else None
+        if kind and meter.read_pwh(path) is not None:
+            out[WINDOWS_ZONE_PREFIX + path] = (kind, WINDOWS_ENERGY_WRAP)
+    return out
+
+
 def cpu_energy_zones(powercap_dir=POWERCAP_DIR, hwmon_dir=HWMON_DIR):
     """(zones, source): the CPU energy counters this user can read.
 
     RAPL powercap first; the amd_energy sockets only where powercap gives
     nothing, so a package is never counted twice on a machine with both.
+    On Windows, the Energy Meter counters (windows_energy_zones).
     """
+    if sys.platform == "win32":
+        zones = windows_energy_zones()
+        return zones, ("windows_energy_meter" if zones else None)
     zones = rapl_zones(powercap_dir)
     if zones:
         return zones, "powercap"
@@ -385,7 +501,12 @@ def cpu_energy_zones(powercap_dir=POWERCAP_DIR, hwmon_dir=HWMON_DIR):
 
 
 def read_uj(counter):
-    """An energy counter file in microjoules, or None."""
+    """An energy counter in microjoules, or None: a file, or on Windows a
+    "pdh:" Energy Meter counter."""
+    if counter.startswith(WINDOWS_ZONE_PREFIX):
+        meter = _windows_meter()
+        pwh = meter.read_pwh(counter[len(WINDOWS_ZONE_PREFIX) :]) if meter else None
+        return int(pwh * PWH_TO_UJ) if pwh is not None else None
     value = _read_first_line(counter)
     return int(value) if value and value.isdigit() else None
 

@@ -205,6 +205,48 @@ overwrite that earlier record.
 suites (VisIt's ex11 under Xvfb), and prints the gate and performance
 verdicts; commit the `performance_metrics_<machine>.json` files it changed.
 
+### A Windows workstation (render-01, 30 Nov 2026)
+
+The suite runs natively on Windows 11; nothing goes through WSL. What it
+needs, as installed on render-01 from the official installers:
+
+| What | render-01 |
+| :--- | :--- |
+| ParaView, **MPI build** (the plain build has no MPI) | `ParaView-6.2.1-MPI-Windows-Python3.12-msvc2017-AMD64.msi` |
+| VisIt | `visit3_5_0.win11.exe` |
+| MS-MPI runtime 10.1.3 (an older HPC Pack mpiexec is not enough) | `msmpisetup.exe` from Microsoft |
+| ffmpeg, for ex02 to ex04's movies | BtbN's `ffmpeg-n8.1-latest-win64-gpl-8.1.zip` |
+| Python 3.12 venv with pandas, numpy, pillow, matplotlib, psutil | `C:\vv\venv` |
+
+The ex06 data unpacks with Windows' own `tar -xf`; `fetchData.sh` is bash,
+so download the zip it names with `curl.exe` and unpack it in `data\`.
+Then `prepare_machine.py` builds the fixtures as on Linux.
+
+Each site keeps its paths in `Testing\sites\<site>\site.ps1`; dot-source it,
+then record with the PowerShell script:
+
+```powershell
+. C:\vv\Visualization_Vignettes\Testing\sites\render01\site.ps1
+C:\vv\Visualization_Vignettes\Testing\record_local_run.ps1 render01-gpu-A6000-2026-11-30 render01-gpu-A6000
+```
+
+What differs from Linux:
+
+* **Rendering needs no display.** pvbatch over SSH, with no desktop session,
+  gets the GPU (WGL, OpenGL 4.5 on render-01's RTX A6000), so there is no
+  Xvfb step for VisIt ex11.
+* **MPI is MS-MPI's `mpiexec -n N`** (`--launcher mpiexec`, chosen by `auto`
+  on Windows when `MSMPI_BIN` names it).
+* **Measurement sources have their own scopes**, so a Windows figure is never
+  compared with a Linux one: memory is the process tree's working set
+  (`memory_measurement_scope: child-tree-working-set`), I/O counts every read
+  and write call (`io_scope: child-tree-windows-io`), and CPU package and
+  DRAM energy come from the Windows Energy Meter counters
+  (`rapl_source: windows_energy_meter`). There is no load average.
+* **SSH sessions end their child processes when they close.** A long job
+  started over SSH must stay attached, or be started through WMI
+  (`Invoke-CimMethod Win32_Process Create`).
+
 ---
 
 ## 5. Ibex
