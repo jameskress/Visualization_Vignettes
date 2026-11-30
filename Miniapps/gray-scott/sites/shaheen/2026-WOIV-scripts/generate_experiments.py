@@ -3443,27 +3443,6 @@ def generate_scripts(args):
                 expanded.append(rep_exp)
         EXPERIMENTS = expanded
 
-    # --only-runs (29 Nov 2026): the sweep moved to a patched ParaView with
-    # most runs finished on the stock one. Those runs' settings must keep
-    # naming the build they ran with, so the settings check below refuses a
-    # full generation; generating only the runs to be redone (whose old
-    # results the caller has moved aside) leaves every other run's files as
-    # they are. An unknown ID stops the generation: a typo would otherwise
-    # silently generate nothing for that run.
-    if getattr(args, "only_runs", None):
-        try:
-            with open(args.only_runs) as f:
-                wanted = {
-                    ln.strip() for ln in f if ln.strip() and not ln.startswith("#")
-                }
-        except OSError as err:
-            raise SystemExit(f"--only-runs: cannot read {args.only_runs}: {err}")
-        unknown = sorted(wanted - {exp["id"] for exp in EXPERIMENTS})
-        if unknown:
-            raise SystemExit(
-                f"--only-runs: not runs of this generator: {', '.join(unknown)}"
-            )
-        EXPERIMENTS = [exp for exp in EXPERIMENTS if exp["id"] in wanted]
     # Disk sizing (#198), before any file is written: every run's need from
     # its settings, against the quota less the checkpoints held. Without
     # --quota-tib/--quota-files a run that cannot fit is only reported; with
@@ -3502,6 +3481,28 @@ def generate_scripts(args):
                 os.remove(stale)
                 print(f"Removed {stale} from an earlier generation")
         EXPERIMENTS = [e for e in EXPERIMENTS if sizes[e["id"]]["fits"]]
+    # --only-runs (29 Nov 2026), after the disk sizing above so run_sizes.tsv
+    # still lists every run (a feeder reads it): the sweep moved to a patched ParaView with
+    # most runs finished on the stock one. Those runs' settings must keep
+    # naming the build they ran with, so the settings check below refuses a
+    # full generation; generating only the runs to be redone (whose old
+    # results the caller has moved aside) leaves every other run's files as
+    # they are. An unknown ID stops the generation: a typo would otherwise
+    # silently generate nothing for that run.
+    if getattr(args, "only_runs", None):
+        try:
+            with open(args.only_runs) as f:
+                wanted = {
+                    ln.strip() for ln in f if ln.strip() and not ln.startswith("#")
+                }
+        except OSError as err:
+            raise SystemExit(f"--only-runs: cannot read {args.only_runs}: {err}")
+        unknown = sorted(wanted - {exp["id"] for exp in EXPERIMENTS})
+        if unknown:
+            raise SystemExit(
+                f"--only-runs: not runs of this generator: {', '.join(unknown)}"
+            )
+        EXPERIMENTS = [exp for exp in EXPERIMENTS if exp["id"] in wanted]
 
     # Preflight, before any file is written: a run whose existing settings
     # differ (check_settings_unchanged) stops the whole generation, so
