@@ -114,6 +114,107 @@ struct GhostedBlock
 };
 
 // ---------------------------------------------------------------------------
+// A 3D domain decomposition that does NOT require the global extent to divide
+// by the rank count: the first (L % p) ranks along an axis take one extra
+// plane. This is the split the miniapp's old origin fudge got wrong
+// ("(dx / nx) * spacing", integer division, correct only when L % p == 0),
+// so vignettes that test ghosts use it with a deliberately awkward L.
+// ---------------------------------------------------------------------------
+struct Decomposition
+{
+    MPI_Comm cart = MPI_COMM_NULL; // periodic Cartesian communicator
+    int dims[3] = {0, 0, 0};
+    int coords[3] = {0, 0, 0};
+    size_t global = 0;             // points per axis (cubic domain)
+    size_t n[3] = {0, 0, 0};       // interior points of this rank per axis
+    size_t offset[3] = {0, 0, 0};  // global index of this rank's first point
+
+    static void split(size_t L, int parts, int part, size_t &count, size_t &start)
+    {
+        const size_t base = L / static_cast<size_t>(parts);
+        const size_t extra = L % static_cast<size_t>(parts);
+        const size_t p = static_cast<size_t>(part);
+        count = base + (p < extra ? 1 : 0);
+        start = p * base + (p < extra ? p : extra);
+    }
+
+    Decomposition(MPI_Comm comm, size_t L) : global(L)
+    {
+        int size = 1;
+        MPI_Comm_size(comm, &size);
+        MPI_Dims_create(size, 3, dims);
+        int periods[3] = {1, 1, 1};
+        MPI_Cart_create(comm, 3, dims, periods, 0, &cart);
+        int rank = 0;
+        MPI_Comm_rank(cart, &rank);
+        MPI_Cart_coords(cart, rank, 3, coords);
+        for (int a = 0; a < 3; ++a)
+            split(L, dims[a], coords[a], n[a], offset[a]);
+    }
+
+    ~Decomposition()
+    {
+        if (cart != MPI_COMM_NULL)
+            MPI_Comm_free(&cart);
+    }
+
+    Decomposition(const Decomposition &) = delete;
+    Decomposition &operator=(const Decomposition &) = delete;
+};
+
+// ---------------------------------------------------------------------------
+// Fill the one-layer halo of `field` (laid out like GhostedBlock) from the
+// periodic neighbours: x faces, then y faces including the x halo, then z
+// faces including both, so edges and corners arrive without extra messages.
+// Collective over d.cart.
+// ---------------------------------------------------------------------------
+inline void exchange_halos(const Decomposition &d, const GhostedBlock &b,
+                           std::vector<double> &field)
+{
+    const size_t px = b.nx + 2, py = b.ny + 2, pz = b.nz + 2;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        int lo = 0, hi = 0;
+        MPI_Cart_shift(d.cart, axis, 1, &lo, &hi);
+        // The plane at local index `at` along `axis`, the other two axes over
+        // their full padded range.
+        auto plane = [&](size_t at, std::vector<double> &buf, bool pack) {
+            size_t k = 0;
+            const size_t na = axis == 0 ? py : px;
+            const size_t nb = axis == 2 ? py : pz;
+            for (size_t bidx = 0; bidx < nb; ++bidx)
+                for (size_t aidx = 0; aidx < na; ++aidx)
+                {
+                    size_t x, y, z;
+                    if (axis == 0) { x = at; y = aidx; z = bidx; }
+                    else if (axis == 1) { x = aidx; y = at; z = bidx; }
+                    else { x = aidx; y = bidx; z = at; }
+                    double &v = field[x + y * px + z * px * py];
+                    if (pack)
+                        buf[k++] = v;
+                    else
+                        v = buf[k++];
+                }
+        };
+        const size_t last = axis == 0 ? b.nx : axis == 1 ? b.ny : b.nz;
+        const size_t count = axis == 0 ? py * pz : axis == 1 ? px * pz : px * py;
+        std::vector<double> send(count), recv(count);
+        // Send my last interior plane up, receive my low halo from below.
+        plane(last, send, true);
+        MPI_Sendrecv(send.data(), static_cast<int>(count), MPI_DOUBLE, hi, 10 + axis,
+                     recv.data(), static_cast<int>(count), MPI_DOUBLE, lo, 10 + axis,
+                     d.cart, MPI_STATUS_IGNORE);
+        plane(0, recv, false);
+        // Send my first interior plane down, receive my high halo from above.
+        plane(1, send, true);
+        MPI_Sendrecv(send.data(), static_cast<int>(count), MPI_DOUBLE, lo, 20 + axis,
+                     recv.data(), static_cast<int>(count), MPI_DOUBLE, hi, 20 + axis,
+                     d.cart, MPI_STATUS_IGNORE);
+        plane(last + 1, recv, false);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Collective assertion. Every rank must call it with its own local verdict;
 // the returned verdict is the AND across the communicator, so all ranks
 // agree on whether to continue. Rank 0 prints the one-line result.

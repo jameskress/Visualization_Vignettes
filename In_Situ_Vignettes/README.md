@@ -20,7 +20,7 @@ rendering, is where the defects live:
 | Symptom found in the miniapp | Vignette that would have caught it |
 | --- | --- |
 | Adapters call `Node::set()` (deep copy) where `set_external()` was intended, and materialise the field 2–3× per output step | `is00_zeroCopyAdapter` |
-| Subdomain origins nudged with an integer-division fudge, correct only when `L % nranks == 0`; ghost layer dropped entirely | `is01_ghostCorrectness` |
+| Subdomain origins nudged with an integer-division fudge, correct only when `L % nranks == 0`; ghost layer dropped entirely (fixed when every writer moved to the shared builder, #21; `tests/ghost_volume` checks each backend, #24) | `is01_ghostCorrectness` |
 | Output gating duplicated between `main.cpp` and `writerKombyne.cpp`, able to disagree | `is02_thresholdTrigger` |
 | `catch (...) {}` around the actions-file load: a missing YAML means *no visualization at all*, silently | `is03_inTransitFailover` |
 | `if (!sim.size_x) return;` before a collective call — a rank with an empty subdomain deadlocks the job | all of them (`Checks::check_all` is collective by construction) |
@@ -80,20 +80,42 @@ cmake --build build-insitu -j
 ctest --test-dir build-insitu --output-on-failure
 ```
 
-### `is01_ghostCorrectness` — next
+### `is01_ghostCorrectness` — implemented
 
-Decompose a known analytic field across 1, 2, 4 and 8 ranks with a global
-extent deliberately **not** divisible by the rank count, publish it with the
-ghost layer and a `vtkGhostType` mask, run a contour through the backend, and
-assert that the surface has no seams and no duplicated cells at subdomain
-boundaries. Compares the multi-rank result against the single-rank result
-rather than against a stored image, so it is resolution- and
-version-independent.
+**What you will learn:** how to describe one rank's block of a decomposed grid
+to an in situ backend (a Blueprint uniform mesh over the full ghosted array,
+origin at `(offset - 1) * spacing`), the ownership rule that makes the pieces
+fit with no seams or overlaps (a cell belongs to the rank that owns its low
+corner, so cells whose low corner is in the low halo are ghosts), and why the
+halo must be exchanged before the backend reads it.
 
-This is the vignette that fails today: `writerCatalyst.cpp:173` and
-`writerAscent.cpp:58` both shift the origin by `(dx / nx) * spacing` — integer
-division — and `ghost_cell_mask()` in `gray-scott.cpp:120` marks one layer too
-many as ghost.
+A smooth periodic field on a 37-point grid (a prime, so no rank count divides
+it) is decomposed over 1, 2, 3, 4 and 8 ranks with the uneven split in
+`insitu::Decomposition`, its halo filled by `insitu::exchange_halos`, and
+published as the miniapp's shared builder does
+(`Miniapps/gray-scott/simulation/mesh_blueprint.h`). Read back from the
+published tree alone, the checks are: every global cell is owned exactly once;
+every halo point holds its neighbour's value; the cells with every corner below
+a threshold, over owned cells only, match a one-rank count on the full grid
+exactly and its volume to 1e-12; and Blueprint `verify` passes.
+
+The miniapp's writers had both defects this targets (an integer-division
+origin shift and one ghost layer too many); they were fixed by the shared
+builder (#21) and are checked per backend by `tests/ghost_volume` (#24). Each
+can be put back with `--fault=origin`, `--fault=mask` or `--fault=halo`, and
+CTest runs those cases expecting them to fail, so the checks are seen to catch
+what they are for. With `INSITU_ENABLE_ASCENT=ON` the tree is also contoured
+and rendered, one image per rank count (`is01_np<N>.png`): on 28 Nov 2026 the
+1, 2, 3, 4 and 8-rank images differed in under 0.01% of pixels, at the
+contour's silhouette, while a `--fault=halo` run showed seams at every rank
+boundary.
+
+```bash
+In_Situ_Vignettes/is01_ghostCorrectness/run_local.sh            # 3 ranks
+RANKS=8 In_Situ_Vignettes/is01_ghostCorrectness/run_local.sh --fault=halo
+```
+
+Ascent's CMake package needs CMake 3.23 or newer to configure.
 
 ### `is02_thresholdTrigger` — next
 
@@ -157,7 +179,7 @@ different branch into a collective call.
 *This section is the overview that used to be this directory's whole README; the
 vignettes above are the tests behind it.*
 
-Welcome to the KAUST In Situ Vignettes! This repository serves as a guide and resource for integrating and utilizing *in situ* visualization and analysis with your simulations. 
+Welcome to the KAUST In Situ Vignettes! This repository serves as a guide and resource for integrating and utilizing *in situ* visualization and analysis with your simulations.
 
 ### Why Use In Situ Visualization?
 As simulation sizes and data output grow, writing all data to disk is increasingly becoming a major bottleneck. *In situ* visualization tackles this by processing data while the simulation is running in memory. Key benefits include:
