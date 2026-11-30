@@ -27,7 +27,16 @@ foreach ($v in 'PARAVIEW_PATH', 'VISIT_PATH') {
 }
 $python = if ($env:PYTHON) { $env:PYTHON } else { 'python' }
 $pvVersion = ((& "$env:PARAVIEW_PATH\pvbatch.exe" --version 2>$null) -split '\s+')[-1]
-$visitVersion = ([regex]::Match(((& "$env:VISIT_PATH\visit.exe" -version 2>&1) -join ' '), '\d+\.\d+\.\d+')).Value
+# visit.exe -version prints nothing on Windows (render-01, 30 Nov 2026: the
+# first recorded run read an empty version and the VisIt suite refused to
+# start); the executable's file version is 3.5.0, so read that first.
+$visitVersion = (Get-Item "$env:VISIT_PATH\visit.exe").VersionInfo.ProductVersion
+if (-not $visitVersion) {
+    $visitVersion = ([regex]::Match(((& "$env:VISIT_PATH\visit.exe" -version 2>&1) -join ' '), '\d+\.\d+\.\d+')).Value
+}
+if (-not $pvVersion -or -not $visitVersion) {
+    Write-Error "could not read the tool versions (paraview='$pvVersion' visit='$visitVersion')"; exit 2
+}
 Set-Location $PSScriptRoot
 $load = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
 "machine=$Machine run_id=$RunId repeat=$repeat paraview=$pvVersion visit=$visitVersion cpu_load=$load%"
