@@ -72,7 +72,8 @@ from node_telemetry import host_platform
 import verify
 from metrics import child_rusage_snapshot, detect_significant_changes, gather_metrics
 from plot_metrics import generate_individual_graphs
-from run_tests import RUN_RESULT_FILENAME, read_run_result
+from run_tests import RUN_RESULT_FILENAME, read_run_result  # noqa: E402
+import storage_probe  # noqa: E402
 
 
 # Result artifacts written inside each vignette's Testing/ directory.
@@ -1438,6 +1439,10 @@ def create_summary_report(
         # but not passes either: a reader has to be able to see that the run
         # covered less than the whole suite.
         "skipped_tests": [],
+        # Vignettes whose storage probe was slow before they started
+        # (storage_probe.py): their times may say more about the file system
+        # than about the vignette, so the run is worth repeating.
+        "slow_storage": [],
     }
 
     machine_name = args_machine_name if args_machine_name else platform.uname().node
@@ -1481,6 +1486,11 @@ def create_summary_report(
         gpu_exempt = is_gpu_test_allowed_to_fail(testing_dir) and args_non_gpu_machine
 
         run_result = read_run_result(testing_dir)
+
+        if run_result and run_result.get("storage_probe_slow"):
+            summary_report["slow_storage"].append(
+                {subdir: {k: run_result.get(k) for k in storage_probe.SLOW_MS}}
+            )
 
         # -- a vignette that did not run ----------------------------------
         # No readable run_result.json means nothing about it passed. It used
@@ -1696,6 +1706,16 @@ def create_summary_report(
             for subdir, warnings in entry.items():
                 for warning in warnings:
                     print("\t{0}: {1}".format(subdir, drift.describe(warning)))
+
+    if summary_report["slow_storage"]:
+        print(
+            "\nSLOW STORAGE before {0} vignette(s): {1}. Their times may say more "
+            "about the file system than the vignettes; consider repeating the "
+            "run later.".format(
+                len(summary_report["slow_storage"]),
+                ", ".join(list(e)[0] for e in summary_report["slow_storage"]),
+            )
+        )
 
     report_name = test_type + "_" + machine_name + "_summary_report.json"
     summary_report_path = os.path.join(os.path.dirname(__file__), report_name)

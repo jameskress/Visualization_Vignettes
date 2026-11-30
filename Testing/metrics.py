@@ -444,6 +444,10 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
     # ended (see slurm_step_usage); that is not the vignette's time.
     if run_result and run_result.get("accounting_wait_s"):
         elapsed = max(0.0, elapsed - float(run_result["accounting_wait_s"]))
+    # The storage probe ran before the vignette (storage_probe.py); its few
+    # milliseconds are the harness's, not the vignette's.
+    if run_result and run_result.get("storage_probe_s"):
+        elapsed = max(0.0, elapsed - float(run_result["storage_probe_s"]))
     after = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
 
     child_utime = after.ru_utime if after else 0.0
@@ -512,6 +516,11 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
             "load_1m_at_end",
             "opengl_window",
             "job_owns_its_nodes",
+            "storage_probe_meta_ms",
+            "storage_probe_read_ms",
+            "storage_probe_write_ms",
+            "storage_probe_scope",
+            "storage_probe_slow",
         ):
             if run_result.get(key) is not None:
                 metrics[key] = run_result[key]

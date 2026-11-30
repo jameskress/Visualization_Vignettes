@@ -57,7 +57,8 @@ foreach ($t in 'ParaView', 'VisIt') {
         $p = $_.PSObject.Properties | Select-Object -First 1
         "({0}, {1:N0}%)" -f $p.Name, $p.Value.percent_change
     })
-    "{0}: {1} vignettes, gates failing on {2}, performance flags {3}" -f $t, @($d.test_results.PSObject.Properties).Count, $(if ($bad) { $bad -join ', ' } else { 'none' }), $(if ($flags) { $flags -join ' ' } else { 'none' })
+    $slow = @($d.slow_storage | ForEach-Object { ($_.PSObject.Properties | Select-Object -First 1).Name })
+    "{0}: {1} vignettes, gates failing on {2}, performance flags {3}, slow storage before {4}" -f $t, @($d.test_results.PSObject.Properties).Count, $(if ($bad) { $bad -join ', ' } else { 'none' }), $(if ($flags) { $flags -join ' ' } else { 'none' }), $(if ($slow) { $slow -join ', ' } else { 'none' })
 }
 "=== done $(Get-Date). Review the lines above, then commit the performance_metrics_${Machine}.json files."
 # Non-zero when either suite failed, so a caller (a scheduled task) sees it.
