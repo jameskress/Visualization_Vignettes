@@ -892,7 +892,40 @@ OpenMP threads still bound, and loses when unbound. Two more Ascent
 settings at 64 nodes under S6: 3 threads bound `close` to cores (as the
 Ascent reader) gave the same as `spread` (slices 0.40, 0.40 s; volume
 0.83, 0.80 s), and 6 threads on both hardware threads of the 3 cores were
-slower (slices 0.94, 0.93 s; volume 0.94, 1.08 s). So the generator sets
+slower (slices 0.94, 0.93 s; volume 0.94, 1.08 s).
+
+One setting for both backends was tested too, with never more
+visualization threads than the rank's 3 physical cores (the intent of the
+old `--hint=nomultithread`), under S6, in the same jobs as each backend's
+best setting (order best U3 U3c U3c U3 best, two runs each, s per output,
+mean of the two):
+
+| Nodes | Pipeline | Per-backend best | U3 | U3c |
+|---|---|---|---|---|
+| 64 | Catalyst slices | 0.62 | 0.62 (-0%) | 0.65 (+5%) |
+| 64 | Catalyst isosurface | 1.06 | 1.07 (+2%) | 1.16 (+10%) |
+| 64 | Ascent slices | 0.40 | 0.40 (+1%) | 0.40, 0.86 |
+| 64 | Ascent volume | 0.82 | 0.87 (+5.5%) | 1.14 (+39%) |
+| 256 | Catalyst slices | 0.65 | 0.69 (+4.7%) | 0.71 (+9%) |
+| 256 | Catalyst isosurface | 1.55 | 1.58 (+1.6%) | 1.68 (+8%) |
+| 256 | Ascent slices | 0.89 | 0.90 (+1.3%) | 1.08, 2.14 |
+| 256 | Ascent volume | 1.18 | 1.25 (+5.8%) | 1.42 (+20%) |
+
+"Per-backend best" is Catalyst unbound with 6 threads and Ascent pinned
+with 3 (the settings below). U3 is `OMP_PROC_BIND=false OMP_NUM_THREADS=3
+LP_NUM_THREADS=3` on the 6-CPU S6 mask; U3c the same with each rank's
+mask cut to its 3 cores' first hardware threads (`--cpu-bind=mask_cpu:`,
+no job-wide flags). Thread sampling: under U3 Ascent's 3 threads ran on 3
+different cores, but Catalyst's TBB pools still sized themselves from the
+6-CPU mask (12 worker threads) and had two threads on sibling hardware
+threads in nearly every sample, as in the best setting; only U3c kept
+every rank to 3 CPUs on 3 cores, and it was the slowest (the simulation
+step also doubled to 204 ms in 3 of the 8 U3c runs at 256 nodes, twice
+with Ascent volume and once with the Catalyst isosurface; every other run
+had 78 ms stencils and 86-94 ms steps). For Catalyst the
+hardware threads help; Ascent already runs one thread per core. U3 stays
+within 5% for six of the eight cases but is 5.5-5.8% slower for Ascent
+volume at both sizes, so the per-backend settings stay. So the generator sets
 `OMP_PROC_BIND=false OMP_NUM_THREADS=6 LP_NUM_THREADS=6` in Paper 2 inline
 Catalyst jobs (`INLINE_CATALYST_ENV`, test:
 `test_inline_catalyst_threads_use_the_rank_mask`) and keeps the pinned
