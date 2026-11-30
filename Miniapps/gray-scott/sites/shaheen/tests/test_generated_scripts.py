@@ -501,7 +501,13 @@ class RerunOnNewBuild(unittest.TestCase):
     def test_only_runs_generates_just_those(self):
         r = self.generate("--only-runs", self.only_file(self.REDO))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(os.listdir(self.scripts), [self.REDO + ".sbat"])
+        # Only the redone run's script, beside the disk-size manifest, which
+        # still lists every run (#198: a feeder reads it).
+        self.assertEqual(
+            sorted(os.listdir(self.scripts)), [self.REDO + ".sbat", "run_sizes.tsv"]
+        )
+        with open(os.path.join(self.scripts, "run_sizes.tsv")) as f:
+            self.assertGreater(len(f.read().splitlines()), 100)
         with open(self.done_settings) as f:
             self.assertEqual(json.load(f), {"catalyst_lib_path": self.STOCK})
         with open(os.path.join(self.runs, self.REDO, "settings.json")) as f:

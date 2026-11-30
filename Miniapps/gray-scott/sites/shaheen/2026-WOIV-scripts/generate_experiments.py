@@ -4,6 +4,7 @@ import os
 import re
 import xml.etree.ElementTree as ET
 import argparse
+import collections
 import hashlib
 import json
 import shutil
@@ -1371,6 +1372,458 @@ def drops_data_output(exp):
     return exp["backend"] == "baseline" or exp["workload"] == "data_save"
 
 
+# =============================================================================
+# DISK SIZING (#198)
+# =============================================================================
+# Every run's disk need (bytes and files) is computed from its generated
+# settings, the way the programs write: grid L, output steps (steps,
+# plotgap, restart step, overwrite_last_step), backend and rank layout.
+# The generator warns about runs that cannot fit the quota at all, refuses
+# them with --quota-tib/--quota-files, records the estimate in each run's
+# settings.json ("expected_output") and writes every run's need to
+# <output-dir>/run_sizes.tsv, which the sweep's feeder reads
+# (large-runs/feed_sizes.sh) instead of a table of name patterns. A flat
+# 20 TiB for every hero data run let the 24 TiB hero3072 in transit ADIOS2
+# data runs start beside the 8.1 TiB 8192^3 checkpoint, and both died at
+# the quota after 21.85 TB (investigations/fullscale-failures-
+# investigation-2026-11-29.md, section 3).
+#
+# The coefficients were checked against the sweep's data_output.json
+# records (sites/shaheen/README.md, "Disk sizing"): within 0.1% for ADIOS2
+# and Catalyst data and the checkpoints, 0.3 to 1.3% above for Ascent data.
+SCRATCH_QUOTA_TIB = 31.0  # lfs quota -u kressjm /scratch, 29 Nov 2026
+SCRATCH_QUOTA_FILES = 2000000
+TIB = 1024**4
+# u and v, both doubles (simulation/gray-scott.h); every backend writes both.
+FIELD_BYTES = 2 * 8
+# BP5 writes data.0 .. data.<aggregators-1> plus md.0, md.idx, mmd.0 and
+# profiling.json, once for all steps. Metadata measured 0.8 to 1.9 kB per
+# writer rank per step; 2 kB keeps the estimate on the safe side.
+BP5_FIXED_FILES = 4
+BP5_META_BYTES_PER_WRITER_STEP = 2048
+# The checkpoint's NumAggregators in ADIOS_XML_TEMPLATE (SimulationCheckpoint).
+# The checkpoints on Shaheen were written with one subfile per node by an
+# older adios2.xml; only their file count differs.
+CHECKPOINT_AGGREGATORS = 1
+# Catalyst (.vti per rank in a .vtpd) and PVTI: raw appended arrays plus an
+# XML header of about 1.2 kB per file; the per-step .vtpd/.pvti is one more.
+VTK_FILE_OVERHEAD_BYTES = 2048
+# Ascent's relay extract (blueprint/mesh/hdf5) goes through Conduit's HDF5
+# writer, which compresses large arrays: 0.652 to 0.658 of the raw u, v and
+# int32 ascent_ghosts at 1024^3 to 4096^3. Data dependent; 0.66 errs high.
+ASCENT_HDF5_RATIO = 0.66
+# One PNG per output step for every render (2 to 5 MB measured at 2048^2).
+IMAGE_BYTES = 8 * 1024**2
+# Logs, per-node timings and telemetry, at their largest (before the
+# reduction tars them): 1.6 MB and 2 files per node at 4096 nodes, plus
+# slurm logs (up to 160 MB) and Darshan logs.
+RUN_BYTES_PER_NODE = 2 * 1024**2
+RUN_FILES_PER_NODE = 2
+RUN_FIXED_BYTES = 512 * 1024**2
+RUN_FIXED_FILES = 200
+# The in transit reader runs 8 ranks per staging node (CMD_INTRANSIT).
+READER_RANKS_PER_NODE = 8
+
+
+def mpi_dims_create(n):
+    """MPI_Dims_create(n, 3, {0, 0, 0}): the most balanced three factors,
+    largest first. Both programs split their ranks with it
+    (simulation/gray-scott.cpp, analysis/adios_reader.cpp)."""
+    best = None
+    c = 1
+    while c * c * c <= n:
+        if n % c == 0:
+            rest = n // c
+            b = c
+            while b * b <= rest:
+                if rest % b == 0:
+                    a = rest // b
+                    if best is None or (a - c, a) < (best[0] - best[2], best[0]):
+                        best = (a, b, c)
+                b += 1
+        c += 1
+    return best
+
+
+def output_steps(config, restart_step):
+    """How many times the simulation calls its writer: every step `it` in
+    [restart_step, steps) with it >= burn_in_steps and it % plotgap == 0
+    (simulation/main.cpp). The in transit reader handles each step sent."""
+    start = max(restart_step, config.get("burn_in_steps", 0))
+    end = config["steps"]
+    gap = config["plotgap"]
+    first = -(-start // gap) * gap
+    if first >= end:
+        return 0
+    return (end - 1 - first) // gap + 1
+
+
+def _bp5(L, steps, writers, aggregators):
+    """Bytes and files of one BP5 output holding `steps` steps."""
+    if steps <= 0:
+        return 0, 0
+    return (
+        steps * (FIELD_BYTES * L**3 + BP5_META_BYTES_PER_WRITER_STEP * writers),
+        aggregators + BP5_FIXED_FILES,
+    )
+
+
+def _sim_geometry(L, ranks):
+    """Points and cells over all simulation blocks, ghost layers included:
+    each block is its share of L plus one halo point on each side, so the
+    sum along an axis split in p is L + 2p points and L + p cells."""
+    points = cells = 1
+    for p in mpi_dims_create(ranks):
+        points *= L + 2 * p
+        cells *= L + p
+    return points, cells
+
+
+def _reader_geometry(L, ranks, decomposition):
+    """Points and cells over all in transit reader pieces: every piece but
+    the last along an axis holds one extra plane (adios_reader.cpp), so an
+    axis split in p sums to L + p - 1 points and L - 1 cells."""
+    parts = mpi_dims_create(ranks) if decomposition == "brick" else (ranks, 1, 1)
+    points = 1
+    for p in parts:
+        points *= L + min(p, L) - 1
+    return points, (L - 1) ** 3
+
+
+def _per_rank_files(geometry, point_bytes, cell_bytes, ranks, steps, ratio=1.0):
+    """One file per rank per step plus one index file per step (Catalyst's
+    .vtpd, PVTI's .pvti, Ascent's .root)."""
+    if steps <= 0:
+        return 0, 0
+    points, cells = geometry
+    per_step = ratio * (points * point_bytes + cells * cell_bytes)
+    per_step += (ranks + 1) * VTK_FILE_OVERHEAD_BYTES
+    return int(steps * per_step), steps * (ranks + 1)
+
+
+def images_per_step(exp):
+    """Images a render writes per output step: one for every template,
+    except Paper 1's Kombyne render, which writes an x, a y and a z slice
+    (copy_pipeline_files picks that template for it). Counted from the
+    template, so a view added there is counted here."""
+    if exp.get("paper") == "paper1" and exp["backend"] == "kombyne":
+        return PAPER1_KOMBYNE_RENDER_TEMPLATE.count("file_pattern:")
+    return 1
+
+
+def run_output_estimate(exp, config, config_stage, restart_step):
+    """Bytes and files a run leaves on /scratch at most, from the settings
+    it is generated with (run_settings) and the step it restarts from.
+
+    data_bytes/data_files are the backend output (for an initialisation, the
+    checkpoint it keeps); bytes/files add images, logs, timings and
+    telemetry. With overwrite_last_step only the last step is kept."""
+    L = config["L"]
+    nodes = exp["sim_nodes"] + exp.get("stage_nodes", 0)
+    sim_ranks = exp["sim_nodes"] * SYSTEM_CONFIG["mpi_per_node"]
+    renders = exp["workload"] in ("rendering", "volume", "isosurface")
+    steps = 0
+    data = (0, 0)
+    images = 0
+    if exp["workload"] == "initialization":
+        if config.get("checkpoint"):
+            data = _bp5(L, 1, sim_ranks, CHECKPOINT_AGGREGATORS)
+        basis = "checkpoint"
+    else:
+        steps = output_steps(config, restart_step)
+        if config_stage is None:
+            out, settings = config["output_type"], config
+            ranks = sim_ranks
+            aggregators = exp["sim_nodes"]
+        else:
+            # The simulation's SST output stays in memory; the reader writes.
+            out, settings = config_stage["output_type"], config_stage
+            ranks = exp.get("stage_nodes", 0) * READER_RANKS_PER_NODE
+            aggregators = exp.get("stage_nodes", 1)
+        kept = min(steps, 1) if settings.get("overwrite_last_step") else steps
+
+        def geom():
+            if config_stage is None:
+                return _sim_geometry(L, ranks)
+            # A reader settings file from before the option holds the
+            # slab layout (check_settings_unchanged).
+            return _reader_geometry(
+                L, ranks, config_stage.get("read_decomposition", "slab")
+            )
+
+        basis = out
+        if out in ("adios", "adios_writer"):
+            data = _bp5(L, kept, ranks, aggregators)
+        elif out == "catalyst_io":
+            # u, v (vertex) and vtkGhostType (cell, uint8).
+            data = _per_rank_files(geom(), FIELD_BYTES, 1, ranks, kept)
+        elif out == "pvti" or (out == "kombyne" and not renders):
+            # u, v and vtkGhostType on points, vtkGhostType on cells
+            # (writerPVTI.cpp). Kombyne's data export is sized the same way
+            # (not measured: Shaheen has no Kombyne build).
+            data = _per_rank_files(geom(), FIELD_BYTES + 1, 1, ranks, kept)
+        elif out == "ascent" and not renders:
+            # u, v (vertex) and ascent_ghosts (cell, int32), compressed.
+            data = _per_rank_files(
+                geom(), FIELD_BYTES, 4, ranks, kept, ASCENT_HDF5_RATIO
+            )
+        if renders:
+            images = steps * images_per_step(exp)
+    data_bytes, data_files = data
+    return {
+        "bytes": data_bytes
+        + images * IMAGE_BYTES
+        + nodes * RUN_BYTES_PER_NODE
+        + RUN_FIXED_BYTES,
+        "files": data_files + images + nodes * RUN_FILES_PER_NODE + RUN_FIXED_FILES,
+        "data_bytes": data_bytes,
+        "data_files": data_files,
+        "output_steps": steps,
+        "images": images,
+        "basis": basis,
+    }
+
+
+def checkpoint_on_disk(path):
+    """Bytes and files of an existing checkpoint directory, or None. The
+    checkpoints on Shaheen hold one subfile per node (an older adios2.xml),
+    over 3,000 files that the template's estimate would miss."""
+    if not os.path.isdir(path):
+        return None
+    total = files = 0
+    for root, _, names in os.walk(path):
+        for name in names:
+            total += os.lstat(os.path.join(root, name)).st_size
+            files += 1
+    return total, files
+
+
+# Keys a recorded settings file needs to be sized from (run_output_estimate).
+SIZING_KEYS = ("L", "steps", "plotgap", "output_type")
+
+
+def recorded_settings(output_dir, exp):
+    """A run's settings as an earlier generation wrote them (settings.json,
+    and settings-stage.json in transit), or None when they are missing or
+    lack what the sizing reads."""
+
+    def load(name):
+        try:
+            with open(os.path.join(output_dir, name)) as f:
+                settings = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(settings, dict) or any(
+            k not in settings for k in SIZING_KEYS
+        ):
+            return None
+        return settings
+
+    config = load("settings.json")
+    if config is None:
+        return None
+    config_stage = None
+    if exp["type"] == "intransit":
+        config_stage = load("settings-stage.json")
+        if config_stage is None:
+            return None
+    return config, config_stage
+
+
+def size_runs(experiments, args, written=None):
+    """Estimate every run (run_output_estimate) and check it against the
+    quota less what is held for good: the checkpoints the runs restart from.
+    Returns {id: estimate}, each with held_bytes, held_files, quota_bytes,
+    quota_files, fits and sized_from added.
+
+    A run is sized from the settings it will run with: this generation's for
+    the runs in `written` (None: all of them), and for every other run the
+    settings recorded in its directory, since a sweep's finished runs may
+    have been generated with other flags (--only-runs, --sizes-only; a run
+    with no usable recorded settings falls back to this generation's). An
+    initialisation that already holds a checkpoint is never rewritten, so
+    its checkpoint is measured on disk."""
+    total_steps = {e["id"]: e["total_steps"] for e in experiments}
+    quota_tib = getattr(args, "quota_tib", None)
+    quota_files = getattr(args, "quota_files", None)
+    quota_bytes = int((SCRATCH_QUOTA_TIB if quota_tib is None else quota_tib) * TIB)
+    quota_files = SCRATCH_QUOTA_FILES if quota_files is None else quota_files
+    sizes = {}
+    for exp in experiments:
+        is_init = exp["workload"] == "initialization"
+        restart = 0 if is_init else total_steps.get(exp.get("parent_id"), 0)
+        output_dir = f"{args.results_dir}/{exp['id']}"
+        settings = None
+        sized_from = "generated settings"
+        if written is not None and exp["id"] not in written:
+            settings = recorded_settings(output_dir, exp)
+            if settings is not None:
+                sized_from = "recorded settings"
+        if settings is None:
+            # Paths do not change the size; the pipeline file names are
+            # unknown until copy_pipeline_files writes them.
+            settings = run_settings(
+                exp,
+                output_dir,
+                collections.defaultdict(str),
+                args,
+                stage_preflight=False,
+            )
+        s = run_output_estimate(exp, settings[0], settings[1], restart)
+        on_disk = (
+            checkpoint_on_disk(f"{output_dir}/data/checkpoint.bp") if is_init else None
+        )
+        if on_disk is not None:
+            # Replace the estimated checkpoint by the measured one.
+            s["bytes"] += on_disk[0] - s["data_bytes"]
+            s["files"] += on_disk[1] - s["data_files"]
+            s["data_bytes"], s["data_files"] = on_disk
+            sized_from = "checkpoint on disk"
+        s["sized_from"] = sized_from
+        sizes[exp["id"]] = s
+    held = [sizes[e["id"]] for e in experiments if e["workload"] == "initialization"]
+    held_bytes = sum(s["data_bytes"] for s in held)
+    held_files = sum(s["data_files"] for s in held)
+    for exp in experiments:
+        s = sizes[exp["id"]]
+        # An initialisation's own checkpoint is part of what is held.
+        own = (
+            (s["data_bytes"], s["data_files"])
+            if exp["workload"] == "initialization"
+            else (0, 0)
+        )
+        s.update(
+            held_bytes=held_bytes - own[0],
+            held_files=held_files - own[1],
+            quota_bytes=quota_bytes,
+            quota_files=quota_files,
+        )
+        s["fits"] = (
+            s["bytes"] <= quota_bytes - s["held_bytes"]
+            and s["files"] <= quota_files - s["held_files"]
+        )
+    return sizes
+
+
+def remove_unfit_scripts(experiments, sizes, wanted, args):
+    """With --quota-tib/--quota-files: remove every script in the output
+    directory whose run cannot fit, since orchestrate.py submits every
+    *.sbat there. That includes scripts of other repeat layouts (<id>.sbat
+    from --repeats 1, <id>_rNN.sbat from any repeat count), and each is
+    judged by its own size (CodeRabbit on #209):
+
+    * a run this generation writes, from this generation's settings (they
+      replace the old script);
+    * any other run, from the settings recorded in its run directory, as
+      size_runs sizes them;
+    * a script with no usable recorded settings, from this generation's
+      sizing of its configuration, and the line says so.
+
+    Only scripts are removed: a run directory an earlier generation made,
+    and anything in it, stays."""
+    configs = {}
+    for e in experiments:
+        configs.setdefault(e.get("repeat_of", e["id"]), e)
+    refused_configs = {
+        e.get("repeat_of", e["id"]) for e in experiments if not sizes[e["id"]]["fits"]
+    }
+    writes = set(sizes) if wanted is None else set(wanted)
+    total_steps = {e["id"]: e["total_steps"] for e in experiments}
+    for name in sorted(os.listdir(args.output_dir)):
+        match = re.fullmatch(r"(.+?)(_r\d\d)?\.sbat", name)
+        if not match or match.group(1) not in configs:
+            continue
+        run_id = name[: -len(".sbat")]
+        config = configs[match.group(1)]
+        if run_id in sizes:
+            s = sizes[run_id]
+            fits = s["fits"]
+            how = "this generation's settings" if run_id in writes else s["sized_from"]
+        else:
+            # Another repeat layout: size it from its own recorded settings.
+            ref = sizes[config["id"]]
+            exp = dict(config, id=run_id)
+            recorded = recorded_settings(f"{args.results_dir}/{run_id}", exp)
+            if recorded is None:
+                fits = ref["fits"]
+                how = "no recorded settings; this generation's flags"
+            else:
+                s = run_output_estimate(
+                    exp,
+                    recorded[0],
+                    recorded[1],
+                    total_steps.get(exp.get("parent_id"), 0),
+                )
+                fits = (
+                    s["bytes"] <= ref["quota_bytes"] - ref["held_bytes"]
+                    and s["files"] <= ref["quota_files"] - ref["held_files"]
+                )
+                how = "recorded settings"
+        stale = os.path.join(args.output_dir, name)
+        if not fits:
+            os.remove(stale)
+            print(f"Removed {stale}: it cannot fit ({how})")
+        elif match.group(1) in refused_configs and run_id not in writes:
+            print(f"Kept {stale}: its own run fits ({how})")
+
+
+def report_unfit(experiments, sizes, refuse):
+    """One line per configuration (repeats together) that cannot fit."""
+    seen = {}
+    for exp in experiments:
+        s = sizes[exp["id"]]
+        if s["fits"]:
+            continue
+        key = exp.get("repeat_of", exp["id"])
+        seen.setdefault(key, [s, 0])[1] += 1
+    verb = "Refusing" if refuse else "WARNING: cannot fit"
+    for key, (s, count) in seen.items():
+        print(
+            f"{verb} {key}" + (f" (x{count})" if count > 1 else "") + ": needs "
+            f"{s['bytes'] / TIB:.2f} TiB and {s['files']} files; the quota "
+            f"({s['quota_bytes'] / TIB:.1f} TiB, {s['quota_files']} files) less "
+            f"the checkpoints held ({s['held_bytes'] / TIB:.2f} TiB, "
+            f"{s['held_files']} files) leaves "
+            f"{(s['quota_bytes'] - s['held_bytes']) / TIB:.2f} TiB and "
+            f"{s['quota_files'] - s['held_files']} files"
+        )
+    if seen and not refuse:
+        print(
+            "  (generated anyway; --quota-tib/--quota-files leave these runs out; "
+            "sites/shaheen/README.md, Disk sizing)"
+        )
+
+
+RUN_SIZES_COLUMNS = (
+    "id",
+    "nodes",
+    "bytes",
+    "files",
+    "data_bytes",
+    "data_files",
+    "output_steps",
+    "held_bytes",
+    "held_files",
+    "fits",
+    "sized_from",
+)
+
+
+def write_run_sizes(path, experiments, sizes):
+    """<output-dir>/run_sizes.tsv: one line per run (refused ones too, with
+    fits "no"), written whole and renamed so a feeder never reads half."""
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("\t".join(RUN_SIZES_COLUMNS) + "\n")
+        for exp in experiments:
+            s = dict(sizes[exp["id"]])
+            s["id"] = exp["id"]
+            s["nodes"] = exp["sim_nodes"] + exp.get("stage_nodes", 0)
+            s["fits"] = "yes" if s["fits"] else "no"
+            f.write("\t".join(str(s[c]) for c in RUN_SIZES_COLUMNS) + "\n")
+    os.replace(tmp, path)
+
+
 # One-node job that reduces a run's per-rank timings (#72). Written next to
 # each run as reduce.sbat and submitted by the run's job when it ends.
 REDUCE_TEMPLATE = """#!/bin/bash
@@ -2260,7 +2713,26 @@ def stage_scripts(exp, results_dir):
     return setup, STAGE_CLEANUP.format(srun=srun)
 
 
-def generate_settings_json(exp, output_dir, copied_files, args):
+def generate_settings_json(exp, output_dir, copied_files, args, expected_output=None):
+    """Write the run's settings.json (and settings-stage.json in transit).
+
+    expected_output (run_output_estimate) is recorded in settings.json as
+    "expected_output"; the programs ignore keys they do not know."""
+    config, config_stage = run_settings(exp, output_dir, copied_files, args)
+    if config_stage is not None:
+        with open(f"{output_dir}/settings-stage.json", "w") as f:
+            json.dump(config_stage, f, indent=4)
+    if expected_output is not None:
+        config["expected_output"] = expected_output
+    with open(f"{output_dir}/settings.json", "w") as f:
+        json.dump(config, f, indent=4)
+
+
+def run_settings(exp, output_dir, copied_files, args, stage_preflight=True):
+    """The settings of a run, and of its in transit reader (None inline), as
+    generate_settings_json writes them. The disk sizing (run_output_estimate)
+    reads the same dictionaries, before any file is written."""
+    config_stage = None
     is_init = exp["workload"] == "initialization"
     init_noise_level = 0.01
     run_noise_level = 0.00001
@@ -2304,7 +2776,12 @@ def generate_settings_json(exp, output_dir, copied_files, args):
         "catalyst_script_path": "",
         "catalyst_lib_path": CATALYST_LIB_PATH,
         # Where the reader loaded ParaView from, when staged (--catalyst-stage).
-        "catalyst_stage": catalyst_stage(exp),
+        # The disk sizing passes stage_preflight=False: staging does not
+        # change a run's size, and its checks (reader RUNPATH, tarball) belong
+        # to the runs that are generated (CodeRabbit on #209).
+        "catalyst_stage": catalyst_stage(exp)
+        if stage_preflight
+        else {"enabled": False},
         "kombynelite_script_path": "",
         "adios_config": f"{output_dir}/adios2.xml",
         "adios_span": False,
@@ -2359,9 +2836,6 @@ def generate_settings_json(exp, output_dir, copied_files, args):
             config_stage["catalyst_script_path"] = f"{output_dir}/" + os.path.basename(
                 copied_files["pipeline"]
             )
-
-        with open(f"{output_dir}/settings-stage.json", "w") as f:
-            json.dump(config_stage, f, indent=4)
     else:
         if exp["backend"] == "adios":
             config["output_type"] = "adios"
@@ -2385,8 +2859,7 @@ def generate_settings_json(exp, output_dir, copied_files, args):
             config["output_file_name"] = f"{output_dir}/data/grayScott-%04ts.vti"
             config["plotgap"] = steps + 2000
 
-    with open(f"{output_dir}/settings.json", "w") as f:
-        json.dump(config, f, indent=4)
+    return config, config_stage
 
 
 def generate_adios_xml(exp, output_dir):
@@ -2747,21 +3220,23 @@ def generate_scripts(args):
     # sets with_kombyne from the build's recorded backends (--kombyne auto)
     # or on request (sites/shaheen/README.md, Kombyne).
     p1_backends = ["ascent", "catalyst"]
+    stale_kombyne = []
     if getattr(args, "with_kombyne", False):
         p1_backends.append("kombyne")
         print("Paper 1: with its two Kombyne jobs")
     else:
         print("Paper 1: no Kombyne jobs")
         # A script left by an earlier generation would still be found by
-        # orchestrate.py (it submits every *.sbat here), so remove it.
+        # orchestrate.py (it submits every *.sbat here), so it is removed,
+        # once --only-runs has been checked (below): a typo there must stop
+        # the generation before anything is removed (CodeRabbit on #209).
         for workload in ("data", "render"):
-            stale = os.path.join(
-                args.output_dir,
-                f"paper1_func_N{p1_nodes:04d}_inline_kombyne_{workload}.sbat",
+            stale_kombyne.append(
+                os.path.join(
+                    args.output_dir,
+                    f"paper1_func_N{p1_nodes:04d}_inline_kombyne_{workload}.sbat",
+                )
             )
-            if os.path.exists(stale):
-                os.remove(stale)
-                print(f"Paper 1: removed {stale} from an earlier generation")
     for backend in p1_backends:
         EXPERIMENTS.append(
             {
@@ -3121,8 +3596,11 @@ def generate_scripts(args):
     # naming the build they ran with, so the settings check below refuses a
     # full generation; generating only the runs to be redone (whose old
     # results the caller has moved aside) leaves every other run's files as
-    # they are. An unknown ID stops the generation: a typo would otherwise
-    # silently generate nothing for that run.
+    # they are. An unknown ID stops the generation, before anything is
+    # written or removed: a typo would otherwise silently generate nothing
+    # for that run. IDs are checked against every run, so one the quota
+    # refuses below is refused, not reported as unknown (CodeRabbit on #209).
+    wanted = None
     if getattr(args, "only_runs", None):
         try:
             with open(args.only_runs) as f:
@@ -3136,7 +3614,42 @@ def generate_scripts(args):
             raise SystemExit(
                 f"--only-runs: not runs of this generator: {', '.join(unknown)}"
             )
+    if not getattr(args, "sizes_only", False):
+        for stale in stale_kombyne:
+            if os.path.exists(stale):
+                os.remove(stale)
+                print(f"Paper 1: removed {stale} from an earlier generation")
+
+    # Disk sizing (#198), before any file is written: every run's need, so
+    # run_sizes.tsv lists every run (a feeder reads it), against the quota
+    # less the checkpoints held. Runs this generation does not write are
+    # sized from their recorded settings (size_runs). Without
+    # --quota-tib/--quota-files a run that cannot fit is only reported; with
+    # either it is left out, and a script left by an earlier generation is
+    # removed, since orchestrate.py submits every *.sbat here.
+    sizes_only = getattr(args, "sizes_only", False)
+    written = set() if sizes_only else wanted
+    sizes = size_runs(EXPERIMENTS, args, written)
+    refuse = (
+        getattr(args, "quota_tib", None) is not None
+        or getattr(args, "quota_files", None) is not None
+    )
+    report_unfit(EXPERIMENTS, sizes, refuse)
+    all_experiments = list(EXPERIMENTS)
+    sizes_path = os.path.join(args.output_dir, "run_sizes.tsv")
+    if sizes_only:
+        # A sweep already generated (and running) gets its manifest without
+        # any of its scripts or settings being rewritten.
+        write_run_sizes(sizes_path, all_experiments, sizes)
+        print(
+            f"Wrote the disk need of {len(all_experiments)} runs to {sizes_path}; nothing else written"
+        )
+        return
+    if wanted is not None:
         EXPERIMENTS = [exp for exp in EXPERIMENTS if exp["id"] in wanted]
+    if refuse:
+        remove_unfit_scripts(all_experiments, sizes, wanted, args)
+        EXPERIMENTS = [e for e in EXPERIMENTS if sizes[e["id"]]["fits"]]
 
     # Preflight, before any file is written: a run whose existing settings
     # differ (check_settings_unchanged) stops the whole generation, so
@@ -3161,7 +3674,9 @@ def generate_scripts(args):
             continue
         os.makedirs(run_output_dir, exist_ok=True)
         copied_files = copy_pipeline_files(exp, run_output_dir, args.repo_path)
-        generate_settings_json(exp, run_output_dir, copied_files, args)
+        generate_settings_json(
+            exp, run_output_dir, copied_files, args, sizes[exp["id"]]
+        )
         total_nodes = exp["sim_nodes"] + exp.get("stage_nodes", 0)
         combined_total_ranks = sim_ranks + total_stage_ranks
 
@@ -3286,7 +3801,11 @@ def generate_scripts(args):
         with open(f"{args.output_dir}/{exp['id']}.sbat", "w") as f:
             f.write(script_content)
 
-    print(f"Generated {len(EXPERIMENTS)} scripts in {args.output_dir}")
+    # Every run's need, refused runs included (fits "no"), for the feeder.
+    write_run_sizes(sizes_path, all_experiments, sizes)
+    print(
+        f"Generated {len(EXPERIMENTS)} scripts in {args.output_dir}; disk need per run in {sizes_path}"
+    )
 
 
 if __name__ == "__main__":
@@ -3425,6 +3944,27 @@ if __name__ == "__main__":
         "--results-dir after their old results are set aside; every other run's files stay untouched",
     )
     parser.add_argument(
+        "--quota-tib",
+        type=float,
+        default=None,
+        help="Leave out every run whose disk need (run_sizes.tsv) exceeds this quota in TiB less the "
+        f"checkpoints the runs restart from. Without it or --quota-files, such runs are generated with a "
+        f"warning against {SCRATCH_QUOTA_TIB} TiB and {SCRATCH_QUOTA_FILES} files",
+    )
+    parser.add_argument(
+        "--quota-files",
+        type=int,
+        default=None,
+        help="As --quota-tib, for the file (inode) quota; either option turns refusal on, and the other "
+        "then keeps its default",
+    )
+    parser.add_argument(
+        "--sizes-only",
+        action="store_true",
+        help="Write only <output-dir>/run_sizes.tsv (every run's disk need), no scripts, settings or "
+        "run directories: for a sweep that is already generated, with the flags it was generated with",
+    )
+    parser.add_argument(
         "--perf-env",
         default=f"/scratch/{os.environ.get('USER', 'user')}/perf_env",
         help="Python venv with pandas, activated after each run to reduce its timings",
@@ -3471,6 +4011,10 @@ if __name__ == "__main__":
     check_bin_path_builds(args.bin_path, args.allow_mixed_builds)
     if args.repeats < 1 or args.repeats > 99:
         parser.error("--repeats must be between 1 and 99")
+    if args.quota_tib is not None and args.quota_tib <= 0:
+        parser.error("--quota-tib must be positive")
+    if args.quota_files is not None and args.quota_files <= 0:
+        parser.error("--quota-files must be positive")
     # The binary records its enabled backends as "pvti,catalyst,...,kombynelite"
     # (CMakeLists.txt, gs_build_info); a binary built before that has no list
     # and counts as having no Kombyne. One that cannot be read stops the run.
