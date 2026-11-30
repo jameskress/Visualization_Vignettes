@@ -338,6 +338,40 @@ class Estimator(unittest.TestCase):
             sizes[kombyne["id"]]["files"] - sizes[catalyst["id"]]["files"], 52
         )
 
+    def test_sizing_needs_no_staging_resources(self):
+        # With --catalyst-stage, sizing a run that is not generated must not
+        # run the staging checks (reader RUNPATH, tarball), which belong to
+        # the generated runs (CodeRabbit on #209).
+        run = transit(
+            "paper2_transit_small_N0064_catalyst_render_r01",
+            64,
+            4,
+            2048,
+            "catalyst_render",
+            "rendering",
+        )
+
+        def unavailable():
+            raise SystemExit("staging resource unavailable")
+
+        saved = (
+            self.gen.CATALYST_STAGE,
+            self.gen.check_reader_runpath,
+            self.gen.catalyst_stage_tarball,
+        )
+        self.gen.CATALYST_STAGE = "tar"
+        self.gen.check_reader_runpath = unavailable
+        self.gen.catalyst_stage_tarball = unavailable
+        try:
+            sizes = self.sizes([INITS[2048], run])
+        finally:
+            (
+                self.gen.CATALYST_STAGE,
+                self.gen.check_reader_runpath,
+                self.gen.catalyst_stage_tarball,
+            ) = saved
+        self.assertEqual(sizes[run["id"]]["images"], 3)
+
     def test_reader_overwrite_keeps_one_step(self):
         run = transit(
             "paper2_transit_hero_N4096_catalyst_data_r01",
@@ -476,6 +510,76 @@ class Generated(unittest.TestCase):
         self.assertIn("paper2_strong_N1024_catalyst_data", g.ids)
         self.assertNotIn("paper2_strong_N2048_catalyst_data", g.ids)
         self.assertIn("paper2_strong_N2048_adios_data", g.ids)
+
+    def only_file(self, name, *ids):
+        path = os.path.join(self.tmp, name + "-only.txt")
+        with open(path, "w") as f:
+            f.write("\n".join(ids) + "\n")
+        return path
+
+    def test_only_runs_with_a_refused_id_generates_the_rest(self):
+        # A known ID the quota refuses is refused, not "unknown", and the
+        # other selected runs are still generated (CodeRabbit on #209).
+        fits = "paper2_strong_N0256_adios_data"
+        g = self.generate(
+            "only-refused",
+            "--quota-tib",
+            "31",
+            "--only-runs",
+            self.only_file("only-refused", HERO, fits),
+        )
+        self.assertEqual(g.ids, {fits})
+        self.assertIn(f"Refusing {HERO}", g.stdout)
+        self.assertEqual(g.rows[HERO]["fits"], "no")
+        self.assertEqual(set(g.rows), self.plain.ids)
+
+    def test_untouched_runs_are_sized_from_their_recorded_settings(self):
+        # A sweep generated with three-step reader output, then one render
+        # regenerated with --transit-data-overwrite: the hero Catalyst data
+        # run keeps its recorded three-step settings and script, so the
+        # manifest must not size it at one step (CodeRabbit on #209).
+        data = "paper2_transit_hero3072_N3072_catalyst_data"
+        render = "paper2_transit_hero3072_N3072_catalyst_render"
+        first = self.generate("recorded")
+        self.assertEqual(first.rows[data]["fits"], "no")
+        g = self.generate(
+            "recorded",
+            "--transit-data-overwrite",
+            "--only-runs",
+            self.only_file("recorded", render),
+        )
+        self.assertEqual(g.rows[data]["bytes"], first.rows[data]["bytes"])
+        self.assertEqual(g.rows[data]["fits"], "no")
+        self.assertEqual(g.rows[data]["sized_from"], "recorded settings")
+        self.assertEqual(g.rows[render]["sized_from"], "generated settings")
+        # --sizes-only reads every run's recorded settings too.
+        g = self.generate("recorded", "--transit-data-overwrite", "--sizes-only")
+        self.assertEqual(g.rows[data]["bytes"], first.rows[data]["bytes"])
+
+    def test_existing_checkpoints_are_counted_as_they_are(self):
+        # The checkpoints on Shaheen hold one subfile per node, not the
+        # template's one (CodeRabbit on #209): count the files on disk.
+        ckpt = os.path.join(
+            self.tmp, "ckpt", "runs", "init_N0008_L1024", "data", "checkpoint.bp"
+        )
+        os.makedirs(ckpt)
+        for i in range(1500):
+            open(os.path.join(ckpt, f"data.{i}"), "w").close()
+        render = "paper2_weak_N0008_catalyst_render"
+        g = self.generate("ckpt", "--sizes-only", "--quota-files", "1700")
+        self.assertEqual(g.rows["init_N0008_L1024"]["data_files"], "1500")
+        self.assertGreaterEqual(int(g.rows[render]["held_files"]), 1500)
+        self.assertEqual(g.rows[render]["fits"], "no")
+        self.assertEqual(g.rows["init_N0008_L1024"]["sized_from"], "checkpoint on disk")
+
+    def test_refusal_keeps_an_existing_run_directory(self):
+        # Refusal removes scripts only; what an earlier generation left in
+        # the run directory stays (README, Disk sizing).
+        kept = os.path.join(self.tmp, "keepdir", "runs", HERO, "results.txt")
+        os.makedirs(os.path.dirname(kept))
+        open(kept, "w").close()
+        self.generate("keepdir", "--quota-tib", "31")
+        self.assertTrue(os.path.exists(kept))
 
     def test_sizes_only_writes_the_manifest_alone(self):
         g = self.generate("sizes", "--sizes-only")

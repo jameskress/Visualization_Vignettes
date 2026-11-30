@@ -1545,7 +1545,11 @@ def run_output_estimate(exp, config, config_stage, restart_step):
         def geom():
             if config_stage is None:
                 return _sim_geometry(L, ranks)
-            return _reader_geometry(L, ranks, config_stage["read_decomposition"])
+            # A reader settings file from before the option holds the
+            # slab layout (check_settings_unchanged).
+            return _reader_geometry(
+                L, ranks, config_stage.get("read_decomposition", "slab")
+            )
 
         basis = out
         if out in ("adios", "adios_writer"):
@@ -1580,11 +1584,65 @@ def run_output_estimate(exp, config, config_stage, restart_step):
     }
 
 
-def size_runs(experiments, args):
+def checkpoint_on_disk(path):
+    """Bytes and files of an existing checkpoint directory, or None. The
+    checkpoints on Shaheen hold one subfile per node (an older adios2.xml),
+    over 3,000 files that the template's estimate would miss."""
+    if not os.path.isdir(path):
+        return None
+    total = files = 0
+    for root, _, names in os.walk(path):
+        for name in names:
+            total += os.lstat(os.path.join(root, name)).st_size
+            files += 1
+    return total, files
+
+
+# Keys a recorded settings file needs to be sized from (run_output_estimate).
+SIZING_KEYS = ("L", "steps", "plotgap", "output_type")
+
+
+def recorded_settings(output_dir, exp):
+    """A run's settings as an earlier generation wrote them (settings.json,
+    and settings-stage.json in transit), or None when they are missing or
+    lack what the sizing reads."""
+
+    def load(name):
+        try:
+            with open(os.path.join(output_dir, name)) as f:
+                settings = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(settings, dict) or any(
+            k not in settings for k in SIZING_KEYS
+        ):
+            return None
+        return settings
+
+    config = load("settings.json")
+    if config is None:
+        return None
+    config_stage = None
+    if exp["type"] == "intransit":
+        config_stage = load("settings-stage.json")
+        if config_stage is None:
+            return None
+    return config, config_stage
+
+
+def size_runs(experiments, args, written=None):
     """Estimate every run (run_output_estimate) and check it against the
-    quota less what is held for good: the checkpoints the runs restart from,
-    sized the same way. Returns {id: estimate}, each with held_bytes,
-    held_files, quota_bytes, quota_files and fits added."""
+    quota less what is held for good: the checkpoints the runs restart from.
+    Returns {id: estimate}, each with held_bytes, held_files, quota_bytes,
+    quota_files, fits and sized_from added.
+
+    A run is sized from the settings it will run with: this generation's for
+    the runs in `written` (None: all of them), and for every other run the
+    settings recorded in its directory, since a sweep's finished runs may
+    have been generated with other flags (--only-runs, --sizes-only; a run
+    with no usable recorded settings falls back to this generation's). An
+    initialisation that already holds a checkpoint is never rewritten, so
+    its checkpoint is measured on disk."""
     total_steps = {e["id"]: e["total_steps"] for e in experiments}
     quota_tib = getattr(args, "quota_tib", None)
     quota_files = getattr(args, "quota_files", None)
@@ -1594,15 +1652,35 @@ def size_runs(experiments, args):
     for exp in experiments:
         is_init = exp["workload"] == "initialization"
         restart = 0 if is_init else total_steps.get(exp.get("parent_id"), 0)
-        # Paths do not change the size; the pipeline file names are unknown
-        # until copy_pipeline_files writes them.
-        config, config_stage = run_settings(
-            exp,
-            f"{args.results_dir}/{exp['id']}",
-            collections.defaultdict(str),
-            args,
+        output_dir = f"{args.results_dir}/{exp['id']}"
+        settings = None
+        sized_from = "generated settings"
+        if written is not None and exp["id"] not in written:
+            settings = recorded_settings(output_dir, exp)
+            if settings is not None:
+                sized_from = "recorded settings"
+        if settings is None:
+            # Paths do not change the size; the pipeline file names are
+            # unknown until copy_pipeline_files writes them.
+            settings = run_settings(
+                exp,
+                output_dir,
+                collections.defaultdict(str),
+                args,
+                stage_preflight=False,
+            )
+        s = run_output_estimate(exp, settings[0], settings[1], restart)
+        on_disk = (
+            checkpoint_on_disk(f"{output_dir}/data/checkpoint.bp") if is_init else None
         )
-        sizes[exp["id"]] = run_output_estimate(exp, config, config_stage, restart)
+        if on_disk is not None:
+            # Replace the estimated checkpoint by the measured one.
+            s["bytes"] += on_disk[0] - s["data_bytes"]
+            s["files"] += on_disk[1] - s["data_files"]
+            s["data_bytes"], s["data_files"] = on_disk
+            sized_from = "checkpoint on disk"
+        s["sized_from"] = sized_from
+        sizes[exp["id"]] = s
     held = [sizes[e["id"]] for e in experiments if e["workload"] == "initialization"]
     held_bytes = sum(s["data_bytes"] for s in held)
     held_files = sum(s["data_files"] for s in held)
@@ -1665,6 +1743,7 @@ RUN_SIZES_COLUMNS = (
     "held_bytes",
     "held_files",
     "fits",
+    "sized_from",
 )
 
 
@@ -2587,7 +2666,7 @@ def generate_settings_json(exp, output_dir, copied_files, args, expected_output=
         json.dump(config, f, indent=4)
 
 
-def run_settings(exp, output_dir, copied_files, args):
+def run_settings(exp, output_dir, copied_files, args, stage_preflight=True):
     """The settings of a run, and of its in transit reader (None inline), as
     generate_settings_json writes them. The disk sizing (run_output_estimate)
     reads the same dictionaries, before any file is written."""
@@ -2635,7 +2714,12 @@ def run_settings(exp, output_dir, copied_files, args):
         "catalyst_script_path": "",
         "catalyst_lib_path": CATALYST_LIB_PATH,
         # Where the reader loaded ParaView from, when staged (--catalyst-stage).
-        "catalyst_stage": catalyst_stage(exp),
+        # The disk sizing passes stage_preflight=False: staging does not
+        # change a run's size, and its checks (reader RUNPATH, tarball) belong
+        # to the runs that are generated (CodeRabbit on #209).
+        "catalyst_stage": catalyst_stage(exp)
+        if stage_preflight
+        else {"enabled": False},
         "kombynelite_script_path": "",
         "adios_config": f"{output_dir}/adios2.xml",
         "adios_span": False,
@@ -3443,52 +3527,16 @@ def generate_scripts(args):
                 expanded.append(rep_exp)
         EXPERIMENTS = expanded
 
-    # Disk sizing (#198), before any file is written: every run's need from
-    # its settings, against the quota less the checkpoints held. Without
-    # --quota-tib/--quota-files a run that cannot fit is only reported; with
-    # either it is left out, and a script left by an earlier generation is
-    # removed, since orchestrate.py submits every *.sbat here.
-    sizes = size_runs(EXPERIMENTS, args)
-    refuse = (
-        getattr(args, "quota_tib", None) is not None
-        or getattr(args, "quota_files", None) is not None
-    )
-    report_unfit(EXPERIMENTS, sizes, refuse)
-    all_experiments = list(EXPERIMENTS)
-    sizes_path = os.path.join(args.output_dir, "run_sizes.tsv")
-    if getattr(args, "sizes_only", False):
-        # A sweep already generated (and running) gets its manifest without
-        # any of its scripts or settings being rewritten.
-        write_run_sizes(sizes_path, all_experiments, sizes)
-        print(
-            f"Wrote the disk need of {len(all_experiments)} runs to {sizes_path}; nothing else written"
-        )
-        return
-    if refuse:
-        # Every layout of a refused configuration: <id>.sbat from a
-        # generation with --repeats 1 and <id>_rNN.sbat from any repeat
-        # count, not only this generation's IDs (CodeRabbit on #209). The
-        # repeats of a configuration have the same size, so none of them fits.
-        refused = {
-            e.get("repeat_of", e["id"])
-            for e in EXPERIMENTS
-            if not sizes[e["id"]]["fits"]
-        }
-        for name in sorted(os.listdir(args.output_dir)):
-            match = re.fullmatch(r"(.+?)(_r\d\d)?\.sbat", name)
-            if match and match.group(1) in refused:
-                stale = os.path.join(args.output_dir, name)
-                os.remove(stale)
-                print(f"Removed {stale} from an earlier generation")
-        EXPERIMENTS = [e for e in EXPERIMENTS if sizes[e["id"]]["fits"]]
-    # --only-runs (29 Nov 2026), after the disk sizing above so run_sizes.tsv
-    # still lists every run (a feeder reads it): the sweep moved to a patched ParaView with
+    # --only-runs (29 Nov 2026): the sweep moved to a patched ParaView with
     # most runs finished on the stock one. Those runs' settings must keep
     # naming the build they ran with, so the settings check below refuses a
     # full generation; generating only the runs to be redone (whose old
     # results the caller has moved aside) leaves every other run's files as
-    # they are. An unknown ID stops the generation: a typo would otherwise
-    # silently generate nothing for that run.
+    # they are. An unknown ID stops the generation, before anything is
+    # written or removed: a typo would otherwise silently generate nothing
+    # for that run. IDs are checked against every run, so one the quota
+    # refuses below is refused, not reported as unknown (CodeRabbit on #209).
+    wanted = None
     if getattr(args, "only_runs", None):
         try:
             with open(args.only_runs) as f:
@@ -3502,7 +3550,53 @@ def generate_scripts(args):
             raise SystemExit(
                 f"--only-runs: not runs of this generator: {', '.join(unknown)}"
             )
+
+    # Disk sizing (#198), before any file is written: every run's need, so
+    # run_sizes.tsv lists every run (a feeder reads it), against the quota
+    # less the checkpoints held. Runs this generation does not write are
+    # sized from their recorded settings (size_runs). Without
+    # --quota-tib/--quota-files a run that cannot fit is only reported; with
+    # either it is left out, and a script left by an earlier generation is
+    # removed, since orchestrate.py submits every *.sbat here.
+    sizes_only = getattr(args, "sizes_only", False)
+    written = set() if sizes_only else wanted
+    sizes = size_runs(EXPERIMENTS, args, written)
+    refuse = (
+        getattr(args, "quota_tib", None) is not None
+        or getattr(args, "quota_files", None) is not None
+    )
+    report_unfit(EXPERIMENTS, sizes, refuse)
+    all_experiments = list(EXPERIMENTS)
+    sizes_path = os.path.join(args.output_dir, "run_sizes.tsv")
+    if sizes_only:
+        # A sweep already generated (and running) gets its manifest without
+        # any of its scripts or settings being rewritten.
+        write_run_sizes(sizes_path, all_experiments, sizes)
+        print(
+            f"Wrote the disk need of {len(all_experiments)} runs to {sizes_path}; nothing else written"
+        )
+        return
+    if wanted is not None:
         EXPERIMENTS = [exp for exp in EXPERIMENTS if exp["id"] in wanted]
+    if refuse:
+        # Every layout of a refused configuration: <id>.sbat from a
+        # generation with --repeats 1 and <id>_rNN.sbat from any repeat
+        # count, not only this generation's IDs (CodeRabbit on #209). The
+        # repeats of a configuration have the same size, so none of them fits.
+        # Only scripts are removed: a run directory an earlier generation
+        # made, and anything in it, stays.
+        refused = {
+            e.get("repeat_of", e["id"])
+            for e in all_experiments
+            if not sizes[e["id"]]["fits"]
+        }
+        for name in sorted(os.listdir(args.output_dir)):
+            match = re.fullmatch(r"(.+?)(_r\d\d)?\.sbat", name)
+            if match and match.group(1) in refused:
+                stale = os.path.join(args.output_dir, name)
+                os.remove(stale)
+                print(f"Removed {stale} from an earlier generation")
+        EXPERIMENTS = [e for e in EXPERIMENTS if sizes[e["id"]]["fits"]]
 
     # Preflight, before any file is written: a run whose existing settings
     # differ (check_settings_unchanged) stops the whole generation, so

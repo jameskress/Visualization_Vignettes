@@ -569,29 +569,48 @@ Large runs (since 21 Nov 2026):
 
 ## Disk sizing (#198)
 
-The generator computes every run's disk need from the settings it writes,
-before any file is written, and records it three ways:
+The generator computes every run's disk need, before any file is written,
+from the settings the run will run with, and records it three ways:
 
 * `<output-dir>/run_sizes.tsv`, one line per run (refused runs too):
   `id`, `nodes` (simulation plus staging), `bytes`, `files` (the most the
   run holds at once), then `data_bytes`, `data_files` (the backend output
   alone; for an initialisation, its checkpoint), `output_steps`,
-  `held_bytes`, `held_files` (the checkpoints held beside it) and `fits`
-  (`yes` or `no`). Columns may be added; read them by name.
+  `held_bytes`, `held_files` (the checkpoints held beside it), `fits`
+  (`yes` or `no`) and `sized_from` (below). Columns may be added; read them
+  by name.
 * `expected_output` in each run's `settings.json`: the same numbers plus
   the quota used. The programs ignore the key.
 * A line per configuration that cannot fit the quota less the checkpoints
   held (`WARNING: cannot fit <id> (x3): needs ...`). With `--quota-tib` or
   `--quota-files` (either turns refusal on; the other keeps its default of
   31 TiB or 2,000,000 files, Shaheen's `lfs quota -u` limits on 29 Nov
-  2026) such runs are left out instead (`Refusing <id> ...`): no script and
-  no run directory, and a script left by an earlier generation is removed,
-  because `orchestrate.py` submits every `*.sbat`. They stay in
-  `run_sizes.tsv` with `fits` `no`.
+  2026) such runs are left out instead (`Refusing <id> ...`): no script is
+  written and no run directory is made, and any script of the configuration
+  left by an earlier generation (`<id>.sbat` or `<id>_rNN.sbat`) is removed,
+  because `orchestrate.py` submits every `*.sbat`. A run directory an
+  earlier generation made is not removed, and nothing in it is: refusing a
+  run frees no space. Refused runs stay in `run_sizes.tsv` with `fits` `no`.
+
+Which settings a run is sized from (`sized_from`):
+
+* `generated settings`: the runs this generation writes, with this
+  generation's flags.
+* `recorded settings`: every run it does not write (all of them with
+  `--sizes-only`, the others with `--only-runs`) is sized from the
+  `settings.json` (and `settings-stage.json`) in its run directory, so a
+  sweep whose runs were generated with different flags or builds (for
+  example three-step reader output for most runs and
+  `--transit-data-overwrite` for a few regenerated ones) is sized run by
+  run, not by one set of flags. A run whose directory has no usable
+  settings (never generated, or moved aside for a rerun) falls back to this
+  generation's flags: pass the flags it will run with.
+* `checkpoint on disk`: an initialisation that already holds its
+  checkpoint is never rewritten, so its bytes and files are counted on
+  disk, and the checkpoints held beside every run are the real ones.
 
 `--sizes-only` writes `run_sizes.tsv` and nothing else, for a sweep that is
-already generated (pass the flags it was generated with: `--repeats`,
-`--transit-data-overwrite`, `--reader-decomposition`).
+already generated (pass `--repeats` as it was generated, so the IDs match).
 
 How a run is sized (`run_output_estimate`):
 
@@ -624,10 +643,11 @@ How a run is sized (`run_output_estimate`):
 * **Every run**: 2 MB and 2 files per node, plus 512 MB and 200 files, for
   logs, the per-node timings and telemetry before the reduction tars them
   (6.8 GB and about 8,230 files at their largest for a 4096-node run).
-* **Checkpoints held**: every initialisation the runs restart from, sized
-  as a one-step BP5 write (9.14 TiB for 1024^3 to 8192^3). The existing
-  checkpoints were written with one subfile per node by an older
-  `adios2.xml`, so they hold about 3,150 more files than estimated.
+* **Checkpoints held**: every initialisation the runs restart from (9.14
+  TiB for 1024^3 to 8192^3), counted on disk where it exists, otherwise
+  sized as a one-step BP5 write. The existing checkpoints were written with
+  one subfile per node by an older `adios2.xml` (about 3,150 more files
+  than a new one), which is why they are counted rather than estimated.
 
 Against what the sweep wrote (`runs/<id>_data_output.json`, the files and
 bytes each reduction deleted; checkpoints under `runs/init_*/data`;
@@ -676,8 +696,9 @@ submitted, and a line on stderr names it. To use it in the sweep's
 `feed.sh`:
 
 1. Write the manifests without touching the sweep:
-   `generate_experiments.py --sizes-only` with the sweep's flags and
-   `--output-dir` set to each scripts directory.
+   `generate_experiments.py --sizes-only` with the sweep's `--repeats` and
+   `--results-dir`, and `--output-dir` set to each scripts directory. Each
+   run is sized from its own recorded settings.
 2. Delete the feeder's `need_of() {...}` and `files_of() {...}` lines
    (they are redefined on every pass, so they would override the sourced
    ones) and source the file once, near the top:
