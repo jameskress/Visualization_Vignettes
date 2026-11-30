@@ -25,6 +25,10 @@ private:
     adios2::IO m_io_out;
     adios2::Engine m_writer;
     bool m_writer_open = false;
+    // Test hook (tests/reader_write_error, #199): this rank throws a
+    // simulated ENOSPC instead of ending its first write step, as BP5's
+    // aggregators do when the disk is full. Set from GS_READER_TEST_FAIL_WRITE.
+    bool m_test_fail_write = false;
     // The step's fields, kept across steps (no field-sized allocation in
     // the step loop).
     std::vector<double> m_u_buf, m_v_buf;

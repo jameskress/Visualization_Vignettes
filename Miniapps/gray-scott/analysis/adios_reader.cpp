@@ -1,4 +1,5 @@
 #include "adios_reader.h"
+#include "fatal_error.h"
 #include "analysis_backend_interface.h"
 #include <numeric>
 #include <algorithm>
@@ -156,7 +157,11 @@ AdiosReader::AdiosReader(const BackendOptions &opts, PerfLogger &logger)
 
 AdiosReader::~AdiosReader()
 {
-    if (m_engine)
+    // Close() is collective (BP5 and SST). While an exception is in flight,
+    // say a write error on some ranks of the adios_writer backend, the other
+    // ranks may be in a different collective; skip it, the job is about to be
+    // aborted (fatal_error.h, #199).
+    if (m_engine && !ReaderUnwinding())
         m_engine->Close();
 }
 

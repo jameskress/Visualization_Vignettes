@@ -1,9 +1,14 @@
 #include "adios_writer_backend.h"
+#include "fatal_error.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cstdlib>
 #include <filesystem>
+#include <sstream>
 #include <stdexcept>
+#include <system_error>
 #include <unistd.h>
 
 namespace
@@ -43,6 +48,23 @@ namespace
             return Lower(it->second) == "bp5";
         return true; // SST marshals with BP5 by default
     }
+    // GS_READER_TEST_FAIL_WRITE: a comma-separated list of ranks of the
+    // reader communicator whose first write fails (the test hook in
+    // adios_writer_backend.h). Unset in every real run.
+    bool TestFailsWrite(MPI_Comm comm)
+    {
+        const char *list = std::getenv("GS_READER_TEST_FAIL_WRITE");
+        if (list == nullptr || *list == '\0')
+            return false;
+        int rank = 0;
+        MPI_Comm_rank(comm, &rank);
+        std::stringstream ss(list);
+        std::string item;
+        while (std::getline(ss, item, ','))
+            if (!item.empty() && std::stoi(item) == rank)
+                return true;
+        return false;
+    }
 } // end anonymous namespace
 
 AdiosWriterBackend::AdiosWriterBackend(const BackendOptions &opts)
@@ -59,6 +81,7 @@ AdiosWriterBackend::AdiosWriterBackend(const BackendOptions &opts)
     m_io_out = m_adios.DeclareIO("AnalysisOutput");
     if (m_io_out.EngineType().empty())
         m_io_out.SetEngine("BP5");
+    m_test_fail_write = TestFailsWrite(m_reader.GetComm());
     // A slab's owned points are a prefix of its buffer, so an engine that
     // ignores the memory selection still sends the right values. A brick's
     // are not. Packing them into a contiguous buffer does not help either:
@@ -75,9 +98,27 @@ AdiosWriterBackend::AdiosWriterBackend(const BackendOptions &opts)
 
 AdiosWriterBackend::~AdiosWriterBackend()
 {
-    if (m_writer_open)
+    // Close() is collective. While an exception is in flight the other ranks
+    // may be in a different collective (fatal_error.h, #199): leave the file
+    // as it is, the job is about to be aborted anyway.
+    if (m_writer_open && !ReaderUnwinding())
     {
-        try { m_writer.Close(); } catch (...) {}
+        // A Close() that fails (the last metadata write on a full disk) is
+        // reported and stops the job: swallowed, it left the other ranks in
+        // MPI_Finalize and a file that does not read back.
+        try
+        {
+            m_writer.Close();
+        }
+        catch (const std::exception &e)
+        {
+            const int saved_errno = errno;
+            AbortReader("ADIOS2 Close of " + m_opts.adios_output_file + " failed", e, saved_errno);
+        }
+        catch (...)
+        {
+            AbortReader("ADIOS2 Close of " + m_opts.adios_output_file + " failed (unknown exception)");
+        }
     }
 }
 
@@ -114,24 +155,50 @@ void AdiosWriterBackend::Run()
             owned_count *= n;
 
         m_perf_logger.start("ADIOS_Write_Time");
-        m_writer.BeginStep();
-        for (auto *field : {&opts.u_var, &opts.v_var})
+        // A failed write (a full disk or quota) throws on some ranks only:
+        // with BP5's TwoLevelShm aggregation the aggregators rethrow after
+        // draining their node (the release_213 ADIOS2 on Shaheen), while the
+        // other ranks wait in EndStep's metadata gather. Report it here and
+        // abort, before anything can unwind into a collective (fatal_error.h,
+        // #199). ADIOS2 2.9 and 2.11 can instead hang inside EndStep, in a
+        // collective of their own, before anything is thrown.
+        try
         {
-            if (field->empty())
-                continue;
-            auto var = m_io_out.InquireVariable<double>(*field);
-            if (!var)
-                var = m_io_out.DefineVariable<double>(*field, read_info.global_dims, read_info.local_start, write_dims);
-            else
-                var.SetSelection({read_info.local_start, write_dims});
-            if (owned_count == 0)
-                continue; // more readers than planes: this one owns nothing
-            // The whole buffer box when nothing is trimmed: same as no memory
-            // selection, and ADIOS2 2.9 has no argument-free overload.
-            var.SetMemorySelection({adios2::Dims(read_info.local_dims.size(), 0), read_info.local_dims});
-            m_writer.Put(var, (field == &opts.u_var ? u_buf : v_buf).data());
+            m_writer.BeginStep();
+            for (auto *field : {&opts.u_var, &opts.v_var})
+            {
+                if (field->empty())
+                    continue;
+                auto var = m_io_out.InquireVariable<double>(*field);
+                if (!var)
+                    var = m_io_out.DefineVariable<double>(*field, read_info.global_dims, read_info.local_start, write_dims);
+                else
+                    var.SetSelection({read_info.local_start, write_dims});
+                if (owned_count == 0)
+                    continue; // more readers than planes: this one owns nothing
+                // The whole buffer box when nothing is trimmed: same as no memory
+                // selection, and ADIOS2 2.9 has no argument-free overload.
+                var.SetMemorySelection({adios2::Dims(read_info.local_dims.size(), 0), read_info.local_dims});
+                m_writer.Put(var, (field == &opts.u_var ? u_buf : v_buf).data());
+            }
+            if (m_test_fail_write)
+            {
+                // Stands in for an aggregator's rethrow: the other ranks are
+                // in EndStep's collectives while this one is not.
+                m_test_fail_write = false;
+                errno = ENOSPC;
+                throw std::system_error(ENOSPC, std::generic_category(),
+                                        "GS_READER_TEST_FAIL_WRITE: simulated write failure in EndStep");
+            }
+            m_writer.EndStep(); // the Puts are deferred: the buffers live until here
         }
-        m_writer.EndStep(); // the Puts are deferred: the buffers live until here
+        catch (const std::exception &e)
+        {
+            const int saved_errno = errno;
+            AbortReader("ADIOS2 write of step " + std::to_string(step) + " to " + m_opts.adios_output_file +
+                            " failed (check the disk quota and free space first)",
+                        e, saved_errno);
+        }
         m_perf_logger.stop("ADIOS_Write_Time");
 
         m_perf_logger.stop("total_step");

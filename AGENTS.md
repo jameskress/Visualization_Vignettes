@@ -215,6 +215,14 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   runtimes, MPI libraries or compilers; read that warning, and the
   generator's refusal, as a stop. Validate a new build with the run's own
   thread settings, not `OMP_NUM_THREADS=1`, which hid the contention.
+* **`PMPI_Gather: Message truncated` from reader ranks, or a reader that
+  hangs while writing, is often a full disk.** On 27 Nov 2026 the hero3072
+  ADIOS2 data runs hit the quota in their third BP5 step; the aggregators
+  threw, the reader's cleanup entered a mismatched collective, and the quota
+  error was never printed. Check `lfs quota` and the run's bytes first. The
+  reader now prints the write error and aborts (#199), but ADIOS2 2.9 and
+  2.11 can still hang inside `EndStep` on a failed aggregator write with no
+  message at all.
 * **Size the quota before the run, from the generated scripts.** Output
   bytes and file counts per run are known before submission (one file per
   rank per step for Catalyst and Ascent); 2M files and 30 TiB went faster
