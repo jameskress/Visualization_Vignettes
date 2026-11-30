@@ -397,6 +397,10 @@ APPENDED_HISTORIES = {}  # history file -> timestamp of the record appended
 # Under --repeat, the first pass each vignette failed in: testing dir ->
 # (pass, passes). The summary reports that pass's gate files, not the last.
 FAILED_PASSES = {}
+# Testing directories this invocation set out to run (run_test). A selected
+# vignette with no run_result.json failed to run; an unselected one simply
+# was not part of this run.
+SELECTED_THIS_RUN = set()
 # What a pass leaves in Testing/ that the summary reads.
 GATE_FILES = (
     RUN_RESULT_FILENAME,
@@ -1455,13 +1459,25 @@ def create_summary_report(
         # to fall through with every flag still True: a suite that crashed at
         # ex06, and a --test_number run on a fresh clone, reported every
         # vignette it never ran as passing (render-01, 30 Nov 2026).
+        # One this invocation selected but that left no result failed to run
+        # (run_tests.py stopped before writing it): a failed run, counted in
+        # failed_runs and any_tests_failed, like any other.
         if run_result is None:
-            reason = "not run: no readable {0}".format(RUN_RESULT_FILENAME)
-            print("\t{0}: NOT RUN, {1}".format(subdir, reason))
             test_status["run_succeeded"] = False
-            test_status["skipped"] = True
-            test_status["skip_reason"] = reason
-            summary_report["skipped_tests"].append({subdir: reason})
+            if os.path.realpath(testing_dir) in SELECTED_THIS_RUN:
+                print(
+                    "\t{0}: FAILED TO RUN, no {1}".format(subdir, RUN_RESULT_FILENAME)
+                )
+                summary_report["failed_runs"].append(
+                    {subdir: {"returncode": None, "detail": "no run result"}}
+                )
+                summary_report["any_tests_failed"] = True
+            else:
+                reason = "not run: no readable {0}".format(RUN_RESULT_FILENAME)
+                print("\t{0}: NOT RUN, {1}".format(subdir, reason))
+                test_status["skipped"] = True
+                test_status["skip_reason"] = reason
+                summary_report["skipped_tests"].append({subdir: reason})
             summary_report["test_results"][subdir] = test_status
             continue
 
@@ -1741,6 +1757,7 @@ def run_test(test_dir, dir_name, args):
 
     testing_dir = os.path.join(test_dir, "Testing")
     os.makedirs(testing_dir, exist_ok=True)
+    SELECTED_THIS_RUN.add(os.path.realpath(testing_dir))
 
     if args.submit:
         print("Submitting {0} to cluster.".format(dir_name))

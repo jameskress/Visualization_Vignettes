@@ -386,6 +386,8 @@ def amd_energy_zones(directory=HWMON_DIR):
 WINDOWS_ZONE_PREFIX = "pdh:"
 PWH_TO_UJ = 3.6e-3  # 1 pWh = 3.6e-9 J = 3.6e-3 uJ
 WINDOWS_ENERGY_WRAP = 2**64
+# PDH_CSTATUS_VALID_DATA and PDH_CSTATUS_NEW_DATA (pdhmsg.h).
+PDH_CSTATUS_OK = (0x00000000, 0x00000001)
 
 
 class _WindowsEnergyMeter(object):
@@ -446,6 +448,11 @@ class _WindowsEnergyMeter(object):
             return None
         raw, kind = RAW(), ct.c_ulong()
         if self._pdh.PdhGetRawCounterValue(handle, ct.byref(kind), ct.byref(raw)):
+            return None
+        # The call can succeed with an invalid sample; only valid or new data
+        # counts. A bad read of 0 after a good one would look like a counter
+        # wrap and add an enormous energy (CodeRabbit on #213).
+        if raw.CStatus not in PDH_CSTATUS_OK:
             return None
         return int(raw.FirstValue) if raw.FirstValue >= 0 else None
 

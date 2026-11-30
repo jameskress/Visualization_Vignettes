@@ -183,6 +183,9 @@ class EnergyMeter(unittest.TestCase):
         with mock.patch.object(sys, "platform", "linux"):
             self.assertIsNone(node_telemetry._windows_meter())
 
+    def test_only_valid_or_new_pdh_data_counts(self):
+        self.assertEqual(node_telemetry.PDH_CSTATUS_OK, (0, 1))
+
     def test_the_source_is_named(self):
         meter = FakeMeter(self.PATHS)
         with mock.patch.object(sys, "platform", "win32"), mock.patch.object(
@@ -310,6 +313,34 @@ class SummaryOfVignettesThatDidNotRun(unittest.TestCase):
         self.assertFalse(missed["run_succeeded"])
         self.assertTrue(missed["skipped"])
         self.assertIn("not run", missed["skip_reason"])
+        self.assertFalse(report["any_tests_failed"])
+
+    def test_a_selected_vignette_without_a_result_failed_to_run(self):
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory() as suite:
+            testing = os.path.join(suite, "ex02_demo", "Testing")
+            os.makedirs(testing)
+            written = os.path.join(HERE, "ParaView_unit-test-box_summary_report.json")
+            with mock.patch.object(
+                test_suite, "SELECTED_THIS_RUN", {os.path.realpath(testing)}
+            ):
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        report = test_suite.create_summary_report(
+                            suite,
+                            "ParaView",
+                            "unit-test-box",
+                            False,
+                            check_performance=False,
+                        )
+                finally:
+                    if os.path.exists(written):
+                        os.remove(written)
+        self.assertTrue(report["any_tests_failed"])
+        self.assertIn("ex02_demo", [list(f)[0] for f in report["failed_runs"]])
+        self.assertNotIn("skipped", report["test_results"]["ex02_demo"])
 
     def test_a_results_list_declares_nothing(self):
         with tempfile.TemporaryDirectory() as suite:

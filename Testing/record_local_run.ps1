@@ -34,18 +34,32 @@ $load = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercenta
 & $python manage_metrics.py --remove-run $RunId -y *> $null
 if ($LASTEXITCODE -eq 0) { 'removed an earlier record with this id' }
 $ErrorActionPreference = 'Continue'
+# A suite that stops before writing its summary must not leave the previous
+# run's summary to be read below as this run's.
+foreach ($t in 'ParaView', 'VisIt') { Remove-Item -ErrorAction SilentlyContinue "${t}_${Machine}_summary_report.json" }
 "=== ParaView $(Get-Date)"
 & $python test_suite.py ..\ --test_type ParaView --paraview_version $pvVersion --machine_name $Machine --run-id $RunId --repeat $repeat --timeout 1800 *> "record_${RunId}_paraview.log"
-"ParaView exit=$LASTEXITCODE"
+$pvExit = $LASTEXITCODE  # read at once: the next native command replaces it
+"ParaView exit=$pvExit"
 "=== VisIt $(Get-Date)"
 & $python test_suite.py ..\ --test_type VisIt --visit_version $visitVersion --machine_name $Machine --run-id $RunId --repeat $repeat --timeout 1800 *> "record_${RunId}_visit.log"
-"VisIt exit=$LASTEXITCODE"
+$visitExit = $LASTEXITCODE
+"VisIt exit=$visitExit"
 foreach ($t in 'ParaView', 'VisIt') {
-    $d = Get-Content "${t}_${Machine}_summary_report.json" | ConvertFrom-Json
+    $report = "${t}_${Machine}_summary_report.json"
+    if (-not (Test-Path $report)) { "${t}: no summary report: the suite stopped before writing one (see record_${RunId}_$($t.ToLower()).log)"; continue }
+    $d = Get-Content $report | ConvertFrom-Json
     $bad = @($d.test_results.PSObject.Properties | Where-Object {
         $v = $_.Value
-        -not ($v.run_succeeded -and $v.image_comparison_passed -and $v.text_comparison_passed -and $v.numeric_comparison_passed)
+        -not ($v.run_succeeded -and $v.image_comparison_passed -and $v.text_comparison_passed -and $v.numeric_comparison_passed -and $v.csv_comparison_passed)
     } | ForEach-Object Name)
-    "{0}: {1} vignettes, gates failing on {2}" -f $t, @($d.test_results.PSObject.Properties).Count, $(if ($bad) { $bad -join ', ' } else { 'none' })
+    $flags = @($d.significant_performance_changes | ForEach-Object {
+        $p = $_.PSObject.Properties | Select-Object -First 1
+        "({0}, {1:N0}%)" -f $p.Name, $p.Value.percent_change
+    })
+    "{0}: {1} vignettes, gates failing on {2}, performance flags {3}" -f $t, @($d.test_results.PSObject.Properties).Count, $(if ($bad) { $bad -join ', ' } else { 'none' }), $(if ($flags) { $flags -join ' ' } else { 'none' })
 }
 "=== done $(Get-Date). Review the lines above, then commit the performance_metrics_${Machine}.json files."
+# Non-zero when either suite failed, so a caller (a scheduled task) sees it.
+if ($pvExit -ne 0) { exit $pvExit }
+exit $visitExit
