@@ -696,9 +696,39 @@ bit-identical): isosurface 18.78 -> 18.25 s, slices 3.49 -> 3.44 s, volume
 `LP_NUM_THREADS=48`. A node has 192 cores with two hardware threads each,
 and without this the second thread of every reader core sat idle; the
 reader now uses it. So it is on by default (`--no-reader-smt` turns it
-off). It drops the job-wide `--hint=nomultithread` in in transit jobs; the
-simulation's `srun` keeps its own, so the simulation still runs one thread
-per core. Paper 1 jobs keep the setup they ran with.
+off). It drops the job-wide `--hint=nomultithread` in in transit jobs.
+The simulation's `srun` keeps its own, but that does not give it one
+thread per core: see "Inline and in transit simulation layout" below.
+Paper 1 jobs keep the setup they ran with.
+
+**Inline and in transit simulation layout** (29 Nov 2026). Until then the
+inline jobs alone carried a job-wide `#SBATCH --cpus-per-task=3` and
+`#SBATCH --hint=nomultithread`. With them Slurm allocates one hardware
+thread per core (192 CPUs per node instead of 384), and the simulation's
+`srun` line, identical in both modes, binds each of the 64 ranks per node
+to 3 whole cores (`0-2`). Without them, as in every in transit job, the
+same line binds each rank to 3 hardware threads on 1.5 cores (`0-1,192`).
+The packed layout is the fast one at scale. A/B at 1024 nodes, the inline
+baseline as generated (A) against the same script without the two header
+lines (B), A and B running at the same time, twice; per simulation step,
+median over 238 steps, mean over ranks (slowest rank in brackets), seconds:
+
+| | step | stencil | halo | kernel (sys) CPU per rank |
+|---|---|---|---|---|
+| A, job-wide flags (inline) | 0.088, 0.088 | 0.017 (0.045) | 0.020 (0.063) | 0.050, 0.048 |
+| B, no job-wide flags (in transit) | 0.032, 0.050 | 0.022 (0.029, 0.047) | 0.003 (0.004) | 0.003, 0.012 |
+
+B equals the simulation side of the in transit jobs at 1024 nodes, both
+modes: 0.032 s, or 0.048-0.050 s when one rank is slow in every step, as in
+a third of the in transit runs and the second B run here. In A each
+rank's stencil is faster on its own cores, but the ranks spend a third of
+their time in the kernel and every step has a rank whose stencil takes 2.6
+times the median, which the halo exchange and the step barrier pass on to
+all; the gap grows with node count (weak scaling:
+none at 8 and 64 nodes, 2-3 times at 512). The generator now sets no
+job-wide CPU layout in any Paper 2 job, so both modes run layout B (test:
+`test_paper2_jobs_set_no_job_wide_cpu_layout`). Inline runs made before
+this used layout A.
 
 **Tiled rendering is off** (Ascent 0.9.6, 20 Nov 2026). Ascent 0.9.6
 renders in 1024 x 1024 tiles by default; 0.9.5 did not tile. At our

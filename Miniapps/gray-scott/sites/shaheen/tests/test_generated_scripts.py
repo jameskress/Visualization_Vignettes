@@ -200,6 +200,53 @@ class GeneratedScripts(unittest.TestCase):
             with self.subTest(run=i):
                 self.assertEqual(bool(ow), expect)
 
+    def sim_srun(self, script):
+        # The simulation's launch: the srun line that runs $EXE_SIM, with its
+        # continuation lines, up to the program (MPMD adds ": reader" after).
+        m = re.search(
+            r"\nsrun [^\n]*\\\n(?:[^\n]*\\\n)*?\s*\$EXE_SIM", self.read(script)
+        )
+        return re.sub(r"\s+", " ", m.group(0)).strip() if m else None
+
+    def test_paper2_jobs_set_no_job_wide_cpu_layout(self):
+        # A job-wide --cpus-per-task / --hint=nomultithread made Slurm
+        # allocate one hardware thread per core, which changed the
+        # simulation's binding under the same srun line: inline steps 0.088 s
+        # against 0.032 s in transit at 1024 nodes (A/B, 29 Nov 2026).
+        # Paper 1 keeps the header it ran with (#71).
+        for job, i in zip(self.jobs, self.ids):
+            if i.startswith("paper1_"):
+                continue
+            header = "\n".join(
+                line
+                for line in self.read(job).splitlines()
+                if line.startswith("#SBATCH")
+            )
+            with self.subTest(job=i):
+                self.assertNotIn("#SBATCH --cpus-per-task", header)
+                self.assertNotIn("#SBATCH --hint=", header)
+
+    def test_inline_and_in_transit_launch_the_simulation_alike(self):
+        # Compare like with like: the same srun options for the simulation in
+        # both modes, apart from the in transit launches' own extras.
+        def norm(line):
+            for extra in (
+                " --kill-on-bad-exit=1",
+                " --network=job_vni",
+                " --nodelist=$SIM_NODELIST",
+            ):
+                line = line.replace(extra, "")
+            return re.sub(r"--nodes=\d+ --ntasks=\d+", "--nodes=N --ntasks=P", line)
+
+        launches = {}
+        for job, i in zip(self.jobs, self.ids):
+            if not re.match(r"(paper2_|pipe_|scale_|xport_)", i):
+                continue
+            line = self.sim_srun(job)
+            if line:
+                launches.setdefault(norm(line), []).append(i)
+        self.assertEqual(len(launches), 1, {k: v[:3] for k, v in launches.items()})
+
     # --- behaviour, with stubs ---------------------------------------------
 
     def data_run(self):
