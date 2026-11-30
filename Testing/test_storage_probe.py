@@ -9,21 +9,31 @@
 # 30 Nov 2026: the recorded run on Shaheen and Ibex was 5 to 15 s slower per
 # vignette for reasons outside the harness, and nothing in the record said
 # so. The probe records how fast the file system answered; these tests pin
-# that it measures, flags a slow file system, never stops a vignette, and
-# does not change execution_time.
+# that it measures, flags a slow file system, never stops a vignette, does
+# not change execution_time, and that the summary keeps every slow pass and
+# says when a probe took no measurement.
 #
 # Standard library only, plus the suite's own modules.
 #
+import contextlib
+import io
+import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import metrics  # noqa: E402
+import run_tests  # noqa: E402
 import storage_probe  # noqa: E402
+import test_suite  # noqa: E402
+
+# Limits far above any real disk, so a test cannot depend on the host's speed.
+HIGH = {key: 1e9 for key in storage_probe.SLOW_MS}
 
 
 class Probe(unittest.TestCase):
@@ -40,30 +50,67 @@ class Probe(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_measures_and_cleans_up(self):
-        fields = storage_probe.probe(self.data, self.out)
+        with mock.patch.dict(storage_probe.SLOW_MS, HIGH):
+            fields = storage_probe.probe(self.data, self.out)
         for key in storage_probe.SLOW_MS:
             self.assertIsInstance(fields[key], float, key)
+        self.assertTrue(storage_probe.measured(fields))
         self.assertIn("MiB", fields["storage_probe_scope"])
         self.assertGreater(fields["storage_probe_s"], 0)
         self.assertNotIn("storage_probe_slow", fields)
+        self.assertNotIn("storage_probe_error", fields)
         self.assertEqual(os.listdir(self.out), [])
 
     def test_a_slow_file_system_is_flagged(self):
-        with mock.patch.dict(storage_probe.SLOW_MS, {"storage_probe_write_ms": -1.0}):
+        limits = dict(HIGH, storage_probe_write_ms=-1.0)
+        with mock.patch.dict(storage_probe.SLOW_MS, limits):
             fields = storage_probe.probe(self.data, self.out)
         self.assertEqual(fields["storage_probe_slow"], ["storage_probe_write_ms"])
         self.assertIn("SLOW", storage_probe.describe(fields))
 
-    def test_no_data_or_a_failure_is_empty_not_an_error(self):
-        self.assertEqual(
-            storage_probe.probe(os.path.join(self.tmp.name, "none"), self.out), {}
-        )
-        self.assertEqual(
-            storage_probe.probe(self.data, os.path.join(self.tmp.name, "none")), {}
-        )
-        with mock.patch("os.open", side_effect=OSError("gone")):
-            self.assertEqual(storage_probe.probe(self.data, self.out), {})
-        self.assertEqual(storage_probe.describe({}), "storage probe: not run")
+    def test_no_data_or_a_failure_is_reported_not_raised(self):
+        for data, out in (
+            (os.path.join(self.tmp.name, "none"), self.out),
+            (self.data, os.path.join(self.tmp.name, "none")),
+        ):
+            fields = storage_probe.probe(data, out)
+            self.assertIn("storage_probe_error", fields)
+            self.assertIn("storage_probe_s", fields)
+            self.assertFalse(storage_probe.measured(fields))
+        self.assertEqual(storage_probe.probe(None, self.out), {})
+        self.assertIn("not run", storage_probe.describe({}))
+
+    def test_the_first_lookup_is_timed(self):
+        # A slow stat() before the timers was neither measured nor taken off
+        # the vignette's time (CodeRabbit on #219).
+        real = os.path.isfile
+
+        def slow_isfile(path):
+            time.sleep(0.2)
+            return real(path)
+
+        with mock.patch.dict(
+            storage_probe.SLOW_MS, dict(HIGH, storage_probe_meta_ms=100.0)
+        ):
+            with mock.patch("os.path.isfile", side_effect=slow_isfile):
+                fields = storage_probe.probe(self.data, self.out)
+        self.assertGreaterEqual(fields["storage_probe_meta_ms"], 200.0)
+        self.assertEqual(fields["storage_probe_slow"], ["storage_probe_meta_ms"])
+        self.assertGreaterEqual(fields["storage_probe_s"], 0.2)
+
+    def test_a_failed_step_still_reports_its_time(self):
+        def slow_failing_fsync(fd):
+            time.sleep(0.2)
+            raise OSError("fsync failed")
+
+        with mock.patch.dict(storage_probe.SLOW_MS, HIGH):
+            with mock.patch("os.fsync", side_effect=slow_failing_fsync):
+                fields = storage_probe.probe(self.data, self.out)
+        self.assertGreaterEqual(fields["storage_probe_s"], 0.2)
+        self.assertIn("fsync failed", fields["storage_probe_error"])
+        self.assertIn("storage_probe_read_ms", fields)
+        self.assertNotIn("storage_probe_write_ms", fields)
+        self.assertEqual(os.listdir(self.out), [])
 
 
 class Record(unittest.TestCase):
@@ -87,44 +134,85 @@ class Record(unittest.TestCase):
             ["storage_probe_meta_ms", "storage_probe_write_ms"],
         )
 
+    def test_a_failed_probe_is_still_subtracted(self):
+        run_result = {
+            "succeeded": True,
+            "storage_probe_s": 5.0,
+            "storage_probe_error": "OSError: fsync failed",
+        }
+        out = metrics.gather_metrics(
+            "ex00_pvQuery", 0.0, 7.0, run_result=run_result, before={}
+        )
+        self.assertAlmostEqual(out["execution_time"], 2.0)
+        self.assertEqual(out["storage_probe_error"], "OSError: fsync failed")
+
+
+def summary(suite, seen=None):
+    """create_summary_report over `suite`, with SLOW_STORAGE_SEEN = seen."""
+    written = os.path.join(HERE, "ParaView_unit-test-probe_summary_report.json")
+    out = io.StringIO()
+    try:
+        with mock.patch.object(test_suite, "SLOW_STORAGE_SEEN", seen or {}):
+            with contextlib.redirect_stdout(out):
+                report = test_suite.create_summary_report(
+                    suite, "ParaView", "unit-test-probe", False, check_performance=False
+                )
+    finally:
+        if os.path.exists(written):
+            os.remove(written)
+    return report, out.getvalue()
+
+
+def write_result(testing, payload):
+    os.makedirs(testing, exist_ok=True)
+    with open(os.path.join(testing, run_tests.RUN_RESULT_FILENAME), "w") as f:
+        json.dump(payload, f)
+
+
+FAST = {
+    "succeeded": True,
+    "storage_probe_meta_ms": 1.0,
+    "storage_probe_read_ms": 4.0,
+    "storage_probe_write_ms": 1.0,
+}
+
 
 class Summary(unittest.TestCase):
     def test_slow_vignettes_are_listed(self):
-        import contextlib
-        import io
-        import json
+        with tempfile.TemporaryDirectory() as suite:
+            slow = dict(
+                FAST,
+                storage_probe_meta_ms=240.0,
+                storage_probe_slow=["storage_probe_meta_ms"],
+            )
+            write_result(os.path.join(suite, "ex00_demo", "Testing"), slow)
+            report, printed = summary(suite)
+        self.assertEqual(list(report["slow_storage"][0]), ["ex00_demo"])
+        self.assertIn("SLOW STORAGE before 1 vignette(s): ex00_demo", printed)
+        self.assertEqual(report["storage_probe_unavailable"], [])
 
-        import run_tests
-        import test_suite
-
+    def test_a_slow_earlier_pass_is_kept(self):
+        # Under --repeat only the last pass's result survives; a slow first
+        # pass must still be reported (CodeRabbit on #219).
         with tempfile.TemporaryDirectory() as suite:
             testing = os.path.join(suite, "ex00_demo", "Testing")
-            os.makedirs(testing)
-            with open(os.path.join(testing, run_tests.RUN_RESULT_FILENAME), "w") as f:
-                json.dump(
-                    {
-                        "succeeded": True,
-                        "storage_probe_meta_ms": 240.0,
-                        "storage_probe_slow": ["storage_probe_meta_ms"],
-                    },
-                    f,
-                )
-            written = os.path.join(HERE, "ParaView_unit-test-probe_summary_report.json")
-            out = io.StringIO()
-            try:
-                with contextlib.redirect_stdout(out):
-                    report = test_suite.create_summary_report(
-                        suite,
-                        "ParaView",
-                        "unit-test-probe",
-                        False,
-                        check_performance=False,
-                    )
-            finally:
-                if os.path.exists(written):
-                    os.remove(written)
-        self.assertEqual(list(report["slow_storage"][0]), ["ex00_demo"])
-        self.assertIn("SLOW STORAGE before 1 vignette(s): ex00_demo", out.getvalue())
+            write_result(testing, FAST)
+            seen = {os.path.realpath(testing): {"storage_probe_meta_ms": 240.0}}
+            report, _ = summary(suite, seen)
+        self.assertEqual(
+            report["slow_storage"], [{"ex00_demo": {"storage_probe_meta_ms": 240.0}}]
+        )
+
+    def test_an_unprobed_vignette_is_not_called_clean(self):
+        with tempfile.TemporaryDirectory() as suite:
+            write_result(
+                os.path.join(suite, "ex00_demo", "Testing"),
+                {"succeeded": True, "storage_probe_error": "no noise.silo"},
+            )
+            write_result(os.path.join(suite, "ex01_demo", "Testing"), FAST)
+            report, _ = summary(suite)
+        self.assertEqual(report["storage_probe_unavailable"], ["ex00_demo"])
+        self.assertEqual(report["slow_storage"], [])
 
 
 if __name__ == "__main__":

@@ -402,6 +402,11 @@ FAILED_PASSES = {}
 # vignette with no run_result.json failed to run; an unselected one simply
 # was not part of this run.
 SELECTED_THIS_RUN = set()
+# Testing directory -> the slow storage figures of any pass of this
+# invocation. Under --repeat only the last pass's run_result.json survives,
+# so a slow first pass would otherwise vanish from the summary while its
+# record stays in the history (CodeRabbit on #219).
+SLOW_STORAGE_SEEN = {}
 # What a pass leaves in Testing/ that the summary reads.
 GATE_FILES = (
     RUN_RESULT_FILENAME,
@@ -1443,6 +1448,9 @@ def create_summary_report(
         # (storage_probe.py): their times may say more about the file system
         # than about the vignette, so the run is worth repeating.
         "slow_storage": [],
+        # Vignettes whose probe took no measurement (no data, an error), so
+        # "no slow storage" is not claimed for them.
+        "storage_probe_unavailable": [],
     }
 
     machine_name = args_machine_name if args_machine_name else platform.uname().node
@@ -1487,10 +1495,20 @@ def create_summary_report(
 
         run_result = read_run_result(testing_dir)
 
+        seen = SLOW_STORAGE_SEEN.get(os.path.realpath(testing_dir))
         if run_result and run_result.get("storage_probe_slow"):
-            summary_report["slow_storage"].append(
-                {subdir: {k: run_result.get(k) for k in storage_probe.SLOW_MS}}
-            )
+            seen = dict(seen or {})
+            for key in storage_probe.SLOW_MS:
+                if run_result.get(key) is not None:
+                    seen[key] = max(seen.get(key, 0.0), run_result[key])
+        if seen:
+            summary_report["slow_storage"].append({subdir: seen})
+        if (
+            run_result
+            and not run_result.get("skipped")
+            and not storage_probe.measured(run_result)
+        ):
+            summary_report["storage_probe_unavailable"].append(subdir)
 
         # -- a vignette that did not run ----------------------------------
         # No readable run_result.json means nothing about it passed. It used
@@ -1851,6 +1869,11 @@ def run_test(test_dir, dir_name, args):
         rusage_before = child_rusage_snapshot()
         start_time = time.time()
         run_result = run_local_test(test_dir, args)
+        if run_result and run_result.get("storage_probe_slow"):
+            seen = SLOW_STORAGE_SEEN.setdefault(os.path.realpath(testing_dir), {})
+            for key in storage_probe.SLOW_MS:
+                if run_result.get(key) is not None:
+                    seen[key] = max(seen.get(key, 0.0), run_result[key])
         end_time = time.time()
 
         metrics = gather_metrics(

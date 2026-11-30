@@ -61,18 +61,27 @@ def _ms(start):
 
 
 def probe(data_dir, write_dir):
-    """{field: value} for one probe, or {} when it could not run.
+    """{field: value} for one probe. Never raises: a probe that fails must not
+    stop the vignette.
 
-    Never raises: a probe that fails must not stop the vignette.
+    storage_probe_s, the probe's whole time, is always given once the probe
+    has touched the file system, so metrics.py can take it off execution_time
+    even when a step failed after waiting (CodeRabbit on #219). A probe that
+    could not measure says why in storage_probe_error.
     """
-    path = os.path.join(data_dir, PROBE_FILE) if data_dir else None
-    if not path or not os.path.isfile(path) or not os.path.isdir(write_dir or ""):
+    if not data_dir or not write_dir:
         return {}
+    path = os.path.join(data_dir, PROBE_FILE)
     out = {}
     began = time.perf_counter()
     try:
+        # The first lookup is part of the metadata time: on a slow file
+        # system it is the slow part, and it must be neither missed nor
+        # charged to the vignette.
         t = time.perf_counter()
-        os.stat(path)
+        if not os.path.isfile(path) or not os.path.isdir(write_dir):
+            out["storage_probe_error"] = "no {0} in {1}".format(PROBE_FILE, data_dir)
+            return out
         fd = os.open(path, os.O_RDONLY)
         out["storage_probe_meta_ms"] = _ms(t)
         try:
@@ -107,19 +116,28 @@ def probe(data_dir, write_dir):
             "uncached" if uncached else "maybe-cached",
             WRITE_BYTES // 2**10,
         )
-    except OSError:
-        return {}
-    out["storage_probe_s"] = round(time.perf_counter() - began, 4)
+    except OSError as exc:
+        # Keep what was measured; say what failed.
+        out["storage_probe_error"] = "{0}: {1}".format(type(exc).__name__, exc)
+    finally:
+        out["storage_probe_s"] = round(time.perf_counter() - began, 4)
     slow = [k for k, limit in SLOW_MS.items() if out.get(k, 0.0) > limit]
     if slow:
         out["storage_probe_slow"] = slow
     return out
 
 
+def measured(fields):
+    """True when the probe produced all three figures."""
+    return all(k in fields for k in SLOW_MS)
+
+
 def describe(fields):
     """One line for a log: the three times, and SLOW when any is over its limit."""
-    if not fields:
-        return "storage probe: not run"
+    if not measured(fields):
+        return "storage probe: not run ({0})".format(
+            fields.get("storage_probe_error", "no data directory")
+        )
     return "storage probe: metadata {0} ms, read {1} ms, write {2} ms{3}".format(
         fields.get("storage_probe_meta_ms"),
         fields.get("storage_probe_read_ms"),

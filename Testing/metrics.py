@@ -521,6 +521,7 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
             "storage_probe_write_ms",
             "storage_probe_scope",
             "storage_probe_slow",
+            "storage_probe_error",
         ):
             if run_result.get(key) is not None:
                 metrics[key] = run_result[key]
