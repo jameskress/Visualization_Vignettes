@@ -21,6 +21,11 @@ SYSTEM_CONFIG = {
     "cores_per_node": 192,
     "mpi_per_node": 64,  # 64 ranks for Simulation
     "omp_threads": 3,  # 3 threads for Simulation
+    # CPUs per simulation rank on its srun line (Paper 2): 6 hardware threads,
+    # that is 3 whole cores, so each socket's 32 ranks occupy every third
+    # core, spread over all 96 cores of the socket (sites/shaheen/README.md,
+    # "Simulation rank placement"). Paper 1 keeps omp_threads (3), as it ran.
+    "sim_cpus_per_task": 6,
     "time_limit": "2:00:00",
 }
 
@@ -1139,7 +1144,7 @@ export OMP_NUM_THREADS={omp_threads}
 # name), and its TBB pool sizes itself from the thread's CPU mask anyway.
 export OMP_PLACES=threads
 export OMP_PROC_BIND=spread
-export PYTHONDONTWRITEBYTECODE=1
+{inline_viz_env}export PYTHONDONTWRITEBYTECODE=1
 
 EXE_SIM="{bin_path}/gray-scott"
 EXE_STAGE="{bin_path}/analysis-reader"
@@ -2173,14 +2178,14 @@ fi
 """
 
 CMD_INLINE = """srun --exclusive --propagate=NOFILE --hint=nomultithread \\
-    --nodes={sim_nodes} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={omp_threads} --mem-bind=v,local --cpu-bind=threads \\
+    --nodes={sim_nodes} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={sim_cpus} --mem-bind=v,local --cpu-bind=threads \\
     $EXE_SIM \\
     --logging-level={logging_level} \\
     --settings-file=$OUTPUT_DIR/settings.json
 """
 
 CMD_INTRANSIT = """srun --exclusive --propagate=NOFILE --hint=nomultithread --kill-on-bad-exit=1 \\
-    --nodes={sim_nodes}{sim_nodelist} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={omp_threads} --mem-bind=v,local --cpu-bind=threads \\
+    --nodes={sim_nodes}{sim_nodelist} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={sim_cpus} --mem-bind=v,local --cpu-bind=threads \\
     $EXE_SIM \\
     --logging-level={logging_level} \\
     --settings-file=$OUTPUT_DIR/settings.json \\
@@ -2200,7 +2205,7 @@ CMD_INTRANSIT = """srun --exclusive --propagate=NOFILE --hint=nomultithread --ki
 # across steps (--network=job_vni; #72). Each step gets its own nodes. The
 # run's status is the first non-zero of the two.
 CMD_INTRANSIT_STEPS = """srun --network=job_vni --exclusive --propagate=NOFILE --hint=nomultithread \\
-    --nodes={sim_nodes} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={omp_threads} --mem-bind=v,local --cpu-bind=threads \\
+    --nodes={sim_nodes} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={sim_cpus} --mem-bind=v,local --cpu-bind=threads \\
     $EXE_SIM \\
     --logging-level={logging_level} \\
     --settings-file=$OUTPUT_DIR/settings.json &
@@ -2345,6 +2350,31 @@ CATALYST_TIMER_ENV = (
     "GS_CATALYST_TIMERS=1 PARAVIEW_LOG_CATALYST_VERBOSITY=INFO "
     "PARAVIEW_LOG_PIPELINE_VERBOSITY=INFO PARAVIEW_LOG_RENDERING_VERBOSITY=INFO"
 )
+
+# Inline Catalyst runs in the simulation ranks, whose one thread
+# OMP_PROC_BIND=spread pins to the first CPU of the rank's mask; OSPRay's and
+# VTK's TBB pools and llvmpipe's threads inherit that one CPU, so inline
+# rendering ran on one core per rank (4-6 threads, all on one CPU; 30 Nov
+# 2026). Unbound, as in the Catalyst reader above, they use the rank's whole
+# mask: 6 CPUs, 3 cores (sim_cpus_per_task). The simulation's thread then is
+# not pinned either; its stencil time is unchanged (sites/shaheen/README.md,
+# "Inline visualization threads"). Ascent keeps the binding: its rendering is
+# OpenMP (Viskores), and unbound it was slower.
+INLINE_CATALYST_ENV = "OMP_PROC_BIND=false OMP_NUM_THREADS={cpus} LP_NUM_THREADS={cpus}"
+
+
+def inline_viz_env(exp):
+    """export lines for an inline run's visualization threads ("" if none)."""
+    if exp.get("paper") == "paper1" or exp["type"] != "inline":
+        return ""
+    if exp["backend"] != "catalyst":
+        return ""
+    env = INLINE_CATALYST_ENV.format(cpus=SYSTEM_CONFIG["sim_cpus_per_task"])
+    return (
+        "# Inline Catalyst: its threads may use the rank's whole CPU mask\n"
+        "# (INLINE_CATALYST_ENV in the generator).\n"
+        + "".join(f"export {kv}\n" for kv in env.split())
+    )
 
 
 def reader_decomposition(exp):
@@ -3714,6 +3744,17 @@ def generate_scripts(args):
             stage_ranks=total_stage_ranks,
             mpi_per_node=SYSTEM_CONFIG["mpi_per_node"],
             omp_threads=SYSTEM_CONFIG["omp_threads"],
+            # The simulation is one thread per rank, and OMP_PROC_BIND pins
+            # that thread to the first CPU of its mask, so the mask decides
+            # which core each rank runs on. With 3 CPUs (until 30 Nov 2026)
+            # each socket's 32 ranks occupied 32 cores within a span of the
+            # first 48 of its 96, both modes, and the memory-bound stencil
+            # took 98 ms against 78 ms with the same 32 cores spread over all
+            # 96 (6 CPUs, 256 nodes; sites/shaheen/README.md,
+            # "Simulation rank placement"). Paper 1 keeps 3.
+            sim_cpus=SYSTEM_CONFIG["omp_threads"]
+            if paper1
+            else SYSTEM_CONFIG["sim_cpus_per_task"],
             total_ranks=combined_total_ranks
             if exp["type"] == "intransit"
             else sim_ranks,
@@ -3774,6 +3815,7 @@ def generate_scripts(args):
             paraview_lib_path=os.path.dirname(CATALYST_LIB_PATH.rstrip("/")),
             gallium_driver="softpipe" if exp.get("paper") == "paper1" else "llvmpipe",
             mesa_cache_line="" if exp.get("paper") == "paper1" else MESA_CACHE_LINE,
+            inline_viz_env=inline_viz_env(exp),
         )
 
         reduce_content = REDUCE_TEMPLATE.format(

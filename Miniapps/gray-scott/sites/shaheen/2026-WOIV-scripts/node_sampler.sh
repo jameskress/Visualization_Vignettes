@@ -21,20 +21,29 @@ nic_keys="hni_sts_tx_ok_octets hni_sts_rx_ok_octets pct_no_tct_nacks pct_no_mst_
   printf "\n"
 } > "$f"
 trap 'exit 0' TERM INT
+# No forks in the loop but date. Slurm starts this --overlap step on CPUs 0
+# and 192, the core local rank 0 of the simulation runs on, and the 20 forks
+# a second of the earlier loop (cut, cat, awk, sleep) made the 1024-node
+# simulation step 37 ms instead of 27 (sites/shaheen/README.md, "Core 0 and
+# the single slow rank at 1024 nodes"). Builtins read every source; read -t
+# on a pipe nobody writes to is the sleep.
+exec 9<> <(:)
 while :; do
   line=$(date +%s.%N)
   for k in $pm_keys; do
-    v=$(cut -d" " -f1 "$pm/$k" 2>/dev/null); line+=",$v"
+    v=""; [ -r "$pm/$k" ] && read -r v _ < "$pm/$k"; line+=",$v"
   done
   read -r _ u n s i w q sq _ < /proc/stat
   line+=",$u,$n,$s,$i,$w,$q,$sq"
-  mt=$(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{print t","a}' /proc/meminfo)
+  t=""; a=""
+  while read -r key val _; do
+    case $key in MemTotal:) t=$val ;; MemAvailable:) a=$val; break ;; esac
+  done < /proc/meminfo
   read -r l1 _ < /proc/loadavg
-  line+=",$mt,$l1"
+  line+=",$t,$a,$l1"
   for k in $nic_keys; do
-    v=$(cat "$nic/$k" 2>/dev/null); line+=",${v%%@*}"
+    v=""; [ -r "$nic/$k" ] && read -r v < "$nic/$k"; line+=",${v%%@*}"
   done
   echo "$line" >> "$f"
-  sleep "$dt" &
-  wait $!
+  read -r -t "$dt" -u 9 _
 done
