@@ -1221,6 +1221,26 @@ def is_gpu_test_allowed_to_fail(test_dir):
 # ---------------------------------------------------------------------------
 # Failure gate
 # ---------------------------------------------------------------------------
+def did_not_run(testing_dir):
+    """True when this run selected the vignette and it left no readable
+    run_result.json: it failed to run, whatever older outputs remain."""
+    return (
+        os.path.realpath(testing_dir) in SELECTED_THIS_RUN
+        and read_run_result(testing_dir) is None
+    )
+
+
+def gpu_exemption_applies(testing_dir, non_gpu_machine):
+    """The GPU exemption excuses a GPU result on a CPU machine, never a
+    vignette that did not run. One rule for the exit status (check_failure)
+    and for the verdicts written into the history (CodeRabbit on #213)."""
+    return bool(
+        is_gpu_test_allowed_to_fail(testing_dir)
+        and non_gpu_machine
+        and not did_not_run(testing_dir)
+    )
+
+
 def check_failure(test_dir, non_gpu_machine):
     """Decide whether a vignette failed.
 
@@ -1251,7 +1271,7 @@ def check_failure(test_dir, non_gpu_machine):
     # it did not run, whatever older outputs the comparisons below find
     # (with --generate-metrics they can all pass). The same rule as the
     # summary report, so the exit status and the report agree.
-    if run_result is None and os.path.realpath(test_dir) in SELECTED_THIS_RUN:
+    if did_not_run(test_dir):
         reasons.append("no {0}: the vignette did not run".format(RUN_RESULT_FILENAME))
 
     # -- 1. subprocess exit code ----------------------------------------
@@ -1364,10 +1384,7 @@ def check_failure(test_dir, non_gpu_machine):
     if not reasons:
         return False
 
-    # A GPU exemption excuses a GPU result on a CPU machine, never a
-    # vignette that did not run at all.
-    did_not_run = run_result is None and os.path.realpath(test_dir) in SELECTED_THIS_RUN
-    if is_gpu_test_allowed_to_fail(test_dir) and non_gpu_machine and not did_not_run:
+    if gpu_exemption_applies(test_dir, non_gpu_machine):
         print("\tNon-GPU test failure allowed for {0}:".format(test_dir))
         for reason in reasons:
             print("\t\t- {0}".format(reason))
@@ -1936,9 +1953,8 @@ def run_test(test_dir, dir_name, args):
             numeric,
             csv_results,
             text_comparison_result,
-            gpu_exempt=bool(
-                is_gpu_test_allowed_to_fail(testing_dir)
-                and getattr(args, "non_gpu_machine", False)
+            gpu_exempt=gpu_exemption_applies(
+                testing_dir, getattr(args, "non_gpu_machine", False)
             ),
         )
         record["build"] = build_identity(run_result, args)

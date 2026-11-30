@@ -382,6 +382,25 @@ class SummaryOfVignettesThatDidNotRun(unittest.TestCase):
             with mock.patch.object(test_suite, "SELECTED_THIS_RUN", set()):
                 self.assertFalse(test_suite.check_failure(testing, False))
 
+    def test_the_recorded_verdict_follows_the_same_rule(self):
+        # CodeRabbit on #213: the history's verdict must not record a pass
+        # for a selected GPU-exempt vignette that left no result.
+        with tempfile.TemporaryDirectory() as testing:
+            with mock.patch.object(
+                test_suite, "is_gpu_test_allowed_to_fail", return_value=True
+            ):
+                with mock.patch.object(
+                    test_suite, "SELECTED_THIS_RUN", {os.path.realpath(testing)}
+                ):
+                    self.assertFalse(test_suite.gpu_exemption_applies(testing, True))
+                    open(
+                        os.path.join(testing, run_tests.RUN_RESULT_FILENAME), "w"
+                    ).write('{"succeeded": false}')
+                    self.assertTrue(test_suite.gpu_exemption_applies(testing, True))
+                self.assertFalse(test_suite.gpu_exemption_applies(testing, False))
+        source = open(os.path.join(HERE, "test_suite.py")).read()
+        self.assertIn("gpu_exempt=gpu_exemption_applies(", source)
+
     def test_submitted_jobs_are_not_selected_local_runs(self):
         source = open(os.path.join(HERE, "test_suite.py")).read()
         self.assertIn("    if not args.submit:\n        SELECTED_THIS_RUN.add(", source)
