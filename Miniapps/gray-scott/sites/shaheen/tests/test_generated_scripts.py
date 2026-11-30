@@ -269,6 +269,58 @@ class GeneratedScripts(unittest.TestCase):
 
     # --- behaviour, with stubs ---------------------------------------------
 
+    def exports(self, script):
+        # The job-wide environment the simulation's srun inherits: the last
+        # export of each name before the launch.
+        env = {}
+        for line in self.read(script).splitlines():
+            m = re.match(r"export (OMP_\w+|LP_NUM_THREADS)=(\S+)$", line)
+            if m:
+                env[m.group(1)] = m.group(2)
+        return env
+
+    def test_inline_catalyst_threads_use_the_rank_mask(self):
+        # Pinned to the rank's first CPU, inline Catalyst's TBB and llvmpipe
+        # threads all ran on one core: 0.88 s per slice output and 1.77 s per
+        # isosurface at 64 nodes, against 0.62 and 1.04 s unbound on the
+        # rank's 6 CPUs (30 Nov 2026). Ascent keeps the binding (its OpenMP
+        # rendering was slower unbound), as do in transit and Paper 1 jobs.
+        seen = set()
+        for job, i in zip(self.jobs, self.ids):
+            if not re.match(r"paper[12]_", i) or "_data" in i:
+                continue
+            env = self.exports(job)
+            inline_catalyst = (
+                i.startswith("paper2_") and "_catalyst_" in i and "transit" not in i
+            )
+            with self.subTest(job=i):
+                if inline_catalyst:
+                    self.assertEqual(env.get("OMP_PROC_BIND"), "false")
+                    self.assertEqual(env.get("LP_NUM_THREADS"), "6")
+                    self.assertEqual(env.get("OMP_NUM_THREADS"), "6")
+                else:
+                    self.assertEqual(env.get("OMP_PROC_BIND"), "spread")
+                    self.assertEqual(env.get("LP_NUM_THREADS"), "1")
+            seen.add(inline_catalyst)
+        self.assertEqual(seen, {True, False})
+
+    def test_telemetry_sampler_loop_forks_only_date(self):
+        # Slurm starts the sampler (an --overlap step) on CPUs 0 and 192, the
+        # core local rank 0 runs on. Its 1 Hz loop forked about 20 processes
+        # a second (cut, cat, awk, sleep), and at 1024 nodes the simulation
+        # step took 37 ms against 27 ms with the sampler stopped or reading
+        # with builtins (30 Nov 2026). Only date may fork in the loop.
+        path = os.path.join(SHAHEEN, "2026-WOIV-scripts", "node_sampler.sh")
+        text = open(path).read()
+        loop = text[text.index("while :; do") : text.rindex("done")]
+        subs = re.findall(r"\$\((\S+)", loop)
+        self.assertEqual(set(subs), {"date"}, subs)
+        for cmd in ("cut ", "cat ", "awk ", "sleep ", "| "):
+            with self.subTest(cmd=cmd):
+                self.assertNotIn(cmd, loop)
+
+    # --- behaviour, with stubs ---------------------------------------------
+
     def data_run(self):
         return next(
             i for i in self.ids if re.search(r"^paper2_strong_.*_adios_data_r01$", i)

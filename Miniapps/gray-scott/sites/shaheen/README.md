@@ -785,6 +785,133 @@ mask per rank instead of 3; how their threads use it was not measured here
 (baseline runs only). Scripts, run directories and per-run analysis:
 `vv-layout-abc` on Shaheen scratch.
 
+**Core 0 and the single slow rank at 1024 nodes** (30 Nov 2026). Every
+helper step a job starts with `--overlap` (the telemetry sampler, the
+platform probes) gets the node's first CPUs, 0 and 192, whatever it asks
+for: Slurm refuses a `--cpu-bind` outside them. That is the core local
+rank 0 runs on in both B and S6, and the sampler forks about 20 processes
+a second there (`node_sampler.sh`, 1 Hz). Rank 0's stencil is no slower
+(+0.2%), but at 1024 nodes some node's rank 0 is interrupted in almost
+every step, and the step barrier waits for it. 1024 nodes, strong-scaling
+4096^3 baseline, 1500 steps, `--logging-level=WARNING`, launches of 90 to
+200 s inside 1024-node jobs, layouts interleaved; milliseconds per step
+(wall: rank 0's loop time per step), median over launches (range):
+
+| Layout | Telemetry sampler | Launches | With a slow rank | Wall | Wall, no slow rank | Stencil | Halo | Slowest rank's compute |
+|---|---|---|---|---|---|---|---|---|
+| B | on (and the rank probe) | 12 | 5 | 45.1 (38.3-56.1) | 42.1 | 22.3 | 3.1 | 28.0 |
+| S6 | on | 7 | 1 | 36.8 (32.6-51.8) | 35.7 | 17.4 | 2.6 | 24.1 |
+| S6 | on (and the rank probe) | 14 | 1 | 39.2 (36.9-57.0) | 39.0 | 17.4 | 2.8 | 24.2 |
+| S6 | stopped | 3 | 1 | 27.5 (25.7-52.3) | 26.6 | 17.4 | 2.5 | 24.0 |
+| S6 | fork-free (now) | 6 | 2 | 27.5 (25.3-54.1) | 27.2 | 17.4 | 2.5 | 24.0 |
+| S6, rank 0 off core 0 | on | 7 | 1 | 28.6 (25.7-54.2) | 27.6 | 17.4 | 2.5 | 24.0 |
+| S6, rank 0 off core 0 | stopped | 3 | 0 | 27.4 (26.7-28.0) | 27.4 | 17.4 | 2.5 | 24.0 |
+| S6, rank 0 off core 0 | fork-free | 6 | 1 | 28.9 (25.6-54.3) | 28.6 | 17.4 | 2.5 | 24.0 |
+| S6, every CCD's core 0 free | on (6 with the rank probe) | 10 | 1 | 27.6 (25.6-52.5) | 27.4 | 17.4 | 2.5 | 24.2 |
+
+"S6, rank 0 off core 0" is S6 with local rank 0 on cores 1-2 only (4
+CPUs); "every CCD's core 0 free" leaves the first core of each 8-core CCD
+(cores 0, 24, 48 and 72 of each socket) out of its rank's mask; "the rank
+probe" is this study's own per-node probe, which also ran on CPUs 0 and
+192. Stopping the sampler, or moving rank 0 off core 0, both bring S6 from
+36-39 to 27 ms per step (-26%); with the sampler stopped S6 and S6 with rank
+0 moved run alike, so the cost is the sampler on rank 0's core, not other
+kernel activity on CPU 0, and not core 0 of the other CCDs. The sampler's
+loop now reads every source with shell builtins and forks only `date` (it
+was `cut`, `cat`, `awk` and `sleep`, about 20 forks a second; test:
+`test_telemetry_sampler_loop_forks_only_date`), and with it S6 runs at
+27.2 ms, the same as with no sampler, writing the same columns. That keeps
+rank 0's 3 cores for inline rendering: with rank 0 moved to 4 CPUs the
+inline Catalyst isosurface was 11% slower per output at 64 nodes (1.15-1.22
+s against 1.04-1.08 s, three runs each; Ascent slices unchanged, 0.40 s).
+Every sweep run so far had the forking sampler on rank 0's core; at 1024
+nodes that added about 9 ms per simulation step in S6 and is part of B's
+and A's step times too.
+
+The single slow rank (PLACEMENT.md in the Paper 2 results brief: one rank
+2.0-2.7 times slower in almost every step) appeared in 5 of 12 B launches
+and in 8 of the 56 S6-family launches here (S6, S6 with rank 0 moved
+or every CCD's core 0 free): 42% against 14% of launches, with too few
+launches to call the difference certain. A light per-rank probe on
+every node (`r2/rankprobe4.py`: every 3 s each rank's CPU, involuntary
+context switches, its CPU's average clock, the NUMA nodes and huge-page
+share of its anonymous memory, every other thread's CPU time, the node's
+corrected memory errors) caught it in 7 launches (9 ranks). Each ran on its
+own CPU without preemption (1.3-2.6 involuntary context switches a second, as
+every other rank), at the same clock as the rest of its node (3.69 GHz),
+with all its anonymous memory on its own NUMA domain, no transparent huge
+pages anywhere (Shaheen sets them to `never`), no other thread busy on its
+core or 8-core CCD, and no corrected or uncorrected memory errors on the
+node. Its CPUs were spread over the node (2, 6, 47, 98, 102, 116, 132,
+135, 165), none on the noisy core 0. So it is not the OS, the clock, NUMA
+placement, page size or a failing DIMM; what remains is inside the core or
+its memory path (cache or DRAM bank conflicts of that launch's physical
+pages, for example), which users cannot see without hardware counters
+(`perf_event_paranoid` is not readable). The earlier finding of 88
+involuntary context switches a second on CPUs 0-23 did not reproduce with
+this probe (1.3-1.5 a second on every CPU in both layouts); it came from
+the heavier per-thread sampler. S6 also has a mild tail: about 10 of its
+65,536 ranks, on different nodes each launch, run their stencil 1.2 times
+slower than the median (B: none above 1.06); the slowest rank's compute is
+still 24 ms in S6 against 28 ms in B.
+
+**Inline visualization threads** (30 Nov 2026). Inline Catalyst and Ascent
+run inside the simulation ranks, and `OMP_PROC_BIND=spread` pins each
+rank's thread to the first CPU of its mask at start-up. Threads that are
+not OpenMP's inherit that one CPU. Sampling 4 ranks on 2 nodes once a
+second (thread count, the CPU each thread last ran on, each thread's
+mask) showed that Catalyst's OSPRay and VTK (TBB) pools and llvmpipe's
+threads, 4-6 per rank, all had a 1-CPU mask and together used about one
+core: inline Catalyst rendered single-threaded, as the Catalyst reader did
+before it was unbound ("Catalyst reader performance"). Ascent renders
+with OpenMP (Viskores), whose threads get their own places: 3 threads on
+3 CPUs. With `OMP_PROC_BIND=false` (and `OMP_NUM_THREADS` and
+`LP_NUM_THREADS` set to the rank's 6 CPUs) Catalyst's 18 threads per rank
+spread over all 6 CPUs of the mask. In situ time per output, seconds, mean
+over ranks, median over outputs 2 to 6 of 101 steps (an output every 20),
+two runs per setting in one job on the same nodes, order
+B S6 S6u Bu Bu S6u S6 B. "Pinned" is the job's thread environment until
+now; "unbound" is `OMP_PROC_BIND=false` with 3 (B) or 6 (S6) threads.
+64 nodes are the weak-scaling 2048^3 runs, 256 nodes the strong-scaling
+4096^3 runs:
+
+| Nodes | Pipeline | B pinned (until now) | B unbound | S6 pinned | S6 unbound |
+|---|---|---|---|---|---|
+| 64 | Catalyst slices | 0.99, 1.00 | 0.86, 0.85 | 0.89, 0.88 | **0.62, 0.62** |
+| 64 | Catalyst isosurface | 1.88, 1.91 | 1.45, 1.48 | 1.77, 1.78 | **1.04, 1.04** |
+| 64 | Ascent slices | 0.56, 0.59 | 0.73, 0.79 | **0.40, 0.41** | 1.12, 1.09 |
+| 64 | Ascent volume | 1.13, 1.03 | 1.06, 1.06 | **0.81, 0.81** | 1.08, 1.14 |
+| 256 | Catalyst slices | 1.05, 1.05 | 0.96, 0.90 | 0.93, 0.95 | **0.67, 0.66** |
+| 256 | Catalyst isosurface | 2.89, 2.86 | 2.17, 2.17 | 2.77, 2.73 | **1.56, 1.54** |
+| 256 | Ascent slices | 1.19, 1.26 | 1.64, 1.65 | **0.93, 0.96** | 2.08, 2.95 |
+| 256 | Ascent volume | 1.48, 1.45 | 1.48, 1.73 | **1.22, 1.19** | 1.47, 1.50 |
+
+Catalyst gains most from its threads being unbound (isosurface -45% at
+both sizes against B pinned); Ascent from S6's 3 whole cores with its
+OpenMP threads still bound, and loses when unbound. Two more Ascent
+settings at 64 nodes under S6: 3 threads bound `close` to cores (as the
+Ascent reader) gave the same as `spread` (slices 0.40, 0.40 s; volume
+0.83, 0.80 s), and 6 threads on both hardware threads of the 3 cores were
+slower (slices 0.94, 0.93 s; volume 0.94, 1.08 s). So the generator sets
+`OMP_PROC_BIND=false OMP_NUM_THREADS=6 LP_NUM_THREADS=6` in Paper 2 inline
+Catalyst jobs (`INLINE_CATALYST_ENV`, test:
+`test_inline_catalyst_threads_use_the_rank_mask`) and keeps the pinned
+environment for Ascent; images are bit-identical across all four Catalyst
+settings. The simulation's stencil time is the same pinned or unbound
+under S6 (36.1-36.2 ms at 64 nodes, 77.9-78.5 ms at 256); unbound under B,
+where the masks of neighbouring ranks share cores, the simulation step
+rose by 10 ms at 64 nodes and 25 ms at 256, which is one more reason for
+S6. The inline costs the sweep recorded with layout B (pinned) overstate
+the per-output time against this setting by about 1.6 times for Catalyst
+slices, 1.8 times for the Catalyst isosurface, 1.3 to 1.4 times for Ascent
+slices and 1.2 to 1.3 times for Ascent volume. Runs made with layout A
+pinned Catalyst's threads to one CPU in the same way; A's Ascent threads
+had 3 whole cores, as in S6 (not measured here).
+With it each inline rank renders on 3 cores and a node's 64 ranks use all
+192, as each in transit reader rank uses its 24 cores (48 threads) and a
+staging node's 8 ranks all 192: both sides render with a whole node per
+node. Scripts and per-run results: `vv-layout-abc/r2` on Shaheen scratch.
+
 **Tiled rendering is off** (Ascent 0.9.6, 20 Nov 2026). Ascent 0.9.6
 renders in 1024 x 1024 tiles by default; 0.9.5 did not tile. At our
 2048 x 2048 images tiling only costs time, so every Paper 2 Ascent render
