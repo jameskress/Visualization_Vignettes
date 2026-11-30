@@ -247,6 +247,25 @@ class GeneratedScripts(unittest.TestCase):
                 launches.setdefault(norm(line), []).append(i)
         self.assertEqual(len(launches), 1, {k: v[:3] for k, v in launches.items()})
 
+    def test_simulation_ranks_spread_over_all_cores(self):
+        # One thread per rank, pinned by OMP_PROC_BIND to the first CPU of
+        # its mask. With 3 CPUs per rank the 64 ranks of a node sat on half
+        # its cores and the stencil ran at 98 ms against 78 ms with 6 CPUs
+        # (3 whole cores) per rank (256 nodes, 30 Nov 2026). Paper 1 keeps
+        # the 3 it ran with (#71).
+        seen = set()
+        for job, i in zip(self.jobs, self.ids):
+            line = self.sim_srun(job)
+            if not line:
+                continue
+            want = 3 if i.startswith("paper1_") else 6
+            with self.subTest(job=i):
+                self.assertIn(" --ntasks-per-node=64 ", line)
+                self.assertIn(f" --cpus-per-task={want} ", line)
+                self.assertIn(" --cpu-bind=threads", line)
+            seen.add(want)
+        self.assertEqual(seen, {3, 6})
+
     # --- behaviour, with stubs ---------------------------------------------
 
     def data_run(self):

@@ -727,8 +727,61 @@ times the median, which the halo exchange and the step barrier pass on to
 all; the gap grows with node count (weak scaling:
 none at 8 and 64 nodes, 2-3 times at 512). The generator now sets no
 job-wide CPU layout in any Paper 2 job, so both modes run layout B (test:
-`test_paper2_jobs_set_no_job_wide_cpu_layout`). Inline runs made before
-this used layout A.
+`test_paper2_jobs_set_no_job_wide_cpu_layout`), and since 30 Nov layout S6
+(below). Inline runs made before this used layout A.
+
+**Simulation rank placement** (30 Nov 2026). The simulation runs one
+thread per rank (the solver has no OpenMP), and `OMP_PROC_BIND=spread`
+pins that thread at start-up to the first CPU of its mask. So the mask
+does not give a rank more cores; it decides which one core the rank runs
+on. With 3 CPUs per rank (layout B) the 64 ranks of a node sit on 48 of
+each socket's 96 cores, every rank on its own core. The stencil is limited
+by memory bandwidth, and ranks spread over more of each socket run it
+faster. Since then the simulation's `srun` asks for 6 CPUs per rank
+(`--cpus-per-task=6`, mask `0-2,192-194`: 3 whole cores with both hardware
+threads), which puts the ranks on every third core of both sockets, as in
+layout A, without A's job-wide flags (layout S6; `sim_cpus_per_task` in the
+generator, test: `test_simulation_ranks_spread_over_all_cores`). Both modes
+use it; Paper 1 keeps 3. Strong scaling 4096^3 baseline (simulation only,
+no output), one layout per job, the job's first run (as every sweep run
+is) and a second run on the same nodes, two jobs per layout, interleaved;
+milliseconds per step over 241 steps. "Wall" is rank 0's loop time per
+step (`loop_wall_per_step_ms`): it includes the step barriers and the
+per-step log line. "Compute" is `timers.compute_step` (stencil plus halo),
+mean over ranks, the metric of the sweep's step comparisons; "slowest" is
+the slowest rank's compute:
+
+| Nodes | Layout (mask of local rank 0) | Cores ranks run on, per socket | Wall: first runs; second runs | Compute | Stencil | Halo | Slowest |
+|---|---|---|---|---|---|---|---|
+| 256 | A, job-wide flags (`0-2`) | 32 of 96 | 194, 171; 196, 182 | 95-96 | 78 | 17-19 | 103-122 |
+| 256 | B, until now (`0-1,192`) | 32 of 48 | 119, 120; 113, 115 | 107 | 98 | 8-9 | 110-115 |
+| 256 | C4 (`0-1,192-193`) | 32 of 64 | 114, 112; 111, 126 | 95 | 87 | 8-9 | 104-122 |
+| 256 | S6, now (`0-2,192-194`) | 32 of 96 | 110, 100; 104, 108 | 86-87 | 78 | 8-9 | 95-100 |
+| 1024 | A, job-wide flags | 32 of 96 | 176, 171; 179, 162 | 40-41 | 17 | 23-24 | 54-74 |
+| 1024 | B, until now | 32 of 48 | 34, 42; 37, 32 | 25-26 | 22 | 3-4 | 27-33 |
+| 1024 | S6, now | 32 of 96 | 33, 35; 32, 36 | 20-21 | 17 | 2-4 | 24-26 |
+
+The sweep's metric alone would have picked A at 256 nodes (compute 95 ms
+against B's 107), but A's wall time per step is 1.4 to 1.7 times B's there
+and 4 to 5.5 times at 1024 nodes: in A the ranks spend far more time in the
+kernel (32-41 ms per step per rank at 256 nodes against 5-10 in B and S6;
+52-56 against 3-5 at 1024) and in waiting for a slow rank. That cost comes
+with the job-wide flags, not with the placement: A's own masks given
+explicitly in a job without them (`--cpus-per-task=6
+--cpu-bind=mask_cpu:...`, 256 nodes, two runs on the same nodes as B) ran
+at 114 and 110 ms wall, stencil 78 ms, as S6. Core specialization
+(`--core-spec`, cores kept for the system) could not be tried: Shaheen
+sets `AllowSpecResourcesUsage=no` and the nodes have no `CoreSpecCount`.
+Two whole cores per rank (`--cpus-per-task=4`, 128 cores used, layout C4)
+puts the stencil between B and S6 (87 ms). At 1024 nodes S6 saves less
+than at 256 (wall 34 ms on average against B's 36, both varying by several
+ms run to run): each step there also carries about 12 ms of barriers and
+log line, and one slow rank per step sets the pace in both B and S6. In
+the header jobs, 2 and 1 cores per rank (`--cpus-per-task=2` and `1`) ran
+at 137-146 and 197-214 ms wall at 256 nodes. Inline backends get a 6-CPU
+mask per rank instead of 3; how their threads use it was not measured here
+(baseline runs only). Scripts, run directories and per-run analysis:
+`vv-layout-abc` on Shaheen scratch.
 
 **Tiled rendering is off** (Ascent 0.9.6, 20 Nov 2026). Ascent 0.9.6
 renders in 1024 x 1024 tiles by default; 0.9.5 did not tile. At our

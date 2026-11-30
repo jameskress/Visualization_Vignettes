@@ -20,6 +20,11 @@ SYSTEM_CONFIG = {
     "cores_per_node": 192,
     "mpi_per_node": 64,  # 64 ranks for Simulation
     "omp_threads": 3,  # 3 threads for Simulation
+    # CPUs per simulation rank on its srun line (Paper 2): 6 hardware threads,
+    # that is 3 whole cores, so the 64 ranks of a node run on every third
+    # core of both sockets (sites/shaheen/README.md, "Simulation rank
+    # placement"). Paper 1 keeps omp_threads (3), as it ran.
+    "sim_cpus_per_task": 6,
     "time_limit": "2:00:00",
 }
 
@@ -1720,14 +1725,14 @@ fi
 """
 
 CMD_INLINE = """srun --exclusive --propagate=NOFILE --hint=nomultithread \\
-    --nodes={sim_nodes} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={omp_threads} --mem-bind=v,local --cpu-bind=threads \\
+    --nodes={sim_nodes} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={sim_cpus} --mem-bind=v,local --cpu-bind=threads \\
     $EXE_SIM \\
     --logging-level={logging_level} \\
     --settings-file=$OUTPUT_DIR/settings.json
 """
 
 CMD_INTRANSIT = """srun --exclusive --propagate=NOFILE --hint=nomultithread --kill-on-bad-exit=1 \\
-    --nodes={sim_nodes}{sim_nodelist} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={omp_threads} --mem-bind=v,local --cpu-bind=threads \\
+    --nodes={sim_nodes}{sim_nodelist} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={sim_cpus} --mem-bind=v,local --cpu-bind=threads \\
     $EXE_SIM \\
     --logging-level={logging_level} \\
     --settings-file=$OUTPUT_DIR/settings.json \\
@@ -1747,7 +1752,7 @@ CMD_INTRANSIT = """srun --exclusive --propagate=NOFILE --hint=nomultithread --ki
 # across steps (--network=job_vni; #72). Each step gets its own nodes. The
 # run's status is the first non-zero of the two.
 CMD_INTRANSIT_STEPS = """srun --network=job_vni --exclusive --propagate=NOFILE --hint=nomultithread \\
-    --nodes={sim_nodes} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={omp_threads} --mem-bind=v,local --cpu-bind=threads \\
+    --nodes={sim_nodes} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={sim_cpus} --mem-bind=v,local --cpu-bind=threads \\
     $EXE_SIM \\
     --logging-level={logging_level} \\
     --settings-file=$OUTPUT_DIR/settings.json &
@@ -3199,6 +3204,16 @@ def generate_scripts(args):
             stage_ranks=total_stage_ranks,
             mpi_per_node=SYSTEM_CONFIG["mpi_per_node"],
             omp_threads=SYSTEM_CONFIG["omp_threads"],
+            # The simulation is one thread per rank, and OMP_PROC_BIND pins
+            # that thread to the first CPU of its mask, so the mask decides
+            # which core each rank runs on. With 3 CPUs (until 30 Nov 2026)
+            # the 64 ranks sat on 48 cores of each socket's 96, both modes,
+            # and the memory-bound stencil took 98 ms against 78 ms when
+            # spread over all 96 (6 CPUs, 256 nodes; sites/shaheen/README.md,
+            # "Simulation rank placement"). Paper 1 keeps 3.
+            sim_cpus=SYSTEM_CONFIG["omp_threads"]
+            if paper1
+            else SYSTEM_CONFIG["sim_cpus_per_task"],
             total_ranks=combined_total_ranks
             if exp["type"] == "intransit"
             else sim_ranks,
