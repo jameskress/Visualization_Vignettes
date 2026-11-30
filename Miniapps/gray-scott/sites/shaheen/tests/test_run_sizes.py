@@ -556,6 +556,57 @@ class Generated(unittest.TestCase):
         g = self.generate("recorded", "--transit-data-overwrite", "--sizes-only")
         self.assertEqual(g.rows[data]["bytes"], first.rows[data]["bytes"])
 
+    def test_each_script_variant_is_judged_by_its_own_settings(self):
+        # A --repeats 1 generation with --transit-data-overwrite, then a
+        # --repeats 3 one without it and --quota-tib 31 (CodeRabbit on #209):
+        # the old one-step hero Catalyst data script fits by its recorded
+        # settings and stays; the old three-step ADIOS2 one does not and
+        # goes; a stray repeat with no run directory falls back to today's
+        # sizing of its configuration and goes, saying so.
+        data = "paper2_transit_hero3072_N3072_catalyst_data"
+        self.generate("variants", "--transit-data-overwrite")
+        scripts = os.path.join(self.tmp, "variants", "scripts")
+        write_stub(os.path.join(scripts, data + "_r05.sbat"), "exit 0")
+        g = self.generate("variants", "--repeats", "3", "--quota-tib", "31")
+        self.assertTrue(os.path.exists(os.path.join(scripts, data + ".sbat")))
+        self.assertIn(f"Kept {os.path.join(scripts, data + '.sbat')}", g.stdout)
+        self.assertFalse(os.path.exists(os.path.join(scripts, HERO + ".sbat")))
+        self.assertFalse(os.path.exists(os.path.join(scripts, data + "_r05.sbat")))
+        self.assertIn("no recorded settings", g.stdout)
+        self.assertNotIn(data + "_r01", g.ids)
+
+    def test_an_unknown_id_removes_nothing(self):
+        # The --only-runs check comes before the Paper 1 Kombyne cleanup
+        # too (CodeRabbit on #209): a typo stops the generation first.
+        out = os.path.join(self.tmp, "typo")
+        scripts = os.path.join(out, "scripts")
+        os.makedirs(scripts)
+        kombyne = os.path.join(scripts, "paper1_func_N0064_inline_kombyne_render.sbat")
+        write_stub(kombyne, "exit 0")
+        r = subprocess.run(
+            [
+                sys.executable,
+                GENERATOR,
+                "--repo-path",
+                REPO,
+                "--bin-path",
+                self.bin,
+                "--results-dir",
+                os.path.join(out, "runs"),
+                "--output-dir",
+                scripts,
+                "--repeats",
+                "1",
+                "--only-runs",
+                self.only_file("typo", "paper2_strong_N0256_adios_dta"),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("adios_dta", r.stderr)
+        self.assertTrue(os.path.exists(kombyne))
+
     def test_existing_checkpoints_are_counted_as_they_are(self):
         # The checkpoints on Shaheen hold one subfile per node, not the
         # template's one (CodeRabbit on #209): count the files on disk.

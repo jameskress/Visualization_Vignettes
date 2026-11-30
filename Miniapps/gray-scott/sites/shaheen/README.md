@@ -586,9 +586,14 @@ from the settings the run will run with, and records it three ways:
   `--quota-files` (either turns refusal on; the other keeps its default of
   31 TiB or 2,000,000 files, Shaheen's `lfs quota -u` limits on 29 Nov
   2026) such runs are left out instead (`Refusing <id> ...`): no script is
-  written and no run directory is made, and any script of the configuration
-  left by an earlier generation (`<id>.sbat` or `<id>_rNN.sbat`) is removed,
-  because `orchestrate.py` submits every `*.sbat`. A run directory an
+  written and no run directory is made. Every script already in the output
+  directory whose run cannot fit is removed, because `orchestrate.py`
+  submits every `*.sbat`; that includes other repeat layouts (`<id>.sbat`,
+  `<id>_rNN.sbat`), each judged by its own size: a run this generation
+  writes by this generation's settings, any other by the settings recorded
+  in its run directory (`Kept ...: its own run fits` when a refused
+  configuration's older script fits), and one with no recorded settings by
+  this generation's sizing of its configuration, which the line says. A run directory an
   earlier generation made is not removed, and nothing in it is: refusing a
   run frees no space. Refused runs stay in `run_sizes.tsv` with `fits` `no`.
 

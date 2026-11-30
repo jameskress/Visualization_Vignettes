@@ -1705,6 +1705,68 @@ def size_runs(experiments, args, written=None):
     return sizes
 
 
+def remove_unfit_scripts(experiments, sizes, wanted, args):
+    """With --quota-tib/--quota-files: remove every script in the output
+    directory whose run cannot fit, since orchestrate.py submits every
+    *.sbat there. That includes scripts of other repeat layouts (<id>.sbat
+    from --repeats 1, <id>_rNN.sbat from any repeat count), and each is
+    judged by its own size (CodeRabbit on #209):
+
+    * a run this generation writes, from this generation's settings (they
+      replace the old script);
+    * any other run, from the settings recorded in its run directory, as
+      size_runs sizes them;
+    * a script with no usable recorded settings, from this generation's
+      sizing of its configuration, and the line says so.
+
+    Only scripts are removed: a run directory an earlier generation made,
+    and anything in it, stays."""
+    configs = {}
+    for e in experiments:
+        configs.setdefault(e.get("repeat_of", e["id"]), e)
+    refused_configs = {
+        e.get("repeat_of", e["id"]) for e in experiments if not sizes[e["id"]]["fits"]
+    }
+    writes = set(sizes) if wanted is None else set(wanted)
+    total_steps = {e["id"]: e["total_steps"] for e in experiments}
+    for name in sorted(os.listdir(args.output_dir)):
+        match = re.fullmatch(r"(.+?)(_r\d\d)?\.sbat", name)
+        if not match or match.group(1) not in configs:
+            continue
+        run_id = name[: -len(".sbat")]
+        config = configs[match.group(1)]
+        if run_id in sizes:
+            s = sizes[run_id]
+            fits = s["fits"]
+            how = "this generation's settings" if run_id in writes else s["sized_from"]
+        else:
+            # Another repeat layout: size it from its own recorded settings.
+            ref = sizes[config["id"]]
+            exp = dict(config, id=run_id)
+            recorded = recorded_settings(f"{args.results_dir}/{run_id}", exp)
+            if recorded is None:
+                fits = ref["fits"]
+                how = "no recorded settings; this generation's flags"
+            else:
+                s = run_output_estimate(
+                    exp,
+                    recorded[0],
+                    recorded[1],
+                    total_steps.get(exp.get("parent_id"), 0),
+                )
+                fits = (
+                    s["bytes"] <= ref["quota_bytes"] - ref["held_bytes"]
+                    and s["files"] <= ref["quota_files"] - ref["held_files"]
+                )
+                how = "recorded settings"
+        stale = os.path.join(args.output_dir, name)
+        if not fits:
+            os.remove(stale)
+            print(f"Removed {stale}: it cannot fit ({how})")
+        elif match.group(1) in refused_configs and run_id not in writes:
+            print(f"Kept {stale}: its own run fits ({how})")
+
+
 def report_unfit(experiments, sizes, refuse):
     """One line per configuration (repeats together) that cannot fit."""
     seen = {}
@@ -3158,21 +3220,23 @@ def generate_scripts(args):
     # sets with_kombyne from the build's recorded backends (--kombyne auto)
     # or on request (sites/shaheen/README.md, Kombyne).
     p1_backends = ["ascent", "catalyst"]
+    stale_kombyne = []
     if getattr(args, "with_kombyne", False):
         p1_backends.append("kombyne")
         print("Paper 1: with its two Kombyne jobs")
     else:
         print("Paper 1: no Kombyne jobs")
         # A script left by an earlier generation would still be found by
-        # orchestrate.py (it submits every *.sbat here), so remove it.
+        # orchestrate.py (it submits every *.sbat here), so it is removed,
+        # once --only-runs has been checked (below): a typo there must stop
+        # the generation before anything is removed (CodeRabbit on #209).
         for workload in ("data", "render"):
-            stale = os.path.join(
-                args.output_dir,
-                f"paper1_func_N{p1_nodes:04d}_inline_kombyne_{workload}.sbat",
+            stale_kombyne.append(
+                os.path.join(
+                    args.output_dir,
+                    f"paper1_func_N{p1_nodes:04d}_inline_kombyne_{workload}.sbat",
+                )
             )
-            if os.path.exists(stale) and not getattr(args, "sizes_only", False):
-                os.remove(stale)
-                print(f"Paper 1: removed {stale} from an earlier generation")
     for backend in p1_backends:
         EXPERIMENTS.append(
             {
@@ -3550,6 +3614,11 @@ def generate_scripts(args):
             raise SystemExit(
                 f"--only-runs: not runs of this generator: {', '.join(unknown)}"
             )
+    if not getattr(args, "sizes_only", False):
+        for stale in stale_kombyne:
+            if os.path.exists(stale):
+                os.remove(stale)
+                print(f"Paper 1: removed {stale} from an earlier generation")
 
     # Disk sizing (#198), before any file is written: every run's need, so
     # run_sizes.tsv lists every run (a feeder reads it), against the quota
@@ -3579,23 +3648,7 @@ def generate_scripts(args):
     if wanted is not None:
         EXPERIMENTS = [exp for exp in EXPERIMENTS if exp["id"] in wanted]
     if refuse:
-        # Every layout of a refused configuration: <id>.sbat from a
-        # generation with --repeats 1 and <id>_rNN.sbat from any repeat
-        # count, not only this generation's IDs (CodeRabbit on #209). The
-        # repeats of a configuration have the same size, so none of them fits.
-        # Only scripts are removed: a run directory an earlier generation
-        # made, and anything in it, stays.
-        refused = {
-            e.get("repeat_of", e["id"])
-            for e in all_experiments
-            if not sizes[e["id"]]["fits"]
-        }
-        for name in sorted(os.listdir(args.output_dir)):
-            match = re.fullmatch(r"(.+?)(_r\d\d)?\.sbat", name)
-            if match and match.group(1) in refused:
-                stale = os.path.join(args.output_dir, name)
-                os.remove(stale)
-                print(f"Removed {stale} from an earlier generation")
+        remove_unfit_scripts(all_experiments, sizes, wanted, args)
         EXPERIMENTS = [e for e in EXPERIMENTS if sizes[e["id"]]["fits"]]
 
     # Preflight, before any file is written: a run whose existing settings
