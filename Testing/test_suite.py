@@ -407,6 +407,10 @@ SELECTED_THIS_RUN = set()
 # so a slow first pass would otherwise vanish from the summary while its
 # record stays in the history (CodeRabbit on #219).
 SLOW_STORAGE_SEEN = {}
+# Testing directories where any non-skipped pass of this invocation took no
+# storage measurement: under --repeat a later complete probe would otherwise
+# hide that pass's (CodeRabbit on #219).
+UNPROBED_SEEN = set()
 # What a pass leaves in Testing/ that the summary reads.
 GATE_FILES = (
     RUN_RESULT_FILENAME,
@@ -1503,7 +1507,7 @@ def create_summary_report(
                     seen[key] = max(seen.get(key, 0.0), run_result[key])
         if seen:
             summary_report["slow_storage"].append({subdir: seen})
-        if (
+        if os.path.realpath(testing_dir) in UNPROBED_SEEN or (
             run_result
             and not run_result.get("skipped")
             and not storage_probe.measured(run_result)
@@ -1869,6 +1873,12 @@ def run_test(test_dir, dir_name, args):
         rusage_before = child_rusage_snapshot()
         start_time = time.time()
         run_result = run_local_test(test_dir, args)
+        if (
+            run_result
+            and not run_result.get("skipped")
+            and not storage_probe.measured(run_result)
+        ):
+            UNPROBED_SEEN.add(os.path.realpath(testing_dir))
         if run_result and run_result.get("storage_probe_slow"):
             seen = SLOW_STORAGE_SEEN.setdefault(os.path.realpath(testing_dir), {})
             for key in storage_probe.SLOW_MS:

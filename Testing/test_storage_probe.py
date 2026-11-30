@@ -215,5 +215,26 @@ class Summary(unittest.TestCase):
         self.assertEqual(report["slow_storage"], [])
 
 
+class UnprobedAcrossPasses(unittest.TestCase):
+    def test_an_unprobed_earlier_pass_is_kept(self):
+        # A pass whose probe failed, then a complete fast one: the summary
+        # must still count the vignette as not fully probed (CodeRabbit #219).
+        with tempfile.TemporaryDirectory() as suite:
+            testing = os.path.join(suite, "ex00_demo", "Testing")
+            write_result(testing, FAST)
+            with mock.patch.object(
+                test_suite, "UNPROBED_SEEN", {os.path.realpath(testing)}
+            ):
+                report, _ = summary(suite)
+        self.assertEqual(report["storage_probe_unavailable"], ["ex00_demo"])
+
+    def test_all_fast_passes_stay_clear(self):
+        with tempfile.TemporaryDirectory() as suite:
+            write_result(os.path.join(suite, "ex00_demo", "Testing"), FAST)
+            with mock.patch.object(test_suite, "UNPROBED_SEEN", set()):
+                report, _ = summary(suite)
+        self.assertEqual(report["storage_probe_unavailable"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

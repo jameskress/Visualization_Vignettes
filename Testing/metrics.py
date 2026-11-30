@@ -69,7 +69,11 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
 # to ten times a second where Slurm samples once at best and missed 22 to 57%
 # of a short step's peak on Shaheen (#140). Slurm's figure stays beside it.
 # The scope keeps the gate and drift from comparing the two kinds of figure.
-METRICS_SCHEMA = 8
+# 9 adds the storage probe (storage_probe.py, #219): how fast the file
+# system answered just before the vignette (storage_probe_*). The probe's own
+# few milliseconds are taken off execution_time, so execution_time means
+# what it did at 8 (the vignette and its harness, without the probe).
+METRICS_SCHEMA = 9
 MIN_COMPARABLE_SCHEMA = 5
 
 
