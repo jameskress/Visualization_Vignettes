@@ -28,14 +28,14 @@ foreach ($v in 'PARAVIEW_PATH', 'VISIT_PATH') {
     if (-not (Test-Path env:$v)) { Write-Error -ErrorAction Continue "set $v (see Testing\sites\<site>\site.ps1)"; exit 2 }
 }
 $python = if ($env:PYTHON) { $env:PYTHON } else { 'python' }
-$pvVersion = if (Test-Path "$env:PARAVIEW_PATH\pvbatch.exe") {
+$pvVersion = if (Test-Path -LiteralPath "$env:PARAVIEW_PATH\pvbatch.exe") {
     ((& "$env:PARAVIEW_PATH\pvbatch.exe" --version 2>$null) -split '\s+')[-1]
 } else { $null }
 # visit.exe -version prints nothing on Windows (render-01, 30 Nov 2026: the
 # first recorded run read an empty version and the VisIt suite refused to
 # start); the executable's file version is 3.5.0, so read that first.
-$visitVersion = (Get-Item -ErrorAction SilentlyContinue "$env:VISIT_PATH\visit.exe").VersionInfo.ProductVersion
-if (-not $visitVersion -and (Test-Path "$env:VISIT_PATH\visit.exe")) {
+$visitVersion = (Get-Item -ErrorAction SilentlyContinue -LiteralPath "$env:VISIT_PATH\visit.exe").VersionInfo.ProductVersion
+if (-not $visitVersion -and (Test-Path -LiteralPath "$env:VISIT_PATH\visit.exe")) {
     $visitVersion = ([regex]::Match(((& "$env:VISIT_PATH\visit.exe" -version 2>&1) -join ' '), '\d+\.\d+\.\d+')).Value
 }
 if (-not $pvVersion -or -not $visitVersion) {
