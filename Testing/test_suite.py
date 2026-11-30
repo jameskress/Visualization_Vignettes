@@ -96,6 +96,12 @@ def build_run_command(test_dir, args):
     )
 
     python_exec = shutil.which("python") or shutil.which("python3") or sys.executable
+    # On Windows the PATH python is the system one unless a venv is
+    # activated, which a non-interactive SSH session does not do, and without
+    # psutil run_tests.py records no CPU or memory at all (render-01, 30 Nov
+    # 2026). The interpreter running this file has the suite's packages.
+    if sys.platform == "win32":
+        python_exec = sys.executable
     cmd = [
         python_exec,
         run_tests_path,
@@ -391,6 +397,10 @@ APPENDED_HISTORIES = {}  # history file -> timestamp of the record appended
 # Under --repeat, the first pass each vignette failed in: testing dir ->
 # (pass, passes). The summary reports that pass's gate files, not the last.
 FAILED_PASSES = {}
+# Testing directories this invocation set out to run (run_test). A selected
+# vignette with no run_result.json failed to run; an unselected one simply
+# was not part of this run.
+SELECTED_THIS_RUN = set()
 # What a pass leaves in Testing/ that the summary reads.
 GATE_FILES = (
     RUN_RESULT_FILENAME,
@@ -453,9 +463,67 @@ def host_hardware():
                         break
         except (OSError, ValueError, IndexError):
             pass
+        if sys.platform == "win32":
+            info.update(windows_hardware())
         info.update(host_environment())
         _HOST_HARDWARE = info
     return dict(_HOST_HARDWARE)
+
+
+def _windows_registry(path, names):
+    """{name: value} from HKEY_LOCAL_MACHINE\\path; missing names left out."""
+    out = {}
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as key:
+            for name in names:
+                try:
+                    out[name] = winreg.QueryValueEx(key, name)[0]
+                except OSError:
+                    pass
+    except (ImportError, OSError):
+        pass
+    return out
+
+
+def windows_hardware():
+    """CPU model and memory on Windows, where /proc does not exist (render-01)."""
+    info = {}
+    cpu = _windows_registry(
+        r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", ["ProcessorNameString"]
+    )
+    if cpu.get("ProcessorNameString"):
+        info["cpu_model"] = " ".join(cpu["ProcessorNameString"].split())
+    try:
+        import psutil
+
+        info["memory_total_gb"] = round(psutil.virtual_memory().total / 2.0**30, 1)
+    except Exception:  # noqa: BLE001 - psutil is in the documented venv
+        pass
+    return info
+
+
+def windows_release():
+    """'Windows 11 Pro (build 26300.7171)' from the registry, or None.
+
+    ProductName still says "Windows 10" on Windows 11, so the major version
+    comes from the build number: 22000 and later is Windows 11.
+    """
+    reg = _windows_registry(
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+        ["ProductName", "EditionID", "CurrentBuild", "UBR"],
+    )
+    build = str(reg.get("CurrentBuild", ""))
+    if not build.isdigit():
+        return None
+    name = reg.get("ProductName", "Windows")
+    if int(build) >= 22000:
+        name = name.replace("Windows 10", "Windows 11")
+    ubr = reg.get("UBR")
+    return "{0} (build {1}{2})".format(
+        name, build, ".{0}".format(ubr) if ubr is not None else ""
+    )
 
 
 def host_environment():
@@ -474,6 +542,10 @@ def host_environment():
                     break
     except OSError:
         pass
+    if sys.platform == "win32":
+        release = windows_release()
+        if release:
+            env["os_release"] = release
     try:
         with open(
             "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", "r"
@@ -1036,6 +1108,10 @@ def declared_numeric_extracts(test_dir):
     except (ValueError, OSError):
         return []
 
+    # A run killed before it wrote its results can leave a file of another
+    # shape (render-01, 30 Nov 2026: a list crashed the whole suite here).
+    if not isinstance(document, dict):
+        return []
     declared = document.get("numeric_extracts") or []
     return [item for item in declared if isinstance(item, dict) and item.get("file")]
 
@@ -1060,6 +1136,8 @@ def declared_image_tolerance(test_dir):
     except (ValueError, OSError):
         return None
 
+    if not isinstance(document, dict):
+        return None
     value = document.get("image_tolerance")
     if value is None:
         return None
@@ -1143,6 +1221,26 @@ def is_gpu_test_allowed_to_fail(test_dir):
 # ---------------------------------------------------------------------------
 # Failure gate
 # ---------------------------------------------------------------------------
+def did_not_run(testing_dir):
+    """True when this run selected the vignette and it left no readable
+    run_result.json: it failed to run, whatever older outputs remain."""
+    return (
+        os.path.realpath(testing_dir) in SELECTED_THIS_RUN
+        and read_run_result(testing_dir) is None
+    )
+
+
+def gpu_exemption_applies(testing_dir, non_gpu_machine):
+    """The GPU exemption excuses a GPU result on a CPU machine, never a
+    vignette that did not run. One rule for the exit status (check_failure)
+    and for the verdicts written into the history (CodeRabbit on #213)."""
+    return bool(
+        is_gpu_test_allowed_to_fail(testing_dir)
+        and non_gpu_machine
+        and not did_not_run(testing_dir)
+    )
+
+
 def check_failure(test_dir, non_gpu_machine):
     """Decide whether a vignette failed.
 
@@ -1167,6 +1265,14 @@ def check_failure(test_dir, non_gpu_machine):
     # against the committed baseline's something. Nothing here failed.
     if run_result is not None and run_result.get("skipped"):
         return False
+
+    # -- 0b. selected but no result --------------------------------------
+    # This run set out to run the vignette and it left no run_result.json:
+    # it did not run, whatever older outputs the comparisons below find
+    # (with --generate-metrics they can all pass). The same rule as the
+    # summary report, so the exit status and the report agree.
+    if did_not_run(test_dir):
+        reasons.append("no {0}: the vignette did not run".format(RUN_RESULT_FILENAME))
 
     # -- 1. subprocess exit code ----------------------------------------
     if run_result is not None and not run_result.get("succeeded", False):
@@ -1278,7 +1384,7 @@ def check_failure(test_dir, non_gpu_machine):
     if not reasons:
         return False
 
-    if is_gpu_test_allowed_to_fail(test_dir) and non_gpu_machine:
+    if gpu_exemption_applies(test_dir, non_gpu_machine):
         print("\tNon-GPU test failure allowed for {0}:".format(test_dir))
         for reason in reasons:
             print("\t\t- {0}".format(reason))
@@ -1375,6 +1481,33 @@ def create_summary_report(
         gpu_exempt = is_gpu_test_allowed_to_fail(testing_dir) and args_non_gpu_machine
 
         run_result = read_run_result(testing_dir)
+
+        # -- a vignette that did not run ----------------------------------
+        # No readable run_result.json means nothing about it passed. It used
+        # to fall through with every flag still True: a suite that crashed at
+        # ex06, and a --test_number run on a fresh clone, reported every
+        # vignette it never ran as passing (render-01, 30 Nov 2026).
+        # One this invocation selected but that left no result failed to run
+        # (run_tests.py stopped before writing it): a failed run, counted in
+        # failed_runs and any_tests_failed, like any other.
+        if run_result is None:
+            test_status["run_succeeded"] = False
+            if os.path.realpath(testing_dir) in SELECTED_THIS_RUN:
+                print(
+                    "\t{0}: FAILED TO RUN, no {1}".format(subdir, RUN_RESULT_FILENAME)
+                )
+                summary_report["failed_runs"].append(
+                    {subdir: {"returncode": None, "detail": "no run result"}}
+                )
+                summary_report["any_tests_failed"] = True
+            else:
+                reason = "not run: no readable {0}".format(RUN_RESULT_FILENAME)
+                print("\t{0}: NOT RUN, {1}".format(subdir, reason))
+                test_status["skipped"] = True
+                test_status["skip_reason"] = reason
+                summary_report["skipped_tests"].append({subdir: reason})
+            summary_report["test_results"][subdir] = test_status
+            continue
 
         # -- a vignette that declared itself skipped ----------------------
         # Its input is absent by design (the 5.7 GB fetchData.sh download is
@@ -1652,6 +1785,10 @@ def run_test(test_dir, dir_name, args):
 
     testing_dir = os.path.join(test_dir, "Testing")
     os.makedirs(testing_dir, exist_ok=True)
+    # Only a local run is expected to leave a run result now: a submitted job
+    # runs later, on the cluster (CodeRabbit on #213).
+    if not args.submit:
+        SELECTED_THIS_RUN.add(os.path.realpath(testing_dir))
 
     if args.submit:
         print("Submitting {0} to cluster.".format(dir_name))
@@ -1816,9 +1953,8 @@ def run_test(test_dir, dir_name, args):
             numeric,
             csv_results,
             text_comparison_result,
-            gpu_exempt=bool(
-                is_gpu_test_allowed_to_fail(testing_dir)
-                and getattr(args, "non_gpu_machine", False)
+            gpu_exempt=gpu_exemption_applies(
+                testing_dir, getattr(args, "non_gpu_machine", False)
             ),
         )
         record["build"] = build_identity(run_result, args)
@@ -2011,7 +2147,7 @@ def build_parser():
     )
     exec_group.add_argument(
         "--launcher",
-        choices=("auto", "mpirun", "srun", "none"),
+        choices=("auto", "mpirun", "srun", "mpiexec", "none"),
         default="auto",
         help="How to launch pvbatch.",
     )

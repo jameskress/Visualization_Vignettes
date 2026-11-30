@@ -1308,11 +1308,35 @@ def visit_color_table_path(name):
     $VISITARCHHOME/resources/colortables/, and they are NOT the same set as
     the 18 compiled-in ones. `plasma`, `Blues` and `viridis` all live there.
     """
-    arch = os.environ.get("VISITARCHHOME") or ""
-    if not arch:
-        return None
-    path = os.path.join(arch, "resources", "colortables", name + ".ct")
-    return path if os.path.exists(path) else None
+    for arch in visit_install_dirs():
+        path = os.path.join(arch, "resources", "colortables", name + ".ct")
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def visit_install_dirs():
+    """Directories that may hold VisIt's resources/, most likely first.
+
+    $VISITARCHHOME on Linux. On Windows VisIt 3.5.0 sets it to the literal,
+    unexpanded text "%VISITLOC%" (render-01, 30 Nov 2026), so it is expanded,
+    and VISITLOC, VISITHOME and the directory of the running cli.exe (the
+    install root on Windows) are tried after it.
+    """
+    out = []
+    for value in (
+        os.environ.get("VISITARCHHOME"),
+        os.path.expandvars(os.environ.get("VISITARCHHOME") or ""),
+        os.environ.get("VISITLOC"),
+        os.environ.get("VISITHOME"),
+    ):
+        if value and "%" not in value and value not in out:
+            out.append(value)
+    if sys.platform == "win32":
+        here = os.path.dirname(os.path.abspath(sys.executable))
+        if here not in out:
+            out.append(here)
+    return out
 
 
 def parse_visit_color_table(path):

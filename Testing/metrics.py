@@ -27,8 +27,12 @@
 # Author: James Kress, <james@jameskress.com>
 #
 import os
-import resource
 import sys
+
+try:
+    import resource  # Unix only; Windows has no getrusage (render-01, #213)
+except ImportError:  # pragma: no cover - exercised on Windows
+    resource = None
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drift  # noqa: E402
@@ -81,7 +85,13 @@ def _maxrss_to_mb(maxrss):
 
 
 def child_rusage_snapshot():
-    """Capture child resource usage before launching a vignette."""
+    """Capture child resource usage before launching a vignette.
+
+    {} on Windows, which has no getrusage: there the process-tree sampler in
+    run_tests.py is the only source of CPU and memory figures.
+    """
+    if resource is None:
+        return {}
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
     return {
         "maxrss": usage.ru_maxrss,
@@ -92,6 +102,10 @@ def child_rusage_snapshot():
 
 # Recorded as the CPU and memory scope when the ranks were launched by srun
 # and so could not be measured from here. See gather_metrics().
+# Memory on Windows: the summed working set of the vignette's process tree
+# (psutil's rss there). Windows has no PSS and no getrusage.
+WINDOWS_WS_SCOPE = "child-tree-working-set"
+
 SRUN_SCOPE = "unavailable-ranks-launched-by-srun"
 
 # CPU and memory taken from Slurm's accounting of the run's job steps, plus
@@ -138,6 +152,10 @@ ENERGY_SLURM_SCOPE = "slurm-steps-whole-nodes"
 ENERGY_PM_SCOPE = "node-pm-counters"
 # Storage I/O summed over the sampled process tree, from /proc/<pid>/io.
 IO_TREE_SCOPE = "child-tree-proc-io"
+# On Windows psutil's io_counters are the process's read and write transfer
+# counts: every I/O call, files, pipes and devices alike, cached or not. Not
+# Linux's read_bytes (what reached storage), so a scope of its own.
+WINDOWS_IO_SCOPE = "child-tree-windows-io"
 
 
 def _local_tree_detail(run_result):
@@ -148,7 +166,9 @@ def _local_tree_detail(run_result):
     """
     detail = {}
     if run_result.get("io_read_bytes") is not None:
-        detail["io_scope"] = IO_TREE_SCOPE
+        detail["io_scope"] = (
+            WINDOWS_IO_SCOPE if sys.platform == "win32" else IO_TREE_SCOPE
+        )
         for key in ("io_read", "io_write", "io_rchar", "io_wchar"):
             value = run_result.get(key + "_bytes")
             if value is not None:
@@ -338,9 +358,14 @@ def _resource_figures(run_result, after, before, rusage_cpu):
             figures["memory_rss_mb"] = float(run_result["peak_rss_mb"])
     elif run_result.get("peak_rss_mb"):
         figures["memory_mb"] = float(run_result["peak_rss_mb"])
-        figures["memory_scope"] = "child-tree-sampled"
-    elif _is_visit(run_result):
-        # RUSAGE_CHILDREN does not see VisIt's engine, for memory as for CPU.
+        # psutil's rss is the working set on Windows, not Linux's resident
+        # set: a related but different quantity, so its own scope.
+        figures["memory_scope"] = (
+            WINDOWS_WS_SCOPE if sys.platform == "win32" else "child-tree-sampled"
+        )
+    elif _is_visit(run_result) or after is None:
+        # RUSAGE_CHILDREN does not see VisIt's engine, for memory as for CPU,
+        # and does not exist on Windows.
         figures["memory_mb"] = None
         figures["memory_scope"] = "unavailable-no-tree-sample"
     elif before and after.ru_maxrss <= before.get("maxrss", 0):
@@ -358,7 +383,7 @@ def _resource_figures(run_result, after, before, rusage_cpu):
         for key in ("tree_cpu_user_seconds", "tree_cpu_system_seconds"):
             if run_result.get(key) is not None:
                 figures[key.replace("tree_", "")] = float(run_result[key])
-    elif _is_visit(run_result):
+    elif _is_visit(run_result) or rusage_cpu is None:
         figures["cpu_seconds"] = None
         figures["cpu_scope"] = "unavailable-no-tree-sample"
     else:
@@ -419,11 +444,11 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
     # ended (see slurm_step_usage); that is not the vignette's time.
     if run_result and run_result.get("accounting_wait_s"):
         elapsed = max(0.0, elapsed - float(run_result["accounting_wait_s"]))
-    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    after = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
 
-    child_utime = after.ru_utime
-    child_stime = after.ru_stime
-    if before:
+    child_utime = after.ru_utime if after else 0.0
+    child_stime = after.ru_stime if after else 0.0
+    if before and after:
         child_utime -= before.get("utime", 0.0)
         child_stime -= before.get("stime", 0.0)
 
@@ -446,7 +471,9 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
     # filled in from a different test: a missing number is a gap, a wrong one
     # is a false baseline.
     run_result = run_result or {}
-    figures = _resource_figures(run_result, after, before, child_utime + child_stime)
+    figures = _resource_figures(
+        run_result, after, before, (child_utime + child_stime) if after else None
+    )
     prefer_exact_peak(figures, run_result)
     cpu_seconds = figures.pop("cpu_seconds")
     child_maxrss_mb = figures.pop("memory_mb")

@@ -43,6 +43,7 @@ import argparse
 import json
 import math
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -85,19 +86,35 @@ def is_gpu_available():
 def is_ppn_node():
     """True when the hostname marks this as a Shaheen pre/post node."""
     try:
-        return "ppn" in os.uname().nodename
+        return "ppn" in platform.node()
     except AttributeError:  # pragma: no cover - non-POSIX
         return False
 
 
 def find_executable(executable_name, env_var):
-    """Locate a tool via its environment variable, then via PATH."""
+    """Locate a tool via its environment variable, then via PATH.
+
+    On Windows the file is name.exe; shutil.which adds the extension itself
+    on PATH, but the environment variable's directory needs it spelled out.
+    """
     executable_path = os.getenv(env_var)
     if executable_path:
-        candidate = os.path.join(executable_path, executable_name)
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
+        names = [executable_name]
+        if sys.platform == "win32" and not executable_name.lower().endswith(".exe"):
+            names.insert(0, executable_name + ".exe")
+        for name in names:
+            candidate = os.path.join(executable_path, name)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
     return shutil.which(executable_name)
+
+
+def load_average():
+    """The 1-minute load average, or None where there is none (Windows)."""
+    try:
+        return round(os.getloadavg()[0], 2)
+    except (AttributeError, OSError):
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -728,7 +745,7 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
     # when the vignette started. On the shared workstation this is the first
     # thing to look at when a time swings.
     try:
-        load_at_start = round(os.getloadavg()[0], 2)
+        load_at_start = load_average()
     except (AttributeError, OSError):
         load_at_start = None
     owns_nodes = job_owns_its_nodes()
@@ -744,12 +761,27 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
         with open(stdout_path, "w") as stdout_file, open(
             stderr_path, "w"
         ) as stderr_file:
+            # On Windows, seven VisIt vignettes end with
+            # `if os.name == "nt": input("Press any key to close")`, a pause
+            # for someone who double-clicked the script. Unanswered it holds
+            # the run until the timeout (render-01, 30 Nov 2026: ex00 sat for
+            # 3600 s after finishing). The vignettes are frozen, so the
+            # harness answers: a stdin with a few newlines, then end of file.
+            # Linux keeps the inherited stdin.
+            windows = sys.platform == "win32"
             process = subprocess.Popen(
                 cmd,
                 stdout=stdout_file,
                 stderr=stderr_file,
                 env=env,
+                stdin=subprocess.PIPE if windows else None,
             )
+            if windows:
+                try:
+                    process.stdin.write(b"\n" * 8)
+                    process.stdin.close()
+                except OSError:
+                    pass
             sampler = _PeakRssSampler(process.pid).start()
             # VV_NO_NODE_TELEMETRY=1 leaves the node telemetry out, to measure
             # what it costs or to rule it out.
@@ -795,7 +827,7 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
     # of a short vignette's run (its own processes included), so a start and
     # end both far above the vignette's own ranks say the host was shared.
     try:
-        load_at_end = round(os.getloadavg()[0], 2)
+        load_at_end = load_average()
     except (AttributeError, OSError):
         load_at_end = None
     pm_after = read_pm_counters() if pm_before else None
@@ -1416,6 +1448,8 @@ def build_paraview_command(script_path, vignette_args, args):
             launcher = "mpirun"
         elif find_executable("srun", "SRUN_PATH"):
             launcher = "srun"
+        elif sys.platform == "win32" and find_executable("mpiexec", "MSMPI_BIN"):
+            launcher = "mpiexec"
         else:
             launcher = "none"
 
@@ -1424,8 +1458,11 @@ def build_paraview_command(script_path, vignette_args, args):
     # skips MPI_Finalize, and OpenMPI's mpirun then reports "exiting improperly" and
     # exit 1 over a vignette that passed. srun does not care, mpirun does. Only a
     # multi-rank run is wrapped.
-    if launcher == "mpirun" and args.ranks == 1:
-        print("One rank requested: running pvbatch directly rather than under mpirun.")
+    if launcher in ("mpirun", "mpiexec") and args.ranks == 1:
+        print(
+            "One rank requested: running pvbatch directly rather than under "
+            "{0}.".format(launcher)
+        )
         launcher = "none"
 
     if launcher == "none":
@@ -1457,6 +1494,16 @@ def build_paraview_command(script_path, vignette_args, args):
             per_node = -(-args.ranks // args.nodes)  # ceil, so ranks are covered
             cmd += ["--map-by", "ppr:{0}:node".format(per_node)]
         cmd += [pvbatch_exec] + pv_flags + [script_path]
+
+    elif launcher == "mpiexec":
+        # MS-MPI on Windows (render-01): mpiexec -n N. MSMPI_BIN, which the
+        # MS-MPI installer sets, names its directory; an older mpiexec earlier
+        # on PATH (HPC Pack 2008 on render-01) must not win over it.
+        mpi_exec = find_executable("mpiexec", "MSMPI_BIN")
+        if not mpi_exec:
+            return None, "mpiexec requested but not found in $MSMPI_BIN or on PATH."
+        print("Running ParaView with mpiexec on {0} rank(s).".format(args.ranks))
+        cmd = [mpi_exec, "-n", str(args.ranks), pvbatch_exec] + pv_flags + [script_path]
 
     elif launcher == "srun":
         srun_exec = find_executable("srun", "SRUN_PATH")
@@ -1642,7 +1689,7 @@ def build_parser():
     )
     parser.add_argument(
         "--launcher",
-        choices=("auto", "mpirun", "srun", "none"),
+        choices=("auto", "mpirun", "srun", "mpiexec", "none"),
         default="auto",
         help="How to launch pvbatch. Ignored for VisIt, which parallelises "
         "through its compute engine instead.",

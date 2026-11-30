@@ -218,9 +218,15 @@ def skip(message):
 def find_executable(name, env_var):
     root = os.getenv(env_var)
     if root:
-        candidate = os.path.join(root, name)
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
+        # Windows names the file pvbatch.exe; shutil.which adds that on PATH,
+        # but the variable's directory needs it spelled out (render-01).
+        names = [name]
+        if sys.platform == "win32" and not name.lower().endswith(".exe"):
+            names.insert(0, name + ".exe")
+        for each in names:
+            candidate = os.path.join(root, each)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
     return shutil.which(name)
 
 

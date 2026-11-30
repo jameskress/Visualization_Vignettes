@@ -75,6 +75,14 @@ class TheCommittedDescriptions(unittest.TestCase):
         for config, entry in machines.load().items():
             self.assertEqual(entry["site"], dashboard.site_of(config), config)
 
+    def test_the_described_site_wins_over_the_name(self):
+        # render-01 is filed under Workstation by its entry, not its name;
+        # names without an entry keep the prefix rule.
+        self.assertEqual(dashboard.site_of("render01-gpu-A6000"), "Workstation")
+        self.assertEqual(dashboard.site_of("ibex-egl-a100"), "Ibex")
+        self.assertEqual(dashboard.site_of("workstation"), "Workstation")
+        self.assertEqual(dashboard.site_of("mycluster-cpu"), "Other")
+
     def test_no_host_name_reaches_the_page(self):
         published = dashboard.public_machines()
         self.assertIn("workstation", published)

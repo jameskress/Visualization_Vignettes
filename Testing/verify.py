@@ -357,6 +357,15 @@ def compare_results_json(
         result["status"] = "ERROR"
         result["detail"] = "Results JSON is not valid JSON: {0}".format(exc)
         return result
+    if not isinstance(output_doc, dict):
+        # A run killed before it wrote its results can leave an older file of
+        # another shape behind (render-01, 30 Nov 2026: a list, which crashed
+        # the whole suite here). Report it; never crash the run.
+        result["status"] = "ERROR"
+        result["detail"] = "Results JSON is a {0}, not an object".format(
+            type(output_doc).__name__
+        )
+        return result
 
     # The vignette's own verdict is authoritative regardless of baselines.
     result["vignette_status"] = output_doc.get("status", "unknown")
