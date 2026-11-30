@@ -1,0 +1,494 @@
+--- a/VTK/Rendering/Volume/vtkBlockSortHelper.h	2026-11-29 06:36:35.614213575 +0300
++++ b/VTK/Rendering/Volume/vtkBlockSortHelper.h	2026-11-29 18:43:58.098502909 +0300
+@@ -10,11 +10,22 @@
+ 
+ #include "vtkCamera.h"
+ #include "vtkDataSet.h"
++#include "vtkLogger.h"
+ #include "vtkMatrix4x4.h"
+ #include "vtkNew.h"
+ #include "vtkRenderer.h"
+ #include "vtkVector.h"
+ 
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <functional>
++#include <iterator>
++#include <limits>
++#include <queue>
++#include <utility>
+ #include <vector>
+ 
+ namespace vtkBlockSortHelper
+@@ -275,7 +286,7 @@
+ #endif
+ 
+ template <class RandomIt, typename T>
+-inline void Sort(RandomIt bitr, RandomIt eitr, BackToFront<T>& me)
++inline void SortBruteForce(RandomIt bitr, RandomIt eitr, BackToFront<T>& me)
+ {
+   auto start = bitr;
+ 
+@@ -380,6 +391,459 @@
+   // copy results to original container
+   std::reverse_copy(result.begin(), result.end(), start);
+ };
++
++namespace detail
++{
++// Index proxy over precomputed bounds: lets Sort() run SortBruteForce itself
++// on the same input and read back which input entry ended where.
++struct IndexedBounds
++{
++  const double* Bounds;
++  int Index;
++  void GetBounds(double bds[6]) const
++  {
++    for (int i = 0; i < 6; ++i)
++    {
++      bds[i] = this->Bounds[i];
++    }
++  }
++};
++
++// Candidate pairs for Sort(): calls visit(a, b) (a < b) once for every pair of
++// blocks for which BackToFront::CompareBoundsOrderWithUncertainty can return
++// non-zero, plus some for which it cannot. Nothing is stored per pair. The
++// comparison returns non-zero only when the two boxes overlap with positive
++// length on at least two axes and, on the third, are separated by a gap of at
++// most 0.01 * |2 (cb - ca)| <= 0.0205 (ha + hb), where c is a box centre and h
++// its half diagonal. Each box is padded by 0.05 h on every side, rounded
++// outward, so every such pair intersects with a factor 2 to spare for rounding
++// in the comparison, and a uniform grid finds intersecting padded boxes.
++//
++// The padding argument needs a normal, finite squared extent: a box whose
++// squared diagonal (h2 below, 4 h^2) overflows, is zero or is subnormal, or
++// whose bounds are invalid or non-finite, is "global" instead and is paired
++// with every other box, so the candidate set stays a superset whatever the
++// input. So is a box that spans many grid cells.
++//
++// Returns false as soon as visit() does (the caller's edge budget). `visited`
++// counts the pairs examined in grid cells, rejected ones and repeats included,
++// and `kept` the pairs passed to visit(), the global ones included: their sum,
++// not the number of edges, is the cost. Visited is about 30 per box for a
++// brick decomposition. It can grow to O(P^2) (up to 64 visits per pair, the
++// most cells a box may span) when very uneven box sizes or far outliers put
++// many boxes in a few cells, and kept to O(G P) with G global boxes; no
++// fallback bounds either.
++template <class Visit>
++inline bool ForEachCandidatePair(
++  const std::vector<double>& bounds, Visit&& visit, size_t& visited, size_t& kept)
++{
++  const int n = static_cast<int>(bounds.size() / 6);
++  const double inf = std::numeric_limits<double>::infinity();
++  std::vector<double> pad(6 * static_cast<size_t>(n));
++  std::vector<char> global(n, 0);
++  double gmin[3] = { 0, 0, 0 }, gmax[3] = { 0, 0, 0 };
++  bool haveRegular = false;
++  std::vector<double> ext[3];
++  visited = 0;
++  kept = 0;
++  for (int i = 0; i < n; ++i)
++  {
++    const double* b = &bounds[6 * static_cast<size_t>(i)];
++    double h2 = 0;
++    bool ok = true;
++    for (int k = 0; k < 3; ++k)
++    {
++      const double lo = b[2 * k], hi = b[2 * k + 1];
++      if (!std::isfinite(lo) || !std::isfinite(hi) || lo > hi || std::fabs(lo) > 1e290 ||
++        std::fabs(hi) > 1e290)
++      {
++        ok = false;
++      }
++      h2 += (hi - lo) * (hi - lo);
++    }
++    // non-finite (overflow), zero or subnormal squared extents: no usable pad
++    if (!ok || !std::isfinite(h2) || !(h2 >= std::numeric_limits<double>::min()))
++    {
++      global[i] = 1;
++      continue;
++    }
++    const double p = 0.05 * 0.5 * std::sqrt(h2);
++    for (int k = 0; k < 3; ++k)
++    {
++      const double lo = std::nextafter(b[2 * k] - p, -inf);
++      const double hi = std::nextafter(b[2 * k + 1] + p, inf);
++      pad[6 * i + 2 * k] = lo;
++      pad[6 * i + 2 * k + 1] = hi;
++      gmin[k] = haveRegular ? std::min(gmin[k], lo) : lo;
++      gmax[k] = haveRegular ? std::max(gmax[k], hi) : hi;
++      ext[k].push_back(hi - lo);
++    }
++    haveRegular = true;
++  }
++
++  int dims[3] = { 1, 1, 1 };
++  double cell[3] = { 1, 1, 1 };
++  if (haveRegular)
++  {
++    // cell size: the median padded extent per axis, enlarged if needed so the
++    // grid has at most about 8 cells per box
++    const size_t m = ext[0].size();
++    for (int k = 0; k < 3; ++k)
++    {
++      std::nth_element(ext[k].begin(), ext[k].begin() + m / 2, ext[k].end());
++      const double span = gmax[k] - gmin[k];
++      cell[k] = ext[k][m / 2];
++      if (!(cell[k] > 0) || !(span > 0))
++      {
++        cell[k] = span > 0 ? span : 1.0;
++      }
++    }
++    const double limit = 8.0 * static_cast<double>(m) + 64;
++    bool fits = false;
++    for (int iter = 0; iter < 100 && !fits; ++iter)
++    {
++      double d[3], total = 1;
++      for (int k = 0; k < 3; ++k)
++      {
++        d[k] = std::max(std::ceil((gmax[k] - gmin[k]) / cell[k]), 1.0);
++        total *= d[k];
++      }
++      fits = total <= limit;
++      if (fits)
++      {
++        for (int k = 0; k < 3; ++k)
++        {
++          dims[k] = static_cast<int>(d[k]);
++        }
++      }
++      else
++      {
++        const double f = std::max(1.26, 1.01 * std::cbrt(total / limit));
++        for (int k = 0; k < 3; ++k)
++        {
++          cell[k] *= f;
++        }
++      }
++    }
++    if (!fits)
++    {
++      // one cell: every padded pair is tested, O(P^2) but still exact
++      for (int k = 0; k < 3; ++k)
++      {
++        dims[k] = 1;
++        cell[k] = std::max(gmax[k] - gmin[k], 1.0);
++      }
++    }
++  }
++
++  // clamp in floating point before converting, so no value is out of range
++  auto cellOf = [&](int k, double v) {
++    const double c = std::floor((v - gmin[k]) / cell[k]);
++    if (!(c > 0))
++    {
++      return 0;
++    }
++    return c >= dims[k] - 1 ? dims[k] - 1 : static_cast<int>(c);
++  };
++  const size_t numCells = static_cast<size_t>(dims[0]) * dims[1] * dims[2];
++  std::vector<int> lo(3 * static_cast<size_t>(n)), hi(3 * static_cast<size_t>(n));
++  std::vector<size_t> start(numCells + 1, 0);
++  const int maxCellsPerBox = 64;
++  for (int i = 0; i < n; ++i)
++  {
++    if (global[i])
++    {
++      continue;
++    }
++    size_t count = 1;
++    for (int k = 0; k < 3; ++k)
++    {
++      lo[3 * i + k] = cellOf(k, pad[6 * i + 2 * k]);
++      hi[3 * i + k] = cellOf(k, pad[6 * i + 2 * k + 1]);
++      count *= static_cast<size_t>(hi[3 * i + k] - lo[3 * i + k] + 1);
++    }
++    if (count > static_cast<size_t>(maxCellsPerBox))
++    {
++      global[i] = 1;
++      continue;
++    }
++    for (int z = lo[3 * i + 2]; z <= hi[3 * i + 2]; ++z)
++      for (int y = lo[3 * i + 1]; y <= hi[3 * i + 1]; ++y)
++        for (int x = lo[3 * i]; x <= hi[3 * i]; ++x)
++          ++start[(static_cast<size_t>(z) * dims[1] + y) * dims[0] + x + 1];
++  }
++
++  for (size_t c = 0; c < numCells; ++c)
++  {
++    start[c + 1] += start[c];
++  }
++  std::vector<int> items(start[numCells]);
++  std::vector<size_t> fill(start.begin(), start.end() - 1);
++  for (int i = 0; i < n; ++i)
++  {
++    if (global[i])
++    {
++      continue;
++    }
++    for (int z = lo[3 * i + 2]; z <= hi[3 * i + 2]; ++z)
++      for (int y = lo[3 * i + 1]; y <= hi[3 * i + 1]; ++y)
++        for (int x = lo[3 * i]; x <= hi[3 * i]; ++x)
++          items[fill[(static_cast<size_t>(z) * dims[1] + y) * dims[0] + x]++] = i;
++  }
++
++  auto padsIntersect = [&](int a, int b) {
++    for (int k = 0; k < 3; ++k)
++    {
++      if (pad[6 * a + 2 * k] > pad[6 * b + 2 * k + 1] ||
++        pad[6 * b + 2 * k] > pad[6 * a + 2 * k + 1])
++      {
++        return false;
++      }
++    }
++    return true;
++  };
++  for (int z = 0; z < dims[2]; ++z)
++    for (int y = 0; y < dims[1]; ++y)
++      for (int x = 0; x < dims[0]; ++x)
++      {
++        const size_t c = (static_cast<size_t>(z) * dims[1] + y) * dims[0] + x;
++        for (size_t s = start[c]; s < start[c + 1]; ++s)
++        {
++          for (size_t t = s + 1; t < start[c + 1]; ++t)
++          {
++            ++visited;
++            const int a = items[s], b = items[t];
++            // report each pair only in the lowest cell the two boxes share
++            if (std::max(lo[3 * a], lo[3 * b]) != x ||
++              std::max(lo[3 * a + 1], lo[3 * b + 1]) != y ||
++              std::max(lo[3 * a + 2], lo[3 * b + 2]) != z || !padsIntersect(a, b))
++            {
++              continue;
++            }
++            ++kept;
++            if (!visit(std::min(a, b), std::max(a, b)))
++            {
++              return false;
++            }
++          }
++        }
++      }
++  for (int i = 0; i < n; ++i)
++  {
++    if (!global[i])
++    {
++      continue;
++    }
++    for (int j = 0; j < n; ++j)
++    {
++      if (j != i && (!global[j] || j > i))
++      {
++        ++kept;
++        if (!visit(std::min(i, j), std::max(i, j)))
++        {
++          return false;
++        }
++      }
++    }
++  }
++  return true;
++}
++} // namespace detail
++
++/**
++ * Back-to-front sort of blocks, writing the result over [bitr, eitr).
++ *
++ * Returns exactly the order SortBruteForce() returns: the lexicographically
++ * smallest (by input position) topological order of the "is in front of"
++ * relation given by CompareOrderWithUncertainty, reversed. SortBruteForce()
++ * finds it by rescanning the whole working set after every pick, up to O(P^3)
++ * comparisons for P blocks; ParaView runs it on every rank for every frame
++ * with one block per rank (vtkOrderedCompositingHelper), which took 41-53 s
++ * per frame at 4096 ranks. Here the relation is evaluated only on candidate
++ * pairs found by a uniform grid (detail::ForEachCandidatePair, a superset of the
++ * pairs with a non-zero comparison), and Kahn's algorithm with a min-heap on
++ * the input position reproduces the same order. Candidate pairs are evaluated
++ * as they are found and only the "in front of" edges are kept. The cost is
++ * O(P log P + V + K) for V pairs visited in the grid and K evaluated; on brick
++ * decompositions that was a few milliseconds at 4096 blocks and 0.2 s at
++ * 196608 (measured, not a guarantee for every layout). If more than
++ * 32 P + 1024 edges would be kept, Sort() calls SortBruteForce() instead, so
++ * memory stays linear.
++ *
++ * Each call is one vtkLogger scope, "vtkBlockSortHelper::Sort", at the
++ * verbosity of PARAVIEW_LOG_RENDERING_VERBOSITY (off unless that is set to a
++ * level; OFF turns it off).
++ *
++ * VTK_BLOCKSORT_BRUTE_FORCE=1 in the environment selects SortBruteForce();
++ * VTK_BLOCKSORT_VERIFY=1 also runs SortBruteForce() on the same input and
++ * reports whether both put the same input entries in the same positions (or,
++ * over the edge budget, times the fallback, which then is the only sort).
++ */
++template <class RandomIt, typename T>
++inline void Sort(RandomIt bitr, RandomIt eitr, BackToFront<T>& me)
++{
++  static const int mode = []() {
++    const char* brute = std::getenv("VTK_BLOCKSORT_BRUTE_FORCE");
++    const char* verify = std::getenv("VTK_BLOCKSORT_VERIFY");
++    if (verify && *verify && *verify != '0')
++    {
++      return 2;
++    }
++    return (brute && *brute && *brute != '0') ? 1 : 0;
++  }();
++  // Named timer: one vtkLogger scope around the whole sort, whichever path
++  // runs (grid, forced brute force or the budget fallback), logged at the
++  // verbosity ParaView uses for rendering (PARAVIEW_LOG_RENDERING_VERBOSITY;
++  // TRACE when unset, as vtkPVLogger does). OFF disables the scope: it is not
++  // a message level (VERBOSITY_OFF is below every cutoff, so passing it to
++  // vtkVLogScopeF would log every sort). When disabled or below the cutoff,
++  // the cost is one or two integer comparisons.
++  static const vtkLogger::Verbosity logVerbosity = []() {
++    const char* v = std::getenv("PARAVIEW_LOG_RENDERING_VERBOSITY");
++    const vtkLogger::Verbosity c =
++      v ? vtkLogger::ConvertToVerbosity(v) : vtkLogger::VERBOSITY_INVALID;
++    return c == vtkLogger::VERBOSITY_INVALID ? vtkLogger::VERBOSITY_TRACE : c;
++  }();
++  const bool logSort = logVerbosity != vtkLogger::VERBOSITY_OFF &&
++    logVerbosity <= vtkLogger::GetCurrentVerbosityCutoff();
++  auto sortScope = logSort
++    ? vtkLogger::LogScopeRAII(logVerbosity, __FILE__, __LINE__, "%s", "vtkBlockSortHelper::Sort")
++    : vtkLogger::LogScopeRAII();
++  (void)sortScope;
++  if (mode == 1)
++  {
++    SortBruteForce(bitr, eitr, me);
++    return;
++  }
++
++  using ValueT = typename std::iterator_traits<RandomIt>::value_type;
++  const std::vector<ValueT> working(bitr, eitr);
++  const int n = static_cast<int>(working.size());
++  // clock reads only for the verify report; the scope above times the sort
++  const auto t1 =
++    mode == 2 ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
++  std::vector<double> bounds(6 * static_cast<size_t>(n));
++  for (int i = 0; i < n; ++i)
++  {
++    vtkBlockSortHelper::GetBounds<ValueT>(working[i], &bounds[6 * static_cast<size_t>(i)]);
++  }
++  // blocked[a] counts the blocks still in front of a; front[b] lists the
++  // blocks that b is in front of (SortBruteForce's test: Compare(a, b) > 0).
++  // A brick decomposition keeps a few edges per block; the cap bounds memory.
++  const size_t maxEdges = 32 * static_cast<size_t>(n) + 1024;
++  std::vector<int> blocked(n, 0);
++  std::vector<std::vector<int>> front(n);
++  size_t edges = 0, visited = 0, kept = 0;
++  auto visit = [&](int a, int b) {
++    if (me.CompareBoundsOrderWithUncertainty(&bounds[6 * a], &bounds[6 * b]) > 0)
++    {
++      ++blocked[a];
++      front[b].push_back(a);
++      ++edges;
++    }
++    if (me.CompareBoundsOrderWithUncertainty(&bounds[6 * b], &bounds[6 * a]) > 0)
++    {
++      ++blocked[b];
++      front[a].push_back(b);
++      ++edges;
++    }
++    return edges <= maxEdges;
++  };
++  const bool fast = detail::ForEachCandidatePair(bounds, visit, visited, kept);
++  if (!fast)
++  {
++    std::vector<std::vector<int>>().swap(front);
++  }
++
++  // order: input positions front to back, as SortBruteForce's `result`
++  std::vector<int> order;
++  if (fast)
++  {
++    std::priority_queue<int, std::vector<int>, std::greater<int>> ready;
++    for (int i = 0; i < n; ++i)
++    {
++      if (blocked[i] == 0)
++      {
++        ready.push(i);
++      }
++    }
++    order.reserve(n);
++    while (!ready.empty())
++    {
++      const int i = ready.top();
++      ready.pop();
++      order.push_back(i);
++      for (int a : front[i])
++      {
++        if (--blocked[a] == 0)
++        {
++          ready.push(a);
++        }
++      }
++    }
++  }
++  const double fastSeconds = mode == 2
++    ? std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count()
++    : 0.0;
++
++  if (!fast)
++  {
++    // over the edge budget: the reference sort, once, on the real entries
++    const auto t2 = mode == 2 ? std::chrono::steady_clock::now() : t1;
++    SortBruteForce(bitr, eitr, me);
++    if (mode == 2)
++    {
++      std::fprintf(stderr,
++        "vtkBlockSortHelper verify: %d blocks, %zu candidate pairs, %zu visited, %zu edges, "
++        "not compared (edge budget exceeded; fallback brute force %.6f s), grid %.6f s\n",
++        n, kept, visited, edges,
++        std::chrono::duration<double>(std::chrono::steady_clock::now() - t2).count(),
++        fastSeconds);
++    }
++    return;
++  }
++  if (mode == 2)
++  {
++    // the reference sort on the same bounds, tracked by input position
++    std::vector<detail::IndexedBounds> reference(n);
++    for (int i = 0; i < n; ++i)
++    {
++      reference[i] = { &bounds[6 * static_cast<size_t>(i)], i };
++    }
++    const auto t0 = std::chrono::steady_clock::now();
++    SortBruteForce(reference.begin(), reference.end(), me);
++    const double bruteSeconds =
++      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
++    // what the fast path writes below: the reversed picks, then (only after a
++    // failed sort) the untouched tail, as std::reverse_copy leaves it
++    long mismatch = -1;
++    const size_t m = order.size();
++    for (int k = 0; k < n && mismatch < 0; ++k)
++    {
++      const int got = static_cast<size_t>(k) < m ? order[m - 1 - k] : k;
++      if (got != reference[k].Index)
++      {
++        mismatch = k;
++      }
++    }
++    std::fprintf(stderr,
++      "vtkBlockSortHelper verify: %d blocks, %zu candidate pairs, %zu visited, %zu edges, "
++      "orders %s (first difference at %ld), brute force %.6f s, grid %.6f s\n",
++      n, kept, visited, edges, mismatch < 0 ? "identical" : "DIFFER", mismatch, bruteSeconds,
++      fastSeconds);
++  }
++
++  if (static_cast<int>(order.size()) != n)
++  {
++    vtkGenericWarningMacro("sorting failed");
++  }
++  // same output convention as SortBruteForce, including a failed sort
++  auto out = bitr;
++  for (auto it = order.rbegin(); it != order.rend(); ++it, ++out)
++  {
++    *out = working[*it];
++  }
++}
+ VTK_ABI_NAMESPACE_END
+ }
+ 

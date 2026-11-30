@@ -2,7 +2,7 @@
 
 Builds and runs here use one stack; `config.bash` and `MODULES.sh` point at it:
 
-- ParaView 6.2.1 (Catalyst 2.0), our own superbuild in `software/paraview-6.2.1-gcc13-build` (script `software/build-paraview-6.2.1-gcc13.sh`, the same options as the 6.0.1 build, Viskores off). Not the `paraview/6.2.1-egl` module: its VTK carries its own Viskores (64-bit IDs, TBB), which shares symbols with Ascent 0.9.6's Viskores (32-bit IDs) in the reader and breaks the build. Before 17 Nov the Catalyst numbers came from the 6.0.1 superbuild in `software/paraview-build`, so they are not comparable with later runs.
+- ParaView 6.2.1 (Catalyst 2.0), our own superbuild, since 29 Nov 2026 with our patch `patches/paraview-6.2.1-blocksort.patch` in `software/paraview-6.2.1-gcc13-blocksort-build` (see "ParaView"; from 17 to 29 Nov the same build without it, `software/paraview-6.2.1-gcc13-build`, script `software/build-paraview-6.2.1-gcc13.sh`, the same options as the 6.0.1 build, Viskores off). Not the `paraview/6.2.1-egl` module: its VTK carries its own Viskores (64-bit IDs, TBB), which shares symbols with Ascent 0.9.6's Viskores (32-bit IDs) in the reader and breaks the build. Before 17 Nov the Catalyst numbers came from the 6.0.1 superbuild in `software/paraview-build`, so they are not comparable with later runs.
 - GCC 13.3.1 (`gcc-native/13.2`, the same compiler as the center's 6.2.1 module) and cray-mpich 8.1.32. Build on login5, which has the limits for long builds.
 - ADIOS2 `release_213` at 8d7270164, built with GCC 13 as a minimal transport build: MPI, SST and BP5, with curl, HDF5, OpenSSL and the compressors off. A ParaView superbuild bundles its own curl and HDF5. An ADIOS2 built against the system curl and OpenSSL shares the `libcurl.so.4` soname with ParaView's copy and binds to it at run time; that was the suspected cause of a crash at exit after `catalyst_finalize` with the module (under test). Build script: `software/build-adios2-r213-8d7270164-gcc13.sh`.
 - Ascent 0.9.6 (Conduit 0.9.9, Viskores, 32-bit IDs), built with GCC 13 and our patch `patches/ascent-0.9.6-local-mesh-index.patch` (see "Building Ascent": without it inline Ascent at 64 ranks per node runs out of memory above about 150,000 ranks). Its build script brings HDF5 2.0.0 (`libhdf5.so.320`), while ParaView ships HDF5 1.14 (`libhdf5.so.310`). So a reader with Catalyst loaded holds both, with the same function names; with Ascent 0.9.5 both were `.310` and one copy loaded. It is the first suspect for any HDF5 error or crash at exit in a Catalyst run (under test, 17 Nov 2026).
@@ -24,7 +24,7 @@ its own offscreen window and EGL is never touched:
 ```bash
 export VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow
 # OSPRay (used by the Paper 2 Catalyst scripts) loads its modules from here:
-export LD_LIBRARY_PATH=/scratch/kressjm/Visualization_Vignettes/software/paraview-6.2.1-gcc13-build/install/lib:$LD_LIBRARY_PATH
+export LD_LIBRARY_PATH=/scratch/kressjm/Visualization_Vignettes/software/paraview-6.2.1-gcc13-blocksort-build/install/lib:$LD_LIBRARY_PATH
 srun ... ./gray-scott --settings-file=settings.json
 ```
 
@@ -108,6 +108,38 @@ and 32,768 ranks. Ascent and Conduit `develop` still have the gather
 (checked 23 Nov 2026). Ascent timings from the patched build are not
 comparable with earlier ones.
 
+**Conduit with our patch** (`patches/conduit-0.9.9-write-mesh-local-index.patch`,
+29 Nov 2026). Conduit's MPI `relay::io::blueprint::write_mesh`, which
+Ascent's `relay` extract calls for the `ascent_data` runs, has the same
+gather in a second place: every rank all-gathers every rank's Blueprint
+index schema, plus every rank's domain count to choose the rank that writes
+the root file. At 2048 nodes (131,072 ranks) that took each rank's peak to
+4.85 GB and the busiest node to 319 of its 361 GiB; at 3072 and 3328 nodes
+the strong `ascent_data` runs were killed out of memory. The patch hashes
+each rank's local index and compares the hashes with one `MPI_Allreduce`:
+if every rank built the same index (Gray-Scott), the writer uses its own;
+if any differs, the original gather runs. The root-file writer comes from
+an `MPI_Allreduce(MPI_MIN)`. Output is identical (`h5diff` 0 differences, the
+same `h5dump`, at 64, 512 and 2048 nodes); at 2048 nodes the peak per rank
+went from 4,852 to 273 MB and each Blueprint write from 34 to 8 s. Conduit
+`develop` still has the gather (checked 29 Nov 2026). Build Conduit 0.9.9
+from its release tarball with the patch, then Ascent against it, as above:
+
+```bash
+curl -sSLO https://github.com/LLNL/conduit/releases/download/v0.9.9/conduit-v0.9.9-src-with-blt.tar.gz
+tar -xzf conduit-v0.9.9-src-with-blt.tar.gz   # sha256 53cb6258de9b846ccc5a05205db36e88209fe45c5b786a1f0c0ae63a4302148b
+(cd conduit-v0.9.9 && patch -p1 < <repo>/Miniapps/gray-scott/sites/shaheen/patches/conduit-0.9.9-write-mesh-local-index.patch)
+# Build it into <install dir>/conduit-v0.9.9 (build_ascent.sh's Conduit
+# options: Release, MPI and OpenMP on, 32-bit IDs), link the other
+# dependency installs into <install dir>, and run build_ascent.sh as above.
+```
+
+The sweep's Ascent and Conduit since 29 Nov 2026 are this build
+(`/scratch/kressjm/vv-conduit-gather/install`, `PROVENANCE.txt` there; the
+sweep's binaries reach them through the `conduit-v0.9.9` and
+`ascent-checkout` links named in their `RPATH`). Ascent data timings from
+before the patch are not comparable with later ones.
+
 # ADIOS2
 The current build is the one in Stack above (release_213 at 8d7270164, minimal
 options); do not rebuild with default options, which turn on HDF5 and curl.
@@ -156,7 +188,148 @@ Kombyne every rank stopped at start-up with
 `Killed`; it is not an out-of-memory kill).
 
 # ParaView
-The superbuild configuration used on Shaheen III:
+**The patch** (`patches/paraview-6.2.1-blocksort.patch`, 29 Nov 2026). For
+translucent geometry and volumes ParaView composites the ranks' images in
+depth order, and each frame every rank computes that order with VTK's
+`vtkBlockSortHelper::Sort` (from `vtkOrderedCompositingHelper`). In VTK
+9.5 / ParaView 6.2.1 that sort is a brute force loop, O(P^3) in the number
+of ranks P: 0.4 s per frame at 1,024 ranks, 50 s at 4,096, about 40 min at
+16,384, so every inline Catalyst volume run from 256 nodes timed out. The
+in transit volume readers (8 ranks per staging node) paid 0.15 s per step
+at 512 reader ranks and 1.1 to 5.4 s at 1,024 to 1,664, up to 73% of
+Catalyst's time per step (IceT pass minus render minus composite in the
+runs' `_catalyst.csv`). The patch replaces it, in one header with no ABI
+change, with a sort that gives the same order and, on the brick
+decompositions measured, runs in about O(P log P) time (not a bound for
+every layout; see the cost note below): candidate pairs from a uniform grid, the unchanged comparison on those only, and
+Kahn's algorithm with a min-heap on input position (the original stays as
+`SortBruteForce`; `VTK_BLOCKSORT_BRUTE_FORCE=1` selects it and
+`VTK_BLOCKSORT_VERIFY=1` also runs it on the same input and prints whether
+both put the same input entries in the same places, for testing). The same
+order means the same images: byte-identical PNGs at 1,024 and 4,096 ranks,
+and the 16,384-rank frame matches the stock sweep run's. At 4,096 ranks the
+sort went from 50.5 to 0.08 s per frame. Those speeds are measured on brick
+decompositions, not guaranteed: the cost is the pairs visited in the grid
+cells, rejected ones included, and very uneven box sizes or a far outlier
+can put many boxes in one cell. VTK master still has the brute force loop
+(checked 28 Nov 2026).
+
+Two versions are kept, each with the install built from it:
+- `patches/paraview-6.2.1-blocksort-v1.patch` (sha256 `31c26196...b911`,
+  29 Nov 2026) built `software/paraview-6.2.1-gcc13-blocksort-build`, the
+  install the sweep uses.
+- `patches/paraview-6.2.1-blocksort.patch` is version 2 (sha256
+  `2ad289ac...265b`), after review on #203. It built
+  `software/paraview-6.2.1-gcc13-blocksort2-build` with `build-paraview.sh`
+  (below), so that install has a `build-provenance.json`.
+
+Version 2 gives the same order as v1 on the sweep's layouts (verified in
+place at 1,024 and 4,096 ranks, byte-identical images). It closes edge cases
+v1 got wrong:
+- a box whose squared diagonal overflows (an undefined float-to-integer
+  conversion in v1) or is zero or subnormal (v1 could miss a real blocker)
+  is now paired with every other box;
+- candidate pairs are evaluated as they are found, and only the "in front
+  of" edges are kept, capped at 32 P + 1024. Above the cap it falls back to
+  `SortBruteForce`. In v1, 16,384 identical boxes stored about 134 million
+  pairs (1 GiB) per rank first. Many invalid boxes (empty ranks) do not
+  count toward the cap;
+- verify mode compares input positions, not bounds. Over the cap it runs
+  and times only the fallback, so the reference sort is not run twice;
+- each sort is one vtkLogger scope, `vtkBlockSortHelper::Sort`, at the
+  verbosity of `PARAVIEW_LOG_RENDERING_VERBOSITY`. `OFF` disables it, and
+  unset means `TRACE`, which logs only when the logger's cutoff is `TRACE`.
+  It is skipped, at the cost of one or two integer comparisons, whenever
+  its level is `OFF` or more verbose than the current cutoff. The variable is read from the environment once;
+  setting the verbosity through the `vtkPVLogger` API does not reach this
+  VTK header. With `GS_CATALYST_TIMERS=1`, `catalyst_timers.py` reports it
+  as `block_sort`, summed over every call in the step: two per frame for
+  the rank ordering, plus any multi-block volume mapper's own block sort.
+
+The cost is the number of pairs visited. For very uneven layouts it can
+reach O(P^2): up to 64 visits per pair, and O(G P) for G boxes with invalid
+bounds. No fallback bounds that time; only memory is capped.
+
+A standalone check against the stock sort is in
+`/scratch/kressjm/vv-pv-blocksort/unittest/`: 391 layouts, plus one test
+per review finding, each of which fails on v1 and passes on v2. The
+overflow case is caught with UBSan at `-O0`.
+
+`CATALYST_LIB_PATH` and `config.bash` name the v1 install. To move to v2:
+- point both at `paraview-6.2.1-gcc13-blocksort2-build`;
+- relink Gray-Scott and the reader against it (or apply the `chrpath` swap
+  below);
+- rebuild the staging tarball.
+
+`test_generator_paraview_install_has_its_patch_here` checks that the
+install the generator names has its patch in `patches/`.
+
+Build the patched ParaView with `build-paraview.sh`, as for any install of
+the stack ("Build provenance"). Extract the same `ParaView-v6.2.1.tar.xz`
+the superbuild uses (md5 `03e506bfae393c0f0c9b7692d99aa81b`), apply the
+patch, record its hashes, and pass the tree with `--paraview-source`. The
+script then configures `paraview_SOURCE_SELECTION=source` with the rest of
+its configuration unchanged, checks the compiler of every installed object,
+and writes `build-provenance.json`. It refuses a tree without
+`PATCH_PROVENANCE.txt`, and copies that file to
+`install/PARAVIEW_SOURCE.txt`, which is where the patch hashes live:
+`build-provenance.json` describes the superbuild checkout and lists the
+patched tree only in its configure arguments. For example, for v2:
+
+Run it as a script (`bash recipe.sh`), not pasted into a login shell:
+`set -e` stops it at the first failure. Set `H` to your checkout of this
+repository. The patch is applied only if a dry run applies every hunk, so
+a failed patch stops the recipe before any hashes are recorded or a build
+starts, and leaves no partly patched tree. `build-paraview.sh` itself
+refuses a tree without `PATCH_PROVENANCE.txt`.
+
+```bash
+set -euo pipefail
+S=/scratch/kressjm/Visualization_Vignettes/software
+H=/path/to/your/checkout/Miniapps/gray-scott/sites/shaheen   # replace
+mkdir $S/paraview-6.2.1-blocksort2-src && cd $S/paraview-6.2.1-blocksort2-src
+tar -xJf $S/paraview-6.2.1-gcc13-build/downloads/ParaView-v6.2.1.tar.xz
+(cd ParaView-v6.2.1 &&
+    patch -p1 --dry-run < $H/patches/paraview-6.2.1-blocksort.patch &&
+    patch -p1 < $H/patches/paraview-6.2.1-blocksort.patch)
+sha256sum $H/patches/paraview-6.2.1-blocksort.patch \
+    ParaView-v6.2.1/VTK/Rendering/Volume/vtkBlockSortHelper.h > PATCH_PROVENANCE.txt
+ssh login5 "setsid nohup bash $H/build-paraview.sh $S/paraview-superbuild-6.2.1 \
+    $S/paraview-6.2.1-gcc13-blocksort2-build \
+    --paraview-source $PWD/ParaView-v6.2.1 > $PWD/blocksort2-build.log 2>&1 &"
+```
+
+The sweep's installs were also stripped of debug info afterwards
+(`software/strip-paraview-6.2.1-gcc13*.sh`), because 11 GB of RelWithDebInfo
+libraries on Lustre made Catalyst's step 0 about 30 s.
+
+The sweep's install was built from v1 before `build-paraview.sh` existed, by
+`software/build-paraview-6.2.1-gcc13-blocksort.sh`. That script has the same
+options as `build-paraview.sh`, with only the source selection changed. The
+install is `software/paraview-6.2.1-gcc13-blocksort-build/install`
+(`BLOCKSORT_PROVENANCE.txt` there; no `build-provenance.json`, like the
+other installs that predate the scripts), its staging tarball
+`software/paraview-6.2.1-gcc13-blocksort-build-lib.tar`. `CATALYST_LIB_PATH`
+and `config.bash` name it. Gray-Scott and the reader must load the same
+VTK as the Catalyst implementation: a binary linked against the stock
+install has it in its `DT_RPATH`, which wins over `LD_LIBRARY_PATH`, and
+would load VTK Common from the stock install beside the patched
+RemotingViews. Relink against the patched install, or (what the sweep did,
+`install-meshindex-pvsort`) change the ParaView directory in the library
+path of a copy with `chrpath -r`; the longer name fits once the unused
+`$ORIGIN/../lib` entry is dropped. Then check with `ldd` that no library
+comes from the stock install.
+
+Finished runs keep the stock build in their settings, so a full generation
+into the same `--results-dir` stops at the settings check. To redo some
+runs on the patched build, move their old results aside and pass their IDs
+with `--only-runs <file>`: only those runs are generated and checked.
+Catalyst numbers above about 1,000 ranks taken with the stock build include
+the sort; those taken with the patched build do not.
+
+For reference only, the minimal superbuild configuration from before
+`build-paraview.sh`. Do not build an install that runs use with it:
+`build-paraview.sh` holds the configuration and the checks.
 
 ```bash
 cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUSE_SYSTEM_mpi=ON -DUSE_SYSTEM_python3=OFF \
@@ -1148,7 +1321,9 @@ mean and maximum over ranks of `execute` (`Vis_Time`), `overhead` (the
 Blueprint check and Catalyst's bookkeeping, about 1 ms; the zero-copy
 conversion to VTK runs inside `update`), `update` (the filters), `render`,
 `icet_pass`, `icet_render` (the local OSPRay render), `icet_composite`,
-`capture` and `png_write`. At 256 + 16 nodes the slice step after the fix
+`capture`, `png_write` and, with the v2 block sort patch, `block_sort` (all
+`vtkBlockSortHelper::Sort` calls: the rank ordering for ordered compositing,
+inside `icet_pass`, and any multi-block volume mapper's block sort). At 256 + 16 nodes the slice step after the fix
 is filters 1.6 to 1.8 s, IceT's composite about 2.5 s (128 ranks at
 2048 x 2048) and the PNG 0.24 s.
 

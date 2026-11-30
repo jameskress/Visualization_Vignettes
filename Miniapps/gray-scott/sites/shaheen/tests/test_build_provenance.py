@@ -355,6 +355,80 @@ class BuildScripts(unittest.TestCase):
                 r = subprocess.run(["bash", "-n", os.path.join(SHAHEEN, name)])
                 self.assertEqual(r.returncode, 0)
 
+    def test_build_paraview_takes_a_patched_source_tree(self):
+        # The patched ParaView (README "ParaView") is built by build-paraview.sh
+        # from the patched tree; a tree that is not 6.2.1, or an unknown option,
+        # stops before anything is configured.
+        script = os.path.join(SHAHEEN, "build-paraview.sh")
+        with open(script) as f:
+            s = f.read()
+        self.assertIn("-Dparaview_SOURCE_SELECTION=source", s)
+        self.assertIn("PARAVIEW_SOURCE.txt", s)
+        with tempfile.TemporaryDirectory() as t:
+            sb, pv = os.path.join(t, "sb"), os.path.join(t, "pv")
+            os.makedirs(sb)
+            os.makedirs(pv)
+            with open(os.path.join(pv, "version.txt"), "w") as f:
+                f.write("6.1.0\n")
+            r = subprocess.run(
+                ["bash", script, sb, os.path.join(t, "b"), "--paraview-source", pv],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+            )
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("is not 6.2.1", r.stdout)
+            self.assertFalse(os.path.exists(os.path.join(t, "b")))
+            # a 6.2.1 tree without the patch record does not start either
+            with open(os.path.join(pv, "version.txt"), "w") as f:
+                f.write("6.2.1\n")
+            r = subprocess.run(
+                ["bash", script, sb, os.path.join(t, "b"), "--paraview-source", pv],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+            )
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("no PATCH_PROVENANCE.txt", r.stdout)
+            self.assertFalse(os.path.exists(os.path.join(t, "b")))
+            r = subprocess.run(
+                ["bash", script, sb, os.path.join(t, "b"), "--bogus"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+            )
+            self.assertEqual(r.returncode, 2, r.stdout)
+
+    def test_build_paraview_viskores_check_spares_vtkmetaio(self):
+        # ParaView's own libvtkmetaio contains "vtkm"; the check must name
+        # Viskores and VTK-m libraries, not that substring.
+        with open(os.path.join(SHAHEEN, "build-paraview.sh")) as f:
+            s = f.read()
+        m = re.search(
+            r"find \"\$B/install/lib\" -maxdepth 1 (\\\(.*?\\\)) -print", s, re.S
+        )
+        self.assertIsNotNone(m)
+        expr = m.group(1).replace("\\\n", " ")
+        with tempfile.TemporaryDirectory() as t:
+            for name in ("libvtkmetaio-pv6.2.so.1", "libvtkCommonCore-pv6.2.so.1"):
+                open(os.path.join(t, name), "w").close()
+            find = "find %s -maxdepth 1 %s -print" % (t, expr)
+            r = subprocess.run(
+                ["bash", "-c", find], stdout=subprocess.PIPE, universal_newlines=True
+            )
+            self.assertEqual(r.stdout.strip(), "")
+            for name in (
+                "libviskores_cont.so",
+                "libvtkm_cont-1.9.so",
+                "libvtkmdiympi-pv6.2.so",
+                "libvtkvtkm-pv6.2.so",
+            ):
+                open(os.path.join(t, name), "w").close()
+            r = subprocess.run(
+                ["bash", "-c", find], stdout=subprocess.PIPE, universal_newlines=True
+            )
+            self.assertEqual(len(r.stdout.split()), 4, r.stdout)
+
     def test_readme_recipe_does_not_load_a_prgenv(self):
         # The README's Ascent recipe said `module load PrgEnv-gnu`, the
         # command that failed on 23 Nov 2026 (prose may still name it).
