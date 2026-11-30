@@ -249,8 +249,9 @@ class GeneratedScripts(unittest.TestCase):
 
     def test_simulation_ranks_spread_over_all_cores(self):
         # One thread per rank, pinned by OMP_PROC_BIND to the first CPU of
-        # its mask. With 3 CPUs per rank the 64 ranks of a node sat on half
-        # its cores and the stencil ran at 98 ms against 78 ms with 6 CPUs
+        # its mask. Each socket's 32 ranks occupy 32 cores either way; with 3
+        # CPUs per rank they lie within the first 48 of its 96 cores and the
+        # stencil ran at 98 ms, against 78 ms spread over all 96 with 6 CPUs
         # (3 whole cores) per rank (256 nodes, 30 Nov 2026). Paper 1 keeps
         # the 3 it ran with (#71).
         seen = set()

@@ -734,12 +734,14 @@ job-wide CPU layout in any Paper 2 job, so both modes run layout B (test:
 thread per rank (the solver has no OpenMP), and `OMP_PROC_BIND=spread`
 pins that thread at start-up to the first CPU of its mask. So the mask
 does not give a rank more cores; it decides which one core the rank runs
-on. With 3 CPUs per rank (layout B) the 64 ranks of a node sit on 48 of
-each socket's 96 cores, every rank on its own core. The stencil is limited
-by memory bandwidth, and ranks spread over more of each socket run it
-faster. Since then the simulation's `srun` asks for 6 CPUs per rank
+on. Either way each socket's 32 ranks occupy 32 cores, one each; what the
+mask changes is the span they are spread over. With 3 CPUs per rank
+(layout B) the 32 occupied cores lie within the first 48 of the socket's
+96 (cores 0-47 and 96-143). The stencil is limited by memory bandwidth,
+and ranks spread over a wider span of each socket run it faster. Since then the simulation's `srun` asks for 6 CPUs per rank
 (`--cpus-per-task=6`, mask `0-2,192-194`: 3 whole cores with both hardware
-threads), which puts the ranks on every third core of both sockets, as in
+threads), which puts the ranks on every third core, spread over all 96
+cores of each socket, as in
 layout A, without A's job-wide flags (layout S6; `sim_cpus_per_task` in the
 generator, test: `test_simulation_ranks_spread_over_all_cores`). Both modes
 use it; Paper 1 keeps 3. Strong scaling 4096^3 baseline (simulation only,
@@ -751,7 +753,7 @@ per-step log line. "Compute" is `timers.compute_step` (stencil plus halo),
 mean over ranks, the metric of the sweep's step comparisons; "slowest" is
 the slowest rank's compute:
 
-| Nodes | Layout (mask of local rank 0) | Cores ranks run on, per socket | Wall: first runs; second runs | Compute | Stencil | Halo | Slowest |
+| Nodes | Layout (mask of local rank 0) | Cores occupied of the span, per socket | Wall: first runs; second runs | Compute | Stencil | Halo | Slowest |
 |---|---|---|---|---|---|---|---|
 | 256 | A, job-wide flags (`0-2`) | 32 of 96 | 194, 171; 196, 182 | 95-96 | 78 | 17-19 | 103-122 |
 | 256 | B, until now (`0-1,192`) | 32 of 48 | 119, 120; 113, 115 | 107 | 98 | 8-9 | 110-115 |

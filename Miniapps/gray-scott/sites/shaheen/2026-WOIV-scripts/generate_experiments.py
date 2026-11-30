@@ -21,8 +21,8 @@ SYSTEM_CONFIG = {
     "mpi_per_node": 64,  # 64 ranks for Simulation
     "omp_threads": 3,  # 3 threads for Simulation
     # CPUs per simulation rank on its srun line (Paper 2): 6 hardware threads,
-    # that is 3 whole cores, so the 64 ranks of a node run on every third
-    # core of both sockets (sites/shaheen/README.md, "Simulation rank
+    # that is 3 whole cores, so each socket's 32 ranks occupy every third
+    # core, spread over all 96 cores of the socket (sites/shaheen/README.md, "Simulation rank
     # placement"). Paper 1 keeps omp_threads (3), as it ran.
     "sim_cpus_per_task": 6,
     "time_limit": "2:00:00",
@@ -3207,9 +3207,10 @@ def generate_scripts(args):
             # The simulation is one thread per rank, and OMP_PROC_BIND pins
             # that thread to the first CPU of its mask, so the mask decides
             # which core each rank runs on. With 3 CPUs (until 30 Nov 2026)
-            # the 64 ranks sat on 48 cores of each socket's 96, both modes,
-            # and the memory-bound stencil took 98 ms against 78 ms when
-            # spread over all 96 (6 CPUs, 256 nodes; sites/shaheen/README.md,
+            # each socket's 32 ranks occupied 32 cores within a span of the
+            # first 48 of its 96, both modes, and the memory-bound stencil
+            # took 98 ms against 78 ms with the same 32 cores spread over all
+            # 96 (6 CPUs, 256 nodes; sites/shaheen/README.md,
             # "Simulation rank placement"). Paper 1 keeps 3.
             sim_cpus=SYSTEM_CONFIG["omp_threads"]
             if paper1
