@@ -733,5 +733,368 @@
             ]
         },
         "run_id": "KW61316-2026-11-23"
+    },
+    "2026-11-30T03:26:05.465464": {
+        "test_name": "ex00_visitQuery",
+        "metrics_schema": 8,
+        "execution_time": 2.055440902709961,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 10.5,
+        "cpu_usage_percent": 510.8393039253259,
+        "memory_rss_mb": 446.078,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.0,
+        "io_write_mb": 0.0078125,
+        "io_rchar_mb": 27.89657688140869,
+        "io_wchar_mb": 0.0048675537109375,
+        "peak_processes": 8,
+        "peak_threads": 108,
+        "cpu_user_seconds": 2.25,
+        "cpu_system_seconds": 8.25,
+        "memory_usage_mb": 303.804,
+        "memory_usage": 318561583.104,
+        "returncode": 250,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 1.936978,
+        "load_1m_at_start": 13.39,
+        "load_1m_at_end": 12.4,
+        "job_owns_its_nodes": false,
+        "gpu_telemetry": [
+            {
+                "energy_j": 52.6,
+                "index": 0,
+                "memory_peak_mib": 2652.0,
+                "power_mean_w": 27.5,
+                "power_peak_w": 27.63,
+                "samples": 2,
+                "util_mean_pct": 1.0,
+                "util_peak_pct": 1.0
+            },
+            {
+                "energy_j": 34.2,
+                "index": 1,
+                "memory_peak_mib": 19.0,
+                "power_mean_w": 17.8,
+                "power_peak_w": 17.82,
+                "samples": 2,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "rapl_package_joules": 204.9,
+        "rapl_samples": 2,
+        "rapl_source": "powercap",
+        "gpu_memory_peak_mib": 2652.0,
+        "gpu_power_peak_w": 27.63,
+        "gpu_energy_joules": 86.8,
+        "harness_rss_mb": 102.2890625,
+        "verdicts": {
+            "run": true,
+            "image": null,
+            "image_statuses": {},
+            "numeric": "PASS",
+            "csv": null,
+            "text": true,
+            "passed": true
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.5.0",
+            "launcher": "visit",
+            "ranks": 1,
+            "id": "844fcc70f92e"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7c",
+            "image_sources": {}
+        },
+        "repo": {
+            "commit": "70eba4e88153",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 1,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "KW61316.kaust.edu.sa",
+            "release": "5.15.0-190-generic",
+            "version": "#200-Ubuntu SMP Fri Aug 7 15:06:04 UTC 2026",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": "3.5.0",
+            "logical_cpus": 64,
+            "cpu_model": "AMD Ryzen Threadripper PRO 3975WX 32-Cores",
+            "memory_total_gb": 251.5,
+            "os_release": "Ubuntu 22.04.5 LTS",
+            "cpu_governor": "schedutil",
+            "cpu_driver": "acpi-cpufreq",
+            "cpu_max_mhz": 4369,
+            "cpu_boost": true,
+            "smt_active": true,
+            "numa_nodes": 1,
+            "thp": "madvise",
+            "hugepages_2m": 0,
+            "cpu_microcode": "0x830107c",
+            "kernel_cmdline_digest": "236f3bcbf4d6",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                },
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                }
+            ]
+        },
+        "run_id": "KW61316-2026-11-30"
+    },
+    "2026-11-30T03:33:21.918200": {
+        "test_name": "ex00_visitQuery",
+        "metrics_schema": 8,
+        "execution_time": 2.0199053287506104,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 10.5,
+        "cpu_usage_percent": 519.8263428759137,
+        "memory_rss_mb": 446.824,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.0,
+        "io_write_mb": 0.01171875,
+        "io_rchar_mb": 27.896584510803223,
+        "io_wchar_mb": 0.0048675537109375,
+        "peak_processes": 8,
+        "peak_threads": 108,
+        "cpu_user_seconds": 2.21,
+        "cpu_system_seconds": 8.29,
+        "memory_usage_mb": 304.524,
+        "memory_usage": 319316557.824,
+        "returncode": 250,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 1.903837,
+        "load_1m_at_start": 2.61,
+        "load_1m_at_end": 2.49,
+        "job_owns_its_nodes": false,
+        "gpu_telemetry": [
+            {
+                "energy_j": 50.4,
+                "index": 0,
+                "memory_peak_mib": 2646.0,
+                "power_mean_w": 26.7,
+                "power_peak_w": 26.72,
+                "samples": 2,
+                "util_mean_pct": 1.5,
+                "util_peak_pct": 2.0
+            },
+            {
+                "energy_j": 33.8,
+                "index": 1,
+                "memory_peak_mib": 19.0,
+                "power_mean_w": 17.9,
+                "power_peak_w": 17.92,
+                "samples": 2,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "rapl_package_joules": 206.6,
+        "rapl_samples": 2,
+        "rapl_source": "powercap",
+        "gpu_memory_peak_mib": 2646.0,
+        "gpu_power_peak_w": 26.72,
+        "gpu_energy_joules": 84.2,
+        "harness_rss_mb": 173.7109375,
+        "verdicts": {
+            "run": true,
+            "image": null,
+            "image_statuses": {},
+            "numeric": "PASS",
+            "csv": null,
+            "text": true,
+            "passed": true
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.5.0",
+            "launcher": "visit",
+            "ranks": 1,
+            "id": "844fcc70f92e"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7c",
+            "image_sources": {}
+        },
+        "repo": {
+            "commit": "70eba4e88153",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 2,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "KW61316.kaust.edu.sa",
+            "release": "5.15.0-190-generic",
+            "version": "#200-Ubuntu SMP Fri Aug 7 15:06:04 UTC 2026",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": "3.5.0",
+            "logical_cpus": 64,
+            "cpu_model": "AMD Ryzen Threadripper PRO 3975WX 32-Cores",
+            "memory_total_gb": 251.5,
+            "os_release": "Ubuntu 22.04.5 LTS",
+            "cpu_governor": "schedutil",
+            "cpu_driver": "acpi-cpufreq",
+            "cpu_max_mhz": 4369,
+            "cpu_boost": true,
+            "smt_active": true,
+            "numa_nodes": 1,
+            "thp": "madvise",
+            "hugepages_2m": 0,
+            "cpu_microcode": "0x830107c",
+            "kernel_cmdline_digest": "236f3bcbf4d6",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                },
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                }
+            ]
+        },
+        "run_id": "KW61316-2026-11-30"
+    },
+    "2026-11-30T03:40:33.291364": {
+        "test_name": "ex00_visitQuery",
+        "metrics_schema": 8,
+        "execution_time": 2.0288798809051514,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 10.51,
+        "cpu_usage_percent": 518.0198245798138,
+        "memory_rss_mb": 446.781,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.0,
+        "io_write_mb": 0.0078125,
+        "io_rchar_mb": 27.89657974243164,
+        "io_wchar_mb": 0.0048675537109375,
+        "peak_processes": 8,
+        "peak_threads": 108,
+        "cpu_user_seconds": 2.21,
+        "cpu_system_seconds": 8.3,
+        "memory_usage_mb": 304.57,
+        "memory_usage": 319364792.32,
+        "returncode": 250,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 1.905324,
+        "load_1m_at_start": 6.94,
+        "load_1m_at_end": 6.94,
+        "job_owns_its_nodes": false,
+        "gpu_telemetry": [
+            {
+                "energy_j": 50.4,
+                "index": 0,
+                "memory_peak_mib": 2652.0,
+                "power_mean_w": 26.7,
+                "power_peak_w": 26.69,
+                "samples": 2,
+                "util_mean_pct": 1.5,
+                "util_peak_pct": 2.0
+            },
+            {
+                "energy_j": 35.3,
+                "index": 1,
+                "memory_peak_mib": 19.0,
+                "power_mean_w": 18.4,
+                "power_peak_w": 19.2,
+                "samples": 2,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "rapl_package_joules": 205.5,
+        "rapl_samples": 2,
+        "rapl_source": "powercap",
+        "gpu_memory_peak_mib": 2652.0,
+        "gpu_power_peak_w": 26.69,
+        "gpu_energy_joules": 85.7,
+        "harness_rss_mb": 162.7578125,
+        "verdicts": {
+            "run": true,
+            "image": null,
+            "image_statuses": {},
+            "numeric": "PASS",
+            "csv": null,
+            "text": true,
+            "passed": true
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.5.0",
+            "launcher": "visit",
+            "ranks": 1,
+            "id": "844fcc70f92e"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7c",
+            "image_sources": {}
+        },
+        "repo": {
+            "commit": "70eba4e88153",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 3,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "KW61316.kaust.edu.sa",
+            "release": "5.15.0-190-generic",
+            "version": "#200-Ubuntu SMP Fri Aug 7 15:06:04 UTC 2026",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": "3.5.0",
+            "logical_cpus": 64,
+            "cpu_model": "AMD Ryzen Threadripper PRO 3975WX 32-Cores",
+            "memory_total_gb": 251.5,
+            "os_release": "Ubuntu 22.04.5 LTS",
+            "cpu_governor": "schedutil",
+            "cpu_driver": "acpi-cpufreq",
+            "cpu_max_mhz": 4369,
+            "cpu_boost": true,
+            "smt_active": true,
+            "numa_nodes": 1,
+            "thp": "madvise",
+            "hugepages_2m": 0,
+            "cpu_microcode": "0x830107c",
+            "kernel_cmdline_digest": "236f3bcbf4d6",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                },
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                }
+            ]
+        },
+        "run_id": "KW61316-2026-11-30"
     }
 }
