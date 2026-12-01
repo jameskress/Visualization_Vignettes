@@ -1502,7 +1502,7 @@ def create_summary_report(
         seen = SLOW_STORAGE_SEEN.get(os.path.realpath(testing_dir))
         if run_result and run_result.get("storage_probe_slow"):
             seen = dict(seen or {})
-            for key in storage_probe.SLOW_MS:
+            for key in storage_probe.ALL_SLOW_MS:
                 if run_result.get(key) is not None:
                     seen[key] = max(seen.get(key, 0.0), run_result[key])
         if seen:
@@ -1881,7 +1881,7 @@ def run_test(test_dir, dir_name, args):
             UNPROBED_SEEN.add(os.path.realpath(testing_dir))
         if run_result and run_result.get("storage_probe_slow"):
             seen = SLOW_STORAGE_SEEN.setdefault(os.path.realpath(testing_dir), {})
-            for key in storage_probe.SLOW_MS:
+            for key in storage_probe.ALL_SLOW_MS:
                 if run_result.get(key) is not None:
                     seen[key] = max(seen.get(key, 0.0), run_result[key])
         end_time = time.time()

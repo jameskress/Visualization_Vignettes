@@ -70,7 +70,8 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
 # of a short step's peak on Shaheen (#140). Slurm's figure stays beside it.
 # The scope keeps the gate and drift from comparing the two kinds of figure.
 # 9 adds the storage probe (storage_probe.py, #219): how fast the file
-# system answered just before the vignette (storage_probe_*). The probe's own
+# system and the tool's software tree answered just before the vignette
+# (storage_probe_*). The probe's own
 # few milliseconds are taken off execution_time, so execution_time means
 # what it did at 8 (the vignette and its harness, without the probe).
 METRICS_SCHEMA = 9
@@ -526,6 +527,8 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
             "storage_probe_scope",
             "storage_probe_slow",
             "storage_probe_error",
+            "storage_probe_sw_meta_ms",
+            "storage_probe_sw_read_ms",
         ):
             if run_result.get(key) is not None:
                 metrics[key] = run_result[key]

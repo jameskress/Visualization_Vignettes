@@ -113,6 +113,88 @@ class Probe(unittest.TestCase):
         self.assertEqual(os.listdir(self.out), [])
 
 
+class SoftwareTree(unittest.TestCase):
+    """1 Dec 2026: the slowdown came from /sw/vis2, where ParaView and VisIt
+    load from, not from /scratch; the probe times that tree too."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = self.tmp.name
+        self.data = os.path.join(root, "data")
+        self.out = os.path.join(root, "out")
+        self.install = os.path.join(root, "pv", "install")
+        for d in (
+            self.data,
+            self.out,
+            os.path.join(self.install, "bin"),
+            os.path.join(self.install, "lib"),
+        ):
+            os.makedirs(d)
+        with open(os.path.join(self.data, storage_probe.PROBE_FILE), "wb") as f:
+            f.write(b"\1" * (5 * 2**20))
+        self.pvbatch = os.path.join(self.install, "bin", "pvbatch")
+        open(self.pvbatch, "w").write("#!/bin/sh\n")
+        with open(os.path.join(self.install, "lib", "libvtkBig.so"), "wb") as f:
+            f.write(b"\2" * (5 * 2**20))
+        open(os.path.join(self.install, "lib", "small.py"), "w").write("x = 1\n")
+        # The cluster suites' wrapper on PATH, which execs the real binary.
+        self.wrapper = os.path.join(root, "pvbin", "pvbatch")
+        os.makedirs(os.path.dirname(self.wrapper))
+        with open(self.wrapper, "w") as f:
+            f.write('export PYTHONPATH=/x\nexec {0} "$@"\n'.format(self.pvbatch))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_install_is_found_directly_and_through_the_wrapper(self):
+        self.assertEqual(
+            storage_probe.software_root([self.pvbatch, "x.py"]), self.install
+        )
+        self.assertEqual(
+            storage_probe.software_root(
+                ["srun", "-n1", self.wrapper, "--force", "x.py"]
+            ),
+            self.install,
+        )
+        self.assertIsNone(storage_probe.software_root(["python3", "x.py"]))
+
+    def test_visit_and_windows_layouts(self):
+        visit = os.path.join(self.tmp.name, "visit")
+        os.makedirs(os.path.join(visit, "bin"))
+        os.makedirs(os.path.join(visit, "3.5.0", "linux-x86_64", "lib"))
+        open(os.path.join(visit, "bin", "visit"), "w").write("#!/bin/sh\n")
+        self.assertEqual(
+            storage_probe.software_root([os.path.join(visit, "bin", "visit"), "-cli"]),
+            os.path.join(visit, "3.5.0", "linux-x86_64"),
+        )
+        win = os.path.join(self.tmp.name, "VisIt3.5.0")
+        os.makedirs(os.path.join(win, "lib"))
+        open(os.path.join(win, "visit.exe"), "w").write("")
+        self.assertEqual(
+            storage_probe.software_root([os.path.join(win, "visit.exe")]), win
+        )
+
+    def test_software_figures_are_recorded_and_flagged(self):
+        software_limits = {
+            "storage_probe_sw_meta_ms": -1.0,
+            "storage_probe_sw_read_ms": 1e9,
+        }
+        with mock.patch.dict(storage_probe.SLOW_MS, HIGH), mock.patch.dict(
+            storage_probe.SW_SLOW_MS, software_limits
+        ):
+            fields = storage_probe.probe(self.data, self.out, self.install)
+        self.assertIn("storage_probe_sw_meta_ms", fields)
+        self.assertIn("storage_probe_sw_read_ms", fields)
+        self.assertEqual(fields["storage_probe_slow"], ["storage_probe_sw_meta_ms"])
+        self.assertIn("software tree", storage_probe.describe(fields))
+
+    def test_no_install_leaves_the_run_probed(self):
+        with mock.patch.dict(storage_probe.SLOW_MS, HIGH):
+            fields = storage_probe.probe(self.data, self.out, None)
+        self.assertTrue(storage_probe.measured(fields))
+        self.assertNotIn("storage_probe_sw_meta_ms", fields)
+
+
 class Record(unittest.TestCase):
     def test_fields_reach_the_record_and_time_is_not_charged(self):
         run_result = {

@@ -32,6 +32,7 @@
 #
 # Author: James Kress, <james@jameskress.com>
 
+import glob
 import os
 import tempfile
 import time
@@ -56,11 +57,114 @@ SLOW_MS = {
 }
 
 
+# The software tree the tool loads from (1 Dec 2026). The re-record that
+# night ran with /scratch quiet (stat and open 0.3 ms) and was still 4 to 15
+# times slower: ParaView and VisIt load from /sw/vis2, one NFS volume both
+# clusters mount, and at 04:09 `pvbatch --version` took 8.6 to 37 s and a
+# listing of ParaView's Python files 116 to 133 s. Every vignette starts the
+# tool and imports its Python, so this is timed too: a listing of the
+# install's lib/ with a stat() of up to SW_FILES entries (the metadata
+# pattern of library loading and Python imports), and a READ_BYTES read of
+# its largest such file with the cache dropped. Optional: where the install
+# cannot be found the figures are left out, not reported as a failure.
+# Measured the same morning (05:15, three probes each):
+#   workstation, local disk   metadata 0.5 ms        read 4.7-5 ms
+#   Ibex /sw/vis2             metadata 22-114 ms     read 290-624 ms
+#   Shaheen /sw/vis2          metadata 60-1613 ms    read 24-154 ms
+# The limits are provisional until daytime figures are in.
+SW_FILES = 50
+SW_SLOW_MS = {
+    "storage_probe_sw_meta_ms": 500.0,
+    "storage_probe_sw_read_ms": 1000.0,
+}
+# Every figure the probe can flag (the summary aggregates by these names).
+ALL_SLOW_MS = dict(SLOW_MS, **SW_SLOW_MS)
+TOOLS = ("pvbatch", "pvpython", "visit")
+
+
+def real_executable(path):
+    """The tool binary behind `path`. The cluster suites put a small wrapper
+    script on PATH (`exec <install>/bin/pvbatch "$@"`); follow it once."""
+    try:
+        if os.path.getsize(path) > 64 * 2**10:
+            return os.path.realpath(path)
+        with open(path, "r", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return None
+    for line in reversed(text.splitlines()):
+        parts = line.strip().split()
+        if parts[:1] == ["exec"] and len(parts) > 1:
+            target = parts[1].strip("'\"")
+            if os.path.basename(target).split(".")[0] in TOOLS and os.path.isfile(
+                target
+            ):
+                return os.path.realpath(target)
+    return os.path.realpath(path)
+
+
+def software_root(cmd):
+    """The install directory of the tool a vignette command runs, or None:
+    the parent of the bin/ holding the first pvbatch, pvpython or visit."""
+    for part in cmd or ():
+        name = os.path.basename(str(part)).lower()
+        if name.split(".")[0] in TOOLS and os.path.isfile(str(part)):
+            exe = real_executable(str(part))
+            if not exe:
+                return None
+            here = os.path.dirname(exe)
+            # ParaView and Linux tools: <root>/bin/<tool> with <root>/lib.
+            # VisIt on Linux: <root>/bin/visit with <root>/<version>/<arch>/lib.
+            # Windows: <root>/<tool>.exe with <root>/lib.
+            candidates = [os.path.dirname(here), here]
+            candidates += sorted(
+                glob.glob(os.path.join(os.path.dirname(here), "*", "*"))
+            )
+            for root in candidates:
+                if os.path.isdir(os.path.join(root, "lib")):
+                    return root
+            return None
+    return None
+
+
+def _probe_software(root, out):
+    """Add the software tree's figures to `out` (may raise OSError)."""
+    lib = os.path.join(root, "lib")
+    t = time.perf_counter()
+    largest, size = None, -1
+    with os.scandir(lib) as entries:
+        for count, entry in enumerate(entries):
+            if count >= SW_FILES:
+                break
+            info = entry.stat()
+            if entry.is_file() and info.st_size > size:
+                largest, size = entry.path, info.st_size
+    out["storage_probe_sw_meta_ms"] = _ms(t)
+    if largest:
+        fd = os.open(largest, os.O_RDONLY)
+        try:
+            if hasattr(os, "posix_fadvise"):
+                try:
+                    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+                except OSError:
+                    pass
+            t = time.perf_counter()
+            remaining = READ_BYTES
+            while remaining > 0:
+                chunk = os.read(fd, min(2**20, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+            out["storage_probe_sw_read_ms"] = _ms(t)
+        finally:
+            os.close(fd)
+
+
 def _ms(start):
     return round((time.perf_counter() - start) * 1000.0, 2)
 
 
-def probe(data_dir, write_dir):
+def probe(data_dir, write_dir, software=None):
     """{field: value} for one probe. Never raises: a probe that fails must not
     stop the vignette.
 
@@ -116,12 +220,21 @@ def probe(data_dir, write_dir):
             "uncached" if uncached else "maybe-cached",
             WRITE_BYTES // 2**10,
         )
+        if software:
+            try:
+                _probe_software(software, out)
+            except OSError as exc:
+                out["storage_probe_error"] = "software tree: {0}: {1}".format(
+                    type(exc).__name__, exc
+                )
     except OSError as exc:
         # Keep what was measured; say what failed.
         out["storage_probe_error"] = "{0}: {1}".format(type(exc).__name__, exc)
     finally:
         out["storage_probe_s"] = round(time.perf_counter() - began, 4)
-    slow = [k for k, limit in SLOW_MS.items() if out.get(k, 0.0) > limit]
+    # The limits as they are now (a test or a site may adjust either table).
+    limits = dict(SLOW_MS, **SW_SLOW_MS)
+    slow = [k for k, limit in limits.items() if out.get(k, 0.0) > limit]
     if slow:
         out["storage_probe_slow"] = slow
     return out
@@ -138,10 +251,17 @@ def describe(fields):
         return "storage probe: not run ({0})".format(
             fields.get("storage_probe_error", "no data directory")
         )
-    return "storage probe: metadata {0} ms, read {1} ms, write {2} ms{3}".format(
+    software = ""
+    if "storage_probe_sw_meta_ms" in fields:
+        software = "; software tree: metadata {0} ms, read {1} ms".format(
+            fields.get("storage_probe_sw_meta_ms"),
+            fields.get("storage_probe_sw_read_ms"),
+        )
+    return "storage probe: metadata {0} ms, read {1} ms, write {2} ms{3}{4}".format(
         fields.get("storage_probe_meta_ms"),
         fields.get("storage_probe_read_ms"),
         fields.get("storage_probe_write_ms"),
+        software,
         " -- SLOW ({0}): this run's times may say more about the file system "
         "than the vignette; consider repeating it".format(
             ", ".join(fields["storage_probe_slow"])
