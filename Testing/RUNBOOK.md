@@ -959,6 +959,13 @@ record. It is not a log of everything you ran.
 
 - **`--no-metrics` on every debugging, blessing and experimenting run.** It
   compares exactly as usual and appends nothing.
+- **A run whose summary names `slow storage before` some vignettes is not a
+  record of the machine:** the file system was slow when they started
+  (`storage_probe_*` in each record). Remove it (`manage_metrics.py
+  --remove-run <id>`) and record again later. On Shaheen, record when our
+  own sweeps are not writing to `/scratch`: on 30 Nov 2026, with a sweep on
+  2045 nodes, a `stat` and `open` there took 220-290 ms (Ibex 0.1 ms) and the
+  recorded run was 5 to 15 s slower per vignette.
 - **One recorded run per configuration, at the end**, once the code is in the
   state you intend to commit. Tag it with `--run-id` so it can be undone as a
   unit: `--run-id shaheen3-cpu-$(date +%Y-%m-%d)`. Record it with

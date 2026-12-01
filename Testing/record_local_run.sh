@@ -46,7 +46,9 @@ t, m = sys.argv[1], sys.argv[2]
 d = json.load(open("%s_%s_summary_report.json" % (t, m)))
 bad = [k for k, v in d["test_results"].items() if not (v["run_succeeded"] and v["image_comparison_passed"] and v["text_comparison_passed"] and v["numeric_comparison_passed"])]
 flags = [(list(p)[0], round(p[list(p)[0]]["percent_change"])) for p in (d.get("significant_performance_changes") or [])]
-print("%s: %d vignettes, gates failing on %s, performance flags %s" % (t, len(d["test_results"]), bad or "none", flags or "none"))
+slow = [list(e)[0] for e in (d.get("slow_storage") or [])]
+unprobed = d.get("storage_probe_unavailable") or []
+print("%s: %d vignettes, gates failing on %s, performance flags %s, slow storage before %s, storage not probed for %d" % (t, len(d["test_results"]), bad or "none", flags or "none", slow or "none", len(unprobed)))
 PY
 done
 echo "=== done $(date). Review the lines above, then commit the performance_metrics_${MACHINE}.json files."

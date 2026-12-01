@@ -58,6 +58,13 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
     psutil = None
 
 from node_telemetry import NodeTelemetry  # noqa: E402 - beside this file
+import storage_probe  # noqa: E402 - beside this file
+
+# Where the storage probe reads (storage_probe.py): the suites' data
+# directory, --data-dir when given.
+PROBE_DATA_DIR = [
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+]
 
 
 # Helper scripts that live beside a vignette but are not the vignette.
@@ -748,6 +755,10 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
         load_at_start = load_average()
     except (AttributeError, OSError):
         load_at_start = None
+    # How fast the file system answered just now (storage_probe.py); the
+    # probe's own time is taken off execution_time in metrics.py.
+    probe = storage_probe.probe(PROBE_DATA_DIR[0], output_dir, cmd=cmd)
+    print(storage_probe.describe(probe))
     owns_nodes = job_owns_its_nodes()
     pm_before = read_pm_counters() if owns_nodes else None
 
@@ -847,6 +858,7 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
     nodes = os.environ.get("SLURM_JOB_NUM_NODES") or os.environ.get("SLURM_NNODES")
     if nodes and nodes.isdigit():
         payload["job_nodes"] = int(nodes)
+    payload.update(probe)
     if load_at_start is not None:
         payload["load_1m_at_start"] = load_at_start
     if load_at_end is not None:
@@ -1756,6 +1768,8 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if args.data_dir:
+        PROBE_DATA_DIR[0] = args.data_dir
 
     if args.threads is None:
         args.threads = default_thread_count()

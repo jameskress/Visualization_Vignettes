@@ -69,7 +69,12 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
 # to ten times a second where Slurm samples once at best and missed 22 to 57%
 # of a short step's peak on Shaheen (#140). Slurm's figure stays beside it.
 # The scope keeps the gate and drift from comparing the two kinds of figure.
-METRICS_SCHEMA = 8
+# 9 adds the storage probe (storage_probe.py, #219): how fast the file
+# system and the tool's software tree answered just before the vignette
+# (storage_probe_*). The probe's own
+# few milliseconds are taken off execution_time, so execution_time means
+# what it did at 8 (the vignette and its harness, without the probe).
+METRICS_SCHEMA = 9
 MIN_COMPARABLE_SCHEMA = 5
 
 
@@ -444,6 +449,10 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
     # ended (see slurm_step_usage); that is not the vignette's time.
     if run_result and run_result.get("accounting_wait_s"):
         elapsed = max(0.0, elapsed - float(run_result["accounting_wait_s"]))
+    # The storage probe ran before the vignette (storage_probe.py); its few
+    # milliseconds are the harness's, not the vignette's.
+    if run_result and run_result.get("storage_probe_s"):
+        elapsed = max(0.0, elapsed - float(run_result["storage_probe_s"]))
     after = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
 
     child_utime = after.ru_utime if after else 0.0
@@ -512,6 +521,14 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
             "load_1m_at_end",
             "opengl_window",
             "job_owns_its_nodes",
+            "storage_probe_meta_ms",
+            "storage_probe_read_ms",
+            "storage_probe_write_ms",
+            "storage_probe_scope",
+            "storage_probe_slow",
+            "storage_probe_error",
+            "storage_probe_sw_meta_ms",
+            "storage_probe_sw_read_ms",
         ):
             if run_result.get(key) is not None:
                 metrics[key] = run_result[key]
