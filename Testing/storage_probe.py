@@ -139,9 +139,11 @@ def _probe_software(root, out):
             info = entry.stat()
             if entry.is_file() and info.st_size > size:
                 largest, size = entry.path, info.st_size
+    fd = os.open(largest, os.O_RDONLY) if largest else None
+    # The open is metadata too: a slow open must be flagged here, not lost
+    # between the two timers (CodeRabbit on #219).
     out["storage_probe_sw_meta_ms"] = _ms(t)
-    if largest:
-        fd = os.open(largest, os.O_RDONLY)
+    if fd is not None:
         try:
             if hasattr(os, "posix_fadvise"):
                 try:
@@ -164,7 +166,7 @@ def _ms(start):
     return round((time.perf_counter() - start) * 1000.0, 2)
 
 
-def probe(data_dir, write_dir, software=None):
+def probe(data_dir, write_dir, software=None, cmd=None):
     """{field: value} for one probe. Never raises: a probe that fails must not
     stop the vignette.
 
@@ -220,6 +222,11 @@ def probe(data_dir, write_dir, software=None):
             "uncached" if uncached else "maybe-cached",
             WRITE_BYTES // 2**10,
         )
+        # Finding the install reads the tool's wrapper and lists /sw, so it is
+        # inside the probe's time (storage_probe_s) but in neither software
+        # figure, which time only the operations they name.
+        if software is None and cmd:
+            software = software_root(cmd)
         if software:
             try:
                 _probe_software(software, out)
@@ -241,13 +248,15 @@ def probe(data_dir, write_dir, software=None):
 
 
 def measured(fields):
-    """True when the probe produced all three figures."""
-    return all(k in fields for k in SLOW_MS)
+    """True when the probe produced all three data figures and reported no
+    error (a failed software step is an error too). A probe given no
+    software install is still complete."""
+    return all(k in fields for k in SLOW_MS) and not fields.get("storage_probe_error")
 
 
 def describe(fields):
     """One line for a log: the three times, and SLOW when any is over its limit."""
-    if not measured(fields):
+    if not all(k in fields for k in SLOW_MS):
         return "storage probe: not run ({0})".format(
             fields.get("storage_probe_error", "no data directory")
         )
@@ -257,6 +266,8 @@ def describe(fields):
             fields.get("storage_probe_sw_meta_ms"),
             fields.get("storage_probe_sw_read_ms"),
         )
+    if fields.get("storage_probe_error"):
+        software += "; incomplete: {0}".format(fields["storage_probe_error"])
     return "storage probe: metadata {0} ms, read {1} ms, write {2} ms{3}{4}".format(
         fields.get("storage_probe_meta_ms"),
         fields.get("storage_probe_read_ms"),

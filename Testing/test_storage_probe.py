@@ -195,6 +195,52 @@ class SoftwareTree(unittest.TestCase):
         self.assertNotIn("storage_probe_sw_meta_ms", fields)
 
 
+class SoftwareTreeReview(SoftwareTree):
+    """CodeRabbit on #219 (second round)."""
+
+    def test_discovery_is_inside_the_probe_time_but_in_neither_figure(self):
+        real = storage_probe.software_root
+
+        def slow_root(cmd):
+            time.sleep(0.2)
+            return real(cmd)
+
+        with mock.patch.dict(storage_probe.SLOW_MS, HIGH), mock.patch.object(
+            storage_probe, "software_root", side_effect=slow_root
+        ):
+            fields = storage_probe.probe(
+                self.data, self.out, cmd=[self.pvbatch, "x.py"]
+            )
+        self.assertGreaterEqual(fields["storage_probe_s"], 0.2)
+        self.assertLess(fields["storage_probe_sw_meta_ms"], 200.0)
+        self.assertIn("storage_probe_sw_read_ms", fields)
+
+    def test_a_slow_open_counts_as_software_metadata(self):
+        real = os.open
+
+        def slow_open(path, flags, *rest):
+            if path.endswith("libvtkBig.so"):
+                time.sleep(0.2)
+            return real(path, flags, *rest)
+
+        with mock.patch.dict(storage_probe.SLOW_MS, HIGH), mock.patch(
+            "os.open", side_effect=slow_open
+        ):
+            fields = storage_probe.probe(self.data, self.out, self.install)
+        self.assertGreaterEqual(fields["storage_probe_sw_meta_ms"], 200.0)
+
+    def test_a_failed_software_step_is_incomplete_and_said(self):
+        with mock.patch.dict(storage_probe.SLOW_MS, HIGH), mock.patch(
+            "os.scandir", side_effect=OSError("stale NFS handle")
+        ):
+            fields = storage_probe.probe(self.data, self.out, self.install)
+        self.assertFalse(storage_probe.measured(fields))
+        self.assertIn("stale NFS handle", fields["storage_probe_error"])
+        line = storage_probe.describe(fields)
+        self.assertIn("metadata", line)
+        self.assertIn("incomplete: software tree", line)
+
+
 class Record(unittest.TestCase):
     def test_fields_reach_the_record_and_time_is_not_charged(self):
         run_result = {

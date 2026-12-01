@@ -757,9 +757,7 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
         load_at_start = None
     # How fast the file system answered just now (storage_probe.py); the
     # probe's own time is taken off execution_time in metrics.py.
-    probe = storage_probe.probe(
-        PROBE_DATA_DIR[0], output_dir, storage_probe.software_root(cmd)
-    )
+    probe = storage_probe.probe(PROBE_DATA_DIR[0], output_dir, cmd=cmd)
     print(storage_probe.describe(probe))
     owns_nodes = job_owns_its_nodes()
     pm_before = read_pm_counters() if owns_nodes else None
