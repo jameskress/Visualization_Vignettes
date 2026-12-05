@@ -62,9 +62,26 @@ void WriterCatalyst::CreateWriter(const Settings &_settings, const GrayScott &si
         throw std::runtime_error("Invalid output type in settings.");
     }
 
-    // indicate that we want to load ParaView-Catalyst
-    node["catalyst_load/implementation"].set_string("paraview");
-    node["catalyst_load/search_paths/paraview"].set_string(std::string(settings.catalyst_lib_path));
+    // Which implementation to load (#221): ParaView Catalyst runs the script
+    // here, in situ; AdiosCatalyst ships this node and every execute over
+    // ADIOS2 to AdiosReplay, which runs the same script through ParaView
+    // Catalyst on its own ranks (in transit). main.cpp has already checked
+    // the name and, for "adios", that adios_config is readable.
+    const std::string &impl = settings.catalyst_implementation;
+    node["catalyst_load/implementation"].set_string(impl);
+    node["catalyst_load/search_paths/" + impl].set_string(std::string(settings.catalyst_lib_path));
+    if (impl == "adios")
+    {
+        // AdiosCatalyst reads exactly one child of "adios": the XML that
+        // AdiosReplay is also given (IOs "Writer" and "Reader").
+        node["adios/config_filepath"].set_string(settings.adios_config);
+        // AdiosCatalyst opens its ADIOS2 engine on catalyst/mpi_comm, else on
+        // MPI_COMM_WORLD; it does not read the top-level mpi_comm above. With
+        // --mpi-split-color the world is larger than the simulation, so pass
+        // the simulation's own communicator. (AdiosReplay v0.1 itself opens
+        // on its MPI_COMM_WORLD, so it is launched as a separate mpiexec.)
+        node["catalyst/mpi_comm"] = MPI_Comm_c2f(comm);
+    }
 
     catalyst_status err = catalyst_initialize(conduit_cpp::c_node(&node));
     if (err != catalyst_status_ok)
@@ -120,6 +137,11 @@ void WriterCatalyst::write(int step, const GrayScott &sim, int rank, int numRank
         state["time"].set(static_cast<double>(step));
     }
     state["parameters"].append().set_string("timeParam=" + std::to_string(step));
+    // AdiosCatalyst names its ADIOS2 stream from catalyst/state/sstFileName
+    // on the first execute (default "gs.bp"); AdiosReplay is given the same
+    // name on its command line.
+    if (settings.catalyst_implementation == "adios" && !settings.output_file_name.empty())
+        state["sstFileName"].set(settings.output_file_name);
 
     // One channel, "grid", described by the shared Blueprint builder (#21):
     // every rank's block at its true global position over the full ghosted
@@ -178,7 +200,10 @@ void WriterCatalyst::write(int step, const GrayScott &sim, int rank, int numRank
 
     phases.wrap_s = std::chrono::duration<double>(t1 - t0).count();
     phases.execute_s = std::chrono::duration<double>(t3 - t2).count();
-    phases.io_s = 0.0; // file output happens inside ParaView's pipeline
+    // In situ (paraview) execute_s is the whole ParaView pipeline, file
+    // output included. With AdiosCatalyst it is the conversion to ADIOS2 and
+    // the hand-off to the engine (SST EndStep); the pipeline runs in AdiosReplay.
+    phases.io_s = 0.0;
     phases.split = true;
     vtkLogEndScope("Writing: Catalyst");
 }

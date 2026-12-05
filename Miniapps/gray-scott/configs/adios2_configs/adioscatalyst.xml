@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<adios-config>
+
+    <!--=====================================================
+           AdiosCatalyst in transit (#221)
+           catalyst_implementation "adios": the simulation's
+           Catalyst calls go to Kitware's AdiosCatalyst, which
+           declares the IO "Writer"; AdiosReplay declares
+           "Reader". Give both programs this same file:
+             settings: "adios_config": ".../adioscatalyst.xml"
+             AdiosReplay adioscatalyst.xml <stream name>
+        =====================================================-->
+
+    <io name="Writer">
+        <engine type="SST">
+            <!-- Wait for one AdiosReplay before the first step. -->
+            <parameter key="RendezvousReaderCount" value="1"/>
+            <!-- One step in flight, and the simulation waits for the
+                 replay: no step is dropped, as on the analysis reader path. -->
+            <parameter key="QueueLimit" value="1"/>
+            <parameter key="QueueFullPolicy" value="Block"/>
+            <parameter key="OpenTimeoutSecs" value="60.0"/>
+            <!-- <parameter key="DataTransport" value="MPI"/> on HPC systems -->
+        </engine>
+    </io>
+
+    <io name="Reader">
+        <engine type="SST">
+            <parameter key="OpenTimeoutSecs" value="60.0"/>
+        </engine>
+    </io>
+
+</adios-config>

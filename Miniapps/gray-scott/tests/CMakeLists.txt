@@ -64,6 +64,17 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME gs_ghost_volume_catalyst
       COMMAND ${_gs_gv} --backend catalyst --catalyst-lib ${GS_CATALYST_IMPLEMENTATION_DIR})
     list(APPEND _gs_gv_backends catalyst)
+    # The same script in transit through Kitware's AdiosCatalyst (#221):
+    # the simulation loads libcatalyst-adios.so, AdiosReplay runs the script
+    # through ParaView Catalyst. Only with an AdiosCatalyst build given.
+    set(GS_ADIOSCATALYST_DIR "" CACHE PATH
+        "AdiosCatalyst build or install (bin/AdiosReplay, lib/catalyst) for the AdiosCatalyst tests")
+    if(GS_ADIOSCATALYST_DIR)
+      add_test(NAME gs_ghost_volume_adioscatalyst
+        COMMAND ${_gs_gv} --backend adioscatalyst --catalyst-lib ${GS_CATALYST_IMPLEMENTATION_DIR}
+                --adioscatalyst-dir ${GS_ADIOSCATALYST_DIR})
+      list(APPEND _gs_gv_backends adioscatalyst)
+    endif()
   endif()
   if(ENABLE_ASCENT)
     # Counts Ascent's own threshold extract with h5py.

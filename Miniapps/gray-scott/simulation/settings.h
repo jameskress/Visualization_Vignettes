@@ -22,6 +22,12 @@ struct Settings
     std::string output_type;
     std::string catalyst_script_path;
     std::string catalyst_lib_path;
+    // Which Catalyst implementation the catalyst_* output types load (#221):
+    // "paraview" (in situ, the default) or "adios" (Kitware's AdiosCatalyst,
+    // in transit: the same Catalyst script runs in AdiosReplay, fed over
+    // ADIOS2 configured by adios_config). catalyst_lib_path is the directory
+    // holding libcatalyst-<implementation>.so.
+    std::string catalyst_implementation;
     bool checkpoint;
     int checkpoint_freq;
     std::string checkpoint_output;
