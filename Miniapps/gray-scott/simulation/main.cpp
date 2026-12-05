@@ -120,6 +120,30 @@ static void check_output_type(const std::string &output_type, MPI_Comm app_comm,
     MPI_Abort(MPI_COMM_WORLD, 1);
 }
 
+// The Catalyst implementation must be one the writer knows, and AdiosCatalyst
+// needs its ADIOS2 XML (#221). Checked here, before any allocation, for the
+// same reason as check_output_type: a mistake found inside catalyst_initialize
+// costs a whole job and reads as a Catalyst failure.
+static void check_catalyst_implementation(const Settings &s, MPI_Comm app_comm, int rank)
+{
+    if (s.output_type != "catalyst_io" && s.output_type != "catalyst_insitu")
+        return;
+    std::string error;
+    if (s.catalyst_implementation != "paraview" && s.catalyst_implementation != "adios")
+        error = "unknown catalyst_implementation \"" + s.catalyst_implementation +
+                "\" (use \"paraview\" or \"adios\")";
+    else if (s.catalyst_implementation == "adios" && s.adios_config.empty())
+        error = "catalyst_implementation \"adios\" needs adios_config (the ADIOS2 XML shared with AdiosReplay)";
+    else if (s.catalyst_implementation == "adios" && !std::ifstream(s.adios_config).good())
+        error = "catalyst_implementation \"adios\": adios_config \"" + s.adios_config + "\" cannot be read";
+    if (error.empty())
+        return;
+    if (rank == 0)
+        std::cerr << "Error: " << error << "." << std::endl;
+    MPI_Barrier(app_comm);
+    MPI_Abort(MPI_COMM_WORLD, 1);
+}
+
 // method to check user input args and set up the program
 void checkArgs(int argc, char **argv, int rank, int numTasks)
 {
@@ -215,6 +239,7 @@ void print_settings(const Settings &s, int restart_step)
 #ifdef USE_CATALYST
     std::cout << "catalyst_script_path: " << s.catalyst_script_path << std::endl;
     std::cout << "catalyst_lib_path:    " << s.catalyst_lib_path << std::endl;
+    std::cout << "catalyst_implementation: " << s.catalyst_implementation << std::endl;
 #endif
 #ifdef USE_ADIOS2
     std::cout << "adios_config:         " << s.adios_config << std::endl;
@@ -293,6 +318,7 @@ int main(int argc, char **argv)
 
     Settings settings = Settings::from_json(fileName);
     check_output_type(settings.output_type, app_comm, rank);
+    check_catalyst_implementation(settings, app_comm, rank);
     // The checkpoint test is completed % checkpoint_freq; zero would divide by zero.
     if (settings.checkpoint && settings.checkpoint_freq <= 0)
     {
@@ -451,6 +477,12 @@ int main(int argc, char **argv)
                                {"script", writer_main->backendScript()},
                                // the setting in effect, which can differ from the settings file's
                                {"overwrite_last_step", writer_main->overwritesLastStep(settings)}};
+            // "paraview" (in situ) or "adios" (AdiosCatalyst, in transit);
+            // null for the other output types, which load no Catalyst.
+            const bool catalyst_out = settings.output_type == "catalyst_io" ||
+                                      settings.output_type == "catalyst_insitu";
+            meta["backend"]["catalyst_implementation"] =
+                catalyst_out ? nlohmann::json(settings.catalyst_implementation) : nlohmann::json(nullptr);
             meta["vtk_version"] = vtkVersion::GetVTKVersion();
             meta["halo_bytes_per_step_rank0"] = sim.halo_bytes_per_step();
             meta["command_line"] = std::vector<std::string>(argv, argv + argc);

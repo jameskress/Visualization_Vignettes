@@ -300,6 +300,7 @@ distances by 0.1, and multiply output gradients by 0.1, to get solver units.
 | `output_file_name` | output file or prefix for file-writing backends | `foo.bp` |
 | `catalyst_script_path` | Catalyst Python script for `catalyst_*` | empty |
 | `catalyst_lib_path` | Catalyst implementation library directory | empty |
+| `catalyst_implementation` | optional: Catalyst implementation for `catalyst_*`: `paraview` runs the script in situ; `adios` loads Kitware's AdiosCatalyst, which streams each step over ADIOS2 (`adios_config`) to AdiosReplay, where the same script runs in transit ([in situ backends](docs/in-situ-backends.md), AdiosCatalyst). With `adios`, `catalyst_lib_path` is AdiosCatalyst's `lib/catalyst` and `output_file_name` names the stream (`gs.bp` when empty) | `paraview` |
 | `adios_config` | ADIOS2 XML configuration | `adios2.xml` |
 | `adios_span`, `adios_memory_selection` | ADIOS2 write paths (span or memory selection) | false |
 | `adios_endstep_barrier` | diagnostic: `MPI_Barrier` before each ADIOS2 `EndStep`, timed as `endstep_barrier`, so `io` is the engine's own time | false |
@@ -489,6 +490,9 @@ counts, in its own pipeline or with the reader of its output, the cells
 where every corner has u <= 0.3, and integrates their volume:
 
 * Catalyst runs a threshold and integration in situ.
+* AdiosCatalyst runs the same script in transit, in AdiosReplay, on 1, 1,
+  2 and 3 replay ranks. The test is registered only when CMake gets an
+  AdiosCatalyst build: `-DGS_ADIOSCATALYST_DIR=<adioscatalyst build>`.
 * PVTI and Kombyne output is read back with pvpython.
 * ADIOS2 output is read with `bpls` and counted directly on the global
   array.
