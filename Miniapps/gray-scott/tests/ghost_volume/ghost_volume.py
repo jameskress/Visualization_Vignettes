@@ -281,10 +281,12 @@ def adios_count(d, bpls):
     return n, n * SPACING**3
 
 
-# AdiosReplay ranks for each simulation rank count: one to one, many to one,
-# and an uneven deal (8 blocks on 3 ranks). Never more than the simulation:
-# AdiosReplay v0.1 crashes on a rank that receives no block.
-REPLAY_RANKS = {1: 1, 2: 1, 4: 2, 8: 3}
+def replay_ranks(nsim):
+    """AdiosReplay ranks for nsim simulation ranks: 1 -> 1, 2 -> 1, 4 -> 2,
+    8 -> 3 (one to one, many to one, and an uneven deal of 8 blocks on 3).
+    Never more than the simulation: AdiosReplay v0.1 crashes on a rank that
+    receives no block."""
+    return {1: 1, 2: 1, 4: 2, 8: 3}.get(nsim, max(1, nsim // 3))
 
 
 def run_with_replay(args, cmd, d, nreplay):
@@ -315,16 +317,31 @@ def run_with_replay(args, cmd, d, nreplay):
         )
         # Either side failing leaves the other waiting in SST's rendezvous
         # or for a step that never comes, so a failure on one side stops
-        # both at once instead of after the timeout.
+        # both at once instead of after the timeout. Which side failed first
+        # (or the time limit) is the verdict; the other was stopped by us.
         deadline = time.monotonic() + 600
+        first = "timeout"
         while time.monotonic() < deadline:
-            codes = (sim.poll(), rep.poll())
-            if None not in codes or any(c not in (None, 0) for c in codes):
+            sc, rc = sim.poll(), rep.poll()
+            if sc not in (None, 0):
+                first = "miniapp"
+                break
+            if rc not in (None, 0):
+                first = "AdiosReplay"
+                break
+            if sc is not None and rc is not None:
+                first = None
                 break
             time.sleep(0.5)
         for proc in (sim, rep):
+            # SIGTERM first: mpiexec forwards it to its ranks, which a
+            # SIGKILL to mpiexec would leave running.
             if proc.poll() is None:
-                proc.kill()
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
             proc.wait()
     p = subprocess.CompletedProcess(
         cmd, sim.returncode, (d / "run.log").read_text(), ""
@@ -332,7 +349,7 @@ def run_with_replay(args, cmd, d, nreplay):
     q = subprocess.CompletedProcess(
         replay, rep.returncode, (d / "replay.log").read_text(), ""
     )
-    return p, q
+    return p, q, first
 
 
 def run_backend(args):
@@ -352,8 +369,13 @@ def run_backend(args):
             + [args.exe, "--settings-file=settings.json"]
         )
         if args.backend == "adioscatalyst":
-            p, q = run_with_replay(args, cmd, d, REPLAY_RANKS[np_])
-            if q.returncode != 0:
+            p, q, first = run_with_replay(args, cmd, d, replay_ranks(np_))
+            if first == "timeout":
+                sys.exit(
+                    f"{args.backend} np{np_}: no result in 600 s, both stopped "
+                    f"(see {d}/run.log and {d}/replay.log)"
+                )
+            if first == "AdiosReplay":
                 sys.exit(
                     f"{args.backend} np{np_}: AdiosReplay failed (see {d}/replay.log)"
                 )

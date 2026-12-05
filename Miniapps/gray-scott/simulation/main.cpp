@@ -475,11 +475,14 @@ int main(int argc, char **argv)
             meta["backend"] = {{"output_type", settings.output_type},
                                {"version", writer_main->backendVersion()},
                                {"script", writer_main->backendScript()},
-                               // "paraview" (in situ) or "adios" (AdiosCatalyst, in transit);
-                               // meaningful for the catalyst_* output types only
-                               {"catalyst_implementation", settings.catalyst_implementation},
                                // the setting in effect, which can differ from the settings file's
                                {"overwrite_last_step", writer_main->overwritesLastStep(settings)}};
+            // "paraview" (in situ) or "adios" (AdiosCatalyst, in transit);
+            // null for the other output types, which load no Catalyst.
+            const bool catalyst_out = settings.output_type == "catalyst_io" ||
+                                      settings.output_type == "catalyst_insitu";
+            meta["backend"]["catalyst_implementation"] =
+                catalyst_out ? nlohmann::json(settings.catalyst_implementation) : nlohmann::json(nullptr);
             meta["vtk_version"] = vtkVersion::GetVTKVersion();
             meta["halo_bytes_per_step_rank0"] = sim.halo_bytes_per_step();
             meta["command_line"] = std::vector<std::string>(argv, argv + argc);
