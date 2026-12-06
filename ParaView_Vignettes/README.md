@@ -429,8 +429,29 @@ on what they produce and fail the suite when it changes.
     is declared with `ctx.add_numeric_extract()`, which routes it into
     `verify.compare_csv`.
 
+**Teaching vignettes** -- how to do a common task with your own data. Each
+one is also checked by the suite like the vignettes above.
+
+14. **ex13_pvReadYourData**: Read your own data. The vignette first writes
+    three files the way your own code might, then reads each one:
+    - `temperature.raw`, float32 with no header at all: `ImageReader` told
+      the value type, the byte order, the number of points along each axis,
+      the spacing and the origin;
+    - `pressure.npy`, a NumPy array: `numpy.load` inside a Programmable
+      Source, where each MPI rank memory-maps the file and takes only its own
+      slab. NumPy's shape `(nz, ny, nx)` is already VTK's x-fastest order;
+    - `particles.csv`, columns `x,y,z,mass`: `CSVReader`, then
+      `TableToPoints` told which columns are x, y and z.
+
+    The check is the one to make on your own data: the bounds, point count
+    and value range ParaView reports must be the ones you wrote. A wrong
+    spacing, axis order or byte order still draws a picture, just the wrong
+    one. `data/make_read_your_data.py` shows how the files were written.
+
+    ![Two temperature isosurfaces from the raw file, cut open](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex13_pvReadYourData/Testing/Baseline/ex13_pvReadYourData_raw.png?raw=true) ![A slice of the NumPy pressure array](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex13_pvReadYourData/Testing/Baseline/ex13_pvReadYourData_npy.png?raw=true) ![The CSV points, coloured by mass](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex13_pvReadYourData/Testing/Baseline/ex13_pvReadYourData_csv.png?raw=true)
+
 Every one of these has a VisIt counterpart of the same number in
-`VisIt_Vignettes/`. The suites are 1:1 across `ex00` through `ex12`, which
+`VisIt_Vignettes/`. The suites are 1:1 across `ex00` through `ex13`, which
 is also what makes `--test_number N` select `exNN` in either suite.
 
 ### Batch scripts and the site launchers

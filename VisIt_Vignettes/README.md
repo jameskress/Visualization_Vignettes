@@ -136,6 +136,24 @@ test suite when it changes, rather than only demonstrating a technique.
       terms are carried in the CSV so a surprising mean can be diagnosed
       without re-running anything
 
+14. `ex13_visitReadYourData`: Read your own data
+    - The vignette first writes three files the way your own code might:
+      `temperature.raw` (float32, no header), `pressure.npy` (a NumPy array)
+      and `particles.csv` (columns `x,y,z,mass`);
+      `data/make_read_your_data.py` shows how
+    - A raw file is read through a BOV header: a few lines of text beside it
+      that give the value type, byte order, number of values along each
+      axis, the origin and the size of the box
+    - A `.npy` file is read the same way: it is a short header followed by
+      the raw values, so the BOV header's `BYTE_OFFSET` skips the header.
+      VisIt's own Python needs no NumPy for this
+    - The CSV is read by the PlainText reader, told that the first row holds
+      the names and which columns are x, y and z
+    - The check to make on your own data: the extents, node count and value
+      range VisIt reports must be the ones you wrote
+
+    ![Two temperature isosurfaces from the raw file, cut open](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex13_visitReadYourData/Testing/Baseline/ex13_visitReadYourData_raw.png?raw=true) ![A slice of the NumPy pressure array](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex13_visitReadYourData/Testing/Baseline/ex13_visitReadYourData_npy.png?raw=true) ![The CSV points, coloured by mass](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex13_visitReadYourData/Testing/Baseline/ex13_visitReadYourData_csv.png?raw=true)
+
 ### The shared command-line interface
 
 Every vignette accepts the same flags. Run any of them with `--help` for the

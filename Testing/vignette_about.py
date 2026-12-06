@@ -72,6 +72,11 @@ ABOUT = {
         "Writes three kinds of output per time step (contour geometry, an image "
         "and a row of measurements) and checks each one against its baseline.",
     ),
+    13: (
+        "Read your data",
+        "Reads a raw binary file, a NumPy array and a CSV of points, and checks "
+        "that the size, position and values read are the ones written.",
+    ),
 }
 
 # The four parts, in the order they are shown.
@@ -326,5 +331,33 @@ PIPELINE = {
         "tolerance 10⁻⁶), the images, one file of each kind per "
         "step, and a distinct time for every state. Clear output/ first: "
         "older exported files are counted too.",
+    },
+    ("ParaView", 13): {
+        "reads": "Three files the vignette writes first, as your own code "
+        "might: temperature.raw (float32 with no header), pressure.npy (a "
+        "NumPy array) and particles.csv (x, y, z and mass columns). Both "
+        "arrays are on a 40 by 30 by 20 point grid.",
+        "does": "Reads the raw file with ImageReader, told the type, byte "
+        "order, size, spacing and origin; the NumPy array with numpy.load in a "
+        "Programmable Source, each MPI rank taking its own slab; and the CSV "
+        "with CSVReader and TableToPoints. Draws two cut-open temperature "
+        "isosurfaces, a slice of pressure, and the points coloured by mass.",
+        "writes": "One PNG per file, and one CSV with a row per file: point "
+        "and cell counts, bounds, and the range of its values.",
+        "checked": "Counts, bounds and value range against what was written, "
+        "every CSV cell against the baseline table, and the images against "
+        "theirs.",
+    },
+    ("VisIt", 13): {
+        "reads": "The same three files as ParaView, written by the vignette " "first.",
+        "does": "Writes a BOV text header beside each array file (for the "
+        ".npy one, with BYTE_OFFSET to skip NumPy's header) and opens it; "
+        "opens the CSV with the PlainText reader told which columns are x, y "
+        "and z. Queries the counts, spatial extents and range, then draws the "
+        "same three pictures.",
+        "writes": "One PNG per file, and one CSV with the same columns as " "ParaView.",
+        "checked": "Counts, extents and value range against what was written, "
+        "every CSV cell against the baseline table, and the images against "
+        "theirs.",
     },
 }
