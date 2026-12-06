@@ -213,7 +213,7 @@ def github_slugs(markdown):
             previous = ""
             continue
         for anchor in re.findall(
-            r"""<a\s[^>]*\b(?:id|name)\s*=\s*["']([^"']+)""", line
+            r"""<a\s[^>]*\b(?:id|name)\s*=\s*["']([^"']+)""", line, re.IGNORECASE
         ):
             slugs.add(anchor)
         atx = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)

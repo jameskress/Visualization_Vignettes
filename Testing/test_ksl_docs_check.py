@@ -59,9 +59,11 @@ class GitHubSlugs(unittest.TestCase):
     def test_setext_headings_and_html_anchors(self):
         slugs = kdc.github_slugs(
             "Build Steps\n===========\n\nRun It\n------\n\n---\n"
-            '<a name="old-anchor"></a>\n<a id="other"></a>\n'
+            '<a name="old-anchor"></a>\n<a id="other"></a>\n<A ID = "upper"></A>\n'
         )
-        self.assertEqual(slugs, {"build-steps", "run-it", "old-anchor", "other"})
+        self.assertEqual(
+            slugs, {"build-steps", "run-it", "old-anchor", "other", "upper"}
+        )
 
     def test_a_heading_that_collides_with_a_generated_suffix(self):
         # github-slugger counts generated ids as taken (CodeRabbit, #229).
