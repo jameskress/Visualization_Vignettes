@@ -5,9 +5,9 @@
 # gs05_dataReduction -- run on this machine
 #
 # On each rank count in RANKS, the simulation saves a slice every 100 steps
-# with Ascent, then with ParaView Catalyst, and gs05_validate.py reads each
-# slice back and judges it. The Catalyst slice is compared with Ascent's on
-# the same rank count, and every run with the first rank count's.
+# with Ascent, then with ParaView Catalyst, and one call of gs05_validate.py
+# reads both slices back and judges them: each against the first rank count's,
+# and the two libraries against each other. Verdicts go to output/np<ranks>/.
 #
 #   GS_BIN=/path/to/gray-scott ./run_local.sh
 #   GS_BIN=... RANKS="2" ./run_local.sh
@@ -39,19 +39,17 @@ fi
 failed=0
 first=""
 for ranks in $RANKS; do
+  # Both libraries on this rank count, then one verdict for both.
+  args=()
   for variant in ascent catalyst; do
     run="$OUT/runs/${variant}_np${ranks}"
     "$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant "$variant" \
       --ranks "$ranks" --work "$run"
-    status=$?
-    extra=()
-    [ -n "$first" ] && extra+=(--reference-run "$OUT/runs/${variant}_np${first}")
-    [ "$variant" = catalyst ] && extra+=(--other-backend-run "$OUT/runs/ascent_np${ranks}")
-    "$PYTHON" "$HERE/gs05_validate.py" --variant "$variant" --run-dir "$run" \
-      --sim-status "$status" --ranks "$ranks" \
-      --output-dir "$OUT/${variant}_np${ranks}" \
-      --testing-dir "$OUT/${variant}_np${ranks}" ${extra[@]+"${extra[@]}"} "$@" || failed=1
+    args+=(--run "$variant=$run" --sim-status "$variant=$?")
+    [ -n "$first" ] && args+=(--reference-run "$variant=$OUT/runs/${variant}_np${first}")
   done
+  "$PYTHON" "$HERE/gs05_validate.py" --ranks "$ranks" "${args[@]}" \
+    --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1
   [ -z "$first" ] && first="$ranks"
 done
 exit $failed

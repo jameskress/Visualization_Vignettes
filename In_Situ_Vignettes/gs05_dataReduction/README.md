@@ -41,8 +41,11 @@ GS_BIN=/path/to/gray-scott sbatch gs05_shaheen_runScript.sbat
 GS_BIN=/path/to/gray-scott sbatch gs05_ibex_runScript.sbat
 ```
 
-Each run gets its own directory, `output/runs/<library>_np<ranks>/`. The
-saved slices are there:
+Each run gets its own directory, `output/runs/<library>_np<ranks>/`, and
+each rank count's verdict goes to `output/np<ranks>/` (one results file for
+both libraries, their final pictures, and the costs in
+`gs05_dataReduction_insitu_timing.csv`). The saved slices are in the run
+directories:
 
 - Ascent: `gs05_slice.cycle_000900.root` and, with more than one rank, a
   directory `gs05_slice.cycle_000900/` with one `domain_NNNNNN.hdf5` per
@@ -107,8 +110,9 @@ fields, or a coarser slice, saves more.
 
 ## How it is checked
 
-`gs05_validate.py` reads the saved slices back and writes the same results
-JSON as every other vignette. It fails when:
+`gs05_validate.py` reads both libraries' saved slices back and writes one
+results JSON, as every other vignette does; each check is named after the
+library it is about. It fails when:
 
 - the simulation exited non-zero, or the library was not called on exactly
   steps 0, 100, ..., 900;
@@ -116,8 +120,7 @@ JSON as every other vignette. It fails when:
 - the final slice misses any of the plane's 64 × 64 grid points, holds two
   different values for one point, or is not at z = 3.15;
 - its values differ by more than 1e-12 from the first rank count's
-  (`--reference-run`), or from the other library's on the same rank count
-  (`--other-backend-run`). On KW61316 they are identical across rank counts
+  (`--reference-run`), or Ascent's from Catalyst's on the same rank count. On KW61316 they are identical across rank counts
   and agree between Ascent and Catalyst to 1e-16;
 - a picture is missing or blank, or the final picture differs from the
   first rank count's or from the baseline in `Testing/Baseline/` by more

@@ -26,11 +26,16 @@
 #   another rank count's or from the other library's, or when the picture of
 #   the slice differs from the baseline.
 #
-# Run by run_local.sh and the site .sbat scripts after each run:
+# Run by run_local.sh and the site .sbat scripts after both libraries'
+# runs of one rank count, judging them together:
 #
-#   python3 gs05_validate.py --variant ascent --run-dir output/runs/ascent_np2 --ranks 2
-#   python3 gs05_validate.py --variant catalyst --run-dir output/runs/catalyst_np2 \
-#       --ranks 2 --other-backend-run output/runs/ascent_np2
+#   python3 gs05_validate.py --ranks 2 \
+#       --run ascent=output/runs/ascent_np2 --run catalyst=output/runs/catalyst_np2 \
+#       [--reference-run ascent=output/runs/ascent_np1 ...]
+#
+# One results JSON (gs05_dataReduction_results.json), checks and metrics
+# prefixed by library, final pictures as gs05_dataReduction_<library>.png,
+# costs in gs05_dataReduction_insitu_timing.csv.
 #
 # Needs h5py to read Ascent's HDF5 files.
 #
@@ -40,7 +45,6 @@ import csv
 import glob
 import os
 import re
-import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -57,15 +61,6 @@ SPACING = 0.1
 # numerical-equivalence rule); the slice interpolates between the same two
 # planes, so only rounding in that interpolation may differ.
 VALUE_TOLERANCE = 1e-12
-
-
-def add_options(group):
-    group.add_argument(
-        "--other-backend-run",
-        default=None,
-        help="a run of the other library on the same rank count; the saved "
-        "slices must hold the same values",
-    )
 
 
 # The step number in each saved file's name: Ascent's relay extract names
@@ -166,116 +161,131 @@ def final_slice(run_dir, variant):
     return read_slice(steps[max(steps)], variant)[0]
 
 
-def main(argv=None):
-    args = gs_vignette.validator_args(NAME, "gs05 verdict", argv, extend=add_options)
-    vignette_common, verify = gs_vignette.import_harness()
-    ctx = vignette_common.VignetteContext(
-        "{0}_{1}".format(NAME, args.variant), "In situ", args, script_dir=HERE
+def compare_slices(ctx, label, points, other, owned, where):
+    """Assert two final slices hold the same values on every grid point."""
+    keys = owned & set(points) & set(other)
+    worst = max_difference(points, other, keys)
+    detail = "largest difference {0:.3g} over {1} points (allowed {2:g})".format(
+        worst, len(keys), VALUE_TOLERANCE
     )
-    try:
-        if args.variant == "pvti":
-            raise ValueError("gs05 has an ascent and a catalyst variant only")
-        run = gs_vignette.judge_run(ctx, args)
-        run_dir, expected = run["run_dir"], run["expected"]
-        size = run["problem"]["L"]
+    if keys != owned:
+        detail += "; {0} of the plane's {1} points missing from {2}".format(
+            len(owned - keys), len(owned), where
+        )
+    return ctx.assert_true(label, keys == owned and worst <= VALUE_TOLERANCE, detail)
 
-        steps = saved_steps(run_dir, args.variant)
-        ctx.add_metric("slices_saved", len(steps))
+
+def judge_variant(ctx, verify, args, variant):
+    """Every check of one library's run. Returns (timing row, final slice)."""
+    run = gs_vignette.judge_run(ctx, args, variant)
+    run_dir, expected = run["run_dir"], run["expected"]
+    size = run["problem"]["L"]
+
+    steps = saved_steps(run_dir, variant)
+    ctx.add_metric("{0}_slices_saved".format(variant), len(steps))
+    ctx.assert_true(
+        "{0}: a slice was saved on every output step".format(variant),
+        sorted(steps) == expected,
+        "saved on {0}".format(sorted(steps)),
+    )
+
+    # What one step cost on disk, against writing u and v everywhere.
+    full = size**3 * 2 * 8
+    saved = sum(gs_vignette.files_bytes(f) for f in steps.values())
+    if steps:
+        per_step = saved / len(steps)
+        ctx.log(
+            "{0}: saved {1:.0f} kB per step; u and v on the whole grid would be "
+            "{2:.0f} kB ({3:.1f} times more)".format(
+                variant, per_step / 1e3, full / 1e3, full / per_step
+            )
+        )
+
+    points = None
+    owned = {(i, j) for i in range(size) for j in range(size)}
+    if steps:
+        points, zs = read_slice(steps[max(steps)], variant)
+        missing = owned - set(points)
+        ctx.add_metric("{0}_slice_points".format(variant), len(owned & set(points)))
         ctx.assert_true(
-            "a slice was saved on every output step",
-            sorted(steps) == expected,
-            "saved on {0}".format(sorted(steps)),
+            "{0}: the final slice covers every grid point of the plane".format(variant),
+            not missing,
+            "{0} of {1} missing, e.g. {2}".format(
+                len(missing), len(owned), sorted(missing)[:3]
+            )
+            if missing
+            else "{0} points".format(len(owned)),
         )
-
-        # What one step cost on disk, against writing u and v everywhere.
-        full = size**3 * 2 * 8
-        per_step = (
-            sum(gs_vignette.files_bytes(f) for f in steps.values()) / len(steps)
-            if steps
-            else 0
+        clashes = [k for k, v in points.items() if len(v) > 1]
+        ctx.assert_true(
+            "{0}: copies of a point saved by two ranks agree".format(variant),
+            not clashes,
+            "{0} points disagree, e.g. {1}".format(len(clashes), clashes[:3]),
         )
-        ctx.notes.append("bytes_written: {0}".format(int(per_step * len(steps))))
-        ctx.notes.append("full u and v per step: {0} bytes".format(full))
-        if per_step:
-            ctx.log(
-                "saved {0:.0f} kB per step; u and v on the whole grid would be "
-                "{1:.0f} kB ({2:.1f} times more)".format(
-                    per_step / 1e3, full / 1e3, full / per_step
-                )
-            )
-
-        if steps:
-            points, zs = read_slice(steps[max(steps)], args.variant)
-            owned = {(i, j) for i in range(size) for j in range(size)}
-            missing = owned - set(points)
-            ctx.add_metric("slice_points", len(owned & set(points)))
-            ctx.assert_true(
-                "the final slice covers every grid point of the plane",
-                not missing,
-                "{0} of {1} missing, e.g. {2}".format(
-                    len(missing), len(owned), sorted(missing)[:3]
-                )
-                if missing
-                else "{0} points".format(len(owned)),
-            )
-            clashes = [k for k, v in points.items() if len(v) > 1]
-            ctx.assert_true(
-                "copies of a point saved by two ranks agree",
-                not clashes,
-                "{0} points disagree, e.g. {1}".format(len(clashes), clashes[:3]),
-            )
-            ctx.assert_true(
-                "the slice is the plane z = {0}".format(SLICE_Z),
-                zs == {SLICE_Z},
-                "z values found: {0}".format(sorted(zs)[:5]),
-            )
-            for label, other_dir, other_variant in (
-                ("another rank count", args.reference_run, args.variant),
-                ("the other library", args.other_backend_run, None),
-            ):
-                if not other_dir:
-                    continue
-                if other_variant is None:
-                    other_variant = "catalyst" if args.variant == "ascent" else "ascent"
-                other = final_slice(os.path.abspath(other_dir), other_variant)
-                if other is None:
-                    ctx.assert_true("{0} saved a slice".format(label), False, other_dir)
-                    continue
-                keys = owned & set(points) & set(other)
-                worst = max_difference(points, other, keys)
-                detail = (
-                    "largest difference {0:.3g} over {1} points (allowed {2:g})".format(
-                        worst, len(keys), VALUE_TOLERANCE
-                    )
-                )
-                if keys != owned:
-                    detail += "; {0} of the plane's {1} points missing from {2}".format(
-                        len(owned - keys), len(owned), other_dir
-                    )
+        ctx.assert_true(
+            "{0}: the slice is the plane z = {1}".format(variant, SLICE_Z),
+            zs == {SLICE_Z},
+            "z values found: {0}".format(sorted(zs)[:5]),
+        )
+        # A validated field quantity, deterministic for these settings: the
+        # range of v on the final slice, rounded well above the 1e-12 the
+        # rank counts and libraries agree to.
+        v_values = [v for copies in points.values() for _, v in copies]
+        ctx.add_metric("{0}_slice_v_min".format(variant), round(min(v_values), 6))
+        ctx.add_metric("{0}_slice_v_max".format(variant), round(max(v_values), 6))
+        reference_dir = args.reference_runs.get(variant)
+        if reference_dir:
+            other = final_slice(reference_dir, variant)
+            if other is None:
                 ctx.assert_true(
-                    "slice values match {0}".format(label),
-                    keys == owned and worst <= VALUE_TOLERANCE,
-                    detail,
+                    "{0}: the other rank count saved a slice".format(variant),
+                    False,
+                    reference_dir,
+                )
+            else:
+                compare_slices(
+                    ctx,
+                    "{0}: slice values match the other rank count".format(variant),
+                    points,
+                    other,
+                    owned,
+                    reference_dir,
                 )
 
-        images, last = gs_vignette.judge_images(
-            ctx, run_dir, IMAGE_GLOB[args.variant], len(expected)
-        )
-        if last:
-            shutil.copy(last, ctx.image_path("{0}.png".format(ctx.name)))
-            gs_vignette.check_baseline(ctx, verify, HERE, args, last)
-        if args.reference_run:
-            reference = sorted(
-                glob.glob(os.path.join(args.reference_run, IMAGE_GLOB[args.variant]))
-            )
-            gs_vignette.compare_final(
+    images, last = gs_vignette.judge_images(
+        ctx, variant, run_dir, IMAGE_GLOB[variant], len(expected)
+    )
+    gs_vignette.judge_final_image(
+        ctx, verify, HERE, args, variant, last, IMAGE_GLOB[variant]
+    )
+    gs_vignette.log_cost(ctx, run)
+    return gs_vignette.timing_row(run, args.ranks, saved), points, owned
+
+
+def main(argv=None):
+    args = gs_vignette.validator_args(NAME, "gs05 verdict", argv)
+    vignette_common, verify = gs_vignette.import_harness()
+    ctx = vignette_common.VignetteContext(NAME, "In situ", args, script_dir=HERE)
+    try:
+        rows, slices = [], {}
+        for variant in sorted(args.runs):
+            if variant not in IMAGE_GLOB:
+                raise ValueError("gs05 has an ascent and a catalyst variant only")
+            row, points, owned = judge_variant(ctx, verify, args, variant)
+            rows.append(row)
+            slices[variant] = points
+        if slices.get("ascent") is not None and slices.get("catalyst") is not None:
+            # Two libraries, two file formats, one simulation: the saved
+            # values must be the same.
+            compare_slices(
                 ctx,
-                verify,
-                "final image matches the other rank count",
-                reference[-1] if reference else None,
-                last,
+                "Ascent and Catalyst saved the same slice",
+                slices["catalyst"],
+                slices["ascent"],
+                owned,
+                args.runs["ascent"],
             )
-        gs_vignette.log_cost(ctx, run["stats"])
+        gs_vignette.write_timings(ctx, rows)
     except Exception as exc:  # the verdict must always be written
         return ctx.abort(exc)
     return ctx.finish()
