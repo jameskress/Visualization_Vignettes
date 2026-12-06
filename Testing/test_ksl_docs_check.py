@@ -63,6 +63,13 @@ class GitHubSlugs(unittest.TestCase):
         )
         self.assertEqual(slugs, {"build-steps", "run-it", "old-anchor", "other"})
 
+    def test_a_heading_that_collides_with_a_generated_suffix(self):
+        # github-slugger counts generated ids as taken (CodeRabbit, #229).
+        self.assertEqual(
+            kdc.github_slugs("# Setup\n# Setup\n# Setup-1\n"),
+            {"setup", "setup-1", "setup-1-1"},
+        )
+
 
 class HtmlLinks(unittest.TestCase):
     def setUp(self):
@@ -131,6 +138,26 @@ class RepoLinks(unittest.TestCase):
         )
         self.assertEqual(len(found), 1, found)
         self.assertIn("Special_Use_Cases", found[0])
+
+    def test_attribute_spacing_and_case(self):
+        found = self.check('<a href = "./missing.html">x</a>\n<IMG SRC="pic.png">\n')
+        self.assertEqual(len(found), 2, found)
+
+    def test_html_in_code_examples_is_not_a_link(self):
+        found = self.check(
+            '```html\n<a href="./example.html">example</a>\n```\n'
+            'Write `<a href="./x.html">` to link.\n'
+        )
+        self.assertEqual(found, [])
+
+    def test_a_query_is_not_part_of_the_path(self):
+        found = self.check(
+            "## Top\n[a](%(url)s/blob/master/A.md?plain=1)\n"
+            "[b](%(url)s/blob/master/A.md?plain=1#top)\n"
+            "[c](%(url)s/blob/master/A.md?plain=1#gone)\n"
+        )
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("#gone", found[0])
 
 
 if __name__ == "__main__":

@@ -157,40 +157,64 @@ def check_html(path):
     return problems
 
 
+def outside_fences(markdown):
+    """The lines of a Markdown text, with None for each line of a code fence.
+
+    A fence closes only on the same character, at least as long, with nothing
+    else on the line (CommonMark).
+    """
+    fence = None  # (char, length) of the open fence
+    for line in markdown.splitlines():
+        marker = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if fence:
+            if (
+                marker
+                and marker.group(1)[0] == fence[0]
+                and len(marker.group(1)) >= fence[1]
+                and not line.strip(" `~")
+            ):
+                fence = None
+            yield None
+        elif marker:
+            fence = (marker.group(1)[0], len(marker.group(1)))
+            yield None
+        else:
+            yield line
+
+
 def github_slugs(markdown):
     """Heading anchors as GitHub makes them, for a Markdown file's text.
 
     ATX headings ("## Text"), Setext headings (text over === or ---) and
-    explicit HTML anchors (<a id="x">, <a name="x">). Code fences are skipped;
-    a fence closes only on the same character, at least as long.
+    explicit HTML anchors (<a id="x">, <a name="x">), outside code fences.
+    Repeats are numbered as github-slugger does: every generated id counts as
+    taken, so "Setup", "Setup", "Setup-1" give setup, setup-1, setup-1-1.
     """
     slugs = set()
     seen = {}
-    fence = None  # (char, length) of the open fence
     previous = ""
 
     def add(text):
         text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # [t](url) -> t
         text = re.sub(r"<[^>]+>", "", text)  # inline HTML
         text = text.replace("`", "").replace("*", "")
-        slug = re.sub(r"[^\w\- ]", "", text.strip().lower()).replace(" ", "-")
-        count = seen.get(slug, 0)
-        seen[slug] = count + 1
-        slugs.add(slug if count == 0 else "%s-%d" % (slug, count))
+        slug = original = re.sub(r"[^\w\- ]", "", text.strip().lower()).replace(
+            " ", "-"
+        )
+        if slug in seen:
+            while slug in seen:
+                seen[original] += 1
+                slug = "%s-%d" % (original, seen[original])
+        seen[slug] = 0
+        slugs.add(slug)
 
-    for line in markdown.splitlines():
-        marker = re.match(r"^\s*(`{3,}|~{3,})", line)
-        if fence:
-            if marker and marker.group(1)[0] == fence[0]:
-                if len(marker.group(1)) >= fence[1] and not line.strip(" `~"):
-                    fence = None
+    for line in outside_fences(markdown):
+        if line is None:
             previous = ""
             continue
-        if marker:
-            fence = (marker.group(1)[0], len(marker.group(1)))
-            previous = ""
-            continue
-        for anchor in re.findall(r"<a\s[^>]*\b(?:id|name)=\"([^\"]+)\"", line):
+        for anchor in re.findall(
+            r"""<a\s[^>]*\b(?:id|name)\s*=\s*["']([^"']+)""", line
+        ):
             slugs.add(anchor)
         atx = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
         if atx:
@@ -205,9 +229,17 @@ def github_slugs(markdown):
 
 # A link written as raw HTML is not touched by MyST, so a relative one is
 # dead on the KSL page and check_html cannot tell it from Sphinx's own links.
+# Code examples (fenced or inline) are not links and are skipped.
 RAW_RELATIVE = re.compile(
-    r"""<(?:a|img)\s[^>]*\b(?:href|src)=["'](?!https?:|mailto:|#)([^"']+)"""
+    r"""<(?:a|img)\s[^>]*\b(?:href|src)\s*=\s*["'](?!https?:|mailto:|#)([^"']+)""",
+    re.IGNORECASE,
 )
+
+
+def raw_html_prose(markdown):
+    """The text outside code fences and inline code spans."""
+    lines = [line for line in outside_fences(markdown) if line is not None]
+    return re.sub(r"(`+)[^`].*?\1", "", "\n".join(lines), flags=re.S)
 
 
 def check_repo_links(path):
@@ -216,16 +248,17 @@ def check_repo_links(path):
     with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
         text = handle.read()
     pattern = (
-        re.escape(REPO_URL) + r"/(?:blob|tree)/master/([^)\s#<>\"']*)(#[^)\s>\"']*)?"
+        re.escape(REPO_URL)
+        + r"/(?:blob|tree)/master/([^)\s#?<>\"']*)(\?[^)\s#>\"']*)?(#[^)\s>\"']*)?"
     )
     problems = []
-    for match in RAW_RELATIVE.finditer(text):
+    for match in RAW_RELATIVE.finditer(raw_html_prose(text)):
         problems.append(
             "raw HTML link %r is relative: it is dead on the KSL page" % match.group(1)
         )
     for match in re.finditer(pattern, text):
         target = urllib.parse.unquote(match.group(1)).rstrip("/")
-        anchor = match.group(2)
+        anchor = match.group(3)  # group 2 is a ?query, which GitHub ignores
         full = os.path.join(ROOT, target)
         if not os.path.exists(full):
             problems.append("link to %s: no such file in the repository" % target)
