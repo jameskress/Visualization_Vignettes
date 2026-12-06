@@ -10,17 +10,17 @@ on:
   push:
     branches: [ master ]
     paths:
-      - 'ParaView_Vignettes/README.md'
-      - 'VisIt_Vignettes/README.md'
-      - 'In_Situ_Vignettes/README.md'
+      # Any Markdown file: the included READMEs link to others (the top-level
+      # README, the Jupyter guide), and renaming a heading there breaks them.
+      - '**.md'
       - 'Testing/ksl_docs_check.py'
       - '.github/workflows/ksl-docs-check.yml'
   pull_request:
     branches: [ '**' ]
     paths:
-      - 'ParaView_Vignettes/README.md'
-      - 'VisIt_Vignettes/README.md'
-      - 'In_Situ_Vignettes/README.md'
+      # Any Markdown file: the included READMEs link to others (the top-level
+      # README, the Jupyter guide), and renaming a heading there breaks them.
+      - '**.md'
       - 'Testing/ksl_docs_check.py'
       - '.github/workflows/ksl-docs-check.yml'
   workflow_dispatch:

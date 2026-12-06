@@ -49,7 +49,8 @@
 #   2. every in-page link (href="#x") in the HTML has a matching id;
 #   3. no link is left as an unresolved "xref myst" span;
 #   4. every absolute link into this repository names a file that exists,
-#      and its #anchor, if any, matches a heading there.
+#      and its #anchor, if any, matches a heading there;
+#   5. no raw HTML link (<a href>, <img src>) is relative.
 #
 # INCLUDED below must match the include lines in ksl-docs. When KSL changes
 # theirs, change it here in the same PR, or this checks the wrong thing.
@@ -62,6 +63,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -156,18 +158,18 @@ def check_html(path):
 
 
 def github_slugs(markdown):
-    """Heading anchors as GitHub makes them, for a Markdown file's text."""
+    """Heading anchors as GitHub makes them, for a Markdown file's text.
+
+    ATX headings ("## Text"), Setext headings (text over === or ---) and
+    explicit HTML anchors (<a id="x">, <a name="x">). Code fences are skipped;
+    a fence closes only on the same character, at least as long.
+    """
     slugs = set()
     seen = {}
-    in_fence = False
-    for line in markdown.splitlines():
-        if line.lstrip().startswith(("```", "~~~")):
-            in_fence = not in_fence
-            continue
-        match = None if in_fence else re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
-        if not match:
-            continue
-        text = match.group(1)
+    fence = None  # (char, length) of the open fence
+    previous = ""
+
+    def add(text):
         text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # [t](url) -> t
         text = re.sub(r"<[^>]+>", "", text)  # inline HTML
         text = text.replace("`", "").replace("*", "")
@@ -175,19 +177,55 @@ def github_slugs(markdown):
         count = seen.get(slug, 0)
         seen[slug] = count + 1
         slugs.add(slug if count == 0 else "%s-%d" % (slug, count))
+
+    for line in markdown.splitlines():
+        marker = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if fence:
+            if marker and marker.group(1)[0] == fence[0]:
+                if len(marker.group(1)) >= fence[1] and not line.strip(" `~"):
+                    fence = None
+            previous = ""
+            continue
+        if marker:
+            fence = (marker.group(1)[0], len(marker.group(1)))
+            previous = ""
+            continue
+        for anchor in re.findall(r"<a\s[^>]*\b(?:id|name)=\"([^\"]+)\"", line):
+            slugs.add(anchor)
+        atx = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if atx:
+            add(atx.group(1))
+        elif previous.strip() and re.match(r"^(=+|-+)\s*$", line):
+            # Setext: the line before is the heading. A "---" after a blank
+            # line is a rule, not a heading, hence previous.strip().
+            add(previous)
+        previous = line if not atx else ""
     return slugs
 
 
+# A link written as raw HTML is not touched by MyST, so a relative one is
+# dead on the KSL page and check_html cannot tell it from Sphinx's own links.
+RAW_RELATIVE = re.compile(
+    r"""<(?:a|img)\s[^>]*\b(?:href|src)=["'](?!https?:|mailto:|#)([^"']+)"""
+)
+
+
 def check_repo_links(path):
-    """Absolute links into this repository: the file exists, the anchor too."""
+    """Absolute links into this repository: the file exists, the anchor too.
+    Also raw HTML href/src that are relative."""
     with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
         text = handle.read()
     pattern = (
         re.escape(REPO_URL) + r"/(?:blob|tree)/master/([^)\s#<>\"']*)(#[^)\s>\"']*)?"
     )
     problems = []
+    for match in RAW_RELATIVE.finditer(text):
+        problems.append(
+            "raw HTML link %r is relative: it is dead on the KSL page" % match.group(1)
+        )
     for match in re.finditer(pattern, text):
-        target, anchor = match.group(1).rstrip("/"), match.group(2)
+        target = urllib.parse.unquote(match.group(1)).rstrip("/")
+        anchor = match.group(2)
         full = os.path.join(ROOT, target)
         if not os.path.exists(full):
             problems.append("link to %s: no such file in the repository" % target)
@@ -195,7 +233,7 @@ def check_repo_links(path):
         if anchor and target.endswith(".md"):
             with open(full, encoding="utf-8") as handle:
                 slugs = github_slugs(handle.read())
-            if anchor[1:] not in slugs:
+            if urllib.parse.unquote(anchor[1:]) not in slugs:
                 problems.append(
                     "link to %s%s: no such heading there" % (target, anchor)
                 )

@@ -14,7 +14,9 @@
 # Standard library only, so it runs on a bare runner.
 #
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -45,23 +47,33 @@ class GitHubSlugs(unittest.TestCase):
         slugs = kdc.github_slugs("```bash\n# Load ParaView\n```\n# Real\n")
         self.assertEqual(slugs, {"real"})
 
+    def test_a_fence_closes_only_on_its_own_kind_and_length(self):
+        # A ``` inside a ~~~ block, and inside a ```` block, does not close it.
+        slugs = kdc.github_slugs(
+            "~~~\n```\n# not a heading\n~~~\n"
+            "````md\n```\n# nor this\n```\n````\n"
+            "## After\n"
+        )
+        self.assertEqual(slugs, {"after"})
+
+    def test_setext_headings_and_html_anchors(self):
+        slugs = kdc.github_slugs(
+            "Build Steps\n===========\n\nRun It\n------\n\n---\n"
+            '<a name="old-anchor"></a>\n<a id="other"></a>\n'
+        )
+        self.assertEqual(slugs, {"build-steps", "run-it", "old-anchor", "other"})
+
 
 class HtmlLinks(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
     def check(self, body):
         path = os.path.join(self.tmp, "page.html")
         with open(path, "w") as handle:
             handle.write(body)
         return kdc.check_html(path)
-
-    def setUp(self):
-        import tempfile
-
-        self.tmp = tempfile.mkdtemp()
-
-    def tearDown(self):
-        import shutil
-
-        shutil.rmtree(self.tmp)
 
     def test_a_link_to_an_existing_id_passes(self):
         self.assertEqual(self.check('<h2 id="setup">S</h2><a href="#setup">x</a>'), [])
@@ -83,29 +95,42 @@ class HtmlLinks(unittest.TestCase):
 
 
 class RepoLinks(unittest.TestCase):
-    def test_a_missing_file_and_a_missing_heading_fail(self):
-        import tempfile
-
-        root = tempfile.mkdtemp()
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
         old_root = kdc.ROOT
-        try:
-            kdc.ROOT = root
-            with open(os.path.join(root, "A.md"), "w") as handle:
-                handle.write(
-                    "## Real Heading\n"
-                    "[ok](%s/blob/master/A.md#real-heading)\n"
-                    "[bad anchor](%s/blob/master/A.md#gone)\n"
-                    "[bad file](%s/tree/master/Nowhere)\n" % ((kdc.REPO_URL,) * 3)
-                )
-            found = kdc.check_repo_links("A.md")
-        finally:
-            kdc.ROOT = old_root
-            import shutil
+        kdc.ROOT = self.root
+        self.addCleanup(setattr, kdc, "ROOT", old_root)
 
-            shutil.rmtree(root)
+    def check(self, text, name="A.md"):
+        with open(os.path.join(self.root, name), "w") as handle:
+            handle.write(text % {"url": kdc.REPO_URL})
+        return kdc.check_repo_links(name)
+
+    def test_a_missing_file_and_a_missing_heading_fail(self):
+        found = self.check(
+            "## Real Heading\n"
+            "[ok](%(url)s/blob/master/A.md#real-heading)\n"
+            "[bad anchor](%(url)s/blob/master/A.md#gone)\n"
+            "[bad file](%(url)s/tree/master/Nowhere)\n"
+        )
         self.assertEqual(len(found), 2, found)
         self.assertTrue(any("#gone" in p for p in found))
         self.assertTrue(any("Nowhere" in p for p in found))
+
+    def test_a_percent_encoded_path_is_decoded(self):
+        os.mkdir(os.path.join(self.root, "Some Dir"))
+        open(os.path.join(self.root, "Some Dir", "B.md"), "w").close()
+        self.assertEqual(self.check("[b](%(url)s/blob/master/Some%%20Dir/B.md)\n"), [])
+
+    def test_a_relative_raw_html_link_fails(self):
+        found = self.check(
+            '<a href="./Special_Use_Cases/">guide</a>\n'
+            '<img src="https://example.org/x.png">\n'
+            '<a href="#top">top</a>\n'
+        )
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("Special_Use_Cases", found[0])
 
 
 if __name__ == "__main__":
