@@ -402,6 +402,10 @@ FAILED_PASSES = {}
 # vignette with no run_result.json failed to run; an unselected one simply
 # was not part of this run.
 SELECTED_THIS_RUN = set()
+# True when this invocation runs vignettes here (not --submit, not
+# --generate-metrics), even if it selected none: then any result on disk
+# outside SELECTED_THIS_RUN is an older run's, not this one's.
+LOCAL_RUN = False
 # Testing directory -> the slow storage figures of any pass of this
 # invocation. Under --repeat only the last pass's run_result.json survives,
 # so a slow first pass would otherwise vanish from the summary while its
@@ -1409,6 +1413,17 @@ def check_failure(test_dir, non_gpu_machine):
 # ---------------------------------------------------------------------------
 # Reporting
 # ---------------------------------------------------------------------------
+def _report_not_run(summary_report, test_status, subdir, reason):
+    """Record a vignette this invocation did not run: neither a pass nor a
+    failure, but listed, so the report shows the run covered less."""
+    print("\t{0}: NOT RUN, {1}".format(subdir, reason))
+    test_status["run_succeeded"] = False
+    test_status["skipped"] = True
+    test_status["skip_reason"] = reason
+    summary_report["skipped_tests"].append({subdir: reason})
+    summary_report["test_results"][subdir] = test_status
+
+
 def create_summary_report(
     test_directory,
     test_type,
@@ -1503,20 +1518,19 @@ def create_summary_report(
         # A --test_number run leaves the others' run_result.json from an
         # earlier run on disk, and reporting it would pass off that run's
         # verdict as this one's. Only when this invocation ran vignettes
-        # locally: --generate-metrics and --submit select none, and the
-        # former exists to read results already on disk.
+        # locally (LOCAL_RUN): --generate-metrics exists to read results
+        # already on disk, and --submit has produced none yet.
         if (
-            SELECTED_THIS_RUN
+            LOCAL_RUN
             and run_result is not None
             and os.path.realpath(testing_dir) not in SELECTED_THIS_RUN
         ):
-            reason = "not selected in this run (an older result was ignored)"
-            print("\t{0}: NOT RUN, {1}".format(subdir, reason))
-            test_status["run_succeeded"] = False
-            test_status["skipped"] = True
-            test_status["skip_reason"] = reason
-            summary_report["skipped_tests"].append({subdir: reason})
-            summary_report["test_results"][subdir] = test_status
+            _report_not_run(
+                summary_report,
+                test_status,
+                subdir,
+                "not selected in this run (an older result was ignored)",
+            )
             continue
 
         seen = SLOW_STORAGE_SEEN.get(os.path.realpath(testing_dir))
@@ -1553,11 +1567,13 @@ def create_summary_report(
                 )
                 summary_report["any_tests_failed"] = True
             else:
-                reason = "not run: no readable {0}".format(RUN_RESULT_FILENAME)
-                print("\t{0}: NOT RUN, {1}".format(subdir, reason))
-                test_status["skipped"] = True
-                test_status["skip_reason"] = reason
-                summary_report["skipped_tests"].append({subdir: reason})
+                _report_not_run(
+                    summary_report,
+                    test_status,
+                    subdir,
+                    "not run: no readable {0}".format(RUN_RESULT_FILENAME),
+                )
+                continue
             summary_report["test_results"][subdir] = test_status
             continue
 
@@ -2424,6 +2440,8 @@ def main(argv=None):
         )
 
     test_failed = False
+    global LOCAL_RUN
+    LOCAL_RUN = not args.submit and not args.generate_metrics
     selected = example_dirs
 
     if args.test_number is not None:

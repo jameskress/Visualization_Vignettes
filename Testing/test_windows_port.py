@@ -385,27 +385,40 @@ class SummaryOfVignettesThatDidNotRun(unittest.TestCase):
                 ) as f:
                     json.dump({"succeeded": ok, "returncode": 0 if ok else 1}, f)
             written = os.path.join(HERE, "ParaView_unit-test-box_summary_report.json")
-            with mock.patch.object(
-                test_suite, "SELECTED_THIS_RUN", {os.path.realpath(ran)}
-            ):
-                try:
-                    with contextlib.redirect_stdout(io.StringIO()):
-                        report = test_suite.create_summary_report(
-                            suite,
-                            "ParaView",
-                            "unit-test-box",
-                            False,
-                            check_performance=False,
-                        )
-                finally:
-                    if os.path.exists(written):
-                        os.remove(written)
-        stale = report["test_results"]["ex02_demo"]
-        self.assertTrue(stale["skipped"])
-        self.assertIn("not selected", stale["skip_reason"])
-        self.assertFalse(report["any_tests_failed"])
-        self.assertNotIn("ex02_demo", [list(f)[0] for f in report["failed_runs"]])
-        self.assertTrue(report["test_results"]["ex01_demo"]["run_succeeded"])
+
+            def summary(selected, local_run=True):
+                with mock.patch.object(
+                    test_suite, "SELECTED_THIS_RUN", selected
+                ), mock.patch.object(test_suite, "LOCAL_RUN", local_run):
+                    try:
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            return test_suite.create_summary_report(
+                                suite,
+                                "ParaView",
+                                "unit-test-box",
+                                False,
+                                check_performance=False,
+                            )
+                    finally:
+                        if os.path.exists(written):
+                            os.remove(written)
+
+            report = summary({os.path.realpath(ran)})
+            stale = report["test_results"]["ex02_demo"]
+            self.assertTrue(stale["skipped"])
+            self.assertIn("not selected", stale["skip_reason"])
+            self.assertFalse(report["any_tests_failed"])
+            self.assertNotIn("ex02_demo", [list(f)[0] for f in report["failed_runs"]])
+            self.assertTrue(report["test_results"]["ex01_demo"]["run_succeeded"])
+            # A local run that selected nothing (--test_number out of range)
+            # reports no older verdict either.
+            report = summary(set())
+            self.assertTrue(report["test_results"]["ex01_demo"]["skipped"])
+            self.assertFalse(report["any_tests_failed"])
+            # --generate-metrics and --submit read the results on disk.
+            report = summary(set(), local_run=False)
+            self.assertTrue(report["test_results"]["ex01_demo"]["run_succeeded"])
+            self.assertTrue(report["any_tests_failed"])  # ex02's older failure
 
     def test_a_missing_result_fails_the_exit_status_too(self):
         with tempfile.TemporaryDirectory() as testing:
