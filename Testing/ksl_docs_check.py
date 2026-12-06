@@ -94,7 +94,10 @@ INCLUDED = {
 }
 
 # The parts of ksl-docs' conf.py that change how an included file renders.
-# The theme, analytics and the collections themselves do not.
+# The theme, analytics and the collections themselves do not. The
+# exclude_patterns line is ours (Dec 2026 ksl-docs has none and builds every
+# Markdown file in our clone as a page; adding it is proposed to KSL): it
+# changes which pages exist, not how an included file renders.
 CONF_PY = """\
 project = "ksl-docs include check"
 extensions = ["myst_nb"]
