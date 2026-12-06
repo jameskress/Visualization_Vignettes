@@ -1,0 +1,69 @@
+#!/bin/bash
+#
+# Visualization Vignettes -- In Situ Vignettes
+#
+# gs02_postHocVsInSitu -- Shaheen III submission script
+#
+# On each rank count in VV_RANKS_LIST: the simulation writes .pvti files and
+# pvbatch draws from them afterwards, then Catalyst draws in situ, and
+# gs02_validate.py judges every run.
+#
+# SUBMIT (from this directory)
+#     GS_BIN=/path/to/gray-scott sbatch gs02_shaheen_runScript.sbat
+#
+# EDIT
+#     The RUN CONFIGURATION block. GS_BIN is the Gray-Scott you built with the
+#     Shaheen stack (Miniapps/gray-scott/sites/shaheen/build-gray-scott.sh):
+#     Ascent and Catalyst on, ENABLE_TIMERS=ON. sbatch passes your
+#     environment to the job, so GS_BIN can be set on the command line.
+#
+# Author: James Kress, <james@jameskress.com>
+#
+#SBATCH --account=k01
+#SBATCH --job-name=gs02.shaheen
+#SBATCH --output=gs02.shaheen.%j.out
+#SBATCH --error=gs02.shaheen.%j.out
+#SBATCH --partition=workq
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=16
+#SBATCH --time=00:20:00
+
+# Not 'set -e': the end of the script reports the verdict, and must run on
+# exactly the failing runs that matter.
+set -o pipefail
+
+# ============================ RUN CONFIGURATION =============================
+VV_NODES=1
+VV_RANKS_LIST="1 4 16"     # the first is the reference for the seam check
+VV_THREADS=1               # OpenMP threads per rank (see run_local.sh)
+VV_MACHINE_BASELINE=""     # e.g. shaheen3-cpu, once that renderer has its own
+VV_EXTRA_ARGS=()           # extra flags for gs02_validate.py (--help lists them)
+# ===========================================================================
+
+cd "${SLURM_SUBMIT_DIR:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")}" || exit 1
+if [ ! -f gs02_validate.py ]; then
+    echo "ERROR: submit from the gs02_postHocVsInSitu directory" >&2
+    exit 1
+fi
+if [ -z "${GS_BIN:-}" ]; then
+    echo "ERROR: set GS_BIN to the gray-scott built with the Shaheen stack" >&2
+    exit 1
+fi
+
+# The same modules the Shaheen build used: a binary run under different
+# modules can load a different MPI or compiler runtime than it was built
+# with (AGENTS.md, "check what a build made").
+# shellcheck disable=SC1091
+source ../../Miniapps/gray-scott/sites/shaheen/MODULES.sh
+
+export OMP_NUM_THREADS="$VV_THREADS"
+export GS_LAUNCHER="srun --kill-on-bad-exit=1 --nodes=$VV_NODES --ntasks={ranks} --cpus-per-task=$VV_THREADS --hint=nomultithread --cpu-bind=cores"
+export RANKS="$VV_RANKS_LIST"
+export VV_BASELINE_MACHINE="$VV_MACHINE_BASELINE"
+echo "gray-scott      : $GS_BIN"
+
+STATUS=0
+time ./run_local.sh --machine shaheen --nodes "$VV_NODES" \
+    ${VV_EXTRA_ARGS[@]+"${VV_EXTRA_ARGS[@]}"} || STATUS=$?
+echo "Vignette exited with status $STATUS"
+exit $STATUS

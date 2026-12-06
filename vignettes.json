@@ -788,5 +788,56 @@
         "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs01_shaheen_runScript.sbat"
       }
     }
+  },
+  "gs02": {
+    "title": "Post hoc vs in situ",
+    "summary": "Makes the same Gray-Scott pictures two ways, from files with pvbatch after the run and with Catalyst during it, checks the pictures match, and reports the bytes written and time to every picture for each.",
+    "level": "HPC",
+    "tools": {
+      "ParaView": "In_Situ_Vignettes/gs02_postHocVsInSitu",
+      "Catalyst": "In_Situ_Vignettes/gs02_postHocVsInSitu"
+    },
+    "tasks": [
+      "compare post hoc and in situ visualization",
+      "read parallel image files with pvbatch",
+      "reuse one ParaView pipeline in a Catalyst script",
+      "measure I/O cost"
+    ],
+    "data_types": [
+      "structured grid",
+      "time series",
+      "domain decomposition"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "post hoc visualization",
+      "in situ visualization",
+      "I/O cost",
+      "time to picture",
+      "ghost cells"
+    ],
+    "synonyms": [
+      "why in situ",
+      "write files then visualize",
+      "pvti",
+      "VTK files",
+      "co-processing",
+      "disk space",
+      "I/O bottleneck",
+      "Gray-Scott"
+    ],
+    "thumbnail": "In_Situ_Vignettes/gs02_postHocVsInSitu/Testing/Baseline/gs02_postHocVsInSitu_catalyst.png",
+    "run": {
+      "ParaView": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs02_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs02_shaheen_runScript.sbat"
+      },
+      "Catalyst": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs02_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs02_shaheen_runScript.sbat"
+      }
+    }
   }
 }
