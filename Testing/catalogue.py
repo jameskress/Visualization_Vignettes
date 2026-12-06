@@ -235,7 +235,9 @@ def problems(repo_root=None):
                 )
             )
             continue
-        listed = set((entries[vid].get("tools") or {}).values())
+        entry = entries[vid]
+        tools = entry.get("tools") if isinstance(entry, dict) else None
+        listed = set(tools.values()) if isinstance(tools, dict) else set()
         for directory in dirs:
             if directory not in listed:
                 result.append(

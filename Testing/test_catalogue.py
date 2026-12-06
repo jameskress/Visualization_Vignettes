@@ -146,6 +146,9 @@ class MadeUpRepository(unittest.TestCase):
             "ex99 has no vignette directory",
         )
 
+    def test_an_entry_that_is_not_an_object_is_refused(self):
+        self.assertRefused({"ex13": "todo"}, "the entry must be an object")
+
     def test_a_catalogue_that_does_not_parse_is_refused(self):
         with open(os.path.join(self.root, catalogue.CATALOGUE_FILE), "w") as handle:
             handle.write("{not json")
