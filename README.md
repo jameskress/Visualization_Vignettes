@@ -49,6 +49,10 @@ Every vignette is also a regression test. The [**results dashboard**](https://ja
 
 * **Visualization Tool Vignettes**
 
+  * [**Where to Visualize at KAUST**](./Where_To_Visualize.md)
+
+    * Laptop, Ibex or Shaheen III; interactive or batch; CPU or GPU rendering; and who to ask.
+
   * [**ParaView Vignettes**](./ParaView_Vignettes/README.md)
 
     * Details ParaView use on HPC systems (both batch and interactively), as well as local workflows.
