@@ -1,0 +1,53 @@
+name: KSL docs include check
+
+# The KAUST Supercomputing Lab user docs (github.com/kaust-rccl/ksl-docs)
+# include some of our README files straight from master at every build, so a
+# README edit is live there at KSL's next rebuild. This renders those files
+# the way ksl-docs does and fails on a link that would break there
+# (Testing/ksl_docs_check.py says which links and why). It takes about a
+# minute on a GitHub-hosted runner: no load on the shared self-hosted one.
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - 'ParaView_Vignettes/README.md'
+      - 'VisIt_Vignettes/README.md'
+      - 'In_Situ_Vignettes/README.md'
+      - 'Testing/ksl_docs_check.py'
+      - '.github/workflows/ksl-docs-check.yml'
+  pull_request:
+    branches: [ '**' ]
+    paths:
+      - 'ParaView_Vignettes/README.md'
+      - 'VisIt_Vignettes/README.md'
+      - 'In_Situ_Vignettes/README.md'
+      - 'Testing/ksl_docs_check.py'
+      - '.github/workflows/ksl-docs-check.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: KSL docs include check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      # What ksl-docs' docs/requirements.txt resolves to (Dec 2026): Sphinx is
+      # pinned there, the rest is not. MyST 3 is the strict case; KSL's live
+      # build ran an older MyST, and a page that passes here works there too.
+      - name: Install Sphinx and MyST as ksl-docs gets them
+        run: python -m pip install 'sphinx==6.1.3' 'myst-nb==1.4.0' 'myst-parser==3.0.1' 'docutils==0.19'
+      - name: Render and check the included files
+        run: python Testing/ksl_docs_check.py

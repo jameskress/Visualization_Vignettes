@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+#
+# Visualization Vignettes
+#
+# ksl_docs_check.py -- do the READMEs the KSL user docs include still render?
+#
+#   python3 Testing/ksl_docs_check.py             # exit 1 on any problem
+#   python3 Testing/ksl_docs_check.py --keep DIR  # also keep the built HTML
+#
+# The KAUST Supercomputing Lab's user documentation (github.com/kaust-rccl/
+# ksl-docs, docs/source/soft_env/visualization) does not copy our pages. On
+# every build it clones this repository's master and includes some of its
+# README files through MyST, so a README edit goes live at KSL's next rebuild
+# with no change on their side. That is the point: one copy of the text. The
+# cost is that nobody sees the KSL rendering before it is public, and GitHub
+# and Sphinx do not agree on links. In Dec 2026 the live ParaView page had six
+# dead links and the VisIt page one.
+#
+# WHICH LINKS WORK IN BOTH PLACES
+#
+#   * Links within the page ("[Setup](#kaust-ibex-setup)"): none, reliably.
+#     KSL's live build ran an older MyST (docutils 0.18.1), which passes the
+#     "#..." through as a plain link: it works only when GitHub's slug and
+#     docutils' id happen to agree, and not for "Generic / Local Setup"
+#     (GitHub: #generic--local-setup, docutils: #generic-local-setup) or
+#     "1. Custom Python Environments" (GitHub keeps the "1"). A fresh install
+#     of ksl-docs' own requirements (their Docker image, Dec 2026) gets MyST
+#     3, which treats every "#..." as a cross-reference and, with no
+#     myst_heading_anchors in KSL's conf.py, finds none of them. MyST's own
+#     "(label)=" targets would work there but show up as literal text on
+#     GitHub. So the included pages carry no in-page links: GitHub and the
+#     KSL theme each draw the page outline themselves.
+#   * Links relative to the README ("../README.md", "./Special_Use_Cases/"):
+#     they resolve on GitHub, but on the KSL page MyST looks for a document
+#     of that name, finds none, and leaves plain text.
+#   * Absolute links (https://github.com/jameskress/Visualization_Vignettes/
+#     blob/master/...): work in both. This script checks that the file they
+#     name exists here, and that a "#anchor" on a Markdown file matches one
+#     of its headings by GitHub's rules, since that is where they open.
+#
+# WHAT IT CHECKS
+#
+#   It rebuilds the included files the way ksl-docs does: the Sphinx and MyST
+#   versions its requirements resolve to (pinned in .github/workflows/
+#   ksl-docs-check.yml), the same include directives, the same relative
+#   layout under _collections/visualization_vignettes. Then:
+#
+#   1. every Sphinx warning about an included file is a failure;
+#   2. every in-page link (href="#x") in the HTML has a matching id;
+#   3. no link is left as an unresolved "xref myst" span;
+#   4. every absolute link into this repository names a file that exists,
+#      and its #anchor, if any, matches a heading there.
+#
+# INCLUDED below must match the include lines in ksl-docs. When KSL changes
+# theirs, change it here in the same PR, or this checks the wrong thing.
+#
+import argparse
+import html.parser
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+REPO_URL = "https://github.com/jameskress/Visualization_Vignettes"
+
+# KSL page name -> (file in this repository, extra include options). The
+# options are the lines that follow `:parser: myst_parser.sphinx_` in the
+# ksl-docs .rst file, verbatim.
+INCLUDED = {
+    "paraview_overview": ("ParaView_Vignettes/README.md", []),
+    "visit_overview": ("VisIt_Vignettes/README.md", []),
+    "insitu_overview": ("In_Situ_Vignettes/README.md", []),
+}
+
+# The parts of ksl-docs' conf.py that change how an included file renders.
+# The theme, analytics and the collections themselves do not.
+CONF_PY = """\
+project = "ksl-docs include check"
+extensions = ["myst_nb"]
+nb_execution_mode = "off"
+highlight_language = "bash"
+highlight_options = {"stripall": True}
+exclude_patterns = ["_collections"]
+rst_prolog = '''
+.. include:: <s5defs.txt>
+
+'''
+"""
+
+
+def page_rst(name, path, options):
+    # The same shape as ksl-docs: a title, then the include, two levels below
+    # docs/source (soft_env/visualization), reaching ../../_collections.
+    lines = [
+        "=" * 40,
+        name,
+        "=" * 40,
+        "",
+        ".. include:: ../../_collections/visualization_vignettes/" + path,
+        "   :parser: myst_parser.sphinx_",
+    ]
+    lines += ["   " + opt for opt in options]
+    return "\n".join(lines) + "\n"
+
+
+class Links(html.parser.HTMLParser):
+    """In-page hrefs, ids, and unresolved MyST cross-references."""
+
+    def __init__(self):
+        super().__init__()
+        self.hrefs = []
+        self.ids = set()
+        self.dead_xrefs = []
+        self._xref_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if attrs.get("id"):
+            self.ids.add(attrs["id"])
+        href = attrs.get("href") or ""
+        if tag == "a" and href.startswith("#") and len(href) > 1:
+            self.hrefs.append(href[1:])
+        if tag == "span":
+            classes = (attrs.get("class") or "").split()
+            if self._xref_depth:
+                self._xref_depth += 1
+            elif "xref" in classes and "myst" in classes:
+                self._xref_depth = 1
+                self.dead_xrefs.append("")
+
+    def handle_endtag(self, tag):
+        if tag == "span" and self._xref_depth:
+            self._xref_depth -= 1
+
+    def handle_data(self, data):
+        if self._xref_depth:
+            self.dead_xrefs[-1] += data
+
+
+def check_html(path):
+    parser = Links()
+    with open(path, encoding="utf-8") as handle:
+        parser.feed(handle.read())
+    problems = []
+    for href in sorted(set(parser.hrefs)):
+        if href not in parser.ids:
+            problems.append("link to #%s goes nowhere on the KSL page" % href)
+    for text in parser.dead_xrefs:
+        problems.append("link %r is left as plain text on the KSL page" % text.strip())
+    return problems
+
+
+def github_slugs(markdown):
+    """Heading anchors as GitHub makes them, for a Markdown file's text."""
+    slugs = set()
+    seen = {}
+    in_fence = False
+    for line in markdown.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        match = None if in_fence else re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if not match:
+            continue
+        text = match.group(1)
+        text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # [t](url) -> t
+        text = re.sub(r"<[^>]+>", "", text)  # inline HTML
+        text = text.replace("`", "").replace("*", "")
+        slug = re.sub(r"[^\w\- ]", "", text.strip().lower()).replace(" ", "-")
+        count = seen.get(slug, 0)
+        seen[slug] = count + 1
+        slugs.add(slug if count == 0 else "%s-%d" % (slug, count))
+    return slugs
+
+
+def check_repo_links(path):
+    """Absolute links into this repository: the file exists, the anchor too."""
+    with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
+        text = handle.read()
+    pattern = (
+        re.escape(REPO_URL) + r"/(?:blob|tree)/master/([^)\s#>\"']*)(#[^)\s>\"']*)?"
+    )
+    problems = []
+    for match in re.finditer(pattern, text):
+        target, anchor = match.group(1).rstrip("/"), match.group(2)
+        full = os.path.join(ROOT, target)
+        if not os.path.exists(full):
+            problems.append("link to %s: no such file in the repository" % target)
+            continue
+        if anchor and target.endswith(".md"):
+            with open(full, encoding="utf-8") as handle:
+                slugs = github_slugs(handle.read())
+            if anchor[1:] not in slugs:
+                problems.append(
+                    "link to %s%s: no such heading there" % (target, anchor)
+                )
+    return problems
+
+
+def build(workdir):
+    source = os.path.join(workdir, "source")
+    pages = os.path.join(source, "soft_env", "visualization")
+    os.makedirs(pages)
+    os.makedirs(os.path.join(source, "_collections"))
+    # A symlink, not a copy: relative paths in the files then resolve, or
+    # fail to, exactly as they do in KSL's clone.
+    os.symlink(ROOT, os.path.join(source, "_collections", "visualization_vignettes"))
+    with open(os.path.join(source, "conf.py"), "w") as handle:
+        handle.write(CONF_PY)
+    toc = ["Index", "=====", "", ".. toctree::", ""]
+    for name, (path, options) in INCLUDED.items():
+        with open(os.path.join(pages, name + ".rst"), "w") as handle:
+            handle.write(page_rst(name, path, options))
+        toc.append("   soft_env/visualization/" + name)
+    with open(os.path.join(source, "index.rst"), "w") as handle:
+        handle.write("\n".join(toc) + "\n")
+    out = os.path.join(workdir, "html")
+    cmd = [sys.executable, "-m", "sphinx", "-b", "html", "-q", "-E", source, out]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    return result, out
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description="Render the files the KSL user docs include, as ksl-docs"
+        " does, and report links that break there."
+    )
+    ap.add_argument("--keep", help="copy the built HTML into this directory")
+    args = ap.parse_args()
+
+    problems = []
+    workdir = tempfile.mkdtemp(prefix="ksl-docs-check-")
+    try:
+        result, out = build(workdir)
+        for line in result.stderr.splitlines():
+            if "WARNING" in line or "ERROR" in line:
+                problems.append("sphinx: " + line.replace(workdir, "<build>"))
+        if result.returncode != 0 and not problems:
+            problems.append("sphinx-build failed:\n" + result.stderr)
+        for name, (path, _) in INCLUDED.items():
+            page = os.path.join(out, "soft_env", "visualization", name + ".html")
+            if not os.path.exists(page):
+                problems.append("%s: the KSL page %s was not built" % (path, name))
+                continue
+            problems += ["%s: %s" % (path, p) for p in check_html(page)]
+        if args.keep:
+            shutil.copytree(out, args.keep, dirs_exist_ok=True)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+    for path, _ in INCLUDED.values():
+        problems += ["%s: %s" % (path, p) for p in check_repo_links(path)]
+
+    if problems:
+        print("\n".join(problems))
+        print(
+            "\n%d problem(s). The KSL user docs include these files from master."
+            " Use no in-page (#...) or relative links in them; write"
+            " %s/blob/master/<path> instead. The header of"
+            " Testing/ksl_docs_check.py says why." % (len(problems), REPO_URL)
+        )
+        return 1
+    print("ok: %d included files render cleanly for the KSL docs" % len(INCLUDED))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
