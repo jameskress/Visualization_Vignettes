@@ -68,7 +68,11 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
 
 ### KAUST Ibex Setup
 
-1.  **Connect:** `ssh <user>@glogin.ibex.kaust.edu.sa`
+1.  **Connect:** `ssh <user>@ilogin.ibex.kaust.edu.sa`
+    Ibex submits CPU-only jobs from `ilogin` and jobs that ask for a GPU
+    from `glogin` (KSL: [Ibex login nodes](https://docs.hpc.kaust.edu.sa/systems/ibex/login_node.html)). Most vignettes
+    render on the CPU; `ex06` and `ex08` ask for a GPU, so submit those from
+    `glogin.ibex.kaust.edu.sa`.
 2.  **Clone:**
     ```bash
     cd /ibex/scratch/<username>/
@@ -102,10 +106,22 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
     sbatch ex01_pvScreenshot/ex01_shaheen_runScript.sbat
     ```
 
-> **IMPORTANT: GPU Access & The "Video" Group**
-> If you intend to use the `ppn` partition (GPU nodes) on Shaheen III for hardware-accelerated rendering, you must be a member of the **`video`** Unix group.
-> * **How to check:** Run the command `groups` in your terminal. If you see `video`, you have access.
-> * **How to apply:** Send an email to **help@hpc.kaust.edu.sa** requesting addition to the `video` group for visualization purposes.
+> **GPU rendering on Shaheen III: the `ppn` partition**
+> `ppn` holds four GPU nodes (`ppn13` to `ppn16`, one or two NVIDIA L40
+> each) and four large-memory nodes with no GPU (`ppn9` to `ppn12`). A job
+> lands on a GPU node only if it asks for one:
+> `--partition=ppn --gres=gpu:1`. It renders on that GPU only with the
+> `-egl` ParaView build; the default `-mesa` build renders on the CPU even
+> there. In a vignette's job script, change the `#SBATCH` partition and add
+> the `--gres` line, then set `VV_MODULE_VARIANT="egl"` in its
+> `RUN CONFIGURATION` block: the script picks the module itself through
+> `MODULES.sh`, so loading one by hand beforehand has no effect. In a script
+> of your own, `module load paraview/<version>-egl`.
+> No extra Unix group is needed (checked December 2026).
+>
+> ParaView is also installed as a module on the Shaheen III GH200 nodes,
+> for script-based visualization (`pvbatch` or `pvpython`). Interactive
+> client-server sessions are not possible there.
 
 <br>
 
@@ -151,9 +167,9 @@ When you click **Connect**, a dialog will appear asking for job settings. Use th
 | :--- | :--- | :--- |
 | **Queue Name** | `workq` | **Recommended.** Standard exclusive access node. Uses CPU rendering (Mesa). |
 | | `shared` | Good for small jobs or quick checks. |
-| | `ppn` | **GPU Node.** Use only for heavy volume rendering. **Requires `video` group (see Part 1).** |
+| | `ppn` | **GPU node** (NVIDIA L40). Use only for heavy volume rendering. Half of `ppn` has no GPU: the job must ask for one (`--gres=gpu:1`, see Part 1). |
 | **Tasks Per Node** | `192` | For `workq`. Uses all CPU cores for processing. |
-| | `128` | For `ppn` (GPU nodes have fewer CPU cores). |
+| | `224` | For `ppn` (the smallest GPU node has 224 CPU cores; the others have 256). |
 | | `16` | For `shared`. |
 
 #### **For Ibex**
@@ -180,7 +196,7 @@ Use this cheat sheet to determine the resources you need for your job (Interacti
 * **EGL (Hardware/GPU Rendering):**
     * **Use for:** Volume Rendering (Fog/Clouds/Fire) or massive triangle counts (>50M).
     * **Target:** Shaheen `ppn` or Ibex `gpu`.
-    * **Note:** Shaheen `ppn` requires `video` group membership.
+    * **Note:** on Shaheen `ppn`, ask for `--gres=gpu:1`: half of its nodes have no GPU.
 
 #### How the backend is actually selected
 
@@ -286,6 +302,11 @@ If you prefer to drive ParaView using Jupyter Notebooks (either locally or rende
 
 👉 [Jupyter Notebooks Guide](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/Special_Use_Cases/Jupyter_Notebooks/README.md)
 
+The appendix (repository layout, the shared command-line interface, the
+details of each example and the test harness) is on
+[GitHub](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#appendix).
+
+<!-- ksl-docs: end of the part the KSL user docs include (:end-before:) -->
 
 ---
 

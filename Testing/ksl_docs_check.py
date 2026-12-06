@@ -74,10 +74,23 @@ REPO_URL = "https://github.com/jameskress/Visualization_Vignettes"
 # KSL page name -> (file in this repository, extra include options). The
 # options are the lines that follow `:parser: myst_parser.sphinx_` in the
 # ksl-docs .rst file, verbatim.
+#
+# The marker is an HTML comment in the file, so it shows on neither page.
+# Moving it moves what KSL shows; renaming it breaks the KSL build, which
+# this check then reports as a Sphinx error. A part that starts below the
+# file's title cannot be included this way (MyST warns that the headings no
+# longer start at H1), which is why the in situ overview is its own file.
+PARAVIEW_END = (
+    "<!-- ksl-docs: end of the part the KSL user docs include (:end-before:) -->"
+)
 INCLUDED = {
-    "paraview_overview": ("ParaView_Vignettes/README.md", []),
+    "bestpractices_visualization": ("Where_To_Visualize.md", []),
+    "paraview_overview": (
+        "ParaView_Vignettes/README.md",
+        [":end-before: " + PARAVIEW_END],
+    ),
     "visit_overview": ("VisIt_Vignettes/README.md", []),
-    "insitu_overview": ("In_Situ_Vignettes/README.md", []),
+    "insitu_overview": ("In_Situ_Vignettes/In_Situ_At_KAUST.md", []),
 }
 
 # The parts of ksl-docs' conf.py that change how an included file renders.

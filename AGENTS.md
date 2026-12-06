@@ -274,9 +274,12 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   Most of this file exists because someone later will reasonably think "that
   defensive branch is pointless" and delete it.
 * No em dashes in prose.
-* **The ParaView, VisIt and In situ READMEs are also KSL's pages.** The KSL
-  user docs (github.com/kaust-rccl/ksl-docs) include them from master at
-  every build, so an edit there is public at KSL's next rebuild. Use no
+* **Some pages here are also KSL's pages.** The KSL user docs
+  (github.com/kaust-rccl/ksl-docs) include `Where_To_Visualize.md`, the
+  ParaView and VisIt READMEs and `In_Situ_Vignettes/In_Situ_At_KAUST.md`
+  from master at every build (`INCLUDED` in `Testing/ksl_docs_check.py`
+  lists them), so an edit there is public at KSL's next rebuild. The
+  ParaView README is included only down to its `ksl-docs: end` comment. Use no
   in-page (`#...`) or relative links in them: GitHub and Sphinx name heading
   anchors differently, and a relative path does not exist on the KSL page.
   Write full `https://github.com/jameskress/Visualization_Vignettes/blob/master/`

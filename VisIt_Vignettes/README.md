@@ -308,6 +308,9 @@ profile it chose, and warns when `--ranks`/`--nodes` exceed the allocation.
    git clone https://github.com/jameskress/Visualization_Vignettes.git
    module load visit
    ```
+   Ibex submits CPU-only jobs from `ilogin` and jobs that ask for a GPU
+   from `glogin` (KSL: [Ibex login nodes](https://docs.hpc.kaust.edu.sa/systems/ibex/login_node.html)). Only `ex08` asks
+   for a GPU; submit it from `glogin.ibex.kaust.edu.sa`.
 
 2. **Client Configuration:**
    - Click "Options → Host profiles and configuration setup"
