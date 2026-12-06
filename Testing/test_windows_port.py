@@ -367,6 +367,46 @@ class SummaryOfVignettesThatDidNotRun(unittest.TestCase):
         self.assertIn("ex02_demo", [list(f)[0] for f in report["failed_runs"]])
         self.assertNotIn("skipped", report["test_results"]["ex02_demo"])
 
+    def test_an_older_result_of_an_unselected_vignette_is_not_reported(self):
+        # A --test_number run after a full run: the vignettes it did not
+        # select still hold the earlier run's run_result.json, and the
+        # summary reported that older verdict as this run's.
+        import contextlib
+        import io
+        import json
+
+        with tempfile.TemporaryDirectory() as suite:
+            ran = os.path.join(suite, "ex01_demo", "Testing")
+            old = os.path.join(suite, "ex02_demo", "Testing")
+            for testing, ok in ((ran, True), (old, False)):
+                os.makedirs(testing)
+                with open(
+                    os.path.join(testing, run_tests.RUN_RESULT_FILENAME), "w"
+                ) as f:
+                    json.dump({"succeeded": ok, "returncode": 0 if ok else 1}, f)
+            written = os.path.join(HERE, "ParaView_unit-test-box_summary_report.json")
+            with mock.patch.object(
+                test_suite, "SELECTED_THIS_RUN", {os.path.realpath(ran)}
+            ):
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        report = test_suite.create_summary_report(
+                            suite,
+                            "ParaView",
+                            "unit-test-box",
+                            False,
+                            check_performance=False,
+                        )
+                finally:
+                    if os.path.exists(written):
+                        os.remove(written)
+        stale = report["test_results"]["ex02_demo"]
+        self.assertTrue(stale["skipped"])
+        self.assertIn("not selected", stale["skip_reason"])
+        self.assertFalse(report["any_tests_failed"])
+        self.assertNotIn("ex02_demo", [list(f)[0] for f in report["failed_runs"]])
+        self.assertTrue(report["test_results"]["ex01_demo"]["run_succeeded"])
+
     def test_a_missing_result_fails_the_exit_status_too(self):
         with tempfile.TemporaryDirectory() as testing:
             with mock.patch.object(

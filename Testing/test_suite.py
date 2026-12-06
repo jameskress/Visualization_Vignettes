@@ -1499,6 +1499,26 @@ def create_summary_report(
 
         run_result = read_run_result(testing_dir)
 
+        # -- a vignette this invocation did not select --------------------
+        # A --test_number run leaves the others' run_result.json from an
+        # earlier run on disk, and reporting it would pass off that run's
+        # verdict as this one's. Only when this invocation ran vignettes
+        # locally: --generate-metrics and --submit select none, and the
+        # former exists to read results already on disk.
+        if (
+            SELECTED_THIS_RUN
+            and run_result is not None
+            and os.path.realpath(testing_dir) not in SELECTED_THIS_RUN
+        ):
+            reason = "not selected in this run (an older result was ignored)"
+            print("\t{0}: NOT RUN, {1}".format(subdir, reason))
+            test_status["run_succeeded"] = False
+            test_status["skipped"] = True
+            test_status["skip_reason"] = reason
+            summary_report["skipped_tests"].append({subdir: reason})
+            summary_report["test_results"][subdir] = test_status
+            continue
+
         seen = SLOW_STORAGE_SEEN.get(os.path.realpath(testing_dir))
         if run_result and run_result.get("storage_probe_slow"):
             seen = dict(seen or {})
