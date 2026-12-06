@@ -26,17 +26,17 @@
 #   side only), when the final picture differs from another rank count's or
 #   from the baseline.
 #
-# Run by run_local.sh and the site .sbat scripts after each run:
+# Run by run_local.sh and the site .sbat scripts after both ways' runs of
+# one rank count, judging them together:
 #
-#   python3 gs02_validate.py --variant pvti --run-dir output/runs/pvti_np2 --ranks 2
-#   python3 gs02_validate.py --variant catalyst --run-dir output/runs/catalyst_np2 \
-#       --ranks 2 --posthoc-run output/runs/pvti_np2
+#   python3 gs02_validate.py --ranks 2 \
+#       --run pvti=output/runs/pvti_np2 --run catalyst=output/runs/catalyst_np2 \
+#       [--reference-run pvti=output/runs/pvti_np1 ...]
 #
 # Author: James Kress, <james@jameskress.com>
 
 import glob
 import os
-import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -49,15 +49,6 @@ IMAGE_GLOB = {"pvti": "gs02_posthoc_*.png", "catalyst": "gs02_catalyst_*.png"}
 # What the simulation writes in the post hoc half: a .pvti index per step
 # and a directory of per-rank .vti pieces beside it.
 DATA_GLOB = "gs-*"
-
-
-def add_options(group):
-    group.add_argument(
-        "--posthoc-run",
-        default=None,
-        help="catalyst only: the pvti run on the same rank count, to compare "
-        "pictures and costs with",
-    )
 
 
 def data_bytes(run_dir):
@@ -124,83 +115,81 @@ def report(ctx, posthoc, insitu):
     ctx.log("")
 
 
-def main(argv=None):
-    args = gs_vignette.validator_args(NAME, "gs02 verdict", argv, extend=add_options)
-    vignette_common, verify = gs_vignette.import_harness()
-    ctx = vignette_common.VignetteContext(
-        "{0}_{1}".format(NAME, args.variant), "In situ", args, script_dir=HERE
-    )
-    try:
-        if args.variant == "ascent":
-            raise ValueError("gs02 has a pvti (post hoc) and a catalyst variant only")
-        run = gs_vignette.judge_run(ctx, args)
-        run_dir = run["run_dir"]
-        expected = run["expected"]
-
-        if args.variant == "pvti":
-            indexes = glob.glob(os.path.join(run_dir, "gs-*.pvti"))
-            ctx.add_metric("data_files_written", len(indexes))
-            ctx.assert_true(
-                "one .pvti file per output step",
-                len(indexes) == len(expected),
-                "{0} files for {1} output steps".format(len(indexes), len(expected)),
-            )
-            launch_path = os.path.join(run_dir, "posthoc_launch.json")
-            launch = (
-                gs_vignette.read_json(launch_path)
-                if os.path.isfile(launch_path)
-                else None
-            )
-            ctx.assert_true(
-                "pvbatch read the files and exited cleanly",
-                launch is not None and launch["status"] == 0,
-                "see {0}/posthoc.log".format(run_dir)
-                if launch
-                else "pvbatch did not run (the simulation failed?)",
-            )
-
-        images, last = gs_vignette.judge_images(
-            ctx, run_dir, IMAGE_GLOB[args.variant], len(expected)
+def judge_variant(ctx, verify, args, variant):
+    """Every check of one way's run. Returns (run, final picture, costs)."""
+    run = gs_vignette.judge_run(ctx, args, variant)
+    run_dir, expected = run["run_dir"], run["expected"]
+    if variant == "pvti":
+        indexes = glob.glob(os.path.join(run_dir, "gs-*.pvti"))
+        ctx.add_metric("pvti_data_files_written", len(indexes))
+        ctx.assert_true(
+            "pvti: one .pvti file per output step",
+            len(indexes) == len(expected),
+            "{0} files for {1} output steps".format(len(indexes), len(expected)),
         )
-        if last:
-            shutil.copy(last, ctx.image_path("{0}.png".format(ctx.name)))
-            gs_vignette.check_baseline(ctx, verify, HERE, args, last)
-        if args.reference_run:
-            reference = sorted(
-                glob.glob(os.path.join(args.reference_run, IMAGE_GLOB[args.variant]))
-            )
-            gs_vignette.compare_final(
-                ctx,
-                verify,
-                "final image matches the other rank count",
-                reference[-1] if reference else None,
-                last,
-            )
+        launch_path = os.path.join(run_dir, "posthoc_launch.json")
+        launch = (
+            gs_vignette.read_json(launch_path) if os.path.isfile(launch_path) else None
+        )
+        ctx.assert_true(
+            "pvti: pvbatch read the files and exited cleanly",
+            launch is not None and launch["status"] == 0,
+            "see {0}/posthoc.log".format(run_dir)
+            if launch
+            else "pvbatch did not run (the simulation failed?)",
+        )
+    images, last = gs_vignette.judge_images(
+        ctx, variant, run_dir, IMAGE_GLOB[variant], len(expected)
+    )
+    gs_vignette.judge_final_image(
+        ctx, verify, HERE, args, variant, last, IMAGE_GLOB[variant]
+    )
+    costs = (
+        posthoc_costs(run_dir) if variant == "pvti" else insitu_costs(run_dir, images)
+    )
+    gs_vignette.log_cost(ctx, run)
+    return run, last, costs
 
-        if args.variant == "pvti":
-            costs = posthoc_costs(run_dir)
-            ctx.add_timing("posthoc_wall_s", costs["posthoc_s"])
-        else:
-            costs = insitu_costs(run_dir, images)
-        ctx.add_timing("time_to_pictures_s", costs["picture_s"])
-        ctx.notes.append("bytes_written: {0}".format(costs["bytes"]))
 
-        if args.variant == "catalyst" and args.posthoc_run:
-            posthoc_dir = os.path.abspath(args.posthoc_run)
-            posthoc_images = sorted(
-                glob.glob(os.path.join(posthoc_dir, IMAGE_GLOB["pvti"]))
+def main(argv=None):
+    args = gs_vignette.validator_args(NAME, "gs02 verdict", argv)
+    vignette_common, verify = gs_vignette.import_harness()
+    ctx = vignette_common.VignetteContext(NAME, "In situ", args, script_dir=HERE)
+    try:
+        rows, finals, costs = [], {}, {}
+        for variant in sorted(args.runs):
+            if variant not in IMAGE_GLOB:
+                raise ValueError(
+                    "gs02 has a pvti (post hoc) and a catalyst variant only"
+                )
+            run, finals[variant], costs[variant] = judge_variant(
+                ctx, verify, args, variant
             )
-            # The headline check: the same pipeline on the same data draws
-            # the same picture whether it reads files or the live simulation.
+            rows.append(
+                gs_vignette.timing_row(run, args.ranks, costs[variant]["bytes"])
+            )
+        if "pvti" in finals and "catalyst" in finals:
+            # The headline check: the same pipeline on the same data draws the
+            # same picture whether it reads files or the live simulation.
             gs_vignette.compare_final(
                 ctx,
                 verify,
                 "in situ and post hoc pictures match",
-                posthoc_images[-1] if posthoc_images else None,
-                last,
+                finals["pvti"],
+                finals["catalyst"],
             )
-            report(ctx, posthoc_costs(posthoc_dir), costs)
-        gs_vignette.log_cost(ctx, run["stats"])
+            report(ctx, costs["pvti"], costs["catalyst"])
+            # The rest of the lesson in numbers. Not in the timing CSV, whose
+            # columns are the same for every gs vignette.
+            ctx.notes.append(
+                "post hoc: pvbatch {0:.2f} s; start to every picture {1:.2f} s "
+                "(in situ {2:.2f} s)".format(
+                    costs["pvti"]["posthoc_s"],
+                    costs["pvti"]["picture_s"],
+                    costs["catalyst"]["picture_s"],
+                )
+            )
+        gs_vignette.write_timings(ctx, rows)
     except Exception as exc:  # the verdict must always be written
         return ctx.abort(exc)
     return ctx.finish()

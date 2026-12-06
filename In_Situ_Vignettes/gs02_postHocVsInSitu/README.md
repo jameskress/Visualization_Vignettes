@@ -51,7 +51,7 @@ GS_BIN=/path/to/gray-scott sbatch gs02_ibex_runScript.sbat
 Each rank count gets two run directories, `output/runs/pvti_np<ranks>/`
 (the files, the post hoc pictures `gs02_posthoc_000900.png` and so on, and
 `posthoc.log`) and `output/runs/catalyst_np<ranks>/` (the in situ pictures).
-The Catalyst verdict prints the comparison:
+One verdict for both goes to `output/np<ranks>/`, and prints the comparison:
 
 ```
                                         post hoc       in situ
@@ -100,8 +100,8 @@ files grow as L³, the pictures stay 1024 × 768.
 
 ## How it is checked
 
-`gs02_validate.py` writes the same results JSON as every other vignette.
-It fails when:
+`gs02_validate.py` judges both ways' runs of one rank count and writes one
+results JSON, as every other vignette does. It fails when:
 
 - the simulation exited non-zero, or the output was not on exactly steps 0,
   100, ..., 900;

@@ -41,19 +41,17 @@ fi
 failed=0
 first=""
 for ranks in $RANKS; do
+  # Both ways on this rank count, then one verdict for both.
+  args=()
   for variant in pvti catalyst; do
     run="$OUT/runs/${variant}_np${ranks}"
     "$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant "$variant" \
       --ranks "$ranks" --work "$run"
-    status=$?
-    extra=()
-    [ -n "$first" ] && extra+=(--reference-run "$OUT/runs/${variant}_np${first}")
-    [ "$variant" = catalyst ] && extra+=(--posthoc-run "$OUT/runs/pvti_np${ranks}")
-    "$PYTHON" "$HERE/gs02_validate.py" --variant "$variant" --run-dir "$run" \
-      --sim-status "$status" --ranks "$ranks" \
-      --output-dir "$OUT/${variant}_np${ranks}" \
-      --testing-dir "$OUT/${variant}_np${ranks}" ${extra[@]+"${extra[@]}"} "$@" || failed=1
+    args+=(--run "$variant=$run" --sim-status "$variant=$?")
+    [ -n "$first" ] && args+=(--reference-run "$variant=$OUT/runs/${variant}_np${first}")
   done
+  "$PYTHON" "$HERE/gs02_validate.py" --ranks "$ranks" "${args[@]}" \
+    --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1
   [ -z "$first" ] && first="$ranks"
 done
 exit $failed
