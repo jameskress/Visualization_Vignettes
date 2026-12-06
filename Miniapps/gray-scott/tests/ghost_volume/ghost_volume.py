@@ -26,6 +26,13 @@ Backends and how they count:
             and its pipelines keep ghost cells (Ascent strips them only
             before rendering), so the count is of cells with ascent_ghosts
             == 0. Compared with the ADIOS2 reference under the same rule.
+  adioscatalyst
+            in transit (#221): the catalyst script above, run by AdiosReplay
+            (ParaView Catalyst) on fewer or as many ranks as the simulation,
+            fed by the simulation's AdiosCatalyst over SST. The ghost flags
+            travel as the vtkGhostType field, so the count must equal the in
+            situ one. More replay ranks than simulation ranks crashes
+            AdiosReplay v0.1, so that case is not run.
   adios     the BP5 output read with bpls; U holds every global point once,
             so the count is computed directly on the periodic global array
             (the reference: no ghost handling involved). It records both the
@@ -38,6 +45,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 STEP = 100
@@ -151,6 +159,19 @@ def settings_for(backend, args, d):
             catalyst_script_path="ghost_volume_catalyst.py",
             catalyst_lib_path=args.catalyst_lib,
         )
+    elif backend == "adioscatalyst":
+        (d / "ghost_volume_catalyst.py").write_text(
+            CATALYST_SCRIPT % {"t": THRESHOLD, "step": STEP}
+        )
+        shutil.copy(HERE.parent.parent / "configs/adios2_configs/adioscatalyst.xml", d)
+        s.update(
+            output_type="catalyst_insitu",
+            catalyst_implementation="adios",
+            catalyst_script_path="ghost_volume_catalyst.py",
+            catalyst_lib_path=str(Path(args.adioscatalyst_dir) / "lib" / "catalyst"),
+            adios_config="adioscatalyst.xml",
+            output_file_name="gv-stream",
+        )
     elif backend == "pvti":
         s.update(output_type="pvti", output_file_name="gv-%04ts.vti")
     elif backend == "kombyne":
@@ -260,6 +281,139 @@ def adios_count(d, bpls):
     return n, n * SPACING**3
 
 
+def replay_ranks(nsim):
+    """AdiosReplay ranks for nsim simulation ranks: 1 -> 1, 2 -> 1, 4 -> 2,
+    8 -> 3 (one to one, many to one, and an uneven deal of 8 blocks on 3).
+    Never more than the simulation: AdiosReplay v0.1 crashes on a rank that
+    receives no block."""
+    return {1: 1, 2: 1, 4: 2, 8: 3}.get(nsim, max(1, nsim // 3))
+
+
+def replay_verdict(sc, rc):
+    """The outcome of one poll of the simulation (sc) and AdiosReplay (rc)
+    return codes: "running", None (both finished cleanly), or the side that
+    failed. Both seen failed at one poll means their order is unknown, so
+    the verdict is "both", not either side alone."""
+    sim_failed = sc not in (None, 0)
+    rep_failed = rc not in (None, 0)
+    if sim_failed and rep_failed:
+        return "both"
+    if sim_failed:
+        return "miniapp"
+    if rep_failed:
+        return "AdiosReplay"
+    if sc is not None and rc is not None:
+        return None
+    return "running"
+
+
+def replay_failure_message(first, backend, np_, d):
+    """The exit message for a replay verdict, or None when the run goes on
+    (success, or "miniapp", which the common miniapp check reports)."""
+    if first == "timeout":
+        return (
+            f"{backend} np{np_}: no result in 600 s, both stopped "
+            f"(see {d}/run.log and {d}/replay.log)"
+        )
+    if first == "AdiosReplay":
+        return f"{backend} np{np_}: AdiosReplay failed (see {d}/replay.log)"
+    if first == "both":
+        return (
+            f"{backend} np{np_}: miniapp and AdiosReplay both failed, order "
+            f"unknown (see {d}/run.log and {d}/replay.log)"
+        )
+    return None
+
+
+def run_with_replay(args, cmd, d, nreplay):
+    """Run the simulation and AdiosReplay as two launches, side by side.
+
+    AdiosReplay opens its stream on its own MPI_COMM_WORLD, so it cannot
+    share one MPMD launch with the simulation. Both wait for each other
+    through the SST contact file in the run directory.
+    """
+    replay = (
+        [args.mpiexec, args.mpiexec_numproc_flag or "-np", str(nreplay)]
+        + args.mpiexec_preflag
+        + shlex.split(args.mpiexec_preflags)
+        + [
+            str(Path(args.adioscatalyst_dir) / "bin" / "AdiosReplay"),
+            "adioscatalyst.xml",
+            "gv-stream",
+        ]
+    )
+    # The replay runs the script through ParaView Catalyst.
+    env = dict(os.environ, CATALYST_IMPLEMENTATION_PATHS=args.catalyst_lib)
+    started = []
+    with open(d / "run.log", "w") as slog, open(d / "replay.log", "w") as rlog:
+        try:
+            sim = subprocess.Popen(
+                cmd, cwd=d, stdout=slog, stderr=subprocess.STDOUT, text=True
+            )
+            started.append(sim)
+            rep = subprocess.Popen(
+                replay,
+                cwd=d,
+                env=env,
+                stdout=rlog,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            started.append(rep)
+            # Either side failing leaves the other waiting in SST's
+            # rendezvous or for a step that never comes, so a failure on one
+            # side stops both at once instead of after the timeout. Which
+            # side failed first (or the time limit) is the verdict; the other
+            # was stopped by us.
+            deadline = time.monotonic() + 600
+            first = "timeout"
+            while time.monotonic() < deadline:
+                v = replay_verdict(sim.poll(), rep.poll())
+                if v != "running":
+                    first = v
+                    break
+                time.sleep(0.5)
+        finally:
+            # Also when the replay launch itself raised: the simulation
+            # already runs and would otherwise wait out its own timeout.
+            for proc in started:
+                # SIGTERM first: mpiexec forwards it to its ranks, which a
+                # SIGKILL to mpiexec would leave running.
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                proc.wait()
+    p = subprocess.CompletedProcess(
+        cmd, sim.returncode, (d / "run.log").read_text(), ""
+    )
+    q = subprocess.CompletedProcess(
+        replay, rep.returncode, (d / "replay.log").read_text(), ""
+    )
+    return p, q, first
+
+
+def check_implementation_recorded(d, impl, backend, np_):
+    """The run's metadata must name the Catalyst implementation library it
+    loaded (backend.implementation_library): the Catalyst API version alone
+    cannot tell one AdiosCatalyst build from another (#225 review)."""
+    metas = sorted(d.glob("perf/*/metadata.json"))
+    if not metas:
+        sys.exit(f"{backend} np{np_}: no perf/*/metadata.json in {d}")
+    lib = (
+        json.loads(metas[-1].read_text())
+        .get("backend", {})
+        .get("implementation_library")
+    )
+    if not lib or f"libcatalyst-{impl}" not in Path(lib).name:
+        sys.exit(
+            f"{backend} np{np_}: metadata backend.implementation_library is "
+            f"{lib!r}, expected the libcatalyst-{impl} it loaded ({metas[-1]})"
+        )
+
+
 def run_backend(args):
     work = Path(args.workdir)
     # A record from an earlier run must not stand in for this one.
@@ -276,12 +430,21 @@ def run_backend(args):
             + shlex.split(args.mpiexec_preflags)
             + [args.exe, "--settings-file=settings.json"]
         )
-        p = subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=600)
-        (d / "run.log").write_text(p.stdout + p.stderr)
+        if args.backend == "adioscatalyst":
+            p, q, first = run_with_replay(args, cmd, d, replay_ranks(np_))
+            msg = replay_failure_message(first, args.backend, np_, d)
+            if msg:
+                sys.exit(msg)
+        else:
+            p = subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=600)
+            (d / "run.log").write_text(p.stdout + p.stderr)
         if p.returncode != 0:
             sys.exit(f"{args.backend} np{np_}: miniapp failed (see {d}/run.log)")
         if args.backend == "catalyst":
             n, v = parse(p.stdout + p.stderr)
+        elif args.backend == "adioscatalyst":
+            n, v = parse(q.stdout + q.stderr)
+            check_implementation_recorded(d, "adios", args.backend, np_)
         elif args.backend == "adios":
             n, v = adios_count(d, args.bpls)
         elif args.backend == "ascent":
@@ -388,7 +551,8 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument(
-        "--backend", choices=["catalyst", "pvti", "kombyne", "adios", "ascent"]
+        "--backend",
+        choices=["catalyst", "adioscatalyst", "pvti", "kombyne", "adios", "ascent"],
     )
     ap.add_argument("--compare", metavar="WORKDIR")
     ap.add_argument(
@@ -407,18 +571,34 @@ def main():
     ap.add_argument("--pvpython", default="pvpython")
     ap.add_argument("--catalyst-lib", default="")
     ap.add_argument("--bpls", default="bpls")
+    # adioscatalyst: an AdiosCatalyst build or install (bin/AdiosReplay,
+    # lib/catalyst/libcatalyst-adios.so); --catalyst-lib is ParaView's.
+    ap.add_argument("--adioscatalyst-dir", default="")
     args = ap.parse_args()
     # The miniapp runs inside a per-run directory, so relative paths given
     # on the command line must be made absolute first. Bare command names
     # (looked up on PATH) are left alone.
-    for name in ("exe", "catalyst_lib", "pvpython", "bpls", "workdir"):
+    for name in (
+        "exe",
+        "catalyst_lib",
+        "adioscatalyst_dir",
+        "pvpython",
+        "bpls",
+        "workdir",
+    ):
         v = getattr(args, name, None)
-        if v and (name in ("exe", "catalyst_lib", "workdir") or "/" in v):
+        if v and (
+            name in ("exe", "catalyst_lib", "adioscatalyst_dir", "workdir") or "/" in v
+        ):
             setattr(args, name, os.path.abspath(v))
     if args.compare:
         return compare(args.compare, [b for b in args.expect.split(",") if b])
     if not (args.backend and args.exe and args.workdir):
         ap.error("--backend, --exe and --workdir are required")
+    if args.backend == "adioscatalyst" and not (
+        args.adioscatalyst_dir and args.catalyst_lib
+    ):
+        ap.error("--backend adioscatalyst needs --adioscatalyst-dir and --catalyst-lib")
     return run_backend(args)
 
 

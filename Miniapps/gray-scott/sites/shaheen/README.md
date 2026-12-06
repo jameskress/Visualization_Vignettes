@@ -56,6 +56,13 @@ unset DISPLAY
 cd build && ctest --output-on-failure
 ```
 
+A build configured with `GS_ADIOSCATALYST_DIR` also runs
+`gs_ghost_volume_adioscatalyst`, which starts the simulation and AdiosReplay
+as two `srun` steps that must run at the same time. Steps in one job do not
+share CPUs or memory unless asked, so the second can wait for the first and
+the SST rendezvous never happens. Configure that build with
+`-DGS_TEST_MPIEXEC_PREFLAGS=--overlap`, which every test's `srun` gets.
+
 All 17 tests passed this way on 22 Nov 2026 (ParaView 6.2.1 superbuild dev
 tree, 1 to 4 ranks).
 

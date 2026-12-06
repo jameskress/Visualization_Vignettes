@@ -166,6 +166,64 @@ Rendering needs no X display: the ParaView 6.2 source build renders
 through EGL with `VTK_DEFAULT_OPENGL_WINDOW=vtkEGLRenderWindow` (pass it
 to the ranks with `mpirun -x`).
 
+## Catalyst in transit through AdiosCatalyst (#221)
+
+With `"catalyst_implementation": "adios"` the Catalyst writer loads Kitware's
+[AdiosCatalyst](https://gitlab.kitware.com/paraview/adioscatalyst) (tag
+v0.1) instead of ParaView Catalyst. The simulation side is the same:
+the same Blueprint tree, `vtkGhostType` included, and the same Catalyst
+script. AdiosCatalyst writes each `catalyst_execute` to an ADIOS2 stream, and
+its `AdiosReplay` program rebuilds the Conduit tree on its own ranks. It then
+runs the script there through ParaView Catalyst. This is a second in transit
+path beside the analysis reader (ADIOS2 section). It differs from the
+analysis reader in two ways:
+
+* It carries the simulation's blocks, not a global array. Each replay rank
+  gets whole blocks, with no repartition: 8 simulation blocks on 3 replay ranks
+  become 3 + 3 + 2. The images and ghost counts therefore match in situ
+  Catalyst. The slices include the halo layer outside the global domain, as
+  in situ slices do, and the analysis reader's do not.
+* `info.cycle` in the script is the simulation step, as in situ. The
+  analysis reader numbers its outputs 0, 1, 2, ...
+
+Run it as two launches, because AdiosReplay opens its stream on its own
+`MPI_COMM_WORLD`:
+
+```bash
+# settings: "output_type": "catalyst_insitu", "catalyst_implementation": "adios",
+#           "catalyst_lib_path": "<adioscatalyst>/lib/catalyst",
+#           "adios_config": "configs/adios2_configs/adioscatalyst.xml",
+#           "output_file_name": "gs-stream"
+mpiexec -n 4 build/gray-scott --settings-file=settings-catalyst-adios.json &
+CATALYST_IMPLEMENTATION_PATHS=<paraview>/lib/catalyst \
+  mpiexec -n 2 <adioscatalyst>/bin/AdiosReplay configs/adios2_configs/adioscatalyst.xml gs-stream
+wait
+```
+
+* Both programs read the same XML. AdiosCatalyst declares the IO `Writer` and
+  AdiosReplay declares `Reader`; the shipped file uses SST, one step in flight, Block.
+* The writer passes the simulation's communicator as `catalyst/mpi_comm`.
+  AdiosCatalyst otherwise opens on `MPI_COMM_WORLD`, which with
+  `--mpi-split-color` would hold other ranks.
+* Give AdiosReplay **no more ranks than the simulation**. In v0.1 a replay
+  rank that receives no block crashes in `FillNode`.
+* Timers: `execute` is the conversion to ADIOS2 and the hand-off to the
+  engine (SST `EndStep`, which waits while the replay is one step behind),
+  not the pipeline. The pipeline's time is AdiosReplay's own, and it is
+  not logged yet.
+* The run metadata records `backend.catalyst_implementation`, and
+  `backend.implementation_library`: the real path of the
+  `libcatalyst-<implementation>.so` that was loaded. `backend.version` is
+  only the Catalyst API and VTK, the same for every AdiosCatalyst build, and
+  AdiosCatalyst v0.1 has no version of its own, so the install path is what
+  names the build.
+
+Checked on the workstation (ParaView 6.2.1, ADIOS2 2.13 `release_213`
+8d7270164, AdiosCatalyst v0.1): at 64^3, the ghost-aware counts and the
+slice images at steps 0 to 100 match in situ Catalyst for 4 -> 2, 3 -> 1
+and 3 -> 3 (simulation -> replay ranks). The images differ in at most 28 pixels, the same
+compositing noise as in situ 1 vs 4 ranks. The ghost volume test runs it (`adioscatalyst` row below).
+
 ## Kombyne-lite (free version 1.5)
 
 Kombyne takes its own grid objects, not a Conduit tree. Its adaptor
@@ -411,6 +469,7 @@ At 64^3, step 100, cells with u <= 0.3 on every corner:
 | :--- | :--- | :--- |
 | ADIOS2 | `bpls`, counted on the periodic global array (the reference) | 356 cells, volume 0.356 |
 | Catalyst | Threshold, then IntegrateVariables, in situ | 356 cells, volume 0.356000097 |
+| AdiosCatalyst | the same script in AdiosReplay on 1, 1, 2 and 3 ranks (`GS_ADIOSCATALYST_DIR` set) | 356, 0.356000097 |
 | PVTI | the same pipeline on the files, in pvpython | 356, 0.356000097 |
 | Kombyne-lite | the same, after masking with `__ghostCells` | 356, 0.356000097 |
 | Ascent | threshold pipeline and relay extract, owned cells counted with h5py | 2460 (any-corner rule) |

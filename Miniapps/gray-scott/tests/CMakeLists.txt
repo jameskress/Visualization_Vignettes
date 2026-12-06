@@ -64,6 +64,17 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME gs_ghost_volume_catalyst
       COMMAND ${_gs_gv} --backend catalyst --catalyst-lib ${GS_CATALYST_IMPLEMENTATION_DIR})
     list(APPEND _gs_gv_backends catalyst)
+    # The same script in transit through Kitware's AdiosCatalyst (#221):
+    # the simulation loads libcatalyst-adios.so, AdiosReplay runs the script
+    # through ParaView Catalyst. Only with an AdiosCatalyst build given.
+    set(GS_ADIOSCATALYST_DIR "" CACHE PATH
+        "AdiosCatalyst build or install (bin/AdiosReplay, lib/catalyst) for the AdiosCatalyst tests")
+    if(GS_ADIOSCATALYST_DIR)
+      add_test(NAME gs_ghost_volume_adioscatalyst
+        COMMAND ${_gs_gv} --backend adioscatalyst --catalyst-lib ${GS_CATALYST_IMPLEMENTATION_DIR}
+                --adioscatalyst-dir ${GS_ADIOSCATALYST_DIR})
+      list(APPEND _gs_gv_backends adioscatalyst)
+    endif()
   endif()
   if(ENABLE_ASCENT)
     # Counts Ascent's own threshold extract with h5py.
@@ -90,6 +101,29 @@ if(Python3_Interpreter_FOUND)
       list(APPEND _gs_gv_backends adios)
     endif()
   endif()
+endif()
+# adios_config readable on some ranks only must stop the run, not hang
+# (#225 review). Needs per-rank working directories, which Open MPI's
+# mpiexec gives (-wdir per app context); srun and MPICH skip it.
+if(Python3_Interpreter_FOUND AND ENABLE_CATALYST)
+  execute_process(COMMAND ${MPIEXEC_EXECUTABLE} --version
+    OUTPUT_VARIABLE _gs_mpiexec_version ERROR_QUIET RESULT_VARIABLE _gs_mpiexec_rc)
+  if(_gs_mpiexec_rc EQUAL 0 AND _gs_mpiexec_version MATCHES "Open MPI|OpenRTE")
+    add_test(NAME gs_startup_divergent_adios_config
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/startup/divergent_adios_config.py
+              $<TARGET_FILE:gray-scott>
+              ${PROJECT_SOURCE_DIR}/configs/miniapp-settings/settings-catalyst-adios.json
+              ${MPIEXEC_EXECUTABLE}
+              ${_gs_py_mpi_preflags} "--mpiexec-preflags=${GS_TEST_MPIEXEC_PREFLAGS}")
+    set_tests_properties(gs_startup_divergent_adios_config PROPERTIES TIMEOUT 120 PROCESSORS 2)
+  endif()
+endif()
+# The AdiosCatalyst launcher's own logic (cleanup when a launch fails, which
+# side failed): stand-in commands, no backend needed, so it runs everywhere.
+if(Python3_Interpreter_FOUND)
+  add_test(NAME gs_ghost_volume_launcher
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ghost_volume/test_run_with_replay.py)
+  set_tests_properties(gs_ghost_volume_launcher PROPERTIES TIMEOUT 120)
 endif()
 foreach(b IN LISTS _gs_gv_backends)
   set_tests_properties(gs_ghost_volume_${b} PROPERTIES

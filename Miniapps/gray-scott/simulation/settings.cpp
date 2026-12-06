@@ -21,6 +21,7 @@ void to_json(nlohmann::json &j, const Settings &s)
                        {"output_type", s.output_type},
                        {"catalyst_script_path", s.catalyst_script_path},
                        {"catalyst_lib_path", s.catalyst_lib_path},
+                       {"catalyst_implementation", s.catalyst_implementation},
                        {"checkpoint", s.checkpoint},
                        {"checkpoint_freq", s.checkpoint_freq},
                        {"checkpoint_output", s.checkpoint_output},
@@ -54,6 +55,7 @@ void from_json(const nlohmann::json &j, Settings &s)
     j.at("output_type").get_to(s.output_type);
     j.at("catalyst_script_path").get_to(s.catalyst_script_path);
     j.at("catalyst_lib_path").get_to(s.catalyst_lib_path);
+    s.catalyst_implementation = j.value("catalyst_implementation", std::string("paraview"));
     j.at("checkpoint").get_to(s.checkpoint);
     j.at("checkpoint_freq").get_to(s.checkpoint_freq);
     j.at("checkpoint_output").get_to(s.checkpoint_output);
@@ -87,6 +89,7 @@ Settings::Settings()
     output_type = "file";
     catalyst_script_path = "";
     catalyst_lib_path = "";
+    catalyst_implementation = "paraview";
     checkpoint = false;
     checkpoint_freq = 2000;
     checkpoint_output = "ckpt.bp";
