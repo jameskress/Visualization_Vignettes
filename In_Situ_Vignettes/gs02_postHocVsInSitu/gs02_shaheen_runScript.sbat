@@ -20,9 +20,9 @@
 # Author: James Kress, <james@jameskress.com>
 #
 #SBATCH --account=k01
-#SBATCH --job-name=gs02.shaheen
-#SBATCH --output=gs02.shaheen.%j.out
-#SBATCH --error=gs02.shaheen.%j.out
+#SBATCH --job-name=vv-insitu-gs02.shaheen
+#SBATCH --output=vv-insitu-gs02.shaheen.%j.out
+#SBATCH --error=vv-insitu-gs02.shaheen.%j.out
 #SBATCH --partition=workq
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=16
