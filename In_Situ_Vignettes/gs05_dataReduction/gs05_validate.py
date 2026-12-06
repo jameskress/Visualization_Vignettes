@@ -39,6 +39,7 @@
 import csv
 import glob
 import os
+import re
 import shutil
 import sys
 
@@ -67,18 +68,29 @@ def add_options(group):
     )
 
 
+# The step number in each saved file's name: Ascent's relay extract names
+# the cycle ("gs05_slice.cycle_000900.root"), the Catalyst script the
+# timestep ("gs05_slice_000900.csv").
+STEP_RE = {
+    "ascent": re.compile(r"^gs05_slice\.cycle_(\d+)\.root$"),
+    "catalyst": re.compile(r"^gs05_slice_(\d+)\.csv$"),
+}
+
+
 def saved_steps(run_dir, variant):
     """{step: [files]} of the saved slice, per output step."""
     steps = {}
-    if variant == "ascent":
-        for root in glob.glob(os.path.join(run_dir, "gs05_slice.cycle_*.root")):
-            step = int(root.split("cycle_")[1].split(".")[0])
-            steps[step] = [root] + sorted(
-                glob.glob(os.path.join(root[: -len(".root")], "*.hdf5"))
-            )
-    else:
-        for path in glob.glob(os.path.join(run_dir, "gs05_slice_*.csv")):
-            steps[int(os.path.basename(path)[11:17])] = [path]
+    for name in os.listdir(run_dir):
+        match = STEP_RE[variant].match(name)
+        if not match:
+            continue
+        path = os.path.join(run_dir, name)
+        files = [path]
+        if variant == "ascent":
+            # With more than one rank, the domains are in a directory named
+            # like the .root file without its extension.
+            files += sorted(glob.glob(os.path.join(path[: -len(".root")], "*.hdf5")))
+        steps[int(match.group(1))] = files
     return steps
 
 
@@ -231,12 +243,19 @@ def main(argv=None):
                     continue
                 keys = owned & set(points) & set(other)
                 worst = max_difference(points, other, keys)
+                detail = (
+                    "largest difference {0:.3g} over {1} points (allowed {2:g})".format(
+                        worst, len(keys), VALUE_TOLERANCE
+                    )
+                )
+                if keys != owned:
+                    detail += "; {0} of the plane's {1} points missing from {2}".format(
+                        len(owned - keys), len(owned), other_dir
+                    )
                 ctx.assert_true(
                     "slice values match {0}".format(label),
                     keys == owned and worst <= VALUE_TOLERANCE,
-                    "largest difference {0:.3g} over {1} points (allowed {2:g})".format(
-                        worst, len(keys), VALUE_TOLERANCE
-                    ),
+                    detail,
                 )
 
         images, last = gs_vignette.judge_images(

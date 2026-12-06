@@ -310,6 +310,91 @@ class PostHoc(Temp):
         self.assertFalse(os.path.exists(os.path.join(work, "posthoc_launch.json")))
 
 
+def load_gs05():
+    import importlib.util
+
+    path = os.path.join(
+        ROOT, "In_Situ_Vignettes", "gs05_dataReduction", "gs05_validate.py"
+    )
+    spec = importlib.util.spec_from_file_location("gs05_validate", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+try:
+    import h5py
+except ImportError:  # pragma: no cover
+    h5py = None
+
+
+class Gs05SavedSlices(Temp):
+    """gs05 reads its saved slices back. Ascent writes one domain file per
+    rank beside a .root index, but with one rank it puts the mesh in the
+    .root file itself, and the index's blueprint_index group has the same
+    names as a mesh without the values; both caught the first reader."""
+
+    def setUp(self):
+        super(Gs05SavedSlices, self).setUp()
+        self.gs05 = load_gs05()
+
+    def write_mesh(self, group, points):
+        values = group.create_group("coordsets/coords/values")
+        values["x"] = [p[0] for p in points]
+        values["y"] = [p[1] for p in points]
+        values["z"] = [p[2] for p in points]
+        group["fields/u/values"] = [p[3] for p in points]
+        group["fields/v/values"] = [p[4] for p in points]
+
+    def index(self, handle):
+        # What Ascent's .root holds besides the mesh: names, no values.
+        idx = handle.create_group("blueprint_index/mesh")
+        idx.create_group("coordsets/coords")
+        idx.create_group("fields/u")
+
+    @unittest.skipIf(h5py is None, "needs h5py")
+    def test_ascent_one_rank_mesh_in_root(self):
+        with h5py.File(
+            os.path.join(self.dir, "gs05_slice.cycle_000900.root"), "w"
+        ) as h:
+            self.index(h)
+            self.write_mesh(h.create_group("mesh"), [(0.0, 0.1, 3.150000047, 1.0, 0.5)])
+        steps = self.gs05.saved_steps(self.dir, "ascent")
+        self.assertEqual(list(steps), [900])
+        points, zs = self.gs05.read_slice(steps[900], "ascent")
+        self.assertEqual(points, {(0, 1): {(1.0, 0.5)}})
+        self.assertEqual(zs, {3.15})
+
+    @unittest.skipIf(h5py is None, "needs h5py")
+    def test_ascent_domains_beside_root(self):
+        with h5py.File(
+            os.path.join(self.dir, "gs05_slice.cycle_000100.root"), "w"
+        ) as h:
+            self.index(h)
+        os.makedirs(os.path.join(self.dir, "gs05_slice.cycle_000100"))
+        for rank, x in ((0, 0.0), (1, 0.1)):
+            path = os.path.join(
+                self.dir, "gs05_slice.cycle_000100", "domain_{0:06d}.hdf5".format(rank)
+            )
+            with h5py.File(path, "w") as h:
+                self.write_mesh(h.create_group("mesh"), [(x, 0.0, 3.15, 1.0, 0.2)])
+        steps = self.gs05.saved_steps(self.dir, "ascent")
+        self.assertEqual(len(steps[100]), 3)
+        points, _ = self.gs05.read_slice(steps[100], "ascent")
+        self.assertEqual(set(points), {(0, 0), (1, 0)})
+
+    def test_catalyst_csv_and_disagreeing_copies(self):
+        with open(os.path.join(self.dir, "gs05_slice_001000.csv"), "w") as handle:
+            handle.write('"u","v","xyz:0","xyz:1","xyz:2"\n')
+            handle.write("1.0,0.5,0.2,0.3,3.15\n")
+            handle.write("1.0,0.6,0.2,0.3,3.15\n")  # a second rank's copy, different
+        open(os.path.join(self.dir, "gs05_slice_001000.csv.bak"), "w").close()
+        steps = self.gs05.saved_steps(self.dir, "catalyst")
+        self.assertEqual(list(steps), [1000])
+        points, _ = self.gs05.read_slice(steps[1000], "catalyst")
+        self.assertEqual(points[(2, 3)], {(1.0, 0.5), (1.0, 0.6)})
+
+
 class PerfRecord(Temp):
     def test_one_record(self):
         os.makedirs(os.path.join(self.dir, "perf", "a"))
