@@ -274,6 +274,11 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   Most of this file exists because someone later will reasonably think "that
   defensive branch is pointless" and delete it.
 * No em dashes in prose.
+* **Tooling that has its own GitHub-hosted workflow goes into `docs_re` in
+  `main.yml`.** Anything that filter does not match counts as code and runs
+  the image build and suites on the shared self-hosted runner. The KSL docs
+  checker did that on every push until Dec 2026 (#233);
+  `Testing/test_main_pipeline_filter.py` pins the filter.
 * **Every page or chart change gets a design and language review** before it
   ships: the dashboard (`Testing/dashboard.py`, `Testing/speed_index.py`), the
   landing page and gallery (`Testing/site_pages.py`), and mock-ups. A reader

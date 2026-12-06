@@ -118,7 +118,11 @@ jobs:
           fi
           [ -n "$changed" ] || everything "empty diff"
           echo "$changed"
-          docs_re='(\.md$|(^|/)docs/|^LICENSE$)'
+          # Tooling with its own GitHub-hosted workflow counts as
+          # documentation here: the KSL docs checker changes no vignette or
+          # image, and ksl-docs-check.yml and harness-tests.yml test it.
+          # Pinned by Testing/test_main_pipeline_filter.py (#233).
+          docs_re='(\.md$|(^|/)docs/|^LICENSE$|^Testing/(test_)?ksl_docs_check\.py$|^\.github/workflows/ksl-docs-check\.yml$)'
           if ! echo "$changed" | grep -Evq "$docs_re"; then
             echo "documentation only: skip the image build and every suite"
             { echo "code=false"; echo "vignettes=false"; echo "arm64=false"; } >> "$GITHUB_OUTPUT"
