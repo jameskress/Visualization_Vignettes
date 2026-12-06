@@ -28,6 +28,15 @@ organized). -->
 - [ ] Shared palette, colour-blind checked; numbers printed where colour matters
 - [ ] Rendered and looked at: light, dark, phone width
 
+## New vignette
+
+<!-- Only for a PR that adds a vignette (AGENTS.md, Conventions). Delete if none. -->
+
+- [ ] A complete entry in `vignettes.json` (`check_submission.py` passes)
+- [ ] Baselines blessed on KW61316 and looked at
+- [ ] `--no-metrics` pass on every configuration in `Testing/machines.json`, table below
+- [ ] At least two CodeRabbit reviews, every thread fixed or answered
+
 ## Results
 
 <!-- Only for a PR that adds records or a configuration (Testing/ADD_YOUR_SITE.md). Delete if none. -->

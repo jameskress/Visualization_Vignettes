@@ -264,6 +264,21 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   move to another node kind updates its entry in the same PR;
   `check_submission.py` refuses results without one, and prints a note when a
   new record's CPU count or GPU disagrees with the entry.
+* **The vignette catalogue: every vignette has a complete entry in
+  `vignettes.json`** (`Testing/catalogue.py`, REQUIRED): title, summary,
+  level, tools and their directories, tasks, data types, scale, concepts,
+  synonyms, a baseline thumbnail (or null for one that draws nothing) and a
+  run command per tool and site. The site's "Find a vignette" page and
+  people's AI assistants search it (#171, #172). A new vignette directory
+  without an entry, or an entry with a missing field, fails
+  `check_submission.py`.
+* **A new vignette is ready to merge only when** it has a ParaView and a
+  VisIt version (or says why not), its catalogue entry, baselines blessed on
+  KW61316, a `--no-metrics` pass on every active configuration in
+  `machines.json` (a per-machine baseline only where a renderer really
+  differs; the numeric gates pass unchanged everywhere) with that table in
+  the PR, and at least two CodeRabbit reviews with every thread fixed or
+  answered (James, 6 Dec 2026).
 * **Every vignette header opens with `WHAT YOU WILL LEARN`** straight after
   its title: a short list of what a reader takes away, in plain words. Why it
   is tested comes after (`WHY IT IS TESTED`). Teaching comes first; a new

@@ -77,6 +77,29 @@ class Checks(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = self.tmp.name
         os.makedirs(os.path.join(self.repo, VIGNETTE, "Baseline"))
+        self.catalogue()
+
+    def catalogue(self):
+        """A complete vignettes.json entry for the one made-up vignette, so
+        these tests see only the problems they are about (the catalogue's
+        own checks are in test_catalogue.py)."""
+        directory = os.path.dirname(VIGNETTE)
+        open(os.path.join(self.repo, directory, "ex01_pvScreenshot.py"), "w").close()
+        entry = {
+            "title": "Screenshot",
+            "summary": "Saves one image.",
+            "level": "first steps",
+            "tools": {"ParaView": directory},
+            "tasks": ["render an image"],
+            "data_types": ["polygonal surface"],
+            "scale": "laptop",
+            "concepts": ["pipeline"],
+            "synonyms": ["picture"],
+            "thumbnail": None,
+            "run": {"ParaView": {"local": "pvbatch ex01_pvScreenshot.py"}},
+        }
+        with open(os.path.join(self.repo, "vignettes.json"), "w") as fh:
+            json.dump({"ex01": entry}, fh)
 
     def tearDown(self):
         self.tmp.cleanup()
