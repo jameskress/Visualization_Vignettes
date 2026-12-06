@@ -7,7 +7,12 @@ relative adios_config exists only in rank 0's. Before the fix rank 0 went on
 while rank 1 waited to abort, and the job hung with no message. Needs Open
 MPI's mpiexec (-wdir per app context); CMake adds the test only then.
 
-    divergent_adios_config.py <gray-scott> <settings template> <mpiexec> [preflags]
+    divergent_adios_config.py <gray-scott> <settings template> <mpiexec>
+        [--mpiexec-preflag=ITEM ...] [--mpiexec-preflags=STRING]
+
+As in the other Python MPI checks (#139): each --mpiexec-preflag is one
+FindMPI MPIEXEC_PREFLAGS item kept whole, --mpiexec-preflags is
+GS_TEST_MPIEXEC_PREFLAGS split like a shell would.
 """
 import json
 import shlex
@@ -19,7 +24,14 @@ from pathlib import Path
 
 def main():
     exe, template, mpiexec = sys.argv[1:4]
-    preflags = shlex.split(sys.argv[4]) if len(sys.argv) > 4 else []
+    preflags = []
+    for a in sys.argv[4:]:
+        if a.startswith("--mpiexec-preflag="):
+            preflags.append(a.split("=", 1)[1])
+        elif a.startswith("--mpiexec-preflags="):
+            preflags += shlex.split(a.split("=", 1)[1])
+        else:
+            sys.exit(f"unknown argument: {a}")
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / "A").mkdir()

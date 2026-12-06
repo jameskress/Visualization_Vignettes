@@ -113,7 +113,8 @@ if(Python3_Interpreter_FOUND AND ENABLE_CATALYST)
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/startup/divergent_adios_config.py
               $<TARGET_FILE:gray-scott>
               ${PROJECT_SOURCE_DIR}/configs/miniapp-settings/settings-catalyst-adios.json
-              ${MPIEXEC_EXECUTABLE} "${GS_TEST_MPIEXEC_PREFLAGS}")
+              ${MPIEXEC_EXECUTABLE}
+              ${_gs_py_mpi_preflags} "--mpiexec-preflags=${GS_TEST_MPIEXEC_PREFLAGS}")
     set_tests_properties(gs_startup_divergent_adios_config PROPERTIES TIMEOUT 120 PROCESSORS 2)
   endif()
 endif()
