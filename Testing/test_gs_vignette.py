@@ -19,6 +19,8 @@
 import json
 import os
 import shutil
+import socket
+import subprocess
 import sys
 import tempfile
 import types
@@ -175,6 +177,31 @@ class Launch(Temp):
         )
 
 
+class RunOwnership(Temp):
+    def test_a_live_launch_is_protected(self):
+        work = os.path.join(self.dir, "run")
+        os.makedirs(work)
+        child = subprocess.Popen(["sleep", "30"])
+        try:
+            with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
+                json.dump({"host": socket.gethostname(), "pid": child.pid}, handle)
+            self.assertEqual(gs_vignette.run_owner(work), child.pid)
+        finally:
+            child.kill()
+            child.wait()
+        self.assertIsNone(gs_vignette.run_owner(work))
+
+    def test_another_host_or_old_marker_is_not_an_owner(self):
+        work = os.path.join(self.dir, "run")
+        os.makedirs(work)
+        with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
+            json.dump({"host": "elsewhere", "pid": os.getppid()}, handle)
+        self.assertIsNone(gs_vignette.run_owner(work))
+        with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
+            handle.write("made by an older launcher\n")
+        self.assertIsNone(gs_vignette.run_owner(work))
+
+
 class PostHoc(Temp):
     """The post hoc step gs02 uses: pvbatch from the build's ParaView, run
     after the simulation, its status and time in posthoc_launch.json."""
@@ -244,6 +271,13 @@ class PostHoc(Temp):
         self.assertEqual(launch["status"], 0)
         self.assertEqual(launch["pvbatch"], self.pvbatch)
         self.assertGreaterEqual(launch["wall_s"], 0.0)
+
+    def test_launch_record_has_the_exit_status(self):
+        status, work = self.run_variant(sim_rc=4)
+        self.assertEqual(
+            gs_vignette.read_json(os.path.join(work, gs_vignette.LAUNCH_RECORD)),
+            {"status": 4},
+        )
 
     def test_failed_pvbatch_fails_the_run(self):
         status, work = self.run_variant(post_rc=3)
@@ -352,6 +386,17 @@ class FakeContext(object):
 
 @unittest.skipIf(Image is None, "needs Pillow")
 class Images(Temp):
+    def setUp(self):
+        super(Images, self).setUp()
+        # These tests make their own Testing/Baseline; a VV_BASELINE_DIR in
+        # the caller's environment would point check_baseline elsewhere.
+        self.saved_baseline_dir = os.environ.pop("VV_BASELINE_DIR", None)
+
+    def tearDown(self):
+        if self.saved_baseline_dir is not None:
+            os.environ["VV_BASELINE_DIR"] = self.saved_baseline_dir
+        super(Images, self).tearDown()
+
     def image(self, path, colour, noisy=False):
         img = Image.new("RGB", (64, 48), colour)
         if noisy:

@@ -30,7 +30,9 @@ concentration is 0.2, coloured by the U chemical's concentration from 0.15
 
 You need a Gray-Scott build with Ascent, Catalyst and timers on
 (`ENABLE_ASCENT=ON`, `ENABLE_CATALYST=ON`, `ENABLE_TIMERS=ON`; see the
-[miniapp README](../../Miniapps/gray-scott/README.md)).
+[miniapp README](../../Miniapps/gray-scott/README.md)), and Python 3 with
+Pillow for the verdict. `run_local.sh` uses `python3`; set `GS_PYTHON` to
+another interpreter if that one has no Pillow.
 
 ```bash
 cd In_Situ_Vignettes/gs01_firstInSituImage

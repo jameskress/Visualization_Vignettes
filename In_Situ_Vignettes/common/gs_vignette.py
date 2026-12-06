@@ -32,6 +32,7 @@ import json
 import os
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -51,6 +52,30 @@ ASCENT_ACTIONS_NAME = "ascent_actions.yaml"
 # Written into every run directory the launcher makes, so a later launch
 # knows the directory is its own to replace.
 RUN_MARKER = ".gs_vignette_run"
+# The simulation's exit status, written by the launcher when it ends.
+LAUNCH_RECORD = "launch.json"
+
+
+def run_owner(work):
+    """The launcher process that made a run directory, if it is still
+    running on this host; None otherwise. Two launches into the same
+    directory at once would otherwise let the second delete the first's
+    evidence mid-run."""
+    try:
+        with open(os.path.join(work, RUN_MARKER)) as handle:
+            marker = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    pid = marker.get("pid")
+    if marker.get("host") != socket.gethostname() or not pid or pid == os.getpid():
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        return pid
+    return pid
 
 
 # ---------------------------------------------------------------------------
@@ -197,11 +222,24 @@ def prepare_and_run(args):
                     work, RUN_MARKER
                 )
             )
+        owner = run_owner(work)
+        if owner:
+            raise SystemExit(
+                "error: {0} belongs to a launch that is still running (process "
+                "{1}); refusing to delete its evidence. Wait for it, or give "
+                "this run another directory (GS_OUTPUT).".format(work, owner)
+            )
         shutil.rmtree(work)
     os.makedirs(work)
     with open(os.path.join(work, RUN_MARKER), "w") as marker:
-        marker.write(
-            "made by In_Situ_Vignettes/common/gs_vignette.py for {0}\n".format(name)
+        json.dump(
+            {
+                "made_by": "In_Situ_Vignettes/common/gs_vignette.py",
+                "vignette": name,
+                "host": socket.gethostname(),
+                "pid": os.getpid(),
+            },
+            marker,
         )
 
     template = os.path.join(vignette_dir, "{0}_{1}.json".format(prefix, args.variant))
@@ -245,6 +283,10 @@ def prepare_and_run(args):
             name, status, os.path.join(work, "simulation.log")
         )
     )
+    # The exit status, for a verdict run without --sim-status: a simulation
+    # can fail in teardown after writing every image, and that must not pass.
+    with open(os.path.join(work, LAUNCH_RECORD), "w") as handle:
+        json.dump({"status": status}, handle)
 
     # A post hoc step, for a vignette that has one (gs02): read the files the
     # simulation wrote and draw from them, on the same ranks. Its exit status
@@ -562,12 +604,19 @@ def judge_run(ctx, args, variant):
     Timings are not recorded here: see timing_row()."""
     run_dir = args.runs[variant]
     status = args.sim_status.get(variant)
-    if status is not None:
-        ctx.assert_true(
-            "{0}: simulation exited cleanly".format(variant),
-            status == 0,
-            "exit status {0}; see {1}/simulation.log".format(status, run_dir),
-        )
+    if status is None:
+        # Run without --sim-status: the launcher's own record of the exit.
+        record = os.path.join(run_dir, LAUNCH_RECORD)
+        status = read_json(record).get("status") if os.path.isfile(record) else None
+    ctx.assert_true(
+        "{0}: simulation exited cleanly".format(variant),
+        status == 0,
+        "exit status {0}; see {1}/simulation.log".format(status, run_dir)
+        if status is not None
+        else "exit status unknown: no --sim-status and no {0} in {1}".format(
+            LAUNCH_RECORD, run_dir
+        ),
+    )
     perf = perf_record(run_dir)
     meta = read_json(os.path.join(perf, "metadata.json"))
     record_run_facts(ctx, meta, perf, variant)
@@ -601,6 +650,13 @@ def judge_images(ctx, variant, run_dir, pattern, expected_count):
     """One non-blank image per output step. Returns (images, final image)."""
     images = sorted(glob.glob(os.path.join(run_dir, pattern)))
     ctx.add_metric("{0}_images_written".format(variant), len(images))
+    # Checked apart from the count: settings with no output step expect no
+    # images, and the count alone would then pass a backend that drew nothing.
+    ctx.assert_true(
+        "{0}: drew at least one image".format(variant),
+        bool(images),
+        "no {0} in {1}".format(pattern, run_dir),
+    )
     ctx.assert_true(
         "{0}: one image per output step".format(variant),
         len(images) == expected_count,

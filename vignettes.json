@@ -738,7 +738,7 @@
   },
   "gs01": {
     "title": "First in situ image",
-    "summary": "Runs the Gray-Scott simulation with Ascent and with ParaView Catalyst drawing one picture every 100 steps, and checks every picture was drawn, matches across rank counts and matches the baseline.",
+    "summary": "Runs the Gray-Scott simulation with Ascent and with ParaView Catalyst drawing one picture every 100 steps, checks every picture was drawn, and checks that the final picture matches across rank counts and the baseline.",
     "level": "HPC",
     "tools": {
       "Ascent": "In_Situ_Vignettes/gs01_firstInSituImage",
