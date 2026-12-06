@@ -30,6 +30,7 @@ pixels (default 0.1%) off by more than --tolerance (24 of 255).
 """
 import argparse
 import json
+import math
 import os
 import shlex
 import shutil
@@ -141,7 +142,7 @@ def read_files(args, env, d, pvti, n):
 
 
 def rel(a, b):
-    if a is None or b is None:
+    if a is None or b is None or not (math.isfinite(a) and math.isfinite(b)):
         return float("inf")
     return abs(a - b) / max(abs(b), 1e-300)
 
