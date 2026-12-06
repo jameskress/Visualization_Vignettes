@@ -187,5 +187,41 @@ class RepoLinks(unittest.TestCase):
         self.assertIn("#gone", found[0])
 
 
+class MainPipelineSkipsTheChecker(unittest.TestCase):
+    # Dec 2026: every push to the KSL docs PRs ran the full CI pipeline (image
+    # build, Gray-Scott tests) on the shared self-hosted runner, because
+    # main.yml's docs-only filter knew only Markdown. The checker has its own
+    # GitHub-hosted workflows (ksl-docs-check.yml, harness-tests.yml).
+    def docs_re(self):
+        import re
+
+        path = os.path.join(kdc.ROOT, ".github", "workflows", "main.yml")
+        with open(path, encoding="utf-8") as handle:
+            match = re.search(r"docs_re='([^']+)'", handle.read())
+        self.assertIsNotNone(match, "docs_re not found in main.yml")
+        return re.compile(match.group(1))
+
+    def test_the_checker_and_its_workflow_count_as_documentation(self):
+        docs = self.docs_re()
+        for path in (
+            "Testing/ksl_docs_check.py",
+            "Testing/test_ksl_docs_check.py",
+            ".github/workflows/ksl-docs-check.yml",
+            "Where_To_Visualize.md",
+        ):
+            self.assertTrue(docs.search(path), path)
+
+    def test_other_code_still_runs_the_pipeline(self):
+        docs = self.docs_re()
+        for path in (
+            "Testing/run_tests.py",
+            "Testing/test_suite.py",
+            ".github/workflows/main.yml",
+            "ParaView_Vignettes/ex01_pvScreenshot/ex01_pvScreenshot.py",
+            "Testing/xksl_docs_check.py",
+        ):
+            self.assertFalse(docs.search(path), path)
+
+
 if __name__ == "__main__":
     unittest.main()
