@@ -237,9 +237,15 @@ RAW_RELATIVE = re.compile(
 
 
 def raw_html_prose(markdown):
-    """The text outside code fences and inline code spans."""
+    """The text outside code fences and inline code spans.
+
+    A backslash-escaped backtick opens no code span (CommonMark), and a span
+    ends at a blank line, so a stray backtick cannot hide the rest of a page.
+    """
     lines = [line for line in outside_fences(markdown) if line is not None]
-    return re.sub(r"(`+)[^`].*?\1", "", "\n".join(lines), flags=re.S)
+    text = "\n".join(lines).replace("\\`", "\0")
+    span = r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)"
+    return re.sub(span, "", text, flags=re.S)
 
 
 def check_repo_links(path):

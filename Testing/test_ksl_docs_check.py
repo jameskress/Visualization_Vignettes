@@ -152,6 +152,16 @@ class RepoLinks(unittest.TestCase):
         )
         self.assertEqual(found, [])
 
+    def test_escaped_backticks_and_stray_ones_hide_no_link(self):
+        # CodeRabbit, #229: \` is a literal backtick, not a code span; and an
+        # unmatched backtick must not swallow the next paragraph.
+        found = self.check(
+            '\\`<a href="./one.html">not code</a> link\\`\n\n'
+            "A stray ` backtick.\n\n"
+            '<a href="./two.html">two</a>\n'
+        )
+        self.assertEqual(len(found), 2, found)
+
     def test_a_query_is_not_part_of_the_path(self):
         found = self.check(
             "## Top\n[a](%(url)s/blob/master/A.md?plain=1)\n"
