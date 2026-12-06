@@ -85,6 +85,16 @@ class MadeUpRepository(unittest.TestCase):
     def test_a_vignette_without_an_entry_is_refused(self):
         self.assertRefused({"_about": "test"}, "no entry for ex13")
 
+    def test_an_in_situ_gs_vignette_without_an_entry_is_refused(self):
+        # The Gray-Scott in situ vignettes (gsNN, #170) live beside the isNN
+        # ones and need an entry like every other vignette.
+        os.makedirs(
+            os.path.join(self.root, "In_Situ_Vignettes", "gs01_firstInSituImage")
+        )
+        self.assertRefused(
+            {"_about": "test", "ex13": good_entry()}, "no entry for gs01"
+        )
+
     def test_no_catalogue_at_all_is_refused(self):
         self.assertTrue(
             any("no entry for ex13" in p for p in catalogue.problems(self.root))

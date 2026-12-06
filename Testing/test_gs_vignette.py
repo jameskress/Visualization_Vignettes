@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+#
+# Visualization Vignettes
+#
+# test_gs_vignette.py -- the shared half of the Gray-Scott in situ vignettes
+#
+#   python3 -m unittest -v Testing/test_gs_vignette.py
+#
+# In_Situ_Vignettes/common/gs_vignette.py launches the miniapp and reads its
+# performance log for every gsNN vignette (#170). These tests pin what the
+# verdicts depend on, without a gray-scott build: settings templates are
+# never silently extended, the per-step numbers come from the slowest rank,
+# the first output step is kept apart, a short or reused log is refused, the
+# Catalyst library comes from the build's own CMakeCache, and a missing
+# baseline is a note while a differing one fails.
+#
+# Needs Pillow for the image tests, as the harness does.
+#
+import json
+import os
+import shutil
+import sys
+import tempfile
+import types
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "In_Situ_Vignettes", "common"))
+import gs_vignette  # noqa: E402
+
+try:
+    from PIL import Image
+except ImportError:  # pragma: no cover
+    Image = None
+
+
+def step(rank, number, compute, write=0.0, backend_bytes=0.0):
+    return {
+        "rank": rank,
+        "step": number,
+        "rss_MB": 100.0 + rank,
+        "c": {"backend_bytes": backend_bytes},
+        "t": {"compute_step": compute, "write_step": write},
+    }
+
+
+class Temp(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def write_log(self, records, name="node_00000.jsonl"):
+        os.makedirs(os.path.join(self.dir, "steps"), exist_ok=True)
+        with open(os.path.join(self.dir, "steps", name), "a") as handle:
+            for record in records:
+                handle.write(json.dumps(record) + "\n")
+
+
+class StepSummary(Temp):
+    def test_slowest_rank_first_output_apart(self):
+        # Two ranks, four steps, output on steps 0 and 2.
+        self.write_log(
+            [
+                step(0, 0, 0.001, 5.0, 10),
+                step(1, 0, 0.003, 4.0, 10),
+                step(0, 1, 0.001),
+                step(1, 1, 0.002),
+                step(0, 2, 0.001, 0.2, 10),
+                step(1, 2, 0.001, 0.3, 10),
+                step(0, 3, 0.004),
+                step(1, 3, 0.001),
+            ]
+        )
+        stats = gs_vignette.step_summary(self.dir, ranks=2)
+        self.assertEqual(stats["output_steps"], [0, 2])
+        self.assertAlmostEqual(
+            stats["sim_s_per_step"], (0.003 + 0.002 + 0.001 + 0.004) / 4
+        )
+        self.assertAlmostEqual(stats["vis_first_s"], 5.0)
+        self.assertAlmostEqual(stats["vis_s_per_step"], 0.3)
+        self.assertEqual(stats["steps"], 4)
+
+    def test_records_split_across_node_files(self):
+        self.write_log([step(0, 0, 0.001, 1.0, 10)], "node_00000.jsonl")
+        self.write_log([step(1, 0, 0.002, 2.0, 10)], "node_00001.jsonl")
+        stats = gs_vignette.step_summary(self.dir, ranks=2)
+        self.assertAlmostEqual(stats["vis_first_s"], 2.0)
+
+    def test_missing_rank_is_refused(self):
+        self.write_log([step(0, 0, 0.001), step(1, 0, 0.001), step(0, 1, 0.001)])
+        with self.assertRaisesRegex(RuntimeError, "fewer than 2 ranks"):
+            gs_vignette.step_summary(self.dir, ranks=2)
+
+    def test_no_timers_is_explained(self):
+        with self.assertRaisesRegex(RuntimeError, "ENABLE_TIMERS"):
+            gs_vignette.step_summary(self.dir, ranks=1)
+
+
+class OutputSteps(Temp):
+    def test_plain_burn_in_and_restart(self):
+        plain = {"steps": 1000, "plotgap": 100}
+        self.assertEqual(
+            gs_vignette.expected_output_steps(plain), list(range(0, 1000, 100))
+        )
+        burn = dict(plain, burn_in_steps=250)
+        self.assertEqual(gs_vignette.expected_output_steps(burn)[0], 300)
+        restart = dict(plain, restart_step=500)
+        self.assertEqual(
+            gs_vignette.expected_output_steps(restart), [500, 600, 700, 800, 900]
+        )
+
+    def test_one_output_step_has_no_average(self):
+        self.write_log([step(0, 0, 0.001, 2.0, 10), step(0, 1, 0.001)])
+        stats = gs_vignette.step_summary(self.dir, ranks=1)
+        self.assertEqual(stats["vis_first_s"], 2.0)
+        self.assertIsNone(stats["vis_s_per_step"])
+
+
+class Launch(Temp):
+    def args(self, work, **extra):
+        values = dict(
+            vignette_dir=self.vignette,
+            variant="ascent",
+            ranks=1,
+            work=work,
+            launcher="true {ranks}",
+            gs_bin=self.binary,
+            catalyst_lib=None,
+            set=None,
+        )
+        values.update(extra)
+        return types.SimpleNamespace(**values)
+
+    def setUp(self):
+        super(Launch, self).setUp()
+        self.vignette = os.path.join(self.dir, "gs99_demo")
+        os.makedirs(self.vignette)
+        with open(os.path.join(self.vignette, "gs99_ascent.json"), "w") as handle:
+            json.dump({"L": 8, "perf_dir": "x", "output_file_name": ""}, handle)
+        open(os.path.join(self.vignette, "gs99_actions.yaml"), "w").close()
+        self.binary = os.path.join(self.dir, "gray-scott")
+        with open(self.binary, "w") as handle:
+            handle.write("#!/bin/sh\n")
+        os.chmod(self.binary, 0o755)
+
+    def test_replaces_its_own_run_directory(self):
+        work = os.path.join(self.dir, "run")
+        self.assertEqual(gs_vignette.prepare_and_run(self.args(work)), 0)
+        open(os.path.join(work, "old.png"), "w").close()
+        self.assertEqual(gs_vignette.prepare_and_run(self.args(work)), 0)
+        self.assertFalse(os.path.exists(os.path.join(work, "old.png")))
+        self.assertTrue(os.path.isfile(os.path.join(work, "ascent_actions.yaml")))
+
+    def test_refuses_to_delete_a_directory_it_did_not_make(self):
+        work = os.path.join(self.dir, "precious")
+        os.makedirs(work)
+        open(os.path.join(work, "data.bin"), "w").close()
+        with self.assertRaises(SystemExit):
+            gs_vignette.prepare_and_run(self.args(work))
+        self.assertTrue(os.path.isfile(os.path.join(work, "data.bin")))
+
+    def test_set_needs_json(self):
+        work = os.path.join(self.dir, "run")
+        with self.assertRaisesRegex(SystemExit, "quote a string"):
+            gs_vignette.prepare_and_run(self.args(work, set=["output_file_name=foo"]))
+        self.assertEqual(
+            gs_vignette.prepare_and_run(
+                self.args(work, set=['output_file_name="foo"'])
+            ),
+            0,
+        )
+
+
+class PerfRecord(Temp):
+    def test_one_record(self):
+        os.makedirs(os.path.join(self.dir, "perf", "a"))
+        open(os.path.join(self.dir, "perf", "a", "metadata.json"), "w").close()
+        self.assertTrue(gs_vignette.perf_record(self.dir).endswith("a"))
+
+    def test_reused_run_directory_is_refused(self):
+        for name in ("a", "b"):
+            os.makedirs(os.path.join(self.dir, "perf", name))
+            open(os.path.join(self.dir, "perf", name, "metadata.json"), "w").close()
+        with self.assertRaisesRegex(RuntimeError, "found 2"):
+            gs_vignette.perf_record(self.dir)
+
+
+class Settings(Temp):
+    def test_overrides_known_keys_only(self):
+        template = os.path.join(self.dir, "t.json")
+        with open(template, "w") as handle:
+            json.dump({"L": 64, "perf_dir": "x"}, handle)
+        out = os.path.join(self.dir, "s.json")
+        gs_vignette.write_settings(template, out, {"perf_dir": "perf"})
+        with open(out) as handle:
+            self.assertEqual(json.load(handle), {"L": 64, "perf_dir": "perf"})
+        with self.assertRaises(SystemExit):
+            gs_vignette.write_settings(template, out, {"no_such_key": 1})
+
+    def test_launcher(self):
+        self.assertEqual(
+            gs_vignette.launcher_command("mpiexec", 4), ["mpiexec", "-n", "4"]
+        )
+        self.assertEqual(gs_vignette.launcher_command("srun", 2), ["srun", "-n", "2"])
+        self.assertEqual(
+            gs_vignette.launcher_command("srun --ntasks={ranks} --cpu-bind=cores", 8),
+            ["srun", "--ntasks=8", "--cpu-bind=cores"],
+        )
+
+
+class CatalystLibrary(Temp):
+    def test_from_the_build_cmake_cache(self):
+        install = os.path.join(self.dir, "pv", "lib")
+        os.makedirs(os.path.join(install, "catalyst"))
+        build = os.path.join(self.dir, "build")
+        os.makedirs(build)
+        with open(os.path.join(build, "CMakeCache.txt"), "w") as handle:
+            handle.write(
+                "catalyst_DIR:UNINITIALIZED={0}/cmake/catalyst-2.0\n".format(install)
+            )
+        old = os.environ.pop("CATALYST_LIB", None)
+        try:
+            found = gs_vignette.catalyst_library_dir(os.path.join(build, "gray-scott"))
+        finally:
+            if old is not None:
+                os.environ["CATALYST_LIB"] = old
+        self.assertEqual(found, os.path.join(install, "catalyst"))
+
+    def test_no_library_stops(self):
+        old = os.environ.pop("CATALYST_LIB", None)
+        try:
+            with self.assertRaises(SystemExit):
+                gs_vignette.catalyst_library_dir(os.path.join(self.dir, "gray-scott"))
+        finally:
+            if old is not None:
+                os.environ["CATALYST_LIB"] = old
+
+    def test_no_binary_stops(self):
+        old = os.environ.pop("GS_BIN", None)
+        try:
+            with self.assertRaises(SystemExit):
+                gs_vignette.gs_binary(None)
+        finally:
+            if old is not None:
+                os.environ["GS_BIN"] = old
+
+
+class FakeContext(object):
+    name = "gs99_demo_ascent"
+
+    def __init__(self):
+        self.notes, self.metrics, self.assertions = [], {}, []
+
+    def log(self, message):
+        pass
+
+    def add_metric(self, key, value):
+        self.metrics[key] = value
+
+    def assert_true(self, name, condition, detail=""):
+        self.assertions.append((name, bool(condition), detail))
+        return bool(condition)
+
+
+@unittest.skipIf(Image is None, "needs Pillow")
+class Images(Temp):
+    def image(self, path, colour, noisy=False):
+        img = Image.new("RGB", (64, 48), colour)
+        if noisy:
+            for x in range(64):
+                for y in range(48):
+                    img.putpixel((x, y), (x * 4, y * 5, (x + y) % 256))
+        img.save(path)
+        return path
+
+    def test_blank(self):
+        self.assertTrue(
+            gs_vignette.image_is_blank(
+                self.image(os.path.join(self.dir, "b.png"), (0, 0, 0))
+            )
+        )
+        self.assertFalse(
+            gs_vignette.image_is_blank(
+                self.image(os.path.join(self.dir, "n.png"), (0, 0, 0), True)
+            )
+        )
+
+    def baseline_args(self, machine=""):
+        return types.SimpleNamespace(baseline_machine=machine)
+
+    def test_no_baseline_is_a_note(self):
+        _, verify = gs_vignette.import_harness()
+        ctx = FakeContext()
+        out = self.image(os.path.join(self.dir, "o.png"), (0, 0, 0), True)
+        self.assertIsNone(
+            gs_vignette.check_baseline(ctx, verify, self.dir, self.baseline_args(), out)
+        )
+        self.assertEqual(ctx.assertions, [])
+        self.assertTrue(any("no baseline" in n for n in ctx.notes))
+
+    def test_differing_baseline_fails_and_machine_wins(self):
+        _, verify = gs_vignette.import_harness()
+        base = os.path.join(self.dir, "Testing", "Baseline")
+        os.makedirs(os.path.join(base, "site-a"))
+        out = self.image(os.path.join(self.dir, "o.png"), (0, 0, 0), True)
+        self.image(os.path.join(base, "gs99_demo_ascent.png"), (255, 255, 255))
+        shutil.copy(out, os.path.join(base, "site-a", "gs99_demo_ascent.png"))
+
+        ctx = FakeContext()
+        self.assertFalse(
+            gs_vignette.check_baseline(ctx, verify, self.dir, self.baseline_args(), out)
+        )
+        ctx = FakeContext()
+        self.assertTrue(
+            gs_vignette.check_baseline(
+                ctx, verify, self.dir, self.baseline_args("site-a"), out
+            )
+        )
+        self.assertEqual(ctx.metrics["baseline_check"], "SAME")
+
+
+if __name__ == "__main__":
+    unittest.main()
