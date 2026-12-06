@@ -379,9 +379,13 @@ class Images(Temp):
     def test_no_baseline_is_a_note(self):
         _, verify = gs_vignette.import_harness()
         ctx = FakeContext()
-        out = self.image(os.path.join(self.dir, "o.png"), (0, 0, 0), True)
+        out = self.image(
+            os.path.join(self.dir, "gs99_demo_ascent.png"), (0, 0, 0), True
+        )
         self.assertIsNone(
-            gs_vignette.check_baseline(ctx, verify, self.dir, self.baseline_args(), out)
+            gs_vignette.check_baseline(
+                ctx, verify, self.dir, self.baseline_args(), out, "ascent"
+            )
         )
         self.assertEqual(ctx.assertions, [])
         self.assertTrue(any("no baseline" in n for n in ctx.notes))
@@ -390,21 +394,71 @@ class Images(Temp):
         _, verify = gs_vignette.import_harness()
         base = os.path.join(self.dir, "Testing", "Baseline")
         os.makedirs(os.path.join(base, "site-a"))
-        out = self.image(os.path.join(self.dir, "o.png"), (0, 0, 0), True)
+        os.makedirs(os.path.join(self.dir, "output"))
+        out = self.image(
+            os.path.join(self.dir, "output", "gs99_demo_ascent.png"), (0, 0, 0), True
+        )
         self.image(os.path.join(base, "gs99_demo_ascent.png"), (255, 255, 255))
         shutil.copy(out, os.path.join(base, "site-a", "gs99_demo_ascent.png"))
 
         ctx = FakeContext()
         self.assertFalse(
-            gs_vignette.check_baseline(ctx, verify, self.dir, self.baseline_args(), out)
+            gs_vignette.check_baseline(
+                ctx, verify, self.dir, self.baseline_args(), out, "ascent"
+            )
         )
         ctx = FakeContext()
         self.assertTrue(
             gs_vignette.check_baseline(
-                ctx, verify, self.dir, self.baseline_args("site-a"), out
+                ctx, verify, self.dir, self.baseline_args("site-a"), out, "ascent"
             )
         )
-        self.assertEqual(ctx.metrics["baseline_check"], "SAME")
+        # A renderer-dependent status is never a metric: metrics are gated.
+        self.assertEqual(ctx.metrics, {})
+        self.assertTrue(ctx.assertions[0][0].startswith("ascent: "))
+
+
+class ValidatorArgs(unittest.TestCase):
+    def test_runs_by_variant(self):
+        args = gs_vignette.validator_args(
+            "gs99_demo",
+            "test",
+            [
+                "--run",
+                "ascent=/a",
+                "--run",
+                "catalyst=/c",
+                "--sim-status",
+                "ascent=0",
+                "--reference-run",
+                "catalyst=/r",
+                "--ranks",
+                "2",
+            ],
+        )
+        self.assertEqual(args.runs, {"ascent": "/a", "catalyst": "/c"})
+        self.assertEqual(args.sim_status, {"ascent": 0})
+        self.assertEqual(args.reference_runs, {"catalyst": "/r"})
+
+    def test_unknown_variant_is_refused(self):
+        with self.assertRaises(SystemExit):
+            gs_vignette.validator_args("gs99_demo", "test", ["--run", "kombyne=/k"])
+
+
+class TimingCsv(unittest.TestCase):
+    def test_columns_and_missing_average(self):
+        run = {
+            "variant": "catalyst",
+            "stats": {
+                "sim_s_per_step": 0.0015,
+                "vis_s_per_step": None,
+                "vis_first_s": 1.9,
+            },
+        }
+        row = gs_vignette.timing_row(run, 4, 123.0)
+        self.assertEqual(tuple(row), gs_vignette.TIMING_COLUMNS)
+        self.assertEqual(row["vis_s_per_step"], "")
+        self.assertEqual(row["bytes_written"], 123)
 
 
 if __name__ == "__main__":

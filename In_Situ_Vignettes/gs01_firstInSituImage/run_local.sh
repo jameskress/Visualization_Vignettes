@@ -5,8 +5,9 @@
 # gs01_firstInSituImage -- run on this machine
 #
 # Runs the Gray-Scott miniapp with Ascent and with ParaView Catalyst on each
-# rank count in RANKS, then judges each run with gs01_validate.py. Every run
-# after the first is checked against the first rank count's final picture.
+# rank count in RANKS, then judges the runs of each rank count with one call
+# of gs01_validate.py. Every rank count after the first is checked against the
+# first one's final pictures. Verdicts go to output/np<ranks>/.
 #
 #   GS_BIN=/path/to/gray-scott ./run_local.sh
 #   GS_BIN=... VARIANTS=catalyst RANKS="1 4" ./run_local.sh
@@ -45,20 +46,19 @@ if ! "$PYTHON" -c "import PIL" 2>/dev/null; then
 fi
 
 failed=0
-for variant in $VARIANTS; do
-  reference=""
-  for ranks in $RANKS; do
+first=""
+for ranks in $RANKS; do
+  # Every variant on this rank count, then one verdict for all of them.
+  args=()
+  for variant in $VARIANTS; do
     run="$OUT/runs/${variant}_np${ranks}"
     "$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant "$variant" \
       --ranks "$ranks" --work "$run"
-    status=$?
-    extra=()
-    [ -n "$reference" ] && extra=(--reference-run "$reference")
-    "$PYTHON" "$HERE/gs01_validate.py" --variant "$variant" --run-dir "$run" \
-      --sim-status "$status" --ranks "$ranks" \
-      --output-dir "$OUT/${variant}_np${ranks}" \
-      --testing-dir "$OUT/${variant}_np${ranks}" ${extra[@]+"${extra[@]}"} "$@" || failed=1
-    [ -z "$reference" ] && reference="$run"
+    args+=(--run "$variant=$run" --sim-status "$variant=$?")
+    [ -n "$first" ] && args+=(--reference-run "$variant=$OUT/runs/${variant}_np${first}")
   done
+  "$PYTHON" "$HERE/gs01_validate.py" --ranks "$ranks" "${args[@]}" \
+    --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1
+  [ -z "$first" ] && first="$ranks"
 done
 exit $failed

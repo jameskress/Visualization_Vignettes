@@ -48,7 +48,10 @@ GS_BIN=/path/to/gray-scott sbatch gs01_ibex_runScript.sbat
 Each run gets its own directory, `output/runs/<variant>_np<ranks>/`, holding
 the settings file used, one PNG per picture (`gs01_ascent_000900.png`
 and so on), the simulation's log and its performance record under `perf/`.
-The verdict and the final picture go to `output/<variant>_np<ranks>/`.
+The verdict for each rank count goes to `output/np<ranks>/`: one results
+file for both libraries, `gs01_firstInSituImage_results.json`, the final
+pictures as `gs01_firstInSituImage_<variant>.png`, and the costs in
+`gs01_firstInSituImage_insitu_timing.csv`.
 
 ## The files
 
@@ -111,8 +114,9 @@ files and drawing afterwards.
 
 ## How it is checked
 
-`gs01_validate.py` reads the run directory and writes the same results
-JSON as every other vignette. It fails when:
+`gs01_validate.py` reads both libraries' run directories for one rank
+count and writes one results JSON, as every other vignette does; each
+check is named after the library it is about. It fails when:
 
 - the simulation exited non-zero, or ran on a different rank count;
 - the library was not called on exactly steps 0, 100, ..., 900;

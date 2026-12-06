@@ -322,41 +322,71 @@ def import_harness():
     return vignette_common, verify
 
 
+def _variant_pairs(items, what, convert=str):
+    """["ascent=DIR", ...] -> {"ascent": DIR}, refusing unknown variants."""
+    pairs = {}
+    for item in items or ():
+        variant, sep, value = item.partition("=")
+        if not sep or variant not in VARIANTS:
+            raise SystemExit(
+                "error: {0} {1!r}: expected VARIANT=VALUE with VARIANT one of "
+                "{2}".format(what, item, ", ".join(VARIANTS))
+            )
+        pairs[variant] = convert(value)
+    return pairs
+
+
 def validator_args(name, description, argv=None, extend=None):
     """The shared vignette CLI (Testing/vignette_common.build_parser) plus
-    what every gs validator needs: which variant, and where the run was."""
+    what every gs validator needs: each variant's run directory.
+
+    One validator call judges every variant of one rank count and writes one
+    results JSON named after the vignette's directory, which is where the
+    harness looks for it (Testing/<dir>_results.json). Assertions, metrics
+    and images carry the variant in their names.
+    """
     vignette_common, _ = import_harness()
 
     def add(parser):
-        group = parser.add_argument_group("in situ run")
-        group.add_argument("--variant", choices=VARIANTS, required=True)
+        group = parser.add_argument_group("in situ runs")
         group.add_argument(
-            "--run-dir", required=True, help="the simulation's run directory"
+            "--run",
+            action="append",
+            required=True,
+            metavar="VARIANT=DIR",
+            help="a variant's run directory; repeat for each variant",
         )
         group.add_argument(
             "--sim-status",
-            type=int,
-            default=None,
-            help="the simulation's exit status, as the launcher saw it",
+            action="append",
+            metavar="VARIANT=STATUS",
+            help="a variant's simulation exit status, as the launcher saw it",
         )
         group.add_argument(
             "--reference-run",
-            default=None,
-            help="a run of the same variant on another rank count; its final "
-            "image must match this one's (the seam check)",
+            action="append",
+            metavar="VARIANT=DIR",
+            help="the same variant on another rank count; its final image "
+            "must match this one's (the seam check)",
         )
         group.add_argument(
             "--baseline-machine",
             default=os.environ.get("VV_BASELINE_MACHINE", ""),
-            help="judge the final image against Testing/Baseline/<name>/ "
-            "first (a renderer's own baselines), then the shared one",
+            help="judge final images against Testing/Baseline/<name>/ first "
+            "(a renderer's own baselines), then the shared ones",
         )
         if extend:
             extend(group)
 
-    return vignette_common.parse_args(
+    args = vignette_common.parse_args(
         name, "In situ", description, extend=add, argv=argv
     )
+    args.runs = _variant_pairs(args.run, "--run", os.path.abspath)
+    args.sim_status = _variant_pairs(args.sim_status, "--sim-status", int)
+    args.reference_runs = _variant_pairs(
+        args.reference_run, "--reference-run", os.path.abspath
+    )
+    return args
 
 
 def perf_record(run_dir):
@@ -485,17 +515,19 @@ def image_is_blank(path, min_colours=16):
     return colours is not None
 
 
-def check_baseline(ctx, verify, vignette_dir, args, image, tolerance=None):
-    """Judge the final image against the blessed baseline, when there is one.
+def check_baseline(ctx, verify, vignette_dir, args, image, label, tolerance=None):
+    """Judge a final image (already copied to the output directory under its
+    baseline name) against the blessed baseline, when there is one.
 
     The harness makes the same comparison on the output directory; doing it
     here too means run_local.sh and the site scripts give a complete verdict
     on their own. A per-machine baseline (Testing/Baseline/<machine>/, for a
     renderer that draws differently, as AGENTS.md describes) wins over the
     shared one. No baseline is a note, not a failure: the harness is the
-    place where a missing baseline fails.
+    place where a missing baseline fails. The comparison's status is not a
+    metric: it differs by renderer, and metrics are gated everywhere.
     """
-    name = "{0}.png".format(ctx.name)
+    name = os.path.basename(image)
     root = os.environ.get("VV_BASELINE_DIR") or os.path.join(
         vignette_dir, "Testing", "Baseline"
     )
@@ -511,9 +543,8 @@ def check_baseline(ctx, verify, vignette_dir, args, image, tolerance=None):
     if tolerance is None:
         tolerance = verify.DEFAULT_IMAGE_TOLERANCE
     result = verify.compare_single_image(baseline, image, tolerance)
-    ctx.add_metric("baseline_check", result["status"])
     return ctx.assert_true(
-        "final image matches the baseline",
+        "{0}: final image matches the baseline".format(label),
         not verify.is_image_failure(result["status"]),
         "{0}: {1} {2}".format(
             os.path.relpath(baseline, vignette_dir),
@@ -523,74 +554,92 @@ def check_baseline(ctx, verify, vignette_dir, args, image, tolerance=None):
     )
 
 
-def judge_run(ctx, args):
-    """The checks every gs vignette makes of its simulation run, and the
-    numbers it reports from the performance log. Returns what the
-    vignette's own checks need: run_dir, perf, meta, problem, stats,
-    summary and expected (the steps the backend should have been called on).
-    """
-    run_dir = os.path.abspath(args.run_dir)
-    if args.sim_status is not None:
+def judge_run(ctx, args, variant):
+    """The checks every gs vignette makes of one variant's simulation run.
+    Returns what the vignette's own checks need: run_dir, perf, meta,
+    problem, stats, summary and expected (the steps the backend should have
+    been called on). Assertions and metrics are prefixed with the variant.
+    Timings are not recorded here: see timing_row()."""
+    run_dir = args.runs[variant]
+    status = args.sim_status.get(variant)
+    if status is not None:
         ctx.assert_true(
-            "simulation exited cleanly",
-            args.sim_status == 0,
-            "exit status {0}; see {1}/simulation.log".format(args.sim_status, run_dir),
+            "{0}: simulation exited cleanly".format(variant),
+            status == 0,
+            "exit status {0}; see {1}/simulation.log".format(status, run_dir),
         )
     perf = perf_record(run_dir)
     meta = read_json(os.path.join(perf, "metadata.json"))
-    record_run_facts(ctx, meta, perf)
+    record_run_facts(ctx, meta, perf, variant)
     ranks = meta["mpi"]["ranks"]
     ctx.assert_true(
-        "ran on the requested rank count",
+        "{0}: ran on the requested rank count".format(variant),
         ranks == args.ranks,
         "metadata says {0}, asked for {1}".format(ranks, args.ranks),
     )
     stats = step_summary(perf, ranks)
     expected = expected_output_steps(meta["problem"])
+    ctx.add_metric("{0}_output_steps".format(variant), len(stats["output_steps"]))
     ctx.assert_true(
-        "the backend was called every plotgap steps",
+        "{0}: the backend was called every plotgap steps".format(variant),
         stats["output_steps"] == expected,
         "called on {0}".format(stats["output_steps"]),
     )
-    summary = read_json(os.path.join(perf, "summary.json"))
-    ctx.add_timing("sim_s_per_step", stats["sim_s_per_step"])
-    for key, label in (
-        ("vis_first_s", "vis_first_step_s"),
-        ("vis_s_per_step", "vis_s_per_step"),
-    ):
-        if stats[key] is not None:
-            ctx.add_timing(label, stats[key])
-    ctx.add_timing("loop_wall_s", summary["loop_wall_s"])
     return {
+        "variant": variant,
         "run_dir": run_dir,
         "perf": perf,
         "meta": meta,
         "problem": meta["problem"],
         "stats": stats,
-        "summary": summary,
+        "summary": read_json(os.path.join(perf, "summary.json")),
         "expected": expected,
     }
 
 
-def judge_images(ctx, run_dir, pattern, expected_count, what="output step"):
+def judge_images(ctx, variant, run_dir, pattern, expected_count):
     """One non-blank image per output step. Returns (images, final image)."""
     images = sorted(glob.glob(os.path.join(run_dir, pattern)))
-    ctx.add_metric("images_written", len(images))
+    ctx.add_metric("{0}_images_written".format(variant), len(images))
     ctx.assert_true(
-        "one image per {0}".format(what),
+        "{0}: one image per output step".format(variant),
         len(images) == expected_count,
         "{0} images for {1}".format(len(images), expected_count),
     )
     blank = [os.path.basename(p) for p in images if image_is_blank(p)]
     ctx.assert_true(
-        "no image is blank", not blank, "blank: {0}".format(blank) if blank else ""
+        "{0}: no image is blank".format(variant),
+        not blank,
+        "blank: {0}".format(blank) if blank else "",
     )
     return images, (images[-1] if images else None)
 
 
-def compare_final(ctx, verify, name, reference, image, metric=None):
-    """Assert two final pictures agree within the suite's image tolerance;
-    with `metric`, also record the comparison's status under that name."""
+def judge_final_image(ctx, verify, vignette_dir, args, variant, last, pattern):
+    """Copy a variant's final picture into the output directory as
+    <vignette>_<variant>.png (the image the harness compares with its
+    baseline), check it against the baseline, and, given a reference run,
+    against the same variant's final picture on another rank count."""
+    if not last:
+        return None
+    image = ctx.image_path("{0}_{1}.png".format(ctx.name, variant))
+    shutil.copy(last, image)
+    check_baseline(ctx, verify, vignette_dir, args, image, variant)
+    reference_dir = args.reference_runs.get(variant)
+    if reference_dir:
+        reference = sorted(glob.glob(os.path.join(reference_dir, pattern)))
+        compare_final(
+            ctx,
+            verify,
+            "{0}: final image matches the other rank count".format(variant),
+            reference[-1] if reference else None,
+            last,
+        )
+    return image
+
+
+def compare_final(ctx, verify, name, reference, image):
+    """Assert two final pictures agree within the suite's image tolerance."""
     if reference is None or image is None:
         return ctx.assert_true(
             name, False, "missing image: {0}".format(reference or image)
@@ -598,8 +647,6 @@ def compare_final(ctx, verify, name, reference, image, metric=None):
     result = verify.compare_single_image(
         reference, image, verify.DEFAULT_IMAGE_TOLERANCE
     )
-    if metric:
-        ctx.add_metric(metric, result["status"])
     return ctx.assert_true(
         name,
         not verify.is_image_failure(result["status"]),
@@ -612,11 +659,49 @@ def compare_final(ctx, verify, name, reference, image, metric=None):
     )
 
 
-def log_cost(ctx, stats):
+# Columns of <vignette>_insitu_timing.csv, agreed with the regression-suite
+# session for the harness insitu kind (#184). Never gated: these change with
+# machine, ranks and load, so they go to a CSV, not to metrics.
+TIMING_COLUMNS = (
+    "variant",
+    "ranks",
+    "sim_s_per_step",
+    "vis_s_per_step",
+    "vis_first_step_s",
+    "bytes_written",
+)
+
+
+def timing_row(run, ranks, bytes_written):
+    stats = run["stats"]
+
+    def seconds(value):
+        return "" if value is None else round(value, 6)
+
+    return {
+        "variant": run["variant"],
+        "ranks": ranks,
+        "sim_s_per_step": seconds(stats["sim_s_per_step"]),
+        "vis_s_per_step": seconds(stats["vis_s_per_step"]),
+        "vis_first_step_s": seconds(stats["vis_first_s"]),
+        "bytes_written": int(bytes_written),
+    }
+
+
+def write_timings(ctx, rows):
+    """<vignette>_insitu_timing.csv in the output directory, one row per
+    variant, in TIMING_COLUMNS order."""
+    ordered = [{key: row[key] for key in TIMING_COLUMNS} for row in rows]
+    return ctx.write_timing_csv("{0}_insitu_timing.csv".format(ctx.name), ordered)
+
+
+def log_cost(ctx, run):
+    stats = run["stats"]
     if stats["vis_s_per_step"] is not None:
         ctx.log(
-            "simulation {0:.2f} ms/step; backend {1:.1f} ms per call after a "
-            "first of {2:.2f} s".format(
+            "{0}: simulation {1:.2f} ms/step; backend {2:.1f} ms per call after "
+            "a first of {3:.2f} s".format(
+                run["variant"],
                 1e3 * stats["sim_s_per_step"],
                 1e3 * stats["vis_s_per_step"],
                 stats["vis_first_s"],
@@ -624,21 +709,26 @@ def log_cost(ctx, stats):
         )
 
 
-def record_run_facts(ctx, meta, perf):
+def record_run_facts(ctx, meta, perf, variant):
     """Notes that say what ran, so a record can be traced to a build.
     Environment facts belong in notes, not metrics (AGENTS.md)."""
     backend = meta.get("backend", {})
     git = meta.get("git", {})
     mpi = meta.get("mpi", {})
-    ctx.notes.append("backend: {0}".format(backend.get("version")))
-    ctx.notes.append(
-        "gray-scott: {0} ({1})".format(git.get("commit"), git.get("describe"))
+    note = ctx.notes.append
+    note("{0}: backend: {1}".format(variant, backend.get("version")))
+    note(
+        "{0}: gray-scott: {1} ({2})".format(
+            variant, git.get("commit"), git.get("describe")
+        )
     )
-    ctx.notes.append("decomposition: {0}".format(mpi.get("decomposition")))
-    ctx.notes.append("performance log: {0}".format(perf))
+    note("{0}: decomposition: {1}".format(variant, mpi.get("decomposition")))
+    note("{0}: performance log: {1}".format(variant, perf))
     if backend.get("implementation_library"):
-        ctx.notes.append(
-            "catalyst library: {0}".format(backend["implementation_library"])
+        note(
+            "{0}: catalyst library: {1}".format(
+                variant, backend["implementation_library"]
+            )
         )
 
 
