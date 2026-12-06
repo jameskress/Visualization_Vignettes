@@ -17,6 +17,9 @@
 #     Ascent and Catalyst on, ENABLE_TIMERS=ON. sbatch passes your
 #     environment to the job, so GS_BIN can be set on the command line.
 #
+#     The verdict needs a Python 3 with Pillow: set GS_PYTHON to one if the
+#     site modules leave a bare python3.
+#
 # Author: James Kress, <james@jameskress.com>
 #
 #SBATCH --account=k01
