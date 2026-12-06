@@ -181,7 +181,10 @@ class RunOwnership(Temp):
     def test_a_live_launch_is_protected(self):
         work = os.path.join(self.dir, "run")
         os.makedirs(work)
-        child = subprocess.Popen(["sleep", "30"])
+        # A process whose command line names the launcher, as a real one does.
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)", "gs_vignette.py"]
+        )
         try:
             with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
                 json.dump({"host": socket.gethostname(), "pid": child.pid}, handle)
@@ -190,6 +193,20 @@ class RunOwnership(Temp):
             child.kill()
             child.wait()
         self.assertIsNone(gs_vignette.run_owner(work))
+
+    def test_a_reused_pid_is_not_an_owner(self):
+        # The recorded PID now belongs to something that is not a launcher.
+        work = os.path.join(self.dir, "run")
+        os.makedirs(work)
+        child = subprocess.Popen(["sleep", "30"])
+        try:
+            with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
+                json.dump({"host": socket.gethostname(), "pid": child.pid}, handle)
+            if os.path.isdir("/proc"):
+                self.assertIsNone(gs_vignette.run_owner(work))
+        finally:
+            child.kill()
+            child.wait()
 
     def test_another_host_or_old_marker_is_not_an_owner(self):
         work = os.path.join(self.dir, "run")
@@ -485,9 +502,56 @@ class ValidatorArgs(unittest.TestCase):
         self.assertEqual(args.sim_status, {"ascent": 0})
         self.assertEqual(args.reference_runs, {"catalyst": "/r"})
 
+    def test_a_variant_given_twice_is_refused(self):
+        with self.assertRaises(SystemExit):
+            gs_vignette.validator_args(
+                "gs99_demo", "test", ["--run", "ascent=/a", "--run", "ascent=/b"]
+            )
+
     def test_unknown_variant_is_refused(self):
         with self.assertRaises(SystemExit):
             gs_vignette.validator_args("gs99_demo", "test", ["--run", "kombyne=/k"])
+
+
+class ExitStatus(Temp):
+    """The verdict needs the simulation's exit status: from --sim-status, or
+    the launcher's launch.json. Unknown is a failure, never a pass."""
+
+    def run_judge(self, sim_status, record):
+        os.makedirs(os.path.join(self.dir, "perf", "r", "steps"))
+        meta = {"mpi": {"ranks": 1}, "problem": {"steps": 2, "plotgap": 1}}
+        with open(os.path.join(self.dir, "perf", "r", "metadata.json"), "w") as h:
+            json.dump(meta, h)
+        with open(os.path.join(self.dir, "perf", "r", "summary.json"), "w") as h:
+            json.dump({"loop_wall_s": 1.0}, h)
+        with open(
+            os.path.join(self.dir, "perf", "r", "steps", "node_00000.jsonl"), "w"
+        ) as h:
+            for number in (0, 1):
+                h.write(json.dumps(step(0, number, 0.001, 0.1, 10)) + "\n")
+        if record is not None:
+            with open(os.path.join(self.dir, gs_vignette.LAUNCH_RECORD), "w") as h:
+                json.dump({"status": record}, h)
+        args = types.SimpleNamespace(
+            runs={"ascent": self.dir},
+            sim_status={} if sim_status is None else {"ascent": sim_status},
+            ranks=1,
+        )
+        ctx = FakeContext()
+        gs_vignette.judge_run(ctx, args, "ascent")
+        return {name: ok for name, ok, _ in ctx.assertions}[
+            "ascent: simulation exited cleanly"
+        ]
+
+    def test_status_sources(self):
+        self.assertTrue(self.run_judge(0, None))
+        shutil.rmtree(os.path.join(self.dir, "perf"))
+        self.assertFalse(self.run_judge(None, None))  # unknown fails
+        shutil.rmtree(os.path.join(self.dir, "perf"))
+        self.assertFalse(self.run_judge(None, 3))  # from launch.json
+        shutil.rmtree(os.path.join(self.dir, "perf"))
+        os.remove(os.path.join(self.dir, gs_vignette.LAUNCH_RECORD))
+        self.assertTrue(self.run_judge(None, 0))
 
 
 class TimingCsv(unittest.TestCase):

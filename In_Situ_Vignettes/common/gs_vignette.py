@@ -75,6 +75,14 @@ def run_owner(work):
         return None
     except PermissionError:
         return pid
+    # A PID is reused once its process ends. Where /proc shows what a
+    # process is running, only a gs_vignette.py launch counts as the owner.
+    try:
+        with open("/proc/{0}/cmdline".format(pid), "rb") as handle:
+            if b"gs_vignette" not in handle.read():
+                return None
+    except OSError:
+        pass
     return pid
 
 
@@ -374,6 +382,8 @@ def _variant_pairs(items, what, convert=str):
                 "error: {0} {1!r}: expected VARIANT=VALUE with VARIANT one of "
                 "{2}".format(what, item, ", ".join(VARIANTS))
             )
+        if variant in pairs:
+            raise SystemExit("error: {0} given twice for {1}".format(what, variant))
         pairs[variant] = convert(value)
     return pairs
 
