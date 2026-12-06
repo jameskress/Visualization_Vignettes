@@ -203,6 +203,13 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
 * **A run that dies mid-way is often the machine.** Check
   `sacctmgr show event` for the job's nodes before debugging the code; three
   failures on 24 Nov 2026 were two faulty boards just returned to service.
+* **A crash confined to one node and one local rank is a hardware suspect.**
+  Screen that node before touching the code: pin a tiny test to each of the
+  rank's CPUs (`taskset`) and look for one CPU that fails. In Dec 2026 one
+  faulty core corrupted registers on a single CPUID leaf, which Mesa's
+  llvmpipe runs at its first render; an unpinned rank landed on it about half
+  the time. That looked like a ParaView/Catalyst bug for 10 crashes. Exclude
+  the node in the sweep's bad-node list and report it to the site.
 * **Check what a build made, not what it was told to make.** A failed
   `module load PrgEnv-gnu` (it conflicts with the login node's PrgEnv-cray)
   does not stop a script: on 23 Nov 2026 CCE built the sweep's Ascent, every
