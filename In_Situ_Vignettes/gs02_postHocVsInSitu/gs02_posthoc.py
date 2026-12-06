@@ -13,6 +13,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import sys
 import time
 
@@ -37,9 +38,9 @@ view = gs02_pipeline.build(reader)
 
 timings = {"files": len(files), "steps": []}
 for index, path in enumerate(files):
-    # The step number is in the file name (gs-0900.pvti), as the in situ
-    # images carry it in theirs.
-    step = int(os.path.basename(path)[3:7])
+    # The step number is in the file name (gs-0900.pvti; more digits past
+    # step 9999), as the in situ images carry it in theirs.
+    step = int(re.match(r"gs-(\d+)\.pvti$", os.path.basename(path)).group(1))
     tick = time.time()
     view.ViewTime = reader.TimestepValues[index] if len(files) > 1 else 0.0
     SaveScreenshot(
