@@ -6,6 +6,7 @@
 #include "gray-scott.h"
 #include "settings.h"
 #include <mpi.h>
+#include <vector>
 #include <vtkVersion.h>
 #include <vtkSmartPointer.h>
 #include <vtkXMLPImageDataWriter.h>
@@ -29,7 +30,9 @@ class WriterPVTI : public Writer
     }
 
 private:
-    gs_mesh::Ghosts ghosts; // borrowed by each write's image data
+    // This rank's piece of u and v (owned points plus the shared plane
+    // above), gathered each write and borrowed by its image data (#181).
+    std::vector<double> u_piece, v_piece;
 };
 
 #endif

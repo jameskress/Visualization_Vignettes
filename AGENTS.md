@@ -394,20 +394,30 @@ phase makes it true; update the line when that changes)
   pointer (`assert(wrapped_ptr == raw_sim_ptr)`), and nothing field-sized
   is allocated in the timestep loop. Small per-write metadata allocations
   inside the backends are accepted (James, 2026-11-08, on #25). *Today:*
-  true for Ascent and Catalyst (`set_external`), Kombyne (`KB_MEM_BORROW`)
-  and PVTI (`SetArray(..., save = 1)`), all on the full ghosted block
-  (phase 3, #20 to #25; `docs/in-situ-backends.md`, Zero-copy). ADIOS2
+  true for Ascent and Catalyst (`set_external`) and Kombyne
+  (`KB_MEM_BORROW`), all on the full ghosted block (phase 3, #20 to #25;
+  `docs/in-situ-backends.md`, Zero-copy). PVTI copies by design since
+  #181: it writes owned cells only, gathered into buffers allocated at
+  start-up. ADIOS2
   passes the simulation array to a deferred `Put()` only with
   `adios_memory_selection`; its default and span modes copy, so default
   ADIOS2 timings are not zero-copy timings.
 * **Ghost cell tagging.** Halo cells are flagged (Conduit Blueprint ghost
   field, `vtkGhostType` for ParaView) so pipelines drop duplicate boundaries
   and seams disappear; each cell is owned by exactly one rank. *Today:*
-  true for Ascent, Catalyst, Kombyne and PVTI from one ownership rule in
+  true for Ascent, Catalyst and Kombyne from one ownership rule in
   `simulation/mesh_blueprint.h`, checked by the ghost volume and render
   tests (phase 3, #20, #21, #23, #24). ADIOS2 stores each point once and
-  needs no ghosts. Kombyne exports (`__ghostCells`, 1 = real) and Ascent
-  extracts (`ascent_ghosts`, 0 = owned) keep the halo cells; readers must
+  needs no ghosts. PVTI writes each rank's owned cells under the same rule,
+  pieces sharing one point plane, and no ghost flags (#181). **Ghost flags
+  in a file describe the writer's decomposition**, so they are right only
+  for a reader that keeps the writer's pieces whole. ParaView's parallel
+  .pvti reader does not: it ignores the file's pieces and splits the whole
+  extent its own way, and flagged overlap layers were dropped. Test file
+  output by reading it in parallel on rank counts other than the writer's
+  (`tests/pvti_parallel_read`); a serial read hides this. Kombyne exports
+  (`__ghostCells`, 1 = real) and Ascent extracts (`ascent_ghosts`,
+  0 = owned) keep the halo cells; readers must
   apply the mask before counting or integrating, and ParaView does not
   apply `__ghostCells` on its own. Known exceptions: a slice exactly on a
   grid plane two ranks share is cut by both, and the cutter output has no
