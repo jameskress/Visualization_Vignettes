@@ -328,7 +328,7 @@ def place_camera(view, key):
 # -- one file -------------------------------------------------------------
 
 
-def process(ctx, view, generator, files_dir, manifest, key, label):
+def process(ctx, view, files_dir, manifest, key, label):
     ctx.log("-" * 60)
     ctx.log("{0}: {1}".format(key, label))
     entry = manifest["files"][key]
@@ -459,9 +459,7 @@ def run(ctx):
         selected = tuple(item for item in KINDS if item[0] == ctx.args.only)
 
     view = build_view(ctx)
-    rows = [
-        process(ctx, view, generator, files_dir, manifest, k, l) for k, l in selected
-    ]
+    rows = [process(ctx, view, files_dir, manifest, k, l) for k, l in selected]
 
     summary = ctx.add_numeric_extract(SUMMARY_CSV, key_columns=["kind", "array"])
     with open(summary, "w", newline="") as handle:
