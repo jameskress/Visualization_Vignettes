@@ -102,6 +102,33 @@ class HtmlLinks(unittest.TestCase):
         )
         self.assertTrue(any("Main README" in p for p in found), found)
 
+    # Raw HTML in the Markdown reaches the built page verbatim; Sphinx gives
+    # every link it makes a class and copies its images to _images/. MyST has
+    # already turned code examples into escaped text, so none appear here.
+    def page(self, body):
+        return self.check(
+            '<a href="../../index.html">nav</a>'
+            '<div class="body" role="main"><div>%s</div></div>'
+            '<a href="genindex.html">footer</a>' % body
+        )
+
+    def test_a_relative_raw_link_or_image_in_the_body_fails(self):
+        found = self.page('<a href="./Special_Use_Cases/">guide</a><img src="pic.png">')
+        self.assertEqual(len(found), 2, found)
+        self.assertTrue(any("Special_Use_Cases" in p for p in found), found)
+
+    def test_sphinx_links_absolute_links_and_page_chrome_pass(self):
+        self.assertEqual(
+            self.page(
+                '<a class="reference internal" href="other.html">o</a>'
+                '<a class="headerlink" href="#x">#</a><span id="x"></span>'
+                '<a href="https://example.org/">e</a><a href="mailto:a@b">m</a>'
+                '<img alt="" src="../../_images/shot.png">'
+                '<img src="https://example.org/x.png">'
+            ),
+            [],
+        )
+
 
 class RepoLinks(unittest.TestCase):
     def setUp(self):
@@ -131,41 +158,6 @@ class RepoLinks(unittest.TestCase):
         os.mkdir(os.path.join(self.root, "Some Dir"))
         open(os.path.join(self.root, "Some Dir", "B.md"), "w").close()
         self.assertEqual(self.check("[b](%(url)s/blob/master/Some%%20Dir/B.md)\n"), [])
-
-    def test_a_relative_raw_html_link_fails(self):
-        found = self.check(
-            '<a href="./Special_Use_Cases/">guide</a>\n'
-            '<img src="https://example.org/x.png">\n'
-            '<a href="#top">top</a>\n'
-        )
-        self.assertEqual(len(found), 1, found)
-        self.assertIn("Special_Use_Cases", found[0])
-
-    def test_attribute_spacing_and_case(self):
-        found = self.check('<a href = "./missing.html">x</a>\n<IMG SRC="pic.png">\n')
-        self.assertEqual(len(found), 2, found)
-
-    def test_html_in_code_examples_is_not_a_link(self):
-        found = self.check(
-            '```html\n<a href="./example.html">example</a>\n```\n'
-            'Write `<a href="./x.html">` to link.\n'
-        )
-        self.assertEqual(found, [])
-
-    def test_escaped_backticks_and_stray_ones_hide_no_link(self):
-        # CodeRabbit, #229: \` is a literal backtick, not a code span; and an
-        # unmatched backtick must not swallow the next paragraph.
-        found = self.check(
-            '\\`<a href="./one.html">not code</a> link\\`\n\n'
-            "A stray ` backtick.\n\n"
-            '<a href="./two.html">two</a>\n'
-        )
-        self.assertEqual(len(found), 2, found)
-
-    def test_an_escaped_backslash_before_a_code_span(self):
-        # CodeRabbit, #229: in \\`code` the backtick is not escaped.
-        found = self.check('\\\\`<a href="./example.html">example</a>`\n')
-        self.assertEqual(found, [])
 
     def test_a_query_is_not_part_of_the_path(self):
         found = self.check(

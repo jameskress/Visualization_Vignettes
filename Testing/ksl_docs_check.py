@@ -48,9 +48,9 @@
 #   1. every Sphinx warning about an included file is a failure;
 #   2. every in-page link (href="#x") in the HTML has a matching id;
 #   3. no link is left as an unresolved "xref myst" span;
-#   4. every absolute link into this repository names a file that exists,
-#      and its #anchor, if any, matches a heading there;
-#   5. no raw HTML link (<a href>, <img src>) is relative.
+#   4. no raw HTML link (<a href>, <img src>) on the page is relative;
+#   5. every absolute link into this repository names a file that exists,
+#      and its #anchor, if any, matches a heading there.
 #
 # INCLUDED below must match the include lines in ksl-docs. When KSL changes
 # theirs, change it here in the same PR, or this checks the wrong thing.
@@ -111,17 +111,36 @@ def page_rst(name, path, options):
 
 
 class Links(html.parser.HTMLParser):
-    """In-page hrefs, ids, and unresolved MyST cross-references."""
+    """In-page hrefs, ids, unresolved MyST cross-references, and relative
+    links that came from raw HTML in the Markdown.
+
+    Raw HTML reaches the page verbatim, so within the page body an <a> with
+    no class (Sphinx gives every link it makes one) or an <img> outside
+    _images/ (where Sphinx copies the images it handles) is the author's own.
+    MyST has already decided what is code, so a code example is never seen.
+    """
 
     def __init__(self):
         super().__init__()
         self.hrefs = []
         self.ids = set()
         self.dead_xrefs = []
+        self.raw_relative = []
         self._xref_depth = 0
+        self._main_depth = 0  # >0 inside <div role="main">
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "div":
+            if self._main_depth:
+                self._main_depth += 1
+            elif attrs.get("role") == "main":
+                self._main_depth = 1
+        if self._main_depth:
+            if tag == "a" and "class" not in attrs:
+                self._raw(attrs.get("href"))
+            if tag == "img" and "_images/" not in (attrs.get("src") or ""):
+                self._raw(attrs.get("src"))
         if attrs.get("id"):
             self.ids.add(attrs["id"])
         href = attrs.get("href") or ""
@@ -135,7 +154,13 @@ class Links(html.parser.HTMLParser):
                 self._xref_depth = 1
                 self.dead_xrefs.append("")
 
+    def _raw(self, url):
+        if url and not re.match(r"(?i)(https?:|mailto:|#)", url):
+            self.raw_relative.append(url)
+
     def handle_endtag(self, tag):
+        if tag == "div" and self._main_depth:
+            self._main_depth -= 1
         if tag == "span" and self._xref_depth:
             self._xref_depth -= 1
 
@@ -154,6 +179,10 @@ def check_html(path):
             problems.append("link to #%s goes nowhere on the KSL page" % href)
     for text in parser.dead_xrefs:
         problems.append("link %r is left as plain text on the KSL page" % text.strip())
+    for url in parser.raw_relative:
+        problems.append(
+            "raw HTML link %r is relative: it is dead on the KSL page" % url
+        )
     return problems
 
 
@@ -171,11 +200,12 @@ def outside_fences(markdown):
                 marker
                 and marker.group(1)[0] == fence[0]
                 and len(marker.group(1)) >= fence[1]
-                and not line.strip(" `~")
+                and not line.strip().strip(fence[0])
             ):
                 fence = None
             yield None
-        elif marker:
+        elif marker and not (marker.group(1)[0] == "`" and "`" in line[marker.end() :]):
+            # A backtick fence's info string cannot hold a backtick.
             fence = (marker.group(1)[0], len(marker.group(1)))
             yield None
         else:
@@ -227,37 +257,8 @@ def github_slugs(markdown):
     return slugs
 
 
-# A link written as raw HTML is not touched by MyST, so a relative one is
-# dead on the KSL page and check_html cannot tell it from Sphinx's own links.
-# Code examples (fenced or inline) are not links and are skipped.
-RAW_RELATIVE = re.compile(
-    r"""<(?:a|img)\s[^>]*\b(?:href|src)\s*=\s*["'](?!https?:|mailto:|#)([^"']+)""",
-    re.IGNORECASE,
-)
-
-
-def raw_html_prose(markdown):
-    """The text outside code fences and inline code spans.
-
-    A backslash-escaped backtick opens no code span (CommonMark), and a span
-    ends at a blank line, so a stray backtick cannot hide the rest of a page.
-    """
-    lines = [line for line in outside_fences(markdown) if line is not None]
-    # Read escapes left to right: two backslashes are one literal backslash,
-    # so the backtick after them still opens a span; a backslash and a
-    # backtick are a literal backtick. \1 and \0 stand in for each.
-    text = re.sub(
-        r"\\[\\`]",
-        lambda m: "\1" if m.group(0) == "\\\\" else "\0",
-        "\n".join(lines),
-    )
-    span = r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)"
-    return re.sub(span, "", text, flags=re.S)
-
-
 def check_repo_links(path):
-    """Absolute links into this repository: the file exists, the anchor too.
-    Also raw HTML href/src that are relative."""
+    """Absolute links into this repository: the file exists, the anchor too."""
     with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
         text = handle.read()
     pattern = (
@@ -265,10 +266,6 @@ def check_repo_links(path):
         + r"/(?:blob|tree)/master/([^)\s#?<>\"']*)(\?[^)\s#>\"']*)?(#[^)\s>\"']*)?"
     )
     problems = []
-    for match in RAW_RELATIVE.finditer(raw_html_prose(text)):
-        problems.append(
-            "raw HTML link %r is relative: it is dead on the KSL page" % match.group(1)
-        )
     for match in re.finditer(pattern, text):
         target = urllib.parse.unquote(match.group(1)).rstrip("/")
         anchor = match.group(3)  # group 2 is a ?query, which GitHub ignores
