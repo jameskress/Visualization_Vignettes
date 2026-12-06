@@ -1,5 +1,10 @@
 # In Situ Visualization Vignettes at KAUST
 
+<!-- The KSL user docs (docs.hpc.kaust.edu.sa) include this file from master
+at every build. Use no in-page (#...) or relative links here: write
+full GitHub URLs into this repository's master branch instead.
+CI checks it: Testing/ksl_docs_check.py. -->
+
 Executable vignettes that exercise the *coupling* between a simulation and an
 in situ backend — the adapter layer, the ghost/topology contract, the
 trigger logic, and the failure behaviour — rather than the rendering that

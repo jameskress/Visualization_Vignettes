@@ -183,7 +183,7 @@ def check_repo_links(path):
     with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
         text = handle.read()
     pattern = (
-        re.escape(REPO_URL) + r"/(?:blob|tree)/master/([^)\s#>\"']*)(#[^)\s>\"']*)?"
+        re.escape(REPO_URL) + r"/(?:blob|tree)/master/([^)\s#<>\"']*)(#[^)\s>\"']*)?"
     )
     problems = []
     for match in re.finditer(pattern, text):

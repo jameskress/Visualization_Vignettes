@@ -1,5 +1,10 @@
 # ParaView_Vignettes
 
+<!-- The KSL user docs (docs.hpc.kaust.edu.sa) include this file from master
+at every build. Use no in-page (#...) or relative links here: write
+full GitHub URLs into this repository's master branch instead.
+CI checks it: Testing/ksl_docs_check.py. -->
+
 This repository serves two primary purposes for High Performance Computing (HPC) visualization:
 1.  **The Vignettes:** A collection of self-contained examples demonstrating how to run ParaView scripts in batch mode on HPC resources.
 2.  **Interactive Guide:** Documentation on configuring local ParaView clients to connect to remote KAUST HPC clusters (Ibex and Shaheen III).
@@ -8,25 +13,19 @@ This repository serves two primary purposes for High Performance Computing (HPC)
 
 ## Table of Contents
 
-* [**Part 1: Running the Vignettes**](#part-1-running-the-vignettes) (Batch Processing)
-    * [Generic / Local Setup](#generic--local-setup)
-    * [KAUST Ibex Setup](#kaust-ibex-setup)
-    * [KAUST Shaheen III Setup](#kaust-shaheen-iii-setup)
-* [**Part 2: Interactive ParaView**](#part-2-interactive-paraview) (Client-Server Mode)
-    * [Client Installation & Prerequisites](#client-installation--prerequisites)
-    * [Connection Setup](#connection-setup)
-    * [KAUST Connection Guide (GUI Options)](#kaust-connection-guide-gui-options)
-* [**Part 4: Special Use Cases**](#part-4-special-use-cases)
-    * [Custom Python Environments](#1-custom-python-environments)
-    * [Running Jupyter Notebooks](#2-running-jupyter-notebooks)
-* [**Part 3: HPC Resource Strategy**](#part-3-hpc-resource-strategy) (Performance Cheat Sheet)
-* [**Appendix**](#appendix) (Example Details & Reference)
+This page has four parts and an appendix (the page outline links to each):
+
+* **Part 1: Running the Vignettes** (batch processing): generic or local setup, KAUST Ibex setup, KAUST Shaheen III setup
+* **Part 2: Interactive ParaView** (client-server mode): client installation and prerequisites, connection setup, KAUST connection guide (GUI options)
+* **Part 3: HPC Resource Strategy** (performance cheat sheet)
+* **Part 4: Special Use Cases**: custom Python environments, running Jupyter notebooks
+* **Appendix** (example details and reference)
 
 <br>
 
 ---
 
-# Part 1: Running the Vignettes
+## Part 1: Running the Vignettes
 
 Use this section if you want to run the provided example scripts (`ex01`, `ex02`, etc.) on a cluster. These examples are designed to run in **Batch Mode** (non-interactively).
 
@@ -65,7 +64,7 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
     With no ParaView installed, the project's Docker image runs `ex01`,
     `ex02` and `ex10` with one command, or opens the whole repository in
     GitHub Codespaces; see "Run a vignette in two minutes" in the main
-    [README](../README.md#getting-started).
+    [README](https://github.com/jameskress/Visualization_Vignettes/blob/master/README.md#getting-started).
 
 ### KAUST Ibex Setup
 
@@ -112,7 +111,7 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
 
 ---
 
-# Part 2: Interactive ParaView
+## Part 2: Interactive ParaView
 
 Use this section if you want to use the ParaView GUI on your laptop to visualize data stored on the supercomputer (Client-Server mode).
 
@@ -169,7 +168,7 @@ When you click **Connect**, a dialog will appear asking for job settings. Use th
 
 ---
 
-# Part 3: HPC Resource Strategy
+## Part 3: HPC Resource Strategy
 
 Use this cheat sheet to determine the resources you need for your job (Interactive or Batch).
 
@@ -261,7 +260,7 @@ halves succeed on their own terms.
 
 ---
 
-# Part 4: Special Use Cases
+## Part 4: Special Use Cases
 
 ### 1. Custom Python Environments
 If you are using a custom ParaView plugin or reader that requires external Python packages (like `numpy` or `scipy`), you cannot use standard pip installations.
@@ -285,12 +284,12 @@ pvpython -m pip install numpy scipy --target=/scratch/$USER/pv_python_environmen
 ### 2. Running Jupyter Notebooks
 If you prefer to drive ParaView using Jupyter Notebooks (either locally or rendering remotely on the cluster), we have a dedicated set of vignettes and instructions for setting up that workflow.
 
-👉 [Jupyter Notebooks Guide](./Special_Use_Cases/Jupyter_Notebooks/README.md)
+👉 [Jupyter Notebooks Guide](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/Special_Use_Cases/Jupyter_Notebooks/README.md)
 
 
 ---
 
-# Appendix
+## Appendix
 
 ### Repository Structure
 ```

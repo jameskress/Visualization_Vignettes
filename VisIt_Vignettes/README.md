@@ -1,5 +1,10 @@
 # VisIt Vignettes
 
+<!-- The KSL user docs (docs.hpc.kaust.edu.sa) include this file from master
+at every build. Use no in-page (#...) or relative links here: write
+full GitHub URLs into this repository's master branch instead.
+CI checks it: Testing/ksl_docs_check.py. -->
+
 [VisIt_Vignettes Repository](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes)
 
 ## What is VisIt
@@ -11,10 +16,9 @@ VisIt was developed to analyze extremely large datasets using distributed memory
 
 This repository provides both generic setup instructions that work on any HPC system and detailed instructions for specific known HPC installations. Choose the appropriate section based on your needs:
 
-- [Generic HPC Setup](#generic-hpc-setup): Instructions for setting up VisIt on any HPC system
-- [KAUST HPC Systems](#kaust-hpc-systems): Specific instructions for KAUST's Ibex and Shaheen III clusters
-- [Example Details](#example-details): Information about the included visualization examples
-- [Advanced Topics](#advanced-topics): Advanced configuration and usage information
+- **Generic HPC Setup**: instructions for setting up VisIt on any HPC system
+- **KAUST HPC Systems**: specific instructions for KAUST's Ibex and Shaheen III clusters
+- **Example Details** (under Repository Organization): information about the included visualization examples
 
 
 ## Repository Organization
