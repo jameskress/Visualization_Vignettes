@@ -243,7 +243,14 @@ def raw_html_prose(markdown):
     ends at a blank line, so a stray backtick cannot hide the rest of a page.
     """
     lines = [line for line in outside_fences(markdown) if line is not None]
-    text = "\n".join(lines).replace("\\`", "\0")
+    # Read escapes left to right: two backslashes are one literal backslash,
+    # so the backtick after them still opens a span; a backslash and a
+    # backtick are a literal backtick. \1 and \0 stand in for each.
+    text = re.sub(
+        r"\\[\\`]",
+        lambda m: "\1" if m.group(0) == "\\\\" else "\0",
+        "\n".join(lines),
+    )
     span = r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)"
     return re.sub(span, "", text, flags=re.S)
 

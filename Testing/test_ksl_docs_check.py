@@ -162,6 +162,11 @@ class RepoLinks(unittest.TestCase):
         )
         self.assertEqual(len(found), 2, found)
 
+    def test_an_escaped_backslash_before_a_code_span(self):
+        # CodeRabbit, #229: in \\`code` the backtick is not escaped.
+        found = self.check('\\\\`<a href="./example.html">example</a>`\n')
+        self.assertEqual(found, [])
+
     def test_a_query_is_not_part_of_the_path(self):
         found = self.check(
             "## Top\n[a](%(url)s/blob/master/A.md?plain=1)\n"
