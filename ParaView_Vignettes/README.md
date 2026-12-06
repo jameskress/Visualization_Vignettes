@@ -450,8 +450,23 @@ one is also checked by the suite like the vignettes above.
 
     ![Two temperature isosurfaces from the raw file, cut open](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex13_pvReadYourData/Testing/Baseline/ex13_pvReadYourData_raw.png?raw=true) ![A slice of the NumPy pressure array](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex13_pvReadYourData/Testing/Baseline/ex13_pvReadYourData_npy.png?raw=true) ![The CSV points, coloured by mass](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex13_pvReadYourData/Testing/Baseline/ex13_pvReadYourData_csv.png?raw=true)
 
+15. **ex14_pvSliceClipProbe**: Slice, clip and plot over a line, on
+    `data/noise.silo`:
+    - `Slice` cuts the field with the plane z = 0. Its "Triangulate the
+      slice" option is turned off, so the slice keeps the grid's own quads;
+    - `Clip` with "Crinkle clip" keeps the whole cells on one side of a
+      plane instead of cutting them, so you can see inside the volume;
+    - `PlotOverLine` samples the field at evenly spaced points from one
+      corner of the grid to the other, and the samples (distance along the
+      line, position, value) are saved to a CSV;
+    - an `XYChartView` draws the samples as a chart, saved as a PNG.
+
+    The CSV of samples is what the suite compares, sample by sample.
+
+    ![A slice through the noise field at z = 0](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex14_pvSliceClipProbe/Testing/Baseline/ex14_pvSliceClipProbe_slice.png?raw=true) ![The noise field with the x > 0 half clipped away](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex14_pvSliceClipProbe/Testing/Baseline/ex14_pvSliceClipProbe_clip.png?raw=true)
+
 Every one of these has a VisIt counterpart of the same number in
-`VisIt_Vignettes/`. The suites are 1:1 across `ex00` through `ex13`, which
+`VisIt_Vignettes/`. The suites are 1:1 across `ex00` through `ex14`, which
 is also what makes `--test_number N` select `exNN` in either suite.
 
 ### Batch scripts and the site launchers

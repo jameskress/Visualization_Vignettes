@@ -37,6 +37,9 @@ after this one keep the detailed notes from the local validation work.
   a headerless raw binary file, a NumPy `.npy` array and a CSV of points,
   and check the bounds, counts and value range against what was written
   (#173).
+- ex14 SliceClipProbe, in ParaView and VisIt: slice, clip and sample along a
+  line, with the samples saved to a CSV the suite compares and to a chart
+  (#174).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on

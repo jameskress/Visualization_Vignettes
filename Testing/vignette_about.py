@@ -77,6 +77,11 @@ ABOUT = {
         "Reads a raw binary file, a NumPy array and a CSV of points, and checks "
         "that the size, position and values read are the ones written.",
     ),
+    14: (
+        "Slice, clip and probe",
+        "Cuts a 3D field with a plane, clips half of it away, and samples it "
+        "along a line into a CSV and a chart.",
+    ),
 }
 
 # The four parts, in the order they are shown.
@@ -359,5 +364,32 @@ PIPELINE = {
         "checked": "Counts, extents and value range against what was written, "
         "every CSV cell against the baseline table, and the images against "
         "theirs.",
+    },
+    ("ParaView", 14): {
+        "reads": "The file data/noise.silo, a 50 by 50 by 50 point grid with "
+        "the point scalar hardyglobal (the file ex03 reads).",
+        "does": "Slices it at z = 0, clips away the cells with x > 0 "
+        "(whole cells kept), and samples hardyglobal at 101 evenly spaced "
+        "points on the diagonal from (-10, -10, -10) to (10, 10, 10) with "
+        "PlotOverLine, then charts the samples.",
+        "writes": "PNGs of the slice and the clip, a CSV of the samples "
+        "(distance along the line, position, value), a summary CSV, and a "
+        "chart PNG that is not compared.",
+        "checked": "The slice is flat at z = 0 and spans the grid, the clip "
+        "keeps the x <= 0 side, the line has every sample from end to end "
+        "inside the grid, both CSVs cell by cell against the baseline, and "
+        "the two images.",
+    },
+    ("VisIt", 14): {
+        "reads": "The same data/noise.silo as ParaView.",
+        "does": "The same slice and whole-zone clip with the Slice and Clip "
+        "operators, and a Lineout of 101 evenly spaced samples on the same "
+        "diagonal, saved from the curve window as a chart.",
+        "writes": "PNGs of the slice and the clip, a CSV of the samples "
+        "(distance along the line, value), a summary CSV, and a chart PNG "
+        "that is not compared.",
+        "checked": "As ParaView, except that VisIt spaces N samples a length/N "
+        "apart, so the last falls one step short of the end point; that "
+        "spacing is checked.",
     },
 }

@@ -154,6 +154,21 @@ test suite when it changes, rather than only demonstrating a technique.
 
     ![Two temperature isosurfaces from the raw file, cut open](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex13_visitReadYourData/Testing/Baseline/ex13_visitReadYourData_raw.png?raw=true) ![A slice of the NumPy pressure array](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex13_visitReadYourData/Testing/Baseline/ex13_visitReadYourData_npy.png?raw=true) ![The CSV points, coloured by mass](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex13_visitReadYourData/Testing/Baseline/ex13_visitReadYourData_csv.png?raw=true)
 
+15. `ex14_visitSliceClipProbe`: Slice, clip and Lineout, on `data/noise.silo`
+    - The Slice operator cuts the field with the plane z = 0; `project2d = 0`
+      keeps it in place in 3D
+    - The Clip operator with `crinkleClip` keeps the whole zones on one side
+      of a plane, so you can see inside the volume
+    - `Lineout` with sampling on takes evenly spaced samples along the
+      grid's diagonal into a curve window; the values come back from
+      `GetPlotInformation()["Curve"]` and are saved to a CSV, and the curve
+      window is saved as a chart
+    - VisIt spaces N samples a length/N apart, so the last one falls one step
+      short of the end point. ParaView's `PlotOverLine` includes both ends.
+      The vignette checks the spacing
+
+    ![A slice through the noise field at z = 0](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex14_visitSliceClipProbe/Testing/Baseline/ex14_visitSliceClipProbe_slice.png?raw=true) ![The noise field with the x > 0 half clipped away](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex14_visitSliceClipProbe/Testing/Baseline/ex14_visitSliceClipProbe_clip.png?raw=true)
+
 ### The shared command-line interface
 
 Every vignette accepts the same flags. Run any of them with `--help` for the
