@@ -588,8 +588,9 @@ def judge_images(ctx, run_dir, pattern, expected_count, what="output step"):
     return images, (images[-1] if images else None)
 
 
-def compare_final(ctx, verify, name, reference, image):
-    """Assert two final pictures agree within the suite's image tolerance."""
+def compare_final(ctx, verify, name, reference, image, metric=None):
+    """Assert two final pictures agree within the suite's image tolerance;
+    with `metric`, also record the comparison's status under that name."""
     if reference is None or image is None:
         return ctx.assert_true(
             name, False, "missing image: {0}".format(reference or image)
@@ -597,6 +598,8 @@ def compare_final(ctx, verify, name, reference, image):
     result = verify.compare_single_image(
         reference, image, verify.DEFAULT_IMAGE_TOLERANCE
     )
+    if metric:
+        ctx.add_metric(metric, result["status"])
     return ctx.assert_true(
         name,
         not verify.is_image_failure(result["status"]),

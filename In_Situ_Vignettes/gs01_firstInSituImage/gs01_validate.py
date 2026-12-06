@@ -76,6 +76,7 @@ def main(argv=None):
                 "final image matches the other rank count",
                 reference[-1] if reference else None,
                 last,
+                metric="seam_check",
             )
         ctx.notes.append("image bytes: {0}".format(gs_vignette.files_bytes(images)))
         gs_vignette.log_cost(ctx, run["stats"])

@@ -175,6 +175,90 @@ class Launch(Temp):
         )
 
 
+class PostHoc(Temp):
+    """The post hoc step gs02 uses: pvbatch from the build's ParaView, run
+    after the simulation, its status and time in posthoc_launch.json."""
+
+    def setUp(self):
+        super(PostHoc, self).setUp()
+        self.vignette = os.path.join(self.dir, "gs99_demo")
+        os.makedirs(self.vignette)
+        with open(os.path.join(self.vignette, "gs99_pvti.json"), "w") as handle:
+            json.dump({"L": 8, "perf_dir": "x"}, handle)
+        open(os.path.join(self.vignette, "gs99_posthoc.py"), "w").close()
+        # A build whose CMakeCache names a ParaView with a fake pvbatch.
+        self.build = os.path.join(self.dir, "build")
+        install = os.path.join(self.dir, "pv")
+        os.makedirs(os.path.join(install, "bin"))
+        os.makedirs(self.build)
+        with open(os.path.join(self.build, "CMakeCache.txt"), "w") as handle:
+            handle.write(
+                "VTK_DIR:UNINITIALIZED={0}/lib/cmake/paraview-6.2/vtk\n".format(install)
+            )
+        self.binary = self.script(
+            os.path.join(self.build, "gray-scott"), "exit ${SIM_RC:-0}"
+        )
+        self.pvbatch = self.script(
+            os.path.join(install, "bin", "pvbatch"), "exit ${POST_RC:-0}"
+        )
+
+    def script(self, path, body):
+        with open(path, "w") as handle:
+            handle.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(path, 0o755)
+        return path
+
+    def run_variant(self, sim_rc=0, post_rc=0):
+        work = os.path.join(self.dir, "run")
+        args = types.SimpleNamespace(
+            vignette_dir=self.vignette,
+            variant="pvti",
+            ranks=1,
+            work=work,
+            # "env" runs the rest of the command, so the fake programs run.
+            launcher="env SIM_RC={0} POST_RC={1}".format(sim_rc, post_rc),
+            gs_bin=self.binary,
+            catalyst_lib=None,
+            pvbatch=None,
+            set=None,
+        )
+        old = os.environ.pop("GS_PVBATCH", None)
+        try:
+            return gs_vignette.prepare_and_run(args), work
+        finally:
+            if old is not None:
+                os.environ["GS_PVBATCH"] = old
+
+    def test_pvbatch_comes_from_the_build(self):
+        old = os.environ.pop("GS_PVBATCH", None)
+        try:
+            self.assertEqual(gs_vignette.paraview_tool(self.binary), self.pvbatch)
+        finally:
+            if old is not None:
+                os.environ["GS_PVBATCH"] = old
+
+    def test_records_status_and_time(self):
+        status, work = self.run_variant()
+        self.assertEqual(status, 0)
+        launch = gs_vignette.read_json(os.path.join(work, "posthoc_launch.json"))
+        self.assertEqual(launch["status"], 0)
+        self.assertEqual(launch["pvbatch"], self.pvbatch)
+        self.assertGreaterEqual(launch["wall_s"], 0.0)
+
+    def test_failed_pvbatch_fails_the_run(self):
+        status, work = self.run_variant(post_rc=3)
+        self.assertEqual(status, 3)
+        self.assertEqual(
+            gs_vignette.read_json(os.path.join(work, "posthoc_launch.json"))["status"],
+            3,
+        )
+
+    def test_no_post_hoc_after_a_failed_simulation(self):
+        status, work = self.run_variant(sim_rc=5)
+        self.assertEqual(status, 5)
+        self.assertFalse(os.path.exists(os.path.join(work, "posthoc_launch.json")))
+
+
 class PerfRecord(Temp):
     def test_one_record(self):
         os.makedirs(os.path.join(self.dir, "perf", "a"))
