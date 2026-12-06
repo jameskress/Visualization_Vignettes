@@ -11,8 +11,17 @@
 # so apt-get install xauth is not available to fix it from inside the job.
 # Driving Xvfb directly needs neither xauth nor root.
 #
+# Xvfb starts without LD_LIBRARY_PATH. A ParaView module puts its own Mesa
+# (libGL, libglapi) on LD_LIBRARY_PATH, and the system Xvfb then loads those
+# into its GLX extension and dies with a segmentation fault before it serves a
+# client (Ibex compute nodes, 6 Dec 2026: ParaView ex11 never ran while VisIt's
+# ex11 on the same kind of node did). Xvfb is a system binary and needs none of
+# the module's libraries; the command itself keeps LD_LIBRARY_PATH as it was.
+#
 # usage: run_with_display.sh <command> [args...]
 # env:   XVFB_SCREEN, default 1280x1280x24
+#        VV_XVFB_KEEP_LD_LIBRARY_PATH=1 keeps LD_LIBRARY_PATH for Xvfb too
+#        (for an Xvfb that itself comes from a module and needs it)
 
 set -u
 
@@ -36,7 +45,12 @@ while [ -e "/tmp/.X${display_num}-lock" ] || [ -e "/tmp/.X11-unix/X${display_num
 done
 
 xvfb_log="$(mktemp -t xvfb_XXXXXX.log)"
-Xvfb ":${display_num}" -screen 0 "${XVFB_SCREEN}" -nolisten tcp \
+if [ "${VV_XVFB_KEEP_LD_LIBRARY_PATH:-0}" = 1 ]; then
+    xvfb_env=(env)
+else
+    xvfb_env=(env -u LD_LIBRARY_PATH)
+fi
+"${xvfb_env[@]}" Xvfb ":${display_num}" -screen 0 "${XVFB_SCREEN}" -nolisten tcp \
     >"${xvfb_log}" 2>&1 &
 xvfb_pid=$!
 
