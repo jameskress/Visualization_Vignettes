@@ -22,9 +22,9 @@
 #
 # Author: James Kress, <james@jameskress.com>
 #
-#SBATCH --job-name=gs01.ibex
-#SBATCH --output=gs01.ibex.%J.out
-#SBATCH --error=gs01.ibex.%J.out
+#SBATCH --job-name=vv-insitu-gs01.ibex
+#SBATCH --output=vv-insitu-gs01.ibex.%J.out
+#SBATCH --error=vv-insitu-gs01.ibex.%J.out
 #SBATCH --partition=batch
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=8
