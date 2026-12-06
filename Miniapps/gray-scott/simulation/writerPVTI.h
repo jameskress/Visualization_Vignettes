@@ -26,7 +26,9 @@ class WriterPVTI : public Writer
     void printSelf() override;
     std::string backendVersion() const override
     {
-        return std::string("VTK ") + vtkVersion::GetVTKVersion() + " vtkXMLPImageDataWriter";
+        // "owned-cell pieces" marks the #181 layout in each run's metadata:
+        // wrap includes a gather and io writes less than before it.
+        return std::string("VTK ") + vtkVersion::GetVTKVersion() + " vtkXMLPImageDataWriter, owned-cell pieces";
     }
 
 private:

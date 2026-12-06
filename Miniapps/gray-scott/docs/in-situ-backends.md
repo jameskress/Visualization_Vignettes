@@ -452,7 +452,7 @@ write; release builds check the first. A copy aborts the run.
 | Adaptor | What is compared |
 | :--- | :--- |
 | Ascent and Catalyst | the data pointer of `fields/u/values` |
-| PVTI | nothing since #181: it writes owned cells only, which are not contiguous in the solver's arrays, so it gathers them into its own buffers (allocated at start-up) by design |
+| PVTI | since #181, the pointer inside VTK's `u` array against the writer's own piece buffer: PVTI writes owned cells only, which are not contiguous in the solver's arrays, so it gathers them into buffers allocated at start-up by design, and VTK must borrow those |
 | ADIOS2 memory selection | nothing to compare: `Put` takes the solver's own pointer directly, and the writer checks after `EndStep()` that the arrays have not moved |
 | Kombyne | no getter exists; `KB_MEM_BORROW` is the API's zero-copy guarantee |
 
@@ -669,7 +669,7 @@ Every backend reports into the same record (README, Performance):
 
 | Timer or counter | Meaning |
 | :--- | :--- |
-| `wrap` | building the backend's description of the data. Microseconds when zero-copy, milliseconds when copying (ADIOS2 default and span modes) |
+| `wrap` | building the backend's description of the data. Microseconds when zero-copy, longer when copying (ADIOS2 default and span modes, and PVTI's gather since #181) |
 | `execute` | the backend's own work |
 | `io` | data written or moved, where the backend lets us separate it (PVTI, ADIOS2, Ascent's manual relay save) |
 | `halo` | the solver's exchange, plus the refresh before each output step |

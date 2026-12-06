@@ -58,8 +58,12 @@ ia = sm.Fetch(IntegrateVariables(Input=Contour(Input=r, ContourBy=["POINTS", "v"
 def first(arrays, name):
     a = arrays.GetArray(name)
     return None if a is None else a.GetValue(0)
+from paraview.modules.vtkRemotingCore import vtkProcessModule
+# A pvbatch without MPI, or launched by another MPI's mpiexec, starts N
+# one-rank copies that each read everything and match one reader.
+ranks = vtkProcessModule.GetProcessModule().GetNumberOfLocalPartitions()
 res = dict(volume=first(iv.GetCellData(), "Volume"), v=first(iv.GetPointData(), "v"),
-           area=first(ia.GetCellData(), "Area"))
+           area=first(ia.GetCellData(), "Area"), ranks=ranks)
 with open(out + "/metrics.json", "w") as f:
     json.dump(res, f)
 view, vd, cd = setup(r, GhostCells(Input=r))
@@ -127,7 +131,13 @@ def read_files(args, env, d, pvti, n):
     (o / "read.log").write_text(out)
     if code != 0 or not (o / "metrics.json").exists():
         sys.exit(f"pvbatch on {n} ranks failed or timed out (see {o}/read.log)")
-    return o, json.loads((o / "metrics.json").read_text())
+    m = json.loads((o / "metrics.json").read_text())
+    if m.get("ranks") != n:
+        sys.exit(
+            f"pvbatch launched for {n} ranks ran as {m.get('ranks')}: check that "
+            f"pvbatch is built with the MPI of {args.mpiexec} (see {o}/read.log)"
+        )
+    return o, m
 
 
 def rel(a, b):

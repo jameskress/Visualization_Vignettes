@@ -4,6 +4,7 @@
 #include <vtkInformationVector.h>
 #include <vtkStreamingDemandDrivenPipeline.h>
 
+#include <algorithm>
 #include <chrono>
 
 //--------------------------------------------------------------
@@ -17,6 +18,7 @@ public:
     // Time spent building the vtkImageData in the last pipeline update (s).
     double wrap_seconds() const { return wrap_s_; }
     std::uint64_t wrap_allocs = 0, wrap_alloc_bytes = 0;
+    const void *u_handed = nullptr;
 
 private:
     double origin_[3], spacing_[3];
@@ -156,14 +158,12 @@ void ImageSource::ExecuteDataWithInformation(vtkDataObject *, vtkInformation *ou
     const std::vector<double> &v = sim_.v_ghost();
     std::size_t n = 0;
     for (std::size_t k = 1; k <= nz; k++)
-        for (std::size_t j = 1; j <= ny; j++)
+        for (std::size_t j = 1; j <= ny; j++, n += nx)
         {
+            // One row of the piece is contiguous in both arrays.
             const std::size_t row = 1 + gx * (j + gy * k);
-            for (std::size_t i = 0; i < nx; i++, n++)
-            {
-                u_piece_[n] = u[row + i];
-                v_piece_[n] = v[row + i];
-            }
+            std::copy_n(u.begin() + row, nx, u_piece_.begin() + n);
+            std::copy_n(v.begin() + row, nx, v_piece_.begin() + n);
         }
     const vtkIdType npts = static_cast<vtkIdType>(u_piece_.size());
     auto var_u = vtkSmartPointer<vtkDoubleArray>::New();
@@ -178,6 +178,7 @@ void ImageSource::ExecuteDataWithInformation(vtkDataObject *, vtkInformation *ou
     wrap_s_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     wrap_allocs = wrap_alloc.delta_calls();
     wrap_alloc_bytes = wrap_alloc.delta_bytes();
+    u_handed = var_u->GetVoidPointer(0);
 }
 
 int ImageSource::FillOutputPortInformation(int port, vtkInformation *info)
@@ -283,8 +284,10 @@ void WriterPVTI::write(int step, const GrayScott &sim, int rank, int numRanks)
     phases.split = true;
     phases.wrap_allocs = source->wrap_allocs;
     phases.wrap_alloc_bytes = source->wrap_alloc_bytes;
-    // No zero-copy check: since #181 PVTI hands VTK its own piece buffers,
-    // a copy by design (docs/in-situ-backends.md, Zero-copy).
+    // Since #181 PVTI hands VTK its own piece buffers, filled by one gather
+    // (docs/in-situ-backends.md, Zero-copy). VTK must borrow those buffers
+    // and not copy them again.
+    check_zero_copy(source->u_handed, u_piece.data(), "PVTI u piece");
 
     vtkLogEndScope("Writing: VTK");
 
