@@ -48,8 +48,8 @@
 #   1. every Sphinx warning about an included file is a failure;
 #   2. every in-page link (href="#x") in the HTML has a matching id;
 #   3. no link is left as an unresolved "xref myst" span;
-#   4. every relative link or image on the page names a file in the built
-#      site (a raw HTML <a href> or <img src> written relative does not);
+#   4. no raw HTML link (<a href>, <img src>) is relative, parsed with the
+#      markdown-it-py MyST uses, so code examples are told apart exactly;
 #   5. every absolute link into this repository names a file that exists,
 #      and its #anchor, if any, matches a heading there.
 #
@@ -112,37 +112,17 @@ def page_rst(name, path, options):
 
 
 class Links(html.parser.HTMLParser):
-    """In-page hrefs, ids, unresolved MyST cross-references, and the
-    relative links in the page body.
-
-    A relative link Sphinx makes always names a file it built or copied
-    (another page, _images/...). One that names nothing in the built site came
-    from raw HTML in the Markdown, which reaches the page verbatim, whatever
-    its class. MyST has already turned code examples into escaped text, so a
-    code example is never seen as a link.
-    """
+    """In-page hrefs, ids, and unresolved MyST cross-references."""
 
     def __init__(self):
         super().__init__()
         self.hrefs = []
         self.ids = set()
         self.dead_xrefs = []
-        self.relative = []
         self._xref_depth = 0
-        self._main_depth = 0  # >0 inside <div role="main">
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        if tag == "div":
-            if self._main_depth:
-                self._main_depth += 1
-            elif attrs.get("role") == "main":
-                self._main_depth = 1
-        if self._main_depth:
-            if tag == "a":
-                self._relative(attrs.get("href"))
-            if tag == "img":
-                self._relative(attrs.get("src"))
         if attrs.get("id"):
             self.ids.add(attrs["id"])
         href = attrs.get("href") or ""
@@ -156,13 +136,7 @@ class Links(html.parser.HTMLParser):
                 self._xref_depth = 1
                 self.dead_xrefs.append("")
 
-    def _relative(self, url):
-        if url and not re.match(r"(?i)([a-z][a-z0-9+.-]*:|#|//)", url):
-            self.relative.append(url)
-
     def handle_endtag(self, tag):
-        if tag == "div" and self._main_depth:
-            self._main_depth -= 1
         if tag == "span" and self._xref_depth:
             self._xref_depth -= 1
 
@@ -181,15 +155,38 @@ def check_html(path):
             problems.append("link to #%s goes nowhere on the KSL page" % href)
     for text in parser.dead_xrefs:
         problems.append("link %r is left as plain text on the KSL page" % text.strip())
-    here = os.path.dirname(path)
-    for url in parser.relative:
-        target = urllib.parse.unquote(re.split(r"[?#]", url)[0])
-        if target and not os.path.exists(os.path.join(here, target)):
+    return problems
+
+
+def check_raw_html(path):
+    """Relative href/src in raw HTML: dead on the KSL page (MyST passes raw
+    HTML through untouched) and against the rule of one kind of link.
+
+    The file is parsed with markdown-it-py, the parser MyST is built on and
+    installed with it, so what counts as raw HTML rather than a code example
+    is decided exactly as on the KSL page.
+    """
+    from markdown_it import MarkdownIt
+
+    with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
+        tokens = MarkdownIt("commonmark").parse(handle.read())
+    html = []
+    for token in tokens:
+        if token.type == "html_block":
+            html.append(token.content)
+        for child in token.children or []:
+            if child.type == "html_inline":
+                html.append(child.content)
+    problems = []
+    for url in RAW_URL.findall("\n".join(html)):
+        if not re.match(r"(?i)([a-z][a-z0-9+.-]*:|#|//)", url):
             problems.append(
-                "link %r is relative and names nothing on the KSL site"
-                " (raw HTML?)" % url
+                "raw HTML link %r is relative: it is dead on the KSL page" % url
             )
     return problems
+
+
+RAW_URL = re.compile(r"""\b(?:href|src)\s*=\s*["']([^"']*)["']""", re.IGNORECASE)
 
 
 def outside_fences(markdown):
@@ -340,6 +337,7 @@ def main():
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
     for path, _ in INCLUDED.values():
+        problems += ["%s: %s" % (path, p) for p in check_raw_html(path)]
         problems += ["%s: %s" % (path, p) for p in check_repo_links(path)]
 
     if problems:

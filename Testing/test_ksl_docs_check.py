@@ -102,38 +102,47 @@ class HtmlLinks(unittest.TestCase):
         )
         self.assertTrue(any("Main README" in p for p in found), found)
 
-    # Raw HTML in the Markdown reaches the built page verbatim. Sphinx's own
-    # relative links name files it built; a raw relative one names nothing.
-    def page(self, body):
-        os.makedirs(os.path.join(self.tmp, "_images"))
-        for name in ("other.html", os.path.join("_images", "shot.png")):
-            open(os.path.join(self.tmp, name), "w").close()
-        return self.check(
-            '<a href="../../index.html">nav</a>'
-            '<div class="body" role="main"><div>%s</div></div>'
-            '<a href="genindex.html">footer</a>' % body
-        )
 
-    def test_a_relative_raw_link_or_image_in_the_body_fails(self):
-        found = self.page(
-            '<a href="./Special_Use_Cases/">guide</a><img src="pic.png">'
-            # CodeRabbit, #229: a class does not make a raw link Sphinx's.
-            '<a class="reference internal" href="./guide.html">guide</a>'
-        )
-        self.assertEqual(len(found), 3, found)
-        self.assertTrue(any("Special_Use_Cases" in p for p in found), found)
+try:
+    import markdown_it  # noqa: F401  (comes with MyST; ksl-docs-check.yml)
 
-    def test_sphinx_links_absolute_links_and_page_chrome_pass(self):
-        self.assertEqual(
-            self.page(
-                '<a class="reference internal" href="other.html#x">o</a>'
-                '<a class="headerlink" href="#x">#</a><span id="x"></span>'
-                '<a href="https://example.org/">e</a><a href="mailto:a@b">m</a>'
-                '<img alt="" src="_images/shot.png">'
-                '<img src="https://example.org/x.png">'
-            ),
-            [],
+    HAVE_MARKDOWN_IT = True
+except ImportError:
+    HAVE_MARKDOWN_IT = False
+
+
+@unittest.skipUnless(HAVE_MARKDOWN_IT, "markdown-it-py not installed")
+class RawHtml(unittest.TestCase):
+    # CodeRabbit, #229: what is raw HTML and what is a code example is
+    # decided by the parser MyST uses, not by guessing at backticks.
+    def check(self, text):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        old_root = kdc.ROOT
+        kdc.ROOT = root
+        self.addCleanup(setattr, kdc, "ROOT", old_root)
+        with open(os.path.join(root, "A.md"), "w") as handle:
+            handle.write(text)
+        return kdc.check_raw_html("A.md")
+
+    def test_relative_raw_links_fail_whatever_they_resolve_to(self):
+        found = self.check(
+            'A <a href="./visit_overview.html">page KSL builds</a>.\n\n'
+            '<a class="reference internal" href = "./guide.html">g</a>\n\n'
+            '<IMG SRC="pic.png">\n\n'
+            '`foo\\`<a href="./after_span.html">x</a>`\n'
         )
+        self.assertEqual(len(found), 4, found)
+
+    def test_code_examples_and_absolute_links_pass(self):
+        found = self.check(
+            '```html\n<a href="./f.html">x</a>\n```\n\n'
+            '1. Step\n\n    ```\n    <a href="./list.html">x</a>\n    ```\n\n'
+            'Text\n\n    <a href="./indented.html">x</a>\n\n'
+            '\\\\`<a href="./span.html">x</a>`\n\n'
+            '<a href="https://example.org/">e</a> <a href="#top">t</a>\n'
+        )
+        self.assertEqual(found, [])
 
 
 class RepoLinks(unittest.TestCase):
