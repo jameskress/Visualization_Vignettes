@@ -1,0 +1,115 @@
+# gs02 Post hoc vs in situ
+
+The same pictures of a running simulation, made two ways:
+
+- **Post hoc.** The Gray-Scott miniapp writes u and v to ParaView image
+  files (`.pvti`) every 100 steps. When it has finished, `pvbatch` reads
+  them back and draws a picture of each step.
+- **In situ.** The miniapp hands u and v to ParaView Catalyst every 100
+  steps, and Catalyst draws the picture while the simulation runs. Only the
+  pictures are written.
+
+Both draw with the same ParaView code, `gs02_pipeline.py`, so the two
+final pictures are the same picture: on the workstation they match pixel
+for pixel.
+
+![Step 900, post hoc and in situ alike](Testing/Baseline/gs02_postHocVsInSitu_catalyst.png)
+
+The surface where the V chemical's concentration is 0.2, coloured by the U
+chemical's concentration from 0.15 (blue) to 0.5 (red), at step 900 of a
+64 × 64 × 64 run (gs01 draws the same scene).
+
+## What you will learn
+
+- The two ways to get pictures out of a simulation, and what each writes
+  to disk.
+- That a Catalyst script is an ordinary ParaView script whose input is the
+  simulation instead of a file reader: one pipeline serves both ways.
+- What each way costs: bytes written, time spent writing them, and the time
+  from starting the run to having every picture.
+
+## Run it
+
+You need a Gray-Scott build with Catalyst and timers on (`ENABLE_CATALYST=ON`,
+`ENABLE_TIMERS=ON`; see the [miniapp README](../../Miniapps/gray-scott/README.md)).
+`pvbatch` is taken from the ParaView that build used, so both ways run the
+same ParaView.
+
+```bash
+cd In_Situ_Vignettes/gs02_postHocVsInSitu
+GS_BIN=/path/to/gray-scott ./run_local.sh            # 1, 2 and 4 ranks
+GS_BIN=/path/to/gray-scott RANKS=2 ./run_local.sh
+```
+
+On the clusters, from this directory:
+
+```bash
+GS_BIN=/path/to/gray-scott sbatch gs02_shaheen_runScript.sbat
+GS_BIN=/path/to/gray-scott sbatch gs02_ibex_runScript.sbat
+```
+
+Each rank count gets two run directories, `output/runs/pvti_np<ranks>/`
+(the files, the post hoc pictures `gs02_posthoc_000900.png` and so on, and
+`posthoc.log`) and `output/runs/catalyst_np<ranks>/` (the in situ pictures).
+The Catalyst verdict prints the comparison:
+
+```
+                                        post hoc       in situ
+written to disk, MB                         68.8           2.1
+in the simulation's output calls, s          0.48          2.05
+pvbatch afterwards, s                       4.08             -
+start to every picture, s                   7.42          4.91
+```
+
+## The files
+
+| File | What it is |
+| :--- | :--- |
+| `gs02_pvti.json`, `gs02_catalyst.json` | the simulation's settings: `output_type` `pvti` (write files) or `catalyst_insitu`, every 100 steps, 1000 steps |
+| `gs02_pipeline.py` | the picture, as one function that takes any source: the contour, colour map and camera |
+| `gs02_posthoc.py` | post hoc: reads every `.pvti` file as a time series and saves a picture of each step |
+| `gs02_catalyst.py` | in situ: the simulation's grid as the source, and a PNG extractor |
+| `gs02_validate.py` | the verdict (below) |
+
+## What it costs
+
+On the workstation (KW61316, ParaView 6.2.1, 6 Dec 2026), 10 pictures of a
+64³ run:
+
+| Ranks | Way | Written to disk, MB | In the simulation's output calls, s | pvbatch afterwards, s | Start to every picture, s |
+| ---: | :--- | ---: | ---: | ---: | ---: |
+| 1 | post hoc | 68.8 | 0.48 | 4.1 | 7.4 |
+| 1 | in situ | 2.1 | 2.05 | - | 4.9 |
+| 2 | post hoc | 70.9 | 0.26 | 4.3 | 6.1 |
+| 2 | in situ | 2.1 | 2.45 | - | 4.0 |
+
+- *Written to disk* is every file the run made: the `.pvti` files and their
+  pieces post hoc, the pictures in situ.
+- *In the simulation's output calls* is the time the simulation spent in
+  its output calls (`write_step`, slowest rank, summed over the 10 output
+  steps): writing files post hoc, drawing in situ.
+- *pvbatch afterwards* is the whole post hoc step, starting ParaView
+  included.
+- *Start to every picture* is the simulation's loop plus, post hoc, pvbatch.
+
+At this size the files are 33 times the size of the pictures, and in situ
+has every picture about two seconds sooner, even though drawing makes its
+output calls slower than writing. Most of pvbatch's time is starting
+ParaView and reading the files back. Both gaps grow with the grid: the
+files grow as L³, the pictures stay 1024 × 768.
+
+## How it is checked
+
+`gs02_validate.py` writes the same results JSON as every other vignette.
+It fails when:
+
+- the simulation exited non-zero, or the output was not on exactly steps 0,
+  100, ..., 900;
+- post hoc: a step has no `.pvti` file, or pvbatch failed;
+- a picture is missing or blank;
+- the in situ and post hoc final pictures differ (by more than 0.1% of
+  pixels; on the workstation they are identical);
+- a final picture differs from the first rank count's, or from the baseline
+  in `Testing/Baseline/`.
+
+The baselines were blessed on KW61316 from the 1-rank run.

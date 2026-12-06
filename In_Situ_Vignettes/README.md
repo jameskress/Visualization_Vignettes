@@ -169,6 +169,7 @@ share. The plan is #170.
 | Vignette | Lesson | Status |
 | :--- | :--- | :--- |
 | [`gs01_firstInSituImage`](gs01_firstInSituImage/README.md) | one picture every N steps, with Ascent and with Catalyst | implemented |
+| [`gs02_postHocVsInSitu`](gs02_postHocVsInSitu/README.md) | the same pictures from files with pvbatch, and in situ with Catalyst | implemented |
 
 ```bash
 cd In_Situ_Vignettes/gs01_firstInSituImage

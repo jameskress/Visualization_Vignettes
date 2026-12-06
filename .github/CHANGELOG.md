@@ -49,6 +49,9 @@ after this one keep the detailed notes from the local validation work.
   Catalyst; the verdict checks the steps drawn, blank images, the final
   picture across rank counts and against the baseline, and reports
   simulation and picture cost from the miniapp's performance log (#185).
+- gs02 PostHocVsInSitu: the same pictures from .pvti files with pvbatch and
+  in situ with Catalyst, drawn by one shared pipeline; the verdict checks
+  the two match and reports bytes written and time to every picture (#186).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on
