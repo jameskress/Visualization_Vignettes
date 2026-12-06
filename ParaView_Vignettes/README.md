@@ -110,8 +110,13 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
 > `ppn` holds four GPU nodes (`ppn13` to `ppn16`, one or two NVIDIA L40
 > each) and four large-memory nodes with no GPU (`ppn9` to `ppn12`). A job
 > lands on a GPU node only if it asks for one:
-> `--partition=ppn --gres=gpu:1`. Load the `-egl` ParaView module to render
-> on that GPU; the default `-mesa` module renders on the CPU even there.
+> `--partition=ppn --gres=gpu:1`. It renders on that GPU only with the
+> `-egl` ParaView build; the default `-mesa` build renders on the CPU even
+> there. In a vignette's job script, change the `#SBATCH` partition and add
+> the `--gres` line, then set `VV_MODULE_VARIANT="egl"` in its
+> `RUN CONFIGURATION` block: the script picks the module itself through
+> `MODULES.sh`, so loading one by hand beforehand has no effect. In a script
+> of your own, `module load paraview/<version>-egl`.
 > No extra Unix group is needed (checked December 2026).
 >
 > ParaView is also installed as a module on the Shaheen III GH200 nodes,

@@ -5,17 +5,18 @@ at every build. Use no in-page (#...) or relative links here: write
 full GitHub URLs into this repository's master branch instead.
 CI checks it: Testing/ksl_docs_check.py. -->
 
-Where to run ParaView or VisIt depends mostly on how big your data is and
-whether you already know what you want to see. Start at the first row that
-fits.
+Where to run ParaView or VisIt depends on how you want to work and on how
+big your data is. If you want to visualize while the simulation runs, or to
+repeat the same steps over many files, start with those rows; otherwise
+choose by data size.
 
 | Your situation | Where | How |
 | :--- | :--- | :--- |
+| You want to visualize while the simulation runs | Inside the simulation (in situ) | See the In situ section below. |
+| You repeat the same steps on many files or timesteps | Ibex or Shaheen III, in batch | Turn the steps into a script; the ParaView and VisIt vignettes in this repository are ready-made starting points. |
 | The data fits on your own computer | Your laptop or desktop | Install ParaView or VisIt and open the files directly. |
 | The data is too big to copy, and you want to explore it | Ibex or Shaheen III, interactively | Run the ParaView or VisIt program on your own computer, connected to a cluster job that reads and renders the data (client-server mode). |
 | You know what to produce, or the data is very large | Ibex or Shaheen III, in batch | Write a script once, then run it as a Slurm job with no window open. |
-| You repeat the same steps on many files or timesteps | Ibex or Shaheen III, in batch | Turn the steps into a script; the vignettes in this repository are ready-made starting points. |
-| You want to visualize while the simulation runs | Inside the simulation (in situ) | See the In situ section below. |
 
 Both ways of working are available almost everywhere:
 
@@ -52,8 +53,9 @@ has the details.
 ## Batch: Ibex or Shaheen III
 
 Batch jobs need no connection from your computer: you submit a script and
-collect the images or movies when it finishes. Each vignette in this
-repository comes with a Shaheen III and an Ibex job script to copy.
+collect the images or movies when it finishes. Each ParaView and VisIt
+vignette in this repository comes with a Shaheen III and an Ibex job script
+to copy.
 
 * ParaView: [KAUST Ibex Setup](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#kaust-ibex-setup),
   [KAUST Shaheen III Setup](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#kaust-shaheen-iii-setup),
