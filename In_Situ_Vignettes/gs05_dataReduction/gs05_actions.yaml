@@ -1,0 +1,52 @@
+# gs05_dataReduction -- Ascent actions
+#
+# Instead of writing u and v on the whole 64 x 64 x 64 grid every 100 steps,
+# save only a slice through it: one plane, two fields. Ascent writes the
+# slice as a Conduit Blueprint mesh in HDF5 (one file per rank and step,
+# plus a .root file per step that ties them together; VisIt opens the
+# .root file, and Python reads it with h5py).
+#
+# It also draws a picture of the slice, so you can see what was kept.
+
+- action: "add_pipelines"
+  pipelines:
+    slice_z:
+      plane:
+        type: "slice"
+        params:
+          # Between grid planes (points sit at multiples of 0.1), so no two
+          # ranks both cut the same plane of points and the slice holds each
+          # point once.
+          point: {x: 3.2, y: 3.2, z: 3.15}
+          normal: {x: 0.0, y: 0.0, z: 1.0}
+
+- action: "add_extracts"
+  extracts:
+    saved_slice:
+      type: "relay"
+      pipeline: "slice_z"
+      params:
+        path: "gs05_slice"
+        protocol: "blueprint/mesh/hdf5"
+        fields: ["u", "v"]
+
+- action: "add_scenes"
+  scenes:
+    gs05:
+      plots:
+        slice_v:
+          type: "pseudocolor"
+          pipeline: "slice_z"
+          field: "v"
+          min_value: 0.0
+          max_value: 0.45
+      renders:
+        r1:
+          image_prefix: "gs05_ascent_%06d"
+          image_width: 1024
+          image_height: 768
+          camera:
+            look_at: [3.15, 3.15, 3.15]
+            position: [3.15, 3.15, 17.0]
+            up: [0.0, 1.0, 0.0]
+            fov: 30.0

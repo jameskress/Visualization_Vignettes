@@ -49,6 +49,10 @@ after this one keep the detailed notes from the local validation work.
   Catalyst; the verdict checks the steps drawn, blank images, the final
   picture across rank counts and against the baseline, and reports
   simulation and picture cost from the miniapp's performance log (#185).
+- gs05 DataReduction: Ascent and Catalyst save one slice every 100 steps
+  instead of the whole grid; the verdict reads the slices back and checks
+  they cover the plane once and match across rank counts and between the
+  two libraries (#187).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on

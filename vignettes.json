@@ -788,5 +788,58 @@
         "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs01_shaheen_runScript.sbat"
       }
     }
+  },
+  "gs05": {
+    "title": "Data reduction",
+    "summary": "Saves one slice of the Gray-Scott fields every 100 steps with Ascent and with ParaView Catalyst instead of the whole grid, reads the slices back and checks they cover the plane once and match across rank counts and libraries.",
+    "level": "HPC",
+    "tools": {
+      "Ascent": "In_Situ_Vignettes/gs05_dataReduction",
+      "Catalyst": "In_Situ_Vignettes/gs05_dataReduction"
+    },
+    "tasks": [
+      "save a slice instead of the full field",
+      "write Blueprint HDF5 with Ascent",
+      "write CSV with a Catalyst extractor",
+      "read saved data back with Python"
+    ],
+    "data_types": [
+      "structured grid",
+      "time series",
+      "domain decomposition"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "data reduction",
+      "in situ extracts",
+      "halo duplicates",
+      "file size",
+      "Conduit Blueprint"
+    ],
+    "synonyms": [
+      "save less data",
+      "disk quota",
+      "subset",
+      "slice",
+      "extract",
+      "relay",
+      "csv",
+      "hdf5",
+      "Gray-Scott",
+      "in situ"
+    ],
+    "thumbnail": "In_Situ_Vignettes/gs05_dataReduction/Testing/Baseline/gs05_dataReduction_catalyst.png",
+    "run": {
+      "Ascent": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs05_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs05_shaheen_runScript.sbat"
+      },
+      "Catalyst": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs05_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs05_shaheen_runScript.sbat"
+      }
+    }
   }
 }

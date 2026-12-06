@@ -169,6 +169,7 @@ share. The plan is #170.
 | Vignette | Lesson | Status |
 | :--- | :--- | :--- |
 | [`gs01_firstInSituImage`](gs01_firstInSituImage/README.md) | one picture every N steps, with Ascent and with Catalyst | implemented |
+| [`gs05_dataReduction`](gs05_dataReduction/README.md) | save a slice instead of the whole grid, and check it | implemented |
 
 ```bash
 cd In_Situ_Vignettes/gs01_firstInSituImage
