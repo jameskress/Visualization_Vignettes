@@ -149,6 +149,12 @@ class MadeUpRepository(unittest.TestCase):
     def test_an_entry_that_is_not_an_object_is_refused(self):
         self.assertRefused({"ex13": "todo"}, "the entry must be an object")
 
+    def test_an_in_situ_gs_vignette_needs_an_entry_too(self):
+        os.makedirs(
+            os.path.join(self.root, "In_Situ_Vignettes", "gs01_firstInSituImage")
+        )
+        self.assertRefused({"ex13": good_entry()}, "no entry for gs01")
+
     def test_a_catalogue_that_does_not_parse_is_refused(self):
         with open(os.path.join(self.root, catalogue.CATALOGUE_FILE), "w") as handle:
             handle.write("{not json")
