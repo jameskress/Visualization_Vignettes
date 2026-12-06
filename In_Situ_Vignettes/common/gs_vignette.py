@@ -34,12 +34,15 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 TESTING_DIR = os.path.join(REPO_ROOT, "Testing")
 
-VARIANTS = ("ascent", "catalyst")
+# ascent and catalyst draw in situ; pvti writes ParaView image files for a
+# post hoc step (gs02).
+VARIANTS = ("ascent", "catalyst", "pvti")
 
 # Where each backend looks for its actions. Ascent reads ascent_actions.yaml
 # from the working directory unless told otherwise; Catalyst is given the
@@ -109,6 +112,30 @@ def catalyst_library_dir(gs_bin, explicit=None):
             "error: cannot find the Catalyst implementation directory (the one "
             "with libcatalyst-paraview.so). Set CATALYST_LIB, or build "
             "gray-scott with ENABLE_CATALYST=ON so its CMakeCache.txt names it."
+        )
+    return os.path.abspath(path)
+
+
+def paraview_tool(gs_bin, tool="pvbatch", explicit=None):
+    """A ParaView executable (pvbatch) from the ParaView the binary was built
+    against: --pvbatch, then $GS_PVBATCH, then <install>/bin/<tool> found
+    from the build's VTK_DIR (<install>/lib/cmake/paraview-X.Y/vtk).
+
+    The post hoc picture must come from the same ParaView as the in situ
+    one, or a difference between the two pictures could be a version
+    difference rather than anything about in situ.
+    """
+    path = explicit or os.environ.get("GS_PVBATCH", "")
+    if not path:
+        vtk_dir = _cmake_cache_value(os.path.dirname(gs_bin), "VTK_DIR")
+        if vtk_dir:
+            path = os.path.normpath(
+                os.path.join(vtk_dir, "..", "..", "..", "..", "bin", tool)
+            )
+    if not path or not os.access(path, os.X_OK):
+        raise SystemExit(
+            "error: cannot find {0} from the ParaView gray-scott was built "
+            "against. Set GS_PVBATCH.".format(tool)
         )
     return os.path.abspath(path)
 
@@ -218,6 +245,42 @@ def prepare_and_run(args):
             name, status, os.path.join(work, "simulation.log")
         )
     )
+
+    # A post hoc step, for a vignette that has one (gs02): read the files the
+    # simulation wrote and draw from them, on the same ranks. Its exit status
+    # and wall time, measured here so they include starting ParaView, go to
+    # posthoc_launch.json for the verdict.
+    posthoc = os.path.join(vignette_dir, "{0}_posthoc.py".format(prefix))
+    if args.variant == "pvti" and status == 0 and os.path.isfile(posthoc):
+        pvbatch = paraview_tool(gs_bin, "pvbatch", args.pvbatch)
+        command = launcher_command(args.launcher, args.ranks) + [
+            pvbatch,
+            "--force-offscreen-rendering",
+            posthoc,
+            "--run-dir",
+            work,
+        ]
+        print(
+            "[{0}] post hoc: {1}".format(
+                name, " ".join(shlex.quote(c) for c in command)
+            )
+        )
+        sys.stdout.flush()
+        start = time.time()
+        with open(os.path.join(work, "posthoc.log"), "w") as log:
+            post_status = subprocess.call(
+                command, cwd=work, stdout=log, stderr=subprocess.STDOUT
+            )
+        wall = time.time() - start
+        with open(os.path.join(work, "posthoc_launch.json"), "w") as handle:
+            json.dump(
+                {"status": post_status, "wall_s": wall, "pvbatch": pvbatch}, handle
+            )
+        print(
+            "[{0}] post hoc exit status {1}, {2:.1f} s".format(name, post_status, wall)
+        )
+        if post_status != 0:
+            status = post_status
     return status
 
 
@@ -236,6 +299,7 @@ def main(argv=None):
     )
     parser.add_argument("--gs-bin", default=None)
     parser.add_argument("--catalyst-lib", default=None)
+    parser.add_argument("--pvbatch", default=None, help="for a post hoc step")
     parser.add_argument(
         "--set",
         action="append",
@@ -457,6 +521,104 @@ def check_baseline(ctx, verify, vignette_dir, args, image, tolerance=None):
             result.get("detail", ""),
         ),
     )
+
+
+def judge_run(ctx, args):
+    """The checks every gs vignette makes of its simulation run, and the
+    numbers it reports from the performance log. Returns what the
+    vignette's own checks need: run_dir, perf, meta, problem, stats,
+    summary and expected (the steps the backend should have been called on).
+    """
+    run_dir = os.path.abspath(args.run_dir)
+    if args.sim_status is not None:
+        ctx.assert_true(
+            "simulation exited cleanly",
+            args.sim_status == 0,
+            "exit status {0}; see {1}/simulation.log".format(args.sim_status, run_dir),
+        )
+    perf = perf_record(run_dir)
+    meta = read_json(os.path.join(perf, "metadata.json"))
+    record_run_facts(ctx, meta, perf)
+    ranks = meta["mpi"]["ranks"]
+    ctx.assert_true(
+        "ran on the requested rank count",
+        ranks == args.ranks,
+        "metadata says {0}, asked for {1}".format(ranks, args.ranks),
+    )
+    stats = step_summary(perf, ranks)
+    expected = expected_output_steps(meta["problem"])
+    ctx.assert_true(
+        "the backend was called every plotgap steps",
+        stats["output_steps"] == expected,
+        "called on {0}".format(stats["output_steps"]),
+    )
+    summary = read_json(os.path.join(perf, "summary.json"))
+    ctx.add_timing("sim_s_per_step", stats["sim_s_per_step"])
+    for key, label in (
+        ("vis_first_s", "vis_first_step_s"),
+        ("vis_s_per_step", "vis_s_per_step"),
+    ):
+        if stats[key] is not None:
+            ctx.add_timing(label, stats[key])
+    ctx.add_timing("loop_wall_s", summary["loop_wall_s"])
+    return {
+        "run_dir": run_dir,
+        "perf": perf,
+        "meta": meta,
+        "problem": meta["problem"],
+        "stats": stats,
+        "summary": summary,
+        "expected": expected,
+    }
+
+
+def judge_images(ctx, run_dir, pattern, expected_count, what="output step"):
+    """One non-blank image per output step. Returns (images, final image)."""
+    images = sorted(glob.glob(os.path.join(run_dir, pattern)))
+    ctx.add_metric("images_written", len(images))
+    ctx.assert_true(
+        "one image per {0}".format(what),
+        len(images) == expected_count,
+        "{0} images for {1}".format(len(images), expected_count),
+    )
+    blank = [os.path.basename(p) for p in images if image_is_blank(p)]
+    ctx.assert_true(
+        "no image is blank", not blank, "blank: {0}".format(blank) if blank else ""
+    )
+    return images, (images[-1] if images else None)
+
+
+def compare_final(ctx, verify, name, reference, image):
+    """Assert two final pictures agree within the suite's image tolerance."""
+    if reference is None or image is None:
+        return ctx.assert_true(
+            name, False, "missing image: {0}".format(reference or image)
+        )
+    result = verify.compare_single_image(
+        reference, image, verify.DEFAULT_IMAGE_TOLERANCE
+    )
+    return ctx.assert_true(
+        name,
+        not verify.is_image_failure(result["status"]),
+        "{0} vs {1}: {2} {3}".format(
+            os.path.relpath(reference, os.path.dirname(os.path.dirname(reference))),
+            os.path.relpath(image, os.path.dirname(os.path.dirname(image))),
+            result["status"],
+            result.get("detail", ""),
+        ),
+    )
+
+
+def log_cost(ctx, stats):
+    if stats["vis_s_per_step"] is not None:
+        ctx.log(
+            "simulation {0:.2f} ms/step; backend {1:.1f} ms per call after a "
+            "first of {2:.2f} s".format(
+                1e3 * stats["sim_s_per_step"],
+                1e3 * stats["vis_s_per_step"],
+                stats["vis_first_s"],
+            )
+        )
 
 
 def record_run_facts(ctx, meta, perf):

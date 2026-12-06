@@ -129,6 +129,7 @@ class Launch(Temp):
             launcher="true {ranks}",
             gs_bin=self.binary,
             catalyst_lib=None,
+            pvbatch=None,
             set=None,
         )
         values.update(extra)
