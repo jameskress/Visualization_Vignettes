@@ -382,7 +382,7 @@ The in transit reader writes the same record (build, host, platform, libraries) 
 * **MPI:** library version, rank count, 3D decomposition, rank 0's local block size.
 * **Problem:** `L`, steps, plotgap, F, k, Du, Dv, dt, noise, seed, the restart step, and `restart_read_s` (slowest rank's checkpoint read, seconds).
 * **Inputs:** the settings file path and its full contents, the command line.
-* **Backend:** output type, backend version, its script or configuration file, and `overwrite_last_step` as in effect (a backend can turn the requested setting off: ADIOS2 does for SST, and `catalyst_insitu` scripts name their own files).
+* **Backend:** output type, backend version, its script or configuration file, for Catalyst the implementation and the path of the implementation library it loaded, and `overwrite_last_step` as in effect (a backend can turn the requested setting off: ADIOS2 does for SST, and `catalyst_insitu` scripts name their own files).
 
 The timers are compiled in only with `ENABLE_TIMERS`, in the
 `host-cpu-timers` preset or with `-DENABLE_TIMERS=ON` in your user preset.

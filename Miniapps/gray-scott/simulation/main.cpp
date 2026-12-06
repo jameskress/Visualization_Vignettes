@@ -1,6 +1,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <climits>
 #include <cstdint>
 #include <vector>
 #include <string>
@@ -136,10 +137,18 @@ static void check_catalyst_implementation(const Settings &s, MPI_Comm app_comm, 
         error = "catalyst_implementation \"adios\" needs adios_config (the ADIOS2 XML shared with AdiosReplay)";
     else if (s.catalyst_implementation == "adios" && !std::ifstream(s.adios_config).good())
         error = "catalyst_implementation \"adios\": adios_config \"" + s.adios_config + "\" cannot be read";
-    if (error.empty())
+    // Every rank must reach the same decision: adios_config is read on each
+    // rank's own view of the file system, and a rank that returned while
+    // another waited to abort would hang in the next collective. The lowest
+    // failing rank reports, so there is always a message and only one (at
+    // 100k ranks, one line per rank would bury it).
+    int first_bad = error.empty() ? INT_MAX : rank;
+    MPI_Allreduce(MPI_IN_PLACE, &first_bad, 1, MPI_INT, MPI_MIN, app_comm);
+    if (first_bad == INT_MAX)
         return;
-    if (rank == 0)
-        std::cerr << "Error: " << error << "." << std::endl;
+    if (rank == first_bad)
+        std::cerr << "Error (rank " << rank << "): " << error << "." << std::endl;
+    // Let the reporting rank finish writing before any rank's abort ends the job.
     MPI_Barrier(app_comm);
     MPI_Abort(MPI_COMM_WORLD, 1);
 }
@@ -483,6 +492,22 @@ int main(int argc, char **argv)
                                       settings.output_type == "catalyst_insitu";
             meta["backend"]["catalyst_implementation"] =
                 catalyst_out ? nlohmann::json(settings.catalyst_implementation) : nlohmann::json(nullptr);
+            // The implementation library catalyst_initialize loaded, by its
+            // real path. "version" above is only the Catalyst API and VTK, the
+            // same for every AdiosCatalyst build, and AdiosCatalyst v0.1 has no
+            // version of its own; the install path is what names the build.
+            // Null when no Catalyst is loaded or the library was not found.
+            nlohmann::json impl_lib = nullptr;
+            if (catalyst_out && meta.count("libraries"))
+                for (const auto &lib : meta["libraries"])
+                    if (lib.is_string() &&
+                        std::filesystem::path(lib.get<std::string>()).filename().string().rfind(
+                            "libcatalyst-" + settings.catalyst_implementation, 0) == 0)
+                    {
+                        impl_lib = lib;
+                        break;
+                    }
+            meta["backend"]["implementation_library"] = impl_lib;
             meta["vtk_version"] = vtkVersion::GetVTKVersion();
             meta["halo_bytes_per_step_rank0"] = sim.halo_bytes_per_step();
             meta["command_line"] = std::vector<std::string>(argv, argv + argc);

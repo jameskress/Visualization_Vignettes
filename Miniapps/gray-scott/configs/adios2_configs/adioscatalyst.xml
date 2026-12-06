@@ -26,7 +26,10 @@
 
     <io name="Reader">
         <engine type="SST">
-            <parameter key="OpenTimeoutSecs" value="60.0"/>
+            <!-- AdiosReplay starts with the simulation, which may spend
+                 minutes reading a restart checkpoint before it opens the
+                 stream: 600 s, as the analysis reader's sst_open_timeout_s. -->
+            <parameter key="OpenTimeoutSecs" value="600.0"/>
         </engine>
     </io>
 
