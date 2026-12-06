@@ -48,7 +48,8 @@
 #   1. every Sphinx warning about an included file is a failure;
 #   2. every in-page link (href="#x") in the HTML has a matching id;
 #   3. no link is left as an unresolved "xref myst" span;
-#   4. no raw HTML link (<a href>, <img src>) on the page is relative;
+#   4. every relative link or image on the page names a file in the built
+#      site (a raw HTML <a href> or <img src> written relative does not);
 #   5. every absolute link into this repository names a file that exists,
 #      and its #anchor, if any, matches a heading there.
 #
@@ -111,13 +112,14 @@ def page_rst(name, path, options):
 
 
 class Links(html.parser.HTMLParser):
-    """In-page hrefs, ids, unresolved MyST cross-references, and relative
-    links that came from raw HTML in the Markdown.
+    """In-page hrefs, ids, unresolved MyST cross-references, and the
+    relative links in the page body.
 
-    Raw HTML reaches the page verbatim, so within the page body an <a> with
-    no class (Sphinx gives every link it makes one) or an <img> outside
-    _images/ (where Sphinx copies the images it handles) is the author's own.
-    MyST has already decided what is code, so a code example is never seen.
+    A relative link Sphinx makes always names a file it built or copied
+    (another page, _images/...). One that names nothing in the built site came
+    from raw HTML in the Markdown, which reaches the page verbatim, whatever
+    its class. MyST has already turned code examples into escaped text, so a
+    code example is never seen as a link.
     """
 
     def __init__(self):
@@ -125,7 +127,7 @@ class Links(html.parser.HTMLParser):
         self.hrefs = []
         self.ids = set()
         self.dead_xrefs = []
-        self.raw_relative = []
+        self.relative = []
         self._xref_depth = 0
         self._main_depth = 0  # >0 inside <div role="main">
 
@@ -137,10 +139,10 @@ class Links(html.parser.HTMLParser):
             elif attrs.get("role") == "main":
                 self._main_depth = 1
         if self._main_depth:
-            if tag == "a" and "class" not in attrs:
-                self._raw(attrs.get("href"))
-            if tag == "img" and "_images/" not in (attrs.get("src") or ""):
-                self._raw(attrs.get("src"))
+            if tag == "a":
+                self._relative(attrs.get("href"))
+            if tag == "img":
+                self._relative(attrs.get("src"))
         if attrs.get("id"):
             self.ids.add(attrs["id"])
         href = attrs.get("href") or ""
@@ -154,9 +156,9 @@ class Links(html.parser.HTMLParser):
                 self._xref_depth = 1
                 self.dead_xrefs.append("")
 
-    def _raw(self, url):
-        if url and not re.match(r"(?i)(https?:|mailto:|#)", url):
-            self.raw_relative.append(url)
+    def _relative(self, url):
+        if url and not re.match(r"(?i)([a-z][a-z0-9+.-]*:|#|//)", url):
+            self.relative.append(url)
 
     def handle_endtag(self, tag):
         if tag == "div" and self._main_depth:
@@ -179,10 +181,14 @@ def check_html(path):
             problems.append("link to #%s goes nowhere on the KSL page" % href)
     for text in parser.dead_xrefs:
         problems.append("link %r is left as plain text on the KSL page" % text.strip())
-    for url in parser.raw_relative:
-        problems.append(
-            "raw HTML link %r is relative: it is dead on the KSL page" % url
-        )
+    here = os.path.dirname(path)
+    for url in parser.relative:
+        target = urllib.parse.unquote(re.split(r"[?#]", url)[0])
+        if target and not os.path.exists(os.path.join(here, target)):
+            problems.append(
+                "link %r is relative and names nothing on the KSL site"
+                " (raw HTML?)" % url
+            )
     return problems
 
 

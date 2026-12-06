@@ -102,10 +102,12 @@ class HtmlLinks(unittest.TestCase):
         )
         self.assertTrue(any("Main README" in p for p in found), found)
 
-    # Raw HTML in the Markdown reaches the built page verbatim; Sphinx gives
-    # every link it makes a class and copies its images to _images/. MyST has
-    # already turned code examples into escaped text, so none appear here.
+    # Raw HTML in the Markdown reaches the built page verbatim. Sphinx's own
+    # relative links name files it built; a raw relative one names nothing.
     def page(self, body):
+        os.makedirs(os.path.join(self.tmp, "_images"))
+        for name in ("other.html", os.path.join("_images", "shot.png")):
+            open(os.path.join(self.tmp, name), "w").close()
         return self.check(
             '<a href="../../index.html">nav</a>'
             '<div class="body" role="main"><div>%s</div></div>'
@@ -113,17 +115,21 @@ class HtmlLinks(unittest.TestCase):
         )
 
     def test_a_relative_raw_link_or_image_in_the_body_fails(self):
-        found = self.page('<a href="./Special_Use_Cases/">guide</a><img src="pic.png">')
-        self.assertEqual(len(found), 2, found)
+        found = self.page(
+            '<a href="./Special_Use_Cases/">guide</a><img src="pic.png">'
+            # CodeRabbit, #229: a class does not make a raw link Sphinx's.
+            '<a class="reference internal" href="./guide.html">guide</a>'
+        )
+        self.assertEqual(len(found), 3, found)
         self.assertTrue(any("Special_Use_Cases" in p for p in found), found)
 
     def test_sphinx_links_absolute_links_and_page_chrome_pass(self):
         self.assertEqual(
             self.page(
-                '<a class="reference internal" href="other.html">o</a>'
+                '<a class="reference internal" href="other.html#x">o</a>'
                 '<a class="headerlink" href="#x">#</a><span id="x"></span>'
                 '<a href="https://example.org/">e</a><a href="mailto:a@b">m</a>'
-                '<img alt="" src="../../_images/shot.png">'
+                '<img alt="" src="_images/shot.png">'
                 '<img src="https://example.org/x.png">'
             ),
             [],
