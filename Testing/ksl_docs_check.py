@@ -161,38 +161,76 @@ def check_html(path):
     return problems
 
 
+# MyST directives whose body is code, not Markdown: their HTML is shown, not
+# rendered. Every other directive ({note}, {warning}, ...) holds Markdown.
+CODE_DIRECTIVES = {"code", "code-block", "code-cell", "sourcecode", "literalinclude"}
+
+
+def raw_html_chunks(markdown):
+    """The raw HTML a Markdown text renders, as MyST sees it: html_block and
+    html_inline tokens, the bodies of {raw} html directives, and the same
+    again inside any other directive, whose body MyST parses as Markdown."""
+    from markdown_it import MarkdownIt
+
+    chunks = []
+    for token in MarkdownIt("commonmark").parse(markdown):
+        if token.type == "html_block":
+            chunks.append(token.content)
+        for child in token.children or []:
+            if child.type == "html_inline":
+                chunks.append(child.content)
+        directive = re.match(r"\{([^}]+)\}\s*(.*)", token.info.strip())
+        if token.type == "fence" and directive:
+            name, args = directive.group(1).strip(), directive.group(2)
+            # A directive body may open with ":option: value" lines.
+            body = re.sub(r"\A(?:[ \t]*:[\w-]+:.*\n)+", "", token.content)
+            if name == "raw":
+                if "html" in args.split():
+                    chunks.append(body)
+            elif name not in CODE_DIRECTIVES:
+                chunks += raw_html_chunks(body)
+    return chunks
+
+
+class RawLinks(html.parser.HTMLParser):
+    """href and src values in raw HTML, quoted or not. Attribute names must
+    match exactly (data-href is not a link); comments are skipped."""
+
+    def __init__(self):
+        super().__init__()
+        self.urls = []
+
+    def handle_starttag(self, tag, attrs):
+        self.urls += [
+            value for name, value in attrs if name in ("href", "src") and value
+        ]
+
+    handle_startendtag = handle_starttag
+
+
 def check_raw_html(path):
     """Relative href/src in raw HTML: dead on the KSL page (MyST passes raw
     HTML through untouched) and against the rule of one kind of link.
 
     The file is parsed with markdown-it-py, the parser MyST is built on and
     installed with it, so what counts as raw HTML rather than a code example
-    is decided exactly as on the KSL page.
+    is decided as on the KSL page; the HTML itself goes through Python's
+    HTML parser, so attribute quoting and case do not matter.
     """
-    from markdown_it import MarkdownIt
-
     with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
-        tokens = MarkdownIt("commonmark").parse(handle.read())
-    html = []
-    for token in tokens:
-        if token.type == "html_block":
-            html.append(token.content)
-        for child in token.children or []:
-            if child.type == "html_inline":
-                html.append(child.content)
+        chunks = raw_html_chunks(handle.read())
+    parser = RawLinks()
+    for chunk in chunks:
+        parser.feed(chunk)
+        parser.close()
+        parser.reset()
     problems = []
-    # An HTML comment renders nothing, links included (the editor notes at
-    # the top of the READMEs are comments).
-    rendered = re.sub(r"<!--.*?-->", "", "\n".join(html), flags=re.S)
-    for url in RAW_URL.findall(rendered):
-        if not re.match(r"(?i)([a-z][a-z0-9+.-]*:|#|//)", url):
+    for url in parser.urls:
+        if not re.match(r"(?i)([a-z][a-z0-9+.-]*:|#|//)", url.strip()):
             problems.append(
                 "raw HTML link %r is relative: it is dead on the KSL page" % url
             )
     return problems
-
-
-RAW_URL = re.compile(r"""\b(?:href|src)\s*=\s*["']([^"']*)["']""", re.IGNORECASE)
 
 
 def outside_fences(markdown):

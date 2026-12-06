@@ -134,6 +134,26 @@ class RawHtml(unittest.TestCase):
         )
         self.assertEqual(len(found), 4, found)
 
+    def test_unquoted_attributes_and_directive_bodies(self):
+        # CodeRabbit, #229: unquoted values, {note} bodies (Markdown) and
+        # {raw} html bodies all reach the page as raw HTML.
+        found = self.check(
+            "<a href=./unquoted.html>u</a>\n\n"
+            '```{note}\nSee <a href="./in_note.html">this</a>.\n```\n\n'
+            '```{raw} html\n<img src="in_raw.png">\n```\n'
+        )
+        self.assertEqual(len(found), 3, found)
+
+    def test_lookalike_attributes_and_code_directives_pass(self):
+        found = self.check(
+            '<a data-href="./x.html" href="https://example.org/">e</a>\n\n'
+            '<img data-src="lazy.png" src="https://example.org/x.png">\n\n'
+            '```{code-block} html\n<a href="./shown.html">x</a>\n```\n\n'
+            '```{raw} latex\n<a href="./latex.html">x</a>\n```\n\n'
+            '```html\n<a href="./plain_fence.html">x</a>\n```\n'
+        )
+        self.assertEqual(found, [])
+
     def test_code_examples_and_absolute_links_pass(self):
         found = self.check(
             '```html\n<a href="./f.html">x</a>\n```\n\n'
