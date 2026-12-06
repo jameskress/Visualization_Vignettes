@@ -465,8 +465,24 @@ one is also checked by the suite like the vignettes above.
 
     ![A slice through the noise field at z = 0](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex14_pvSliceClipProbe/Testing/Baseline/ex14_pvSliceClipProbe_slice.png?raw=true) ![The noise field with the x > 0 half clipped away](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex14_pvSliceClipProbe/Testing/Baseline/ex14_pvSliceClipProbe_clip.png?raw=true)
 
+16. **ex15_pvDerivedFields**: Derived quantities on `data/noise.silo`:
+    - the `Calculator` builds a vortex from the point coordinates
+      (`coordsX`, `coordsY`, and the unit vectors `iHat`, `jHat`, `kHat`);
+    - one pass of the `Gradient` filter gives its gradient, vorticity and
+      Q-criterion. Q is positive where rotation outweighs strain, the usual
+      definition of a vortex core;
+    - the Q-criterion isosurface shows the core as a tube;
+    - the vorticity of ex04's `grad` field is checked to be zero, because the
+      curl of a gradient always is.
+
+    The vortex comes from a formula, so its vorticity (2 on the axis) and Q
+    (1 on the axis) are known exactly, and the vignette checks the computed
+    values against them.
+
+    ![A slice coloured by the vortex's vorticity](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex15_pvDerivedFields/Testing/Baseline/ex15_pvDerivedFields_vorticity.png?raw=true) ![The Q-criterion isosurface around the vortex core](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex15_pvDerivedFields/Testing/Baseline/ex15_pvDerivedFields_qcriterion.png?raw=true)
+
 Every one of these has a VisIt counterpart of the same number in
-`VisIt_Vignettes/`. The suites are 1:1 across `ex00` through `ex14`, which
+`VisIt_Vignettes/`. The suites are 1:1 across `ex00` through `ex15`, which
 is also what makes `--test_number N` select `exNN` in either suite.
 
 ### Batch scripts and the site launchers

@@ -62,7 +62,7 @@ def header(path):
 
 class VignetteHeaders(unittest.TestCase):
     def test_finds_every_vignette(self):
-        self.assertEqual(len(vignette_scripts()), 30)
+        self.assertEqual(len(vignette_scripts()), 32)
 
     def test_header_opens_with_what_you_will_learn(self):
         for path in vignette_scripts():

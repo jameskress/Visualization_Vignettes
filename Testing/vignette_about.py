@@ -82,6 +82,11 @@ ABOUT = {
         "Cuts a 3D field with a plane, clips half of it away, and samples it "
         "along a line into a CSV and a chart.",
     ),
+    15: (
+        "Derived fields",
+        "Builds a vortex with the calculator, computes its vorticity and "
+        "Q-criterion, and checks both against their exact values.",
+    ),
 }
 
 # The four parts, in the order they are shown.
@@ -391,5 +396,28 @@ PIPELINE = {
         "checked": "As ParaView, except that VisIt spaces N samples a length/N "
         "apart, so the last falls one step short of the end point; that "
         "spacing is checked.",
+    },
+    ("ParaView", 15): {
+        "reads": "The file data/noise.silo: hardyglobal and the vector field "
+        "grad that ex04 traces streamlines through, on a 50 by 50 by 50 grid.",
+        "does": "Builds a vortex v = (-y, x, 0) exp(-(x^2 + y^2)/20) with the "
+        "Calculator from the point coordinates, then one Gradient filter pass "
+        "gives its vorticity and Q-criterion (Q is positive in a vortex core). "
+        "Also computes the curl of grad and the gradient of hardyglobal.",
+        "writes": "A PNG of a slice coloured by vorticity, a PNG of the "
+        "Q-criterion isosurface at 0.25, and a CSV of each derived "
+        "quantity's range.",
+        "checked": "The largest vorticity and Q against their exact values at "
+        "the grid points nearest the axis (within 3%), zero vorticity in x and "
+        "y, zero curl for ex04's gradient field, the CSV cell by cell against "
+        "the baseline, and the two images.",
+    },
+    ("VisIt", 15): {
+        "reads": "The same data/noise.silo as ParaView.",
+        "does": "The same vortex as an expression on coord(Mesh), then curl(), "
+        "gradient() and q_criterion() expressions, queried with MinMax.",
+        "writes": "The same two PNGs and CSV as ParaView.",
+        "checked": "As ParaView. The two tools agree to seven digits on the "
+        "largest vorticity and Q.",
     },
 }

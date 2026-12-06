@@ -31,7 +31,7 @@ This repository is broadly divided into two sections:
 
 ## Results dashboard
 
-Every vignette is also a regression test. The [**results dashboard**](https://jameskress.github.io/Visualization_Vignettes/dashboard/) shows the latest result of all 15 ParaView and 15 VisIt vignettes on every site and GPU configuration (a workstation, Ibex and Shaheen), and how each one's time, memory and other measurements moved across tool versions and runs. It is rebuilt from the committed records on every change. The [**gallery**](https://jameskress.github.io/Visualization_Vignettes/gallery/) shows what each vignette draws, from the baseline images the suite compares every run against.
+Every vignette is also a regression test. The [**results dashboard**](https://jameskress.github.io/Visualization_Vignettes/dashboard/) shows the latest result of all 16 ParaView and 16 VisIt vignettes on every site and GPU configuration (a workstation, Ibex and Shaheen), and how each one's time, memory and other measurements moved across tool versions and runs. It is rebuilt from the committed records on every change. The [**gallery**](https://jameskress.github.io/Visualization_Vignettes/gallery/) shows what each vignette draws, from the baseline images the suite compares every run against.
 
 <p align="center">
   <a href="https://jameskress.github.io/Visualization_Vignettes/dashboard/"><img src="data/images/dashboard_overview.png" alt="The results dashboard: each configuration's last-run date, the headline counts with every status named, and the latest result of every ParaView vignette on every configuration" width="720"></a>

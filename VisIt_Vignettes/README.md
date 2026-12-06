@@ -169,6 +169,20 @@ test suite when it changes, rather than only demonstrating a technique.
 
     ![A slice through the noise field at z = 0](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex14_visitSliceClipProbe/Testing/Baseline/ex14_visitSliceClipProbe_slice.png?raw=true) ![The noise field with the x > 0 half clipped away](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex14_visitSliceClipProbe/Testing/Baseline/ex14_visitSliceClipProbe_clip.png?raw=true)
 
+16. `ex15_visitDerivedFields`: Derived quantities with expressions, on
+    `data/noise.silo`
+    - `DefineVectorExpression` builds a vortex from `coord(Mesh)`
+    - `curl()`, `gradient()` and `q_criterion()` give its vorticity and
+      Q-criterion; `q_criterion` takes the gradients of the three velocity
+      components
+    - the Isosurface operator on `q_criterion` shows the vortex core as a tube
+    - `magnitude(curl(grad))` checks that ex04's gradient field has no
+      vorticity
+    - the computed values are checked against the exact ones, and agree with
+      ParaView's to seven digits
+
+    ![A slice coloured by the vortex's vorticity](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex15_visitDerivedFields/Testing/Baseline/ex15_visitDerivedFields_vorticity.png?raw=true) ![The Q-criterion isosurface around the vortex core](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex15_visitDerivedFields/Testing/Baseline/ex15_visitDerivedFields_qcriterion.png?raw=true)
+
 ### The shared command-line interface
 
 Every vignette accepts the same flags. Run any of them with `--help` for the

@@ -673,7 +673,7 @@ compute node one scan took 7 ms, about 7% of one core of 192, and setting
 Beside it, `Testing/site_pages.py` writes the Pages landing page and the
 [gallery](https://jameskress.github.io/Visualization_Vignettes/gallery/):
 each vignette's default baseline images (`Testing/Baseline/*.png|jpg`),
-ParaView ex00 to ex14 first, then VisIt ex00 to ex14, frames in their
+ParaView ex00 to ex15 first, then VisIt ex00 to ex15, frames in their
 natural order, with small previews when Pillow is installed. Per-site
 baseline sets are counted, not shown. The **Machines** page (`machines.html`)
 shows every configuration's entry in `Testing/machines.json`, grouped by

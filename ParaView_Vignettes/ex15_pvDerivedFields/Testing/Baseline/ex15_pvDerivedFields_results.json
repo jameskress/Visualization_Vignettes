@@ -1,0 +1,91 @@
+{
+  "assertions": [
+    {
+      "detail": "exact 2 f (1 - r^2/20.0) at the nearest points actual=1.9670079152761841 expected=1.9833922186382296 tol=0.059501766559146886",
+      "name": "vortex: largest vorticity z component is the exact one",
+      "passed": true
+    },
+    {
+      "detail": "largest |x| or |y| component 0.0",
+      "name": "vortex: vorticity has no x or y component",
+      "passed": true
+    },
+    {
+      "detail": "exact f^2 (1 - 2 r^2/20.0) at the nearest points actual=0.9672631157920089 expected=0.9834439704812006 tol=0.029503319114436016",
+      "name": "vortex: largest Q-criterion is the exact one",
+      "passed": true
+    },
+    {
+      "detail": "|curl| 1.5986297849812166e-06 against |grad| 1.2375399386953059",
+      "name": "ex04's gradient field has no vorticity",
+      "passed": true
+    },
+    {
+      "detail": "3 components, magnitude range [0.0035589355932779854, 3.031972849387576]",
+      "name": "hardyglobal gradient: three components and a positive magnitude",
+      "passed": true
+    },
+    {
+      "detail": "requested 1024x1024, got 1024x1024",
+      "name": "vorticity: image written at requested resolution",
+      "passed": true
+    },
+    {
+      "detail": "4704 cells",
+      "name": "Q-criterion isosurface at 0.25 is not empty",
+      "passed": true
+    },
+    {
+      "detail": "requested 1024x1024, got 1024x1024",
+      "name": "qcriterion: image written at requested resolution",
+      "passed": true
+    }
+  ],
+  "engine_outside_tree": false,
+  "engines_launched": 0,
+  "extracts": [
+    "ex15_pvDerivedFields_summary.csv"
+  ],
+  "hostname": "KW61316.kaust.edu.sa",
+  "image_size": [
+    1024,
+    1024
+  ],
+  "image_tolerance": null,
+  "images": [
+    "ex15_pvDerivedFields_vorticity.png",
+    "ex15_pvDerivedFields_qcriterion.png"
+  ],
+  "machine": "local",
+  "message": "",
+  "metrics": {
+    "q_isosurface_cells": 4704
+  },
+  "nodes": 1,
+  "notes": [],
+  "numeric_extracts": [
+    {
+      "file": "ex15_pvDerivedFields_summary.csv",
+      "key_columns": [
+        "quantity"
+      ]
+    }
+  ],
+  "platform": "Linux",
+  "ranks": 1,
+  "schema_version": 1,
+  "status": "ok",
+  "timings": {
+    "calculator": 0.01605,
+    "gradient": 0.030409,
+    "gradient_field_curl": 0.019881,
+    "q_isosurface": 0.007294,
+    "read": 0.11367,
+    "render_qcriterion": 0.038861,
+    "render_vorticity": 0.046298,
+    "scalar_gradient": 0.02348
+  },
+  "tool": "ParaView",
+  "vignette": "ex15_pvDerivedFields",
+  "wall_time_s": 1.406848
+}
