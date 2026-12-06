@@ -274,6 +274,21 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   Most of this file exists because someone later will reasonably think "that
   defensive branch is pointless" and delete it.
 * No em dashes in prose.
+* **Some pages here are also KSL's pages.** The KSL user docs
+  (github.com/kaust-rccl/ksl-docs) include `Where_To_Visualize.md`, the
+  ParaView and VisIt READMEs and `In_Situ_Vignettes/In_Situ_At_KAUST.md`
+  from master at every build (`INCLUDED` in `Testing/ksl_docs_check.py`
+  lists them), so an edit there is public at KSL's next rebuild. The
+  ParaView README is included only down to its `ksl-docs: end` comment. Use no
+  in-page (`#...`) or relative links in them: GitHub and Sphinx name heading
+  anchors differently, and a relative path does not exist on the KSL page.
+  Write full `https://github.com/jameskress/Visualization_Vignettes/blob/master/`
+  URLs instead. `Testing/ksl_docs_check.py` renders them as ksl-docs does and
+  fails CI on a link that would break (`ksl-docs-check.yml`).
+* **Tooling that has its own GitHub-hosted workflow goes into `docs_re` in
+  `main.yml`.** Anything that filter does not match counts as code and runs
+  the image build and suites on the shared self-hosted runner. The KSL docs
+  checker did that on every push until Dec 2026.
 * **Every page or chart change gets a design and language review** before it
   ships: the dashboard (`Testing/dashboard.py`, `Testing/speed_index.py`), the
   landing page and gallery (`Testing/site_pages.py`), and mock-ups. A reader

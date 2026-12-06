@@ -1,5 +1,10 @@
 # ParaView_Vignettes
 
+<!-- The KSL user docs (docs.hpc.kaust.edu.sa) include this file from master
+at every build. Use no in-page (#...) or relative links here: write
+full GitHub URLs into this repository's master branch instead.
+CI checks it: Testing/ksl_docs_check.py. -->
+
 This repository serves two primary purposes for High Performance Computing (HPC) visualization:
 1.  **The Vignettes:** A collection of self-contained examples demonstrating how to run ParaView scripts in batch mode on HPC resources.
 2.  **Interactive Guide:** Documentation on configuring local ParaView clients to connect to remote KAUST HPC clusters (Ibex and Shaheen III).
@@ -8,25 +13,19 @@ This repository serves two primary purposes for High Performance Computing (HPC)
 
 ## Table of Contents
 
-* [**Part 1: Running the Vignettes**](#part-1-running-the-vignettes) (Batch Processing)
-    * [Generic / Local Setup](#generic--local-setup)
-    * [KAUST Ibex Setup](#kaust-ibex-setup)
-    * [KAUST Shaheen III Setup](#kaust-shaheen-iii-setup)
-* [**Part 2: Interactive ParaView**](#part-2-interactive-paraview) (Client-Server Mode)
-    * [Client Installation & Prerequisites](#client-installation--prerequisites)
-    * [Connection Setup](#connection-setup)
-    * [KAUST Connection Guide (GUI Options)](#kaust-connection-guide-gui-options)
-* [**Part 4: Special Use Cases**](#part-4-special-use-cases)
-    * [Custom Python Environments](#1-custom-python-environments)
-    * [Running Jupyter Notebooks](#2-running-jupyter-notebooks)
-* [**Part 3: HPC Resource Strategy**](#part-3-hpc-resource-strategy) (Performance Cheat Sheet)
-* [**Appendix**](#appendix) (Example Details & Reference)
+This page has four parts and an appendix (the page outline links to each):
+
+* **Part 1: Running the Vignettes** (batch processing): generic or local setup, KAUST Ibex setup, KAUST Shaheen III setup
+* **Part 2: Interactive ParaView** (client-server mode): client installation and prerequisites, connection setup, KAUST connection guide (GUI options)
+* **Part 3: HPC Resource Strategy** (performance cheat sheet)
+* **Part 4: Special Use Cases**: custom Python environments, running Jupyter notebooks
+* **Appendix** (example details and reference)
 
 <br>
 
 ---
 
-# Part 1: Running the Vignettes
+## Part 1: Running the Vignettes
 
 Use this section if you want to run the provided example scripts (`ex01`, `ex02`, etc.) on a cluster. These examples are designed to run in **Batch Mode** (non-interactively).
 
@@ -65,11 +64,15 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
     With no ParaView installed, the project's Docker image runs `ex01`,
     `ex02` and `ex10` with one command, or opens the whole repository in
     GitHub Codespaces; see "Run a vignette in two minutes" in the main
-    [README](../README.md#getting-started).
+    [README](https://github.com/jameskress/Visualization_Vignettes/blob/master/README.md#getting-started).
 
 ### KAUST Ibex Setup
 
-1.  **Connect:** `ssh <user>@glogin.ibex.kaust.edu.sa`
+1.  **Connect:** `ssh <user>@ilogin.ibex.kaust.edu.sa`
+    Ibex submits CPU-only jobs from `ilogin` and jobs that ask for a GPU
+    from `glogin` (KSL: [Ibex login nodes](https://docs.hpc.kaust.edu.sa/systems/ibex/login_node.html)). Most vignettes
+    render on the CPU; `ex06` and `ex08` ask for a GPU, so submit those from
+    `glogin.ibex.kaust.edu.sa`.
 2.  **Clone:**
     ```bash
     cd /ibex/scratch/<username>/
@@ -103,16 +106,28 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
     sbatch ex01_pvScreenshot/ex01_shaheen_runScript.sbat
     ```
 
-> **IMPORTANT: GPU Access & The "Video" Group**
-> If you intend to use the `ppn` partition (GPU nodes) on Shaheen III for hardware-accelerated rendering, you must be a member of the **`video`** Unix group.
-> * **How to check:** Run the command `groups` in your terminal. If you see `video`, you have access.
-> * **How to apply:** Send an email to **help@hpc.kaust.edu.sa** requesting addition to the `video` group for visualization purposes.
+> **GPU rendering on Shaheen III: the `ppn` partition**
+> `ppn` holds four GPU nodes (`ppn13` to `ppn16`, one or two NVIDIA L40
+> each) and four large-memory nodes with no GPU (`ppn9` to `ppn12`). A job
+> lands on a GPU node only if it asks for one:
+> `--partition=ppn --gres=gpu:1`. It renders on that GPU only with the
+> `-egl` ParaView build; the default `-mesa` build renders on the CPU even
+> there. In a vignette's job script, change the `#SBATCH` partition and add
+> the `--gres` line, then set `VV_MODULE_VARIANT="egl"` in its
+> `RUN CONFIGURATION` block: the script picks the module itself through
+> `MODULES.sh`, so loading one by hand beforehand has no effect. In a script
+> of your own, `module load paraview/<version>-egl`.
+> No extra Unix group is needed (checked December 2026).
+>
+> ParaView is also installed as a module on the Shaheen III GH200 nodes,
+> for script-based visualization (`pvbatch` or `pvpython`). Interactive
+> client-server sessions are not possible there.
 
 <br>
 
 ---
 
-# Part 2: Interactive ParaView
+## Part 2: Interactive ParaView
 
 Use this section if you want to use the ParaView GUI on your laptop to visualize data stored on the supercomputer (Client-Server mode).
 
@@ -152,9 +167,9 @@ When you click **Connect**, a dialog will appear asking for job settings. Use th
 | :--- | :--- | :--- |
 | **Queue Name** | `workq` | **Recommended.** Standard exclusive access node. Uses CPU rendering (Mesa). |
 | | `shared` | Good for small jobs or quick checks. |
-| | `ppn` | **GPU Node.** Use only for heavy volume rendering. **Requires `video` group (see Part 1).** |
+| | `ppn` | **GPU node** (NVIDIA L40). Use only for heavy volume rendering. Half of `ppn` has no GPU: the job must ask for one (`--gres=gpu:1`, see Part 1). |
 | **Tasks Per Node** | `192` | For `workq`. Uses all CPU cores for processing. |
-| | `128` | For `ppn` (GPU nodes have fewer CPU cores). |
+| | `224` | For `ppn` (the smallest GPU node has 224 CPU cores; the others have 256). |
 | | `16` | For `shared`. |
 
 #### **For Ibex**
@@ -169,7 +184,7 @@ When you click **Connect**, a dialog will appear asking for job settings. Use th
 
 ---
 
-# Part 3: HPC Resource Strategy
+## Part 3: HPC Resource Strategy
 
 Use this cheat sheet to determine the resources you need for your job (Interactive or Batch).
 
@@ -181,7 +196,7 @@ Use this cheat sheet to determine the resources you need for your job (Interacti
 * **EGL (Hardware/GPU Rendering):**
     * **Use for:** Volume Rendering (Fog/Clouds/Fire) or massive triangle counts (>50M).
     * **Target:** Shaheen `ppn` or Ibex `gpu`.
-    * **Note:** Shaheen `ppn` requires `video` group membership.
+    * **Note:** on Shaheen `ppn`, ask for `--gres=gpu:1`: half of its nodes have no GPU.
 
 #### How the backend is actually selected
 
@@ -261,7 +276,7 @@ halves succeed on their own terms.
 
 ---
 
-# Part 4: Special Use Cases
+## Part 4: Special Use Cases
 
 ### 1. Custom Python Environments
 If you are using a custom ParaView plugin or reader that requires external Python packages (like `numpy` or `scipy`), you cannot use standard pip installations.
@@ -285,12 +300,17 @@ pvpython -m pip install numpy scipy --target=/scratch/$USER/pv_python_environmen
 ### 2. Running Jupyter Notebooks
 If you prefer to drive ParaView using Jupyter Notebooks (either locally or rendering remotely on the cluster), we have a dedicated set of vignettes and instructions for setting up that workflow.
 
-👉 [Jupyter Notebooks Guide](./Special_Use_Cases/Jupyter_Notebooks/README.md)
+👉 [Jupyter Notebooks Guide](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/Special_Use_Cases/Jupyter_Notebooks/README.md)
 
+The appendix (repository layout, the shared command-line interface, the
+details of each example and the test harness) is on
+[GitHub](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#appendix).
+
+<!-- ksl-docs: end of the part the KSL user docs include (:end-before:) -->
 
 ---
 
-# Appendix
+## Appendix
 
 ### Repository Structure
 ```

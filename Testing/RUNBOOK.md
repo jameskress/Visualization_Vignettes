@@ -933,9 +933,8 @@ source ParaView_Vignettes/MODULES.sh egl    # paraview/6.2.1-egl
 python3 Testing/prepare_machine.py          # builds fixtures with THIS build
 python3 Testing/prepare_machine.py --check  # must be 0 or 3
 
-# 3. a ppn allocation
-groups | grep video                         # or none of this works
-srun --nodes=1 --ntasks=4 --cpus-per-task=16 -p ppn --time=00:40:00 \
+# 3. a ppn allocation with a GPU (without --gres it can land on ppn9-12, no GPU)
+srun --nodes=1 --ntasks=4 --cpus-per-task=16 -p ppn --gres=gpu:1 --time=00:40:00 \
      --mem=200G -A <account> --pty /bin/bash
 cd Testing
 python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
@@ -1122,7 +1121,7 @@ often deliberately the older build.
 | Ancient pandas/matplotlib in the wheelhouse | built under the login node's Python 3.6 | `module load python/<newer>` first; the script now refuses below 3.9 |
 | Every image fails by a fraction of a percent | software rendering against GPU-blessed baselines | `--image-tolerance 0.0075` |
 | Only ex05 fails, by 1.8% to 3.5% | font rasterization differs from the GPU baseline | expected on a software renderer, see section 10 |
-| ex08 fails on a GPU queue | the module variant is Mesa, or EGL found no device | check `$VV_PARAVIEW_MODULE` and that you are on `ppn` with the `video` group |
+| ex08 fails on a GPU queue | the module variant is Mesa, or EGL found no device | check `$VV_PARAVIEW_MODULE` and that the job is on `ppn` with `--gres=gpu:1` |
 | ex11 fails | forced offscreen | run it alone under `Scripts/run_with_display.sh` with `--no-offscreen` |
 | ex06 reports SKIPPED | its 5.7 GB is not on this machine | expected; `cd data && bash fetchData.sh` if you want it |
 | ex06 fails its image gate by ~70% where its data is absent (CI) | `ctx.skip()` returned instead of exiting, so the vignette rendered an empty scene and overwrote the skipped verdict | fixed 21 Oct 2026: `skip()` ends the process with `sys.exit(0)` and a skipped status is sticky in `write_results()`; see AGENTS.md |
