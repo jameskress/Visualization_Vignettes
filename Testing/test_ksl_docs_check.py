@@ -140,7 +140,10 @@ class RawHtml(unittest.TestCase):
             '1. Step\n\n    ```\n    <a href="./list.html">x</a>\n    ```\n\n'
             'Text\n\n    <a href="./indented.html">x</a>\n\n'
             '\\\\`<a href="./span.html">x</a>`\n\n'
-            '<a href="https://example.org/">e</a> <a href="#top">t</a>\n'
+            '<a href="https://example.org/">e</a> <a href="#top">t</a>\n\n'
+            # CodeRabbit, #229: a comment renders no link.
+            '<!-- e.g. <a href="./commented.html">example</a> -->\n\n'
+            'Inline <!-- <img src="x.png"> --> comment.\n'
         )
         self.assertEqual(found, [])
 

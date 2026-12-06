@@ -178,7 +178,10 @@ def check_raw_html(path):
             if child.type == "html_inline":
                 html.append(child.content)
     problems = []
-    for url in RAW_URL.findall("\n".join(html)):
+    # An HTML comment renders nothing, links included (the editor notes at
+    # the top of the READMEs are comments).
+    rendered = re.sub(r"<!--.*?-->", "", "\n".join(html), flags=re.S)
+    for url in RAW_URL.findall(rendered):
         if not re.match(r"(?i)([a-z][a-z0-9+.-]*:|#|//)", url):
             problems.append(
                 "raw HTML link %r is relative: it is dead on the KSL page" % url
