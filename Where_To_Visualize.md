@@ -12,22 +12,36 @@ fits.
 | Your situation | Where | How |
 | :--- | :--- | :--- |
 | The data fits on your own computer | Your laptop or desktop | Install ParaView or VisIt and open the files directly. |
-| The data is too big to copy, and you want to explore it | Ibex, interactively | Run the ParaView or VisIt program on your own computer, connected to an Ibex job that reads and renders the data (client-server mode). |
-| The data is very large and you know what to produce | Shaheen III, in batch | Write a script once, then run it as a Slurm job with no window open. |
+| The data is too big to copy, and you want to explore it | Ibex or Shaheen III, interactively | Run the ParaView or VisIt program on your own computer, connected to a cluster job that reads and renders the data (client-server mode). |
+| You know what to produce, or the data is very large | Ibex or Shaheen III, in batch | Write a script once, then run it as a Slurm job with no window open. |
 | You repeat the same steps on many files or timesteps | Ibex or Shaheen III, in batch | Turn the steps into a script; the vignettes in this repository are ready-made starting points. |
 | You want to visualize while the simulation runs | Inside the simulation (in situ) | See the In situ section below. |
+
+Both ways of working are available almost everywhere:
+
+| System and nodes | Interactive (client-server) | Batch scripts |
+| :--- | :--- | :--- |
+| Ibex CPU nodes | ParaView and VisIt | ParaView and VisIt |
+| Ibex GPU nodes | ParaView and VisIt | ParaView and VisIt |
+| Shaheen III CPU nodes (`workq`, `shared`) | ParaView and VisIt | ParaView and VisIt |
+| Shaheen III `ppn` (large-memory and L40 GPU nodes) | ParaView and VisIt | ParaView and VisIt |
+| Shaheen III GH200 nodes | Not possible | ParaView scripts (`pvbatch`, `pvpython`) |
 
 The ParaView and VisIt versions installed on each system are listed by
 `module avail paraview visit`. Your local program must be the same version
 as the one on the cluster for client-server mode to connect.
 
-## Ibex, interactively
+## Interactive: Ibex or Shaheen III
 
-Interactive sessions run your local ParaView or VisIt against an Ibex job.
-The two guides walk through installing the matching program and connecting:
+An interactive session runs ParaView or VisIt on your own computer, connected
+to a job on Ibex or Shaheen III that reads and renders the data. The guides
+walk through installing the matching program and connecting to either
+system:
 
-* ParaView: [Part 2: Interactive ParaView](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#part-2-interactive-paraview)
+* ParaView: [Part 2: Interactive ParaView](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#part-2-interactive-paraview),
+  with the connection settings for each Shaheen III queue and Ibex node type
 * VisIt: [Client/Server Setup](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/README.md#clientserver-setup)
+  for Ibex, and [Using VisIt Interactively on Shaheen III](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/README.md#using-visit-interactively-on-shaheen-iii)
 
 Ibex has separate login nodes for CPU and GPU work: submit CPU-only jobs
 from `ilogin.ibex.kaust.edu.sa` and jobs that ask for a GPU from
@@ -35,13 +49,14 @@ from `ilogin.ibex.kaust.edu.sa` and jobs that ask for a GPU from
 [Ibex login nodes](https://docs.hpc.kaust.edu.sa/systems/ibex/login_node.html)
 has the details.
 
-## Shaheen III, in batch
+## Batch: Ibex or Shaheen III
 
 Batch jobs need no connection from your computer: you submit a script and
 collect the images or movies when it finishes. Each vignette in this
 repository comes with a Shaheen III and an Ibex job script to copy.
 
-* ParaView: [KAUST Shaheen III Setup](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#kaust-shaheen-iii-setup),
+* ParaView: [KAUST Ibex Setup](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#kaust-ibex-setup),
+  [KAUST Shaheen III Setup](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#kaust-shaheen-iii-setup),
   and [Part 3: HPC Resource Strategy](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#part-3-hpc-resource-strategy)
   for how many nodes and tasks to ask for
 * VisIt: [KAUST HPC Systems](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/README.md#kaust-hpc-systems)
