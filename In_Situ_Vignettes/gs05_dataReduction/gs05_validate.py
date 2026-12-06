@@ -259,7 +259,11 @@ def judge_variant(ctx, verify, args, variant):
         ctx, verify, HERE, args, variant, last, IMAGE_GLOB[variant]
     )
     gs_vignette.log_cost(ctx, run)
-    return gs_vignette.timing_row(run, args.ranks, saved), points, owned
+    # bytes_written is everything the run wrote for the reader, as in gs01:
+    # the saved slices and the pictures. The slices alone are in the log
+    # line above, against a full write.
+    written = saved + gs_vignette.files_bytes(images)
+    return gs_vignette.timing_row(run, args.ranks, written), points, owned
 
 
 def main(argv=None):
@@ -274,17 +278,21 @@ def main(argv=None):
             row, points, owned = judge_variant(ctx, verify, args, variant)
             rows.append(row)
             slices[variant] = points
-        if slices.get("ascent") is not None and slices.get("catalyst") is not None:
+        if "ascent" in slices and "catalyst" in slices:
             # Two libraries, two file formats, one simulation: the saved
-            # values must be the same.
-            compare_slices(
-                ctx,
-                "Ascent and Catalyst saved the same slice",
-                slices["catalyst"],
-                slices["ascent"],
-                owned,
-                args.runs["ascent"],
-            )
+            # values must be the same. A library that saved nothing has
+            # already failed; say the comparison could not be made.
+            if slices["ascent"] is None or slices["catalyst"] is None:
+                ctx.log("Ascent and Catalyst slices not compared: one saved none")
+            else:
+                compare_slices(
+                    ctx,
+                    "Ascent and Catalyst saved the same slice",
+                    slices["catalyst"],
+                    slices["ascent"],
+                    owned,
+                    args.runs["ascent"],
+                )
         gs_vignette.write_timings(ctx, rows)
     except Exception as exc:  # the verdict must always be written
         return ctx.abort(exc)

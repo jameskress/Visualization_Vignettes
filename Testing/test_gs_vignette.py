@@ -383,6 +383,18 @@ class Gs05SavedSlices(Temp):
         points, _ = self.gs05.read_slice(steps[100], "ascent")
         self.assertEqual(set(points), {(0, 0), (1, 0)})
 
+    def test_compare_slices(self):
+        ctx = FakeContext()
+        owned = {(0, 0), (1, 0)}
+        a = {(0, 0): {(1.0, 0.5)}, (1, 0): {(1.0, 0.25)}}
+        same = {(0, 0): {(1.0, 0.5 + 1e-15)}, (1, 0): {(1.0, 0.25)}}
+        self.assertTrue(self.gs05.compare_slices(ctx, "same", a, same, owned, "x"))
+        off = {(0, 0): {(1.0, 0.5 + 1e-9)}, (1, 0): {(1.0, 0.25)}}
+        self.assertFalse(self.gs05.compare_slices(ctx, "off", a, off, owned, "x"))
+        part = {(0, 0): {(1.0, 0.5)}}
+        self.assertFalse(self.gs05.compare_slices(ctx, "part", a, part, owned, "y"))
+        self.assertIn("1 of the plane's 2 points missing from y", ctx.assertions[-1][2])
+
     def test_catalyst_csv_and_disagreeing_copies(self):
         with open(os.path.join(self.dir, "gs05_slice_001000.csv"), "w") as handle:
             handle.write('"u","v","xyz:0","xyz:1","xyz:2"\n')
