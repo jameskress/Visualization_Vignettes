@@ -13,8 +13,8 @@
 # a GPU was used then fails by design.
 #
 # To exercise Shaheen's GPU path instead, move this script to the ppn
-# partition and set VV_MODULE_VARIANT back to "egl". That needs membership of
-# the video group; see the suite README. Ibex's ex08 covers the EGL path in
+# partition, ask for the GPU with --gres=gpu:1 and set VV_MODULE_VARIANT back
+# to "egl". Ibex's ex08 covers the EGL path in
 # the meantime, with --gres=gpu:1.
 #
 # SUBMIT

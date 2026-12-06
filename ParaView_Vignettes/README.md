@@ -103,10 +103,7 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
     sbatch ex01_pvScreenshot/ex01_shaheen_runScript.sbat
     ```
 
-> **IMPORTANT: GPU Access & The "Video" Group**
-> If you intend to use the `ppn` partition (GPU nodes) on Shaheen III for hardware-accelerated rendering, you must be a member of the **`video`** Unix group.
-> * **How to check:** Run the command `groups` in your terminal. If you see `video`, you have access.
-> * **How to apply:** Send an email to **help@hpc.kaust.edu.sa** requesting addition to the `video` group for visualization purposes.
+> **GPU access on Shaheen III:** the GPU nodes are in the `ppn` partition. Ask for a GPU with `--gres=gpu:1`; without it a job can land on one of the partition's large-memory nodes, which have no GPU. No special Unix group is needed (checked 6 Dec 2026).
 
 <br>
 
@@ -152,7 +149,7 @@ When you click **Connect**, a dialog will appear asking for job settings. Use th
 | :--- | :--- | :--- |
 | **Queue Name** | `workq` | **Recommended.** Standard exclusive access node. Uses CPU rendering (Mesa). |
 | | `shared` | Good for small jobs or quick checks. |
-| | `ppn` | **GPU Node.** Use only for heavy volume rendering. **Requires `video` group (see Part 1).** |
+| | `ppn` | **GPU Node.** Use only for heavy volume rendering. Ask for the GPU with `--gres=gpu:1` (see Part 1). |
 | **Tasks Per Node** | `192` | For `workq`. Uses all CPU cores for processing. |
 | | `128` | For `ppn` (GPU nodes have fewer CPU cores). |
 | | `16` | For `shared`. |
@@ -181,7 +178,7 @@ Use this cheat sheet to determine the resources you need for your job (Interacti
 * **EGL (Hardware/GPU Rendering):**
     * **Use for:** Volume Rendering (Fog/Clouds/Fire) or massive triangle counts (>50M).
     * **Target:** Shaheen `ppn` or Ibex `gpu`.
-    * **Note:** Shaheen `ppn` requires `video` group membership.
+    * **Note:** on Shaheen `ppn`, ask for the GPU with `--gres=gpu:1`.
 
 #### How the backend is actually selected
 

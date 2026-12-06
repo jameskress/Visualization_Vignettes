@@ -706,9 +706,9 @@ directory, not through its own path (fixed 21 Oct 2026; before that every
 The `ppn` partition has the GPUs: NVIDIA L40 (46 GB, driver 580), one or two
 per node on four AMD EPYC 9534 nodes (`ppn13` to `ppn16`, sizes in the table
 below; 25 Oct and 29 Nov 2026). The partition also holds GPU-less highmem
-nodes with 3 TB (`ppn9` to `ppn12`), so always ask for `--gres=gpu:1`. It worked without
-the `video` Unix group that day (`AllowGroups=ALL`); if a submission is
-refused, that group is the first thing to ask help@hpc.kaust.edu.sa for.
+nodes with 3 TB (`ppn9` to `ppn12`), so always ask for `--gres=gpu:1`. No special
+Unix group is needed: the account that runs these jobs is not in `video`, which
+the suite README used to require (checked 6 Dec 2026).
 
 As batch jobs: `Testing/shaheen_ppn_pv_suite.sbat` (EGL module, `--gres=gpu:1`,
 machine `shaheen3-ppn-gpu-L40`, GPU baselines at the default tolerance) and
