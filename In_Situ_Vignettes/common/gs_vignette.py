@@ -30,6 +30,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -520,6 +521,8 @@ def step_summary(perf_dir, ranks):
     vis_s_per_step   mean backend call over the other output steps; None
                      when there is only one output step (nothing to average,
                      and 0.0 would read as free rendering)
+    vis_total_s      every output step's backend call, summed: the time the
+                     job spent in output calls
     output_steps     steps on which the backend was called
     """
     steps, rss = step_maxima(perf_dir)
@@ -544,6 +547,7 @@ def step_summary(perf_dir, ranks):
         "sim_s_per_step": sum(sim) / len(sim),
         "vis_first_s": vis[0] if vis else None,
         "vis_s_per_step": (sum(vis[1:]) / len(vis[1:])) if len(vis) > 1 else None,
+        "vis_total_s": sum(vis),
         "rss_max_MB": rss,
     }
 
@@ -674,9 +678,35 @@ def judge_run(ctx, args, variant):
     }
 
 
-def judge_images(ctx, variant, run_dir, pattern, expected_count):
-    """One non-blank image per output step. Returns (images, final image)."""
-    images = sorted(glob.glob(os.path.join(run_dir, pattern)))
+STEP_IN_NAME = re.compile(r"(\d+)\.[^.]+$")
+
+
+def step_in_name(path):
+    """The step number a file name ends with (gs01_ascent_000900.png,
+    gs-0900.pvti), or None."""
+    found = STEP_IN_NAME.search(os.path.basename(path))
+    return int(found.group(1)) if found else None
+
+
+def judge_file_steps(ctx, label, paths, expected):
+    """The files are for exactly the expected steps: a count alone passes
+    a file written for step 850 in place of step 800."""
+    steps = [step_in_name(p) for p in paths]
+    missing = sorted(set(expected) - set(steps))
+    extra = sorted(set(steps) - set(expected), key=lambda s: (s is None, s))
+    ctx.assert_true(
+        label,
+        not missing and not extra,
+        "missing steps {0}; unexpected {1}".format(missing, extra)
+        if missing or extra
+        else "",
+    )
+
+
+def judge_images(ctx, variant, run_dir, pattern, expected):
+    """One non-blank image per output step in `expected` (the steps).
+    Returns (images, final image)."""
+    images = sorted(glob.glob(os.path.join(run_dir, pattern)), key=_image_order)
     ctx.add_metric("{0}_images_written".format(variant), len(images))
     # Checked apart from the count: settings with no output step expect no
     # images, and the count alone would then pass a backend that drew nothing.
@@ -687,8 +717,11 @@ def judge_images(ctx, variant, run_dir, pattern, expected_count):
     )
     ctx.assert_true(
         "{0}: one image per output step".format(variant),
-        len(images) == expected_count,
-        "{0} images for {1}".format(len(images), expected_count),
+        len(images) == len(expected),
+        "{0} images for {1}".format(len(images), len(expected)),
+    )
+    judge_file_steps(
+        ctx, "{0}: an image for each output step".format(variant), images, expected
     )
     blank = [os.path.basename(p) for p in images if image_is_blank(p)]
     ctx.assert_true(
@@ -697,6 +730,12 @@ def judge_images(ctx, variant, run_dir, pattern, expected_count):
         "blank: {0}".format(blank) if blank else "",
     )
     return images, (images[-1] if images else None)
+
+
+def _image_order(path):
+    # By step, so the final image is the last step's even past step 999999.
+    step = step_in_name(path)
+    return (step is None, step if step is not None else 0, path)
 
 
 def judge_final_image(ctx, verify, vignette_dir, args, variant, last, pattern):
