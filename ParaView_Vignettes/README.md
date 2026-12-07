@@ -1,11 +1,13 @@
-# ParaView_Vignettes
+# ParaView Vignettes
 
 <!-- The KSL user docs (docs.hpc.kaust.edu.sa) include this file from master
 at every build. Use no in-page (#...) or relative links here: write
 full GitHub URLs into this repository's master branch instead.
 CI checks it: Testing/ksl_docs_check.py. -->
 
-This repository serves two primary purposes for High Performance Computing (HPC) visualization:
+ParaView is an open-source, parallel analysis and visualization application for scientific data. It runs from its GUI, from Python (`pvpython`), or headless in parallel batch jobs (`pvbatch`), and scales from a laptop to thousands of cores.
+
+This folder serves two purposes for High Performance Computing (HPC) visualization:
 1.  **The Vignettes:** A collection of self-contained examples demonstrating how to run ParaView scripts in batch mode on HPC resources.
 2.  **Interactive Guide:** Documentation on configuring local ParaView clients to connect to remote KAUST HPC clusters (Ibex and Shaheen III).
 
@@ -18,7 +20,7 @@ This page has four parts and an appendix (the page outline links to each):
 * **Part 1: Running the Vignettes** (batch processing): the vignettes, generic or local setup, KAUST Ibex setup, KAUST Shaheen III setup
 * **Part 2: Interactive ParaView** (client-server mode): client installation and prerequisites, connection setup, KAUST connection guide (GUI options)
 * **Part 3: HPC Resource Strategy** (performance cheat sheet)
-* **Part 4: Special Use Cases**: custom Python environments, running Jupyter notebooks
+* **Part 4: Special Use Cases**: custom Python environments, running Jupyter notebooks, recording a Python trace
 * **Appendix** (example details and reference)
 
 <br>
@@ -27,7 +29,7 @@ This page has four parts and an appendix (the page outline links to each):
 
 ## Part 1: Running the Vignettes
 
-Use this section if you want to run the provided example scripts (`ex01`, `ex02`, etc.) on a cluster. These examples are designed to run in **Batch Mode** (non-interactively).
+Use this section if you want to run the provided example scripts (`ex01`, `ex02`, etc.) on a cluster or on your own computer. These examples are designed to run in **Batch Mode** (non-interactively).
 
 ### The vignettes
 
@@ -107,6 +109,8 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
     reads the site's current ParaView version and loads the `-gnu-egl` or
     `-gnu-mesa` variant to match. Loading one by hand beforehand has no
     effect, since `MODULES.sh` unloads it again to read the version number.
+4.  **Results:** the job log is `exNN.ibex.<job_number>.out`. View images with
+    `display *.png`; copy movies to your own computer to watch them.
 
 ### KAUST Shaheen III Setup
 
@@ -125,6 +129,8 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
 
     sbatch ex01_pvScreenshot/ex01_shaheen_runScript.sbat
     ```
+4.  **Results:** the job log is `exNN.shaheen.<job_number>.out`. View images
+    with `display *.png`; copy movies to your own computer to watch them.
 
 > **GPU rendering on Shaheen III: the `ppn` partition**
 > `ppn` holds four GPU nodes (`ppn13` to `ppn16`, one or two NVIDIA L40
@@ -162,8 +168,8 @@ Before connecting, you must prepare your local machine (laptop/desktop).
 2.  **OS-Specific Requirements:**
     * **macOS Users:** You **MUST** install [XQuartz (X11)](https://www.xquartz.org/). ParaView requires X11 to display the authentication window and handle the connection tunnel.
     * **Windows Users:** You need a terminal client to handle authentication.
-        * **CRITICAL PITFALL:** The standard Windows Command Prompt or PowerShell often **fails** to correctly handle the **reverse connection tunnel** required by ParaView (due to issues with the native OpenSSH implementation).
-        * **SOLUTION:** You **MUST** install and use [PuTTY](https://www.putty.org/) to ensure the connection works reliably.
+        * **Pitfall:** the standard Windows Command Prompt or PowerShell often fails to handle the **reverse connection tunnel** ParaView needs (an issue with the native OpenSSH implementation).
+        * **Solution:** install and use [PuTTY](https://www.putty.org/), which handles the connection reliably.
     * **Linux:** No additional software is typically required.
 
 ### Connection Setup
@@ -218,46 +224,10 @@ Use this cheat sheet to determine the resources you need for your job (Interacti
     * **Target:** Shaheen `ppn` or Ibex `gpu`.
     * **Note:** on Shaheen `ppn`, ask for `--gres=gpu:1`: half of its nodes have no GPU.
 
-#### How the backend is actually selected
-
-Loading the right module is only half of it. ParaView 6.0 stopped inferring a
-render window from the build alone, and the site's own interactive launcher
--- `run_pvserver.sbat`, the script `pv_launcher.sh` submits for a
-reverse-connected GUI session -- picks one explicitly from the module name:
-
-```bash
-if [[ "$MODNAME" == *"mesa"* ]]; then
-    export VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow
-elif [[ "$MODNAME" == *"egl"* ]]; then
-    export VTK_DEFAULT_OPENGL_WINDOW=vtkEGLRenderWindow
-fi
-```
-
-`ParaView_Vignettes/MODULES.sh` now makes the same decision from the same
-evidence, so a batch vignette and an interactive session rendering through
-the same libraries also render through the same backend. It exports two
-things:
-
-| Variable | Meaning |
-| :--- | :--- |
-| `VV_PARAVIEW_MODULE` | The module that was loaded. `MODULES.sh` does not pin a version: it reads the site's current default and appends the variant, giving `paraview/<site default>-gnu-egl` or `-gnu-mesa` on Ibex and `paraview/<site default>-egl` or `-mesa` on Shaheen. Every run prints the value it resolved, and it is recorded in the metrics. |
-| `VTK_DEFAULT_OPENGL_WINDOW` | The render window class ParaView should instantiate. |
-
-An existing `VTK_DEFAULT_OPENGL_WINDOW` in the environment is left alone --
-someone who exported it by hand is saying something the script cannot infer.
-`Testing/run_tests.py` makes the same decision when it launches `pvbatch`
-outside a batch script, reading `$VV_PARAVIEW_MODULE` and falling back to
-`$LOADEDMODULES`.
-
-Without the hint an `-egl` module can fall back to `llvmpipe` and still
-produce correct-looking images at roughly a hundredth of the speed, with
-nothing in the output to say so. `ex08_pvBackendCheck` exists to catch
-exactly that, and its `.sbat` scripts derive `--expect-backend` from
-`VV_MODULE_VARIANT` so flipping the variant cannot leave a contradictory
-expectation behind. ex08 also fails when the environment and the expectation
-ask for opposite things -- a Mesa module with `--expect-backend egl` is a
-configuration bug that no amount of rendering will reveal, because both
-halves succeed on their own terms.
+The job scripts choose the backend from the module they load, and
+`ex08_pvBackendCheck` confirms that a job which asked for a GPU really
+renders on it. The details are in the Appendix ("How the rendering backend
+is selected").
 
 ### 2. Shaheen Configuration Strategy
 *Metric: Tasks = CPU Threads*
@@ -320,10 +290,18 @@ pvpython -m pip install numpy scipy --target=/scratch/$USER/pv_python_environmen
 ### 2. Running Jupyter Notebooks
 If you prefer to drive ParaView using Jupyter Notebooks (either locally or rendering remotely on the cluster), we have a dedicated set of vignettes and instructions for setting up that workflow.
 
-👉 [Jupyter Notebooks Guide](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/Special_Use_Cases/Jupyter_Notebooks/README.md)
+[Jupyter Notebooks Guide](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/Special_Use_Cases/Jupyter_Notebooks/README.md)
+
+### 3. Recording a Python Trace
+ParaView can turn what you do in the GUI into a Python script. Click
+`Tools` → `Start Trace`, build your pipeline as usual, then `Tools` →
+`Stop Trace`; ParaView shows the script, ready to save. Run it in batch with
+`pvbatch` on Ibex or Shaheen III, using a vignette's job script as the
+template.
 
 The appendix (repository layout, the shared command-line interface, the
-details of each example and the test harness) is on
+details of each example, how the rendering backend is selected and the test
+harness) is on
 [GitHub](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#appendix).
 
 <!-- ksl-docs: end of the part the KSL user docs include (:end-before:) -->
@@ -477,6 +455,47 @@ site's proven settings, not preferences:
 `ex11` is the one exception to the offscreen flags: it verifies the
 on-display path a GUI user takes, so it runs under `Scripts/run_with_display.sh` and forces
 nothing.
+
+### How the rendering backend is selected
+
+Loading the right module is only half of it. ParaView 6.0 stopped inferring a
+render window from the build alone, and the site's own interactive launcher
+-- `run_pvserver.sbat`, the script `pv_launcher.sh` submits for a
+reverse-connected GUI session -- picks one explicitly from the module name:
+
+```bash
+if [[ "$MODNAME" == *"mesa"* ]]; then
+    export VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow
+elif [[ "$MODNAME" == *"egl"* ]]; then
+    export VTK_DEFAULT_OPENGL_WINDOW=vtkEGLRenderWindow
+fi
+```
+
+`ParaView_Vignettes/MODULES.sh` now makes the same decision from the same
+evidence, so a batch vignette and an interactive session rendering through
+the same libraries also render through the same backend. It exports two
+things:
+
+| Variable | Meaning |
+| :--- | :--- |
+| `VV_PARAVIEW_MODULE` | The module that was loaded. `MODULES.sh` does not pin a version: it reads the site's current default and appends the variant, giving `paraview/<site default>-gnu-egl` or `-gnu-mesa` on Ibex and `paraview/<site default>-egl` or `-mesa` on Shaheen. Every run prints the value it resolved, and it is recorded in the metrics. |
+| `VTK_DEFAULT_OPENGL_WINDOW` | The render window class ParaView should instantiate. |
+
+An existing `VTK_DEFAULT_OPENGL_WINDOW` in the environment is left alone --
+someone who exported it by hand is saying something the script cannot infer.
+`Testing/run_tests.py` makes the same decision when it launches `pvbatch`
+outside a batch script, reading `$VV_PARAVIEW_MODULE` and falling back to
+`$LOADEDMODULES`.
+
+Without the hint an `-egl` module can fall back to `llvmpipe` and still
+produce correct-looking images at roughly a hundredth of the speed, with
+nothing in the output to say so. `ex08_pvBackendCheck` exists to catch
+exactly that, and its `.sbat` scripts derive `--expect-backend` from
+`VV_MODULE_VARIANT` so flipping the variant cannot leave a contradictory
+expectation behind. ex08 also fails when the environment and the expectation
+ask for opposite things -- a Mesa module with `--expect-backend egl` is a
+configuration bug that no amount of rendering will reveal, because both
+halves succeed on their own terms.
 
 ### `pvbatch` vs. `pvpython`
 * **`pvpython`**: Serial. Runs on one core. Use for testing on login nodes.

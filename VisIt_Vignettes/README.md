@@ -108,7 +108,7 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
     ```bash
     sbatch ex01_visitScreenshot/ex01_ibex_runScript.sbat
     ```
-4.  **Results:** the job log is `ex*.ibex.<job_number>.out`. View images with
+4.  **Results:** the job log is `exNN.ibex.<job_number>.out`. View images with
     `display *.png`; copy movies to your own computer to watch them.
 
 ### KAUST Shaheen III Setup
@@ -128,7 +128,7 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
 
     sbatch ex01_visitScreenshot/ex01_shaheen_runScript.sbat
     ```
-4.  **Results:** the job log is `ex*.shaheen_<job_number>.out`. View images
+4.  **Results:** the job log is `exNN.shaheen.<job_number>.out`. View images
     with `display *.png`; copy movies to your own computer to watch them.
 
 <br>
