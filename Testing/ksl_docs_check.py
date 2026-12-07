@@ -80,16 +80,19 @@ REPO_URL = "https://github.com/jameskress/Visualization_Vignettes"
 # this check then reports as a Sphinx error. A part that starts below the
 # file's title cannot be included this way (MyST warns that the headings no
 # longer start at H1), which is why the in situ overview is its own file.
-PARAVIEW_END = (
-    "<!-- ksl-docs: end of the part the KSL user docs include (:end-before:) -->"
-)
+KSL_END = "<!-- ksl-docs: end of the part the KSL user docs include (:end-before:) -->"
 INCLUDED = {
     "bestpractices_visualization": ("Where_To_Visualize.md", []),
     "paraview_overview": (
         "ParaView_Vignettes/README.md",
-        [":end-before: " + PARAVIEW_END],
+        [":end-before: " + KSL_END],
     ),
-    "visit_overview": ("VisIt_Vignettes/README.md", []),
+    # ksl-docs' visit_overview.rst gains this :end-before: after #241 merges;
+    # until then KSL shows the whole file, which passes this check too.
+    "visit_overview": (
+        "VisIt_Vignettes/README.md",
+        [":end-before: " + KSL_END],
+    ),
     "insitu_overview": ("In_Situ_Vignettes/In_Situ_At_KAUST.md", []),
 }
 

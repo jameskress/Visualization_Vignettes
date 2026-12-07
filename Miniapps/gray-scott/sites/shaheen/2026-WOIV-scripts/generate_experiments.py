@@ -1563,9 +1563,10 @@ def run_output_estimate(exp, config, config_stage, restart_step):
             # u, v (vertex) and vtkGhostType (cell, uint8).
             data = _per_rank_files(geom(), FIELD_BYTES, 1, ranks, kept)
         elif out == "pvti" or (out == "kombyne" and not renders):
-            # u, v and vtkGhostType on points, vtkGhostType on cells
-            # (writerPVTI.cpp). Kombyne's data export is sized the same way
-            # (not measured: Shaheen has no Kombyne build).
+            # Kombyne's data export: u, v and a ghost mask on the ghosted
+            # block (not measured: Shaheen has no Kombyne build). PVTI has
+            # written u and v on owned cells only, no ghost arrays, since
+            # #181; sizing it as the ghosted block errs high, which is safe.
             data = _per_rank_files(geom(), FIELD_BYTES + 1, 1, ranks, kept)
         elif out == "ascent" and not renders:
             # u, v (vertex) and ascent_ghosts (cell, int32), compressed.
