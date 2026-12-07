@@ -60,7 +60,9 @@ public:
             // teardown 0.5 s). Until then the writer is waiting for the
             // reader, for up to max_reader_wait in all.
             bool done = reader_done();
-            auto done_at = start;
+            // Timed from when the call returns: a slow first check that finds
+            // the reader done must not eat into teardown's allowance.
+            auto done_at = clock::now();
             bool said_waiting = false;
             for (;;)
             {

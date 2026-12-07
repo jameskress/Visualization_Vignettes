@@ -12,6 +12,9 @@
 // symbolic link at the node flag's path, pointing at <dir>/target (which
 // holds "keep"), as another user on the node could: the leader must not write
 // through it and a follower must not take it for the reader's end.
+// follower-lostflag: the reader marks the stream but the node flag never
+// appears (the leader could not publish it); the follower must still see the
+// reader's end through the shared marker.
 
 #include "../../common/reader_done_marker.hpp"
 #include "../../common/teardown_guard.hpp"
@@ -53,7 +56,8 @@ int main(int argc, char **argv)
             std::this_thread::sleep_for(std::chrono::duration<double>(reader_after));
             // The reader marks the stream; on a follower rank the node's
             // leader passes that on through the node flag.
-            std::ofstream(leader ? gs::ReaderDoneMarkerPath(stream) : flag) << "1\n";
+            const bool to_marker = leader || role == "follower-lostflag";
+            std::ofstream(to_marker ? gs::ReaderDoneMarkerPath(stream) : flag) << "1\n";
         });
 
     TeardownGuard guard(timeout, 0, "test", [&] { return watch.done(); }, max_reader_wait, 0.2);

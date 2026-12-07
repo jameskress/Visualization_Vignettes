@@ -226,7 +226,8 @@ set(_gs_tg_cases
   "reader_done_in_first_wait\;leader\;4\;3\;60\;6\;9"
   "reader_never_done\;leader\;1\;-1\;4\;4\;6\;reader has not finished after"
   "planted_link_follower\;follower-symlink\;1\;-1\;4\;4\;6\;reader has not finished after"
-  "planted_link_leader\;leader-symlink\;1\;0.3\;60\;1\;3\;\;keep")
+  "planted_link_leader\;leader-symlink\;1\;0.3\;60\;1\;3\;\;keep"
+  "lost_flag_follower\;follower-lostflag\;2\;4\;15\;6\;9")
 foreach(_case IN LISTS _gs_tg_cases)
   list(GET _case 0 _n)
   list(GET _case 1 _role)

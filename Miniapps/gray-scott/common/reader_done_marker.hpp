@@ -116,8 +116,10 @@ public:
     }
 
     // Without MPI, for tests: this rank's role and the node flag given.
-    ReaderDoneWatch(std::string marker, std::string flag, bool leader, bool flag_ok = true)
-        : marker_(std::move(marker)), flag_(std::move(flag)), leader_(leader), flag_ok_(flag_ok)
+    ReaderDoneWatch(std::string marker, std::string flag, bool leader, bool flag_ok = true,
+                    int marker_every = 6)
+        : marker_(std::move(marker)), flag_(std::move(flag)), leader_(leader), flag_ok_(flag_ok),
+          marker_every_(marker_every > 0 ? marker_every : 1)
     {
     }
 
@@ -133,7 +135,18 @@ public:
     bool done() const
     {
         if (!leader_)
-            return flag_ok_ ? IsOwnRegularFile(flag_) : PathExists(marker_);
+        {
+            if (!flag_ok_)
+                return PathExists(marker_);
+            if (IsOwnRegularFile(flag_))
+                return true;
+            // The leader may have found the reader done and still failed to
+            // publish the flag (something planted at its path after setup).
+            // Every marker_every_-th poll, look at the shared marker too: one
+            // file system check per rank a minute at the default poll, so a
+            // lost flag costs a minute, not the whole reader-wait deadline.
+            return ++polls_ % marker_every_ == 0 && PathExists(marker_);
+        }
         if (!PathExists(marker_))
             return false;
         if (flag_ok_ && !flag_written_)
@@ -166,6 +179,8 @@ private:
     bool leader_ = false;
     bool flag_ok_ = true;
     mutable bool flag_written_ = false;
+    int marker_every_ = 6;
+    mutable long polls_ = 0;
 };
 
 } // namespace gs
