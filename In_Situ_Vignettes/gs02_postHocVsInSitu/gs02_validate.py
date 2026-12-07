@@ -71,7 +71,7 @@ def posthoc_costs(run, launch):
     summary = run["summary"]
     return {
         "bytes": data_bytes(run["run_dir"]),
-        "write_s": summary["timers"]["write_step"]["total_s"]["max"],
+        "write_s": run["stats"]["vis_total_s"],
         "posthoc_s": launch["wall_s"],
         "picture_s": summary["loop_wall_s"] + launch["wall_s"],
     }
@@ -81,7 +81,7 @@ def insitu_costs(run, images):
     summary = run["summary"]
     return {
         "bytes": gs_vignette.files_bytes(images),
-        "write_s": summary["timers"]["write_step"]["total_s"]["max"],
+        "write_s": run["stats"]["vis_total_s"],
         "posthoc_s": 0.0,
         "picture_s": summary["loop_wall_s"],
     }
@@ -127,6 +127,9 @@ def judge_variant(ctx, verify, args, variant):
             len(indexes) == len(expected),
             "{0} files for {1} output steps".format(len(indexes), len(expected)),
         )
+        gs_vignette.judge_file_steps(
+            ctx, "pvti: a .pvti file for each output step", indexes, expected
+        )
         launch_path = os.path.join(run_dir, "posthoc_launch.json")
         launch = (
             gs_vignette.read_json(launch_path) if os.path.isfile(launch_path) else None
@@ -139,7 +142,7 @@ def judge_variant(ctx, verify, args, variant):
             else "pvbatch did not run (the simulation failed?)",
         )
     images, last = gs_vignette.judge_images(
-        ctx, variant, run_dir, IMAGE_GLOB[variant], len(expected)
+        ctx, variant, run_dir, IMAGE_GLOB[variant], expected
     )
     gs_vignette.judge_final_image(
         ctx, verify, HERE, args, variant, last, IMAGE_GLOB[variant]
@@ -157,11 +160,14 @@ def main(argv=None):
     ctx = vignette_common.VignetteContext(NAME, "In situ", args, script_dir=HERE)
     try:
         rows, finals, costs = [], {}, {}
+        # The lesson is the comparison, so a verdict on one way alone would
+        # pass without it.
+        if set(args.runs) != set(IMAGE_GLOB):
+            raise ValueError(
+                "gs02 judges a pvti (post hoc) and a catalyst run together; "
+                "got {0}".format(", ".join(sorted(args.runs)))
+            )
         for variant in sorted(args.runs):
-            if variant not in IMAGE_GLOB:
-                raise ValueError(
-                    "gs02 has a pvti (post hoc) and a catalyst variant only"
-                )
             run, finals[variant], costs[variant] = judge_variant(
                 ctx, verify, args, variant
             )

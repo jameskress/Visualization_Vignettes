@@ -56,9 +56,9 @@ One verdict for both goes to `output/np<ranks>/`, and prints the comparison:
 ```
                                         post hoc       in situ
 written to disk, MB                         58.6           2.1
-in the simulation's output calls, s          0.37          2.06
-pvbatch afterwards, s                       4.03             -
-start to every picture, s                   7.28          4.95
+in the simulation's output calls, s          0.39          2.10
+pvbatch afterwards, s                       3.89             -
+start to every picture, s                   7.14          4.93
 ```
 
 ## The files
@@ -73,22 +73,24 @@ start to every picture, s                   7.28          4.95
 
 ## What it costs
 
-On the workstation (KW61316, ParaView 6.2.1, 7 Dec 2026), 10 pictures of a
+On the workstation (KW61316, ParaView 6.2.1, 8 Dec 2026), 10 pictures of a
 64³ run:
 
 | Ranks | Way | Written to disk, MB | In the simulation's output calls, s | pvbatch afterwards, s | Start to every picture, s |
 | ---: | :--- | ---: | ---: | ---: | ---: |
-| 1 | post hoc | 58.6 | 0.37 | 4.0 | 7.3 |
-| 1 | in situ | 2.1 | 2.06 | - | 5.0 |
-| 2 | post hoc | 59.5 | 0.22 | 4.2 | 6.0 |
-| 2 | in situ | 2.1 | 2.45 | - | 4.0 |
-| 4 | post hoc | 60.4 | 0.14 | 5.2 | 6.3 |
-| 4 | in situ | 2.1 | 3.32 | - | 4.2 |
+| 1 | post hoc | 58.6 | 0.39 | 3.9 | 7.1 |
+| 1 | in situ | 2.1 | 2.10 | - | 4.9 |
+| 2 | post hoc | 59.5 | 0.21 | 4.3 | 6.0 |
+| 2 | in situ | 2.1 | 2.48 | - | 4.1 |
+| 4 | post hoc | 60.4 | 0.16 | 5.1 | 6.2 |
+| 4 | in situ | 2.1 | 3.21 | - | 4.1 |
 
-- *Written to disk* is every file the run made: the `.pvti` files and their
-  pieces post hoc, the pictures in situ. Each piece holds the cells its rank
-  owns plus the plane of points it shares with the next rank, so more ranks
-  write only a little more.
+- *Written to disk* is what each way has to write to get its pictures: post
+  hoc, the `.pvti` files and their pieces (the pictures pvbatch then draws
+  are the same size as the in situ ones, and are not counted); in situ, the
+  pictures. Each piece holds the cells its rank owns plus the plane of
+  points it shares with the next rank, so more ranks write only a little
+  more.
 - *In the simulation's output calls* is the time the simulation spent in
   its output calls (`write_step`, slowest rank, summed over the 10 output
   steps): writing files post hoc, drawing in situ.

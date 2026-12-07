@@ -681,10 +681,8 @@ class Gs02Costs(Temp):
     def run_record(self):
         return {
             "run_dir": self.dir,
-            "summary": {
-                "loop_wall_s": 3.0,
-                "timers": {"write_step": {"total_s": {"max": 0.5}}},
-            },
+            "stats": {"vis_total_s": 0.5},
+            "summary": {"loop_wall_s": 3.0},
         }
 
     def test_no_pvbatch_record(self):
@@ -697,6 +695,29 @@ class Gs02Costs(Temp):
         self.assertEqual(costs["bytes"], 10)
         self.assertEqual(costs["posthoc_s"], 4.0)
         self.assertEqual(costs["picture_s"], 7.0)
+        self.assertEqual(costs["write_s"], 0.5)
+
+    def test_one_way_alone_is_refused(self):
+        # The verdict is the comparison: a pvti run alone must not pass.
+        out = os.path.join(self.dir, "out")
+        status = load_gs02().main(
+            [
+                "--ranks",
+                "1",
+                "--run",
+                "pvti=" + self.dir,
+                "--sim-status",
+                "pvti=0",
+                "--output-dir",
+                out,
+                "--testing-dir",
+                out,
+                "--no-metrics",
+            ]
+        )
+        self.assertNotEqual(status, 0)
+        with open(os.path.join(out, "gs02_postHocVsInSitu_results.json")) as handle:
+            self.assertIn("catalyst", json.dumps(json.load(handle)))
 
 
 if __name__ == "__main__":
