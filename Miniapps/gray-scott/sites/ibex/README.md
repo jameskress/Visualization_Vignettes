@@ -14,7 +14,11 @@ ParaView's own ADIOS2.
 | Catalyst | site ParaView 2026.12 (Catalyst, VTK) and its ADIOS2 2.12.1 | `MODULES.sh` loads `paraview/6.2.1-gnu-mesa` and checks that it's 2026.12 | `GS_BIN_CATALYST`, `GS_CATALYST_LIB_PATH` (also `CATALYST_LIB`), `GS_PVBATCH` |
 | Ascent and `analysis-reader` | Ascent 0.9.6 (mesh-index patch) with its own Viskores; ADIOS2 52de5a205 without the arena; a minimal VTK with Viskores off (`deps/vtk-pv621-noviskores`, built from the module's VTK source) | `MODULES.sh` loads Open MPI and GCC 13, no ParaView | `GS_BIN_ASCENT` |
 
-The 8 Dec 2026 installs are `install-pv202612-catalyst` and
+Build them with `build-vtk-noviskores.sh` (an sbatch job, once), then
+`build-gs-catalyst.sh` and `build-gs-ascent.sh`, and copy
+`MODULES-catalyst.sh` and `MODULES-ascent.sh` into the installs as
+`MODULES.sh`. The paths in them are the 8 Dec builds; change them for
+yours. The 8 Dec 2026 installs are `install-pv202612-catalyst` and
 `install-pv202612-ascent` in `/ibex/user/kressjm/vv-gs-builds/ee3dff5d/`.
 Each passed an 8-rank smoke job with a clean exit.
 
