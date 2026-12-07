@@ -32,6 +32,12 @@ after this one keep the detailed notes from the local validation work.
   tested Docker quick start, and `docs/in-situ-backends.md` (#49, #68, #87,
   #105).
 
+**Vignettes**
+- ex13 ReadYourData, the first teaching vignette, in ParaView and VisIt: read
+  a headerless raw binary file, a NumPy `.npy` array and a CSV of points,
+  and check the bounds, counts and value range against what was written
+  (#173).
+
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on
   the workstation, Ibex (CPU and six GPU types) and Shaheen III (#95 to #102).

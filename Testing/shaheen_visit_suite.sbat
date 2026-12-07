@@ -35,8 +35,8 @@ if [ -n "${TESTS:-}" ]; then
     python test_suite.py $COMMON --test_number $TESTS
     echo "suite exit=$? end=$(date)"
 else
-    python test_suite.py $COMMON --test_number 0 1 2 3 4 5 6 7 8 9 10 12
-    echo "suite exit=$? (tests 0 to 10, 12)"
+    python test_suite.py $COMMON --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13
+    echo "suite exit=$? (every test but 11)"
     if command -v Xvfb >/dev/null; then
         XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh python test_suite.py $COMMON --test_number 11
         echo "ex11 exit=$? (under Xvfb) end=$(date)"

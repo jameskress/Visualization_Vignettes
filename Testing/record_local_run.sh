@@ -35,7 +35,7 @@ echo "=== ParaView $(date)"
 python3 test_suite.py ../ --test_type ParaView --paraview_version "$PV_VERSION" --machine_name "$MACHINE" --run-id "$RUN_ID" --repeat "$REPEAT" --timeout 1800 > "record_${RUN_ID}_paraview.log" 2>&1
 echo "ParaView exit=$?"
 echo "=== VisIt $(date)"
-python3 test_suite.py ../ --test_type VisIt --visit_version "$VISIT_VERSION" --machine_name "$MACHINE" --run-id "$RUN_ID" --repeat "$REPEAT" --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800 > "record_${RUN_ID}_visit.log" 2>&1
+python3 test_suite.py ../ --test_type VisIt --visit_version "$VISIT_VERSION" --machine_name "$MACHINE" --run-id "$RUN_ID" --repeat "$REPEAT" --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 --timeout 1800 > "record_${RUN_ID}_visit.log" 2>&1
 echo "VisIt exit=$?"
 XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh python3 test_suite.py ../ --test_type VisIt --visit_version "$VISIT_VERSION" --machine_name "$MACHINE" --run-id "$RUN_ID" --repeat "$REPEAT" --test_number 11 --timeout 1800 > "record_${RUN_ID}_visit_ex11.log" 2>&1
 echo "VisIt ex11 exit=$?"

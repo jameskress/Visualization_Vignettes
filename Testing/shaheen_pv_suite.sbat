@@ -58,5 +58,5 @@ python prepare_machine.py --tool ParaView || { echo "prepare_machine failed"; ex
 python test_suite.py ../ --test_type ParaView --paraview_version "$PV_VERSION" \
   --machine_name shaheen3-cpu --machine shaheen --launcher srun \
   --image-tolerance 0.0075 --non_gpu_machine ${EXTRA:---no-metrics} --ranks ${RANKS:-1} \
-  --test_number ${TESTS:-0 1 2 3 4 5 6 7 8 9 10 11 12} --timeout 1800
+  --test_number ${TESTS:-0 1 2 3 4 5 6 7 8 9 10 11 12 13} --timeout 1800
 echo "suite exit=$? end=$(date)"
