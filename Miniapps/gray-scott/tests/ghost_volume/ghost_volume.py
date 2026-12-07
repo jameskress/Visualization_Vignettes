@@ -16,8 +16,8 @@ Backends and how they count:
   catalyst  in situ: a Catalyst script runs Threshold (all points u <= 0.3),
             then counts non-ghost cells and integrates the volume
             (IntegrateVariables skips DUPLICATECELL cells)
-  pvti      the .pvti output read by pvpython, same pipeline; the files
-            carry vtkGhostType
+  pvti      the .pvti output read by pvpython, same pipeline; the pieces
+            hold owned cells only, with no ghost flags (#181)
   kombyne   Kombyne's VTK export read by pvpython; its mask is __ghostCells
             (1 = real), applied before counting
   ascent    in situ: an Ascent threshold pipeline (u <= 0.3) saved with a
