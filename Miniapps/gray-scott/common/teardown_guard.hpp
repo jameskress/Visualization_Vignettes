@@ -14,10 +14,13 @@
 // results are on disk, so a stuck shutdown must not cost the job its
 // remaining allocation. seconds <= 0 disables it.
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -25,26 +28,55 @@
 class TeardownGuard
 {
 public:
-    TeardownGuard(double seconds, int rank, std::string who) : who_(std::move(who)), rank_(rank)
+    // reader_done (optional): for a streaming writer, true once the in transit
+    // reader has finished its work (reader_done_marker.hpp). Until then the
+    // writer is waiting for the reader, not stuck, so the guard keeps
+    // waiting (up to max_reader_wait seconds in all) and gives teardown its
+    // full `seconds` again from the moment the reader is done. Called on the
+    // guard's thread: it must not use MPI.
+    TeardownGuard(double seconds, int rank, std::string who, std::function<bool()> reader_done = {},
+                  double max_reader_wait = 3600.0, double poll_seconds = 10.0)
+        : who_(std::move(who)), rank_(rank)
     {
         if (seconds <= 0.0)
             return;
         armed_ = true;
-        watcher_ = std::thread([this, seconds] {
+        watcher_ = std::thread([this, seconds, reader_done, max_reader_wait, poll_seconds] {
+            using dsec = std::chrono::duration<double>;
+            const auto start = std::chrono::steady_clock::now();
             std::unique_lock<std::mutex> lock(mutex_);
-            const bool disarmed = cv_.wait_for(lock, std::chrono::duration<double>(seconds),
-                                               [this] { return !armed_; });
-            if (!disarmed)
+            auto disarmed = [this] { return !armed_; };
+            if (cv_.wait_for(lock, dsec(seconds), disarmed))
+                return;
+            if (reader_done && !reader_done())
             {
-                std::fprintf(stderr,
-                             "[%s rank %d] teardown did not finish within %.0f s (output close or "
-                             "MPI_Finalize is stuck); every output and the performance log are "
-                             "already written, so exiting now (#75)\n",
-                             who_.c_str(), rank_, seconds);
-                std::fflush(stderr);
-                std::fflush(stdout);
-                std::_Exit(0);
+                if (rank_ == 0)
+                    log("teardown has waited %.0f s, but the in transit reader has not finished; "
+                        "waiting for it (up to %.0f s in all)",
+                        seconds, max_reader_wait);
+                bool done = false;
+                while (!done)
+                {
+                    const double waited = dsec(std::chrono::steady_clock::now() - start).count();
+                    if (waited >= max_reader_wait)
+                        break;
+                    if (cv_.wait_for(lock, dsec(std::min(poll_seconds, max_reader_wait - waited)), disarmed))
+                        return;
+                    done = reader_done();
+                }
+                if (done)
+                {
+                    if (rank_ == 0)
+                        log("the in transit reader has finished; teardown gets %.0f s more", seconds);
+                    if (cv_.wait_for(lock, dsec(seconds), disarmed))
+                        return;
+                }
             }
+            log("teardown did not finish within %.0f s (output close or MPI_Finalize is stuck); "
+                "every output and the performance log are already written, so exiting now (#75)",
+                seconds);
+            std::fflush(stdout);
+            std::_Exit(0);
         });
     }
 
@@ -66,6 +98,19 @@ public:
     ~TeardownGuard() { disarm(); }
 
 private:
+    // One line on stderr, with the wall-clock time for matching against the
+    // job's other logs.
+    template <typename... Args> void log(const char *fmt, Args... args) const
+    {
+        char when[32];
+        const std::time_t now = std::time(nullptr);
+        std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", std::localtime(&now));
+        std::fprintf(stderr, "[%s rank %d %s] ", who_.c_str(), rank_, when);
+        std::fprintf(stderr, fmt, args...);
+        std::fprintf(stderr, "\n");
+        std::fflush(stderr);
+    }
+
     std::string who_;
     int rank_;
     bool armed_ = false;

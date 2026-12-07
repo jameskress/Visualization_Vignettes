@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <vector>
 #include <string>
+#include <functional>
 #include <memory>
 #include <mpi.h>
 #include <filesystem>
@@ -23,6 +24,7 @@
 #include "../../gray-scott/common/perf_logger.hpp"
 #include "../../gray-scott/common/run_metadata.hpp"
 #include "../../gray-scott/common/alloc_count.hpp"
+#include "../../gray-scott/common/reader_done_marker.hpp"
 #include "../../gray-scott/common/teardown_guard.hpp"
 #include "json.hpp"
 
@@ -443,6 +445,8 @@ int main(int argc, char **argv)
     perf.stop("create_writer");
 
     perf.start("writer_open");
+    if (writer_main->streamsToReader())
+        gs::RemoveStaleReaderDoneMarker(settings.output_file_name, rank);
     writer_main->open(settings.output_file_name, (restart_step > 0), rank);
     perf.stop("writer_open");
 
@@ -614,8 +618,19 @@ int main(int argc, char **argv)
     // never returns (ADIOS2 SST over RDMA) must not cost the run its timings.
     perf.finalize();
 
-    // Everything that matters is written; bound what is left (#75).
-    TeardownGuard guard(settings.teardown_timeout_s, rank, "gray-scott");
+    // Everything that matters is written; bound what is left (#75). With a
+    // streaming output the close and MPI_Finalize also wait for the in
+    // transit reader, which may still be working on the last steps: that
+    // time is not counted until the reader marks itself done.
+    std::unique_ptr<gs::ReaderDoneWatch> reader_watch;
+    std::function<bool()> reader_done;
+    if (writer_main->streamsToReader() && settings.teardown_timeout_s > 0.0)
+    {
+        reader_watch = std::make_unique<gs::ReaderDoneWatch>(settings.output_file_name, app_comm);
+        reader_done = [w = reader_watch.get()] { return w->done(); };
+    }
+    TeardownGuard guard(settings.teardown_timeout_s, rank, "gray-scott", reader_done,
+                        settings.teardown_reader_wait_s);
     if (std::getenv("GS_TEST_STUCK_TEARDOWN")) // test hook: a close that never returns
         for (;;)
             std::this_thread::sleep_for(std::chrono::seconds(1));

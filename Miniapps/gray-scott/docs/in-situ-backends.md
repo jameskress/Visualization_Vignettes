@@ -407,6 +407,22 @@ the simulation and the analysis reader:
   `MPI_Finalize`; after that each process prints `teardown did not finish
   within N s ...` to stderr and exits with status 0.
 
+With a streaming output (SST) the simulation's close and `MPI_Finalize`
+also wait, legitimately, for the reader to finish its last steps, which can
+take longer than `teardown_timeout_s` (a slow file system under a Catalyst
+data extract, say). The simulation used to count that wait, exit, and take
+the still working reader down with it in an MPMD job: the reader died in
+its next collective (`PMPI_Barrier: Other MPI error`) and the job failed
+with every result written. So when the reader's `Run()` has finished on
+every reader rank, reader rank 0 creates `<stream>.reader-done` next to the
+stream, and the simulation's guard counts `teardown_timeout_s` only from
+then on. It waits for the marker at most `teardown_reader_wait_s` seconds
+in all (default 3600); while it waits, simulation rank 0 prints `the in
+transit reader has not finished; waiting for it`. One simulation rank per
+node checks the marker; it tells the node's other ranks through a flag file
+in `/dev/shm`, so the file system sees one check per node every 10 s. The
+guard's lines carry the wall-clock time.
+
 Every result is on disk by then. The launcher may still call the end
 abnormal, because the processes skipped `MPI_Finalize` (Open MPI's `mpirun`
 returns 1; Slurm may mark the step failed): check the stderr line, the

@@ -210,3 +210,33 @@ if(TARGET analysis-reader)
     set_tests_properties(gs_reader_write_error PROPERTIES LABELS reader PROCESSORS 4 TIMEOUT 300)
   endif()
 endif()
+
+# Teardown guard with a slow in transit reader (#243): a writer's
+# guard must wait for the reader to finish before counting its teardown time,
+# or it ends the writers while the reader still works and the reader dies.
+# Timings are in whole seconds (string(TIMESTAMP)), so the windows allow 1 s.
+find_package(Threads REQUIRED)
+add_executable(test_teardown_guard teardown_guard/test_teardown_guard.cpp)
+target_link_libraries(test_teardown_guard PRIVATE MPI::MPI_CXX Threads::Threads)
+# name role timeout reader_after max_wait min_s max_s
+set(_gs_tg_cases
+  "slow_reader_leader\;leader\;2\;4\;60\;6\;8"
+  "slow_reader_follower\;follower\;2\;4\;60\;6\;8"
+  "stuck_after_reader\;leader\;2\;0.5\;60\;2\;4"
+  "reader_never_done\;leader\;1\;-1\;4\;4\;6")
+foreach(_case IN LISTS _gs_tg_cases)
+  list(GET _case 0 _n)
+  list(GET _case 1 _role)
+  list(GET _case 2 _to)
+  list(GET _case 3 _ra)
+  list(GET _case 4 _mw)
+  list(GET _case 5 _min)
+  list(GET _case 6 _max)
+  add_test(NAME gs_teardown_guard_${_n}
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:test_teardown_guard>
+            -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/teardown_guard_${_n}
+            -DROLE=${_role} -DTIMEOUT=${_to} -DREADER_AFTER=${_ra} -DMAX_WAIT=${_mw}
+            -DMIN_S=${_min} -DMAX_S=${_max}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/teardown_guard/run_teardown_guard.cmake)
+  set_tests_properties(gs_teardown_guard_${_n} PROPERTIES TIMEOUT 90)
+endforeach()
