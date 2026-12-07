@@ -218,6 +218,16 @@ def entry_problems(repo_root, vid, entry):
                         "{0}: {1} {2} command is empty".format(vid, tool, site)
                     )
                     continue
+                # A saved ~/.visit profile can pick another VisIt install or
+                # engine layout; the README's direct run passes -noconfig, and
+                # so must every recipe (CodeRabbit on #237, 7 Dec 2026).
+                if tool == "VisIt" and re.search(r"(?<![\w/.-])visit\s", command):
+                    if "-noconfig" not in command.split():
+                        problems.append(
+                            "{0}: VisIt {1} command must pass -noconfig".format(
+                                vid, site
+                            )
+                        )
                 if directory is None:
                     continue
                 for script in SCRIPT_RE.findall(command):

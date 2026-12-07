@@ -45,7 +45,9 @@ def good_entry():
                 "local": "pvbatch ex13_pvReadYourData.py",
                 "ibex": "sbatch ex13_ibex_runScript.sbat",
             },
-            "VisIt": {"local": "visit -cli -nowin -s ex13_visitReadYourData.py"},
+            "VisIt": {
+                "local": "visit -noconfig -cli -nowin -s ex13_visitReadYourData.py"
+            },
         },
     }
 
@@ -152,6 +154,13 @@ class MadeUpRepository(unittest.TestCase):
                 entry = good_entry()
                 entry["tools"]["ParaView"] = bad
                 self.assertRefused({"ex13": entry}, "directory must be text")
+
+    def test_a_visit_command_without_noconfig_is_refused(self):
+        entry = good_entry()
+        entry["run"]["VisIt"][
+            "local"
+        ] = "visit -cli -nowin -s ex13_visitReadYourData.py"
+        self.assertRefused({"ex13": entry}, "VisIt local command must pass -noconfig")
 
     def test_a_tool_without_a_local_command_is_refused(self):
         entry = good_entry()
