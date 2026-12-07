@@ -364,7 +364,7 @@ class Gs05SavedSlices(Temp):
             self.write_mesh(h.create_group("mesh"), [(0.0, 0.1, 3.150000047, 1.0, 0.5)])
         steps = self.gs05.saved_steps(self.dir, "ascent")
         self.assertEqual(list(steps), [900])
-        points, zs = self.gs05.read_slice(steps[900], "ascent")
+        points, zs, _ = self.gs05.read_slice(steps[900], "ascent")
         self.assertEqual(points, {(0, 1): {(1.0, 0.5)}})
         self.assertEqual(zs, {3.15})
 
@@ -383,7 +383,7 @@ class Gs05SavedSlices(Temp):
                 self.write_mesh(h.create_group("mesh"), [(x, 0.0, 3.15, 1.0, 0.2)])
         steps = self.gs05.saved_steps(self.dir, "ascent")
         self.assertEqual(len(steps[100]), 3)
-        points, _ = self.gs05.read_slice(steps[100], "ascent")
+        points, _, _ = self.gs05.read_slice(steps[100], "ascent")
         self.assertEqual(set(points), {(0, 0), (1, 0)})
 
     def test_compare_slices(self):
@@ -406,8 +406,28 @@ class Gs05SavedSlices(Temp):
         open(os.path.join(self.dir, "gs05_slice_001000.csv.bak"), "w").close()
         steps = self.gs05.saved_steps(self.dir, "catalyst")
         self.assertEqual(list(steps), [1000])
-        points, _ = self.gs05.read_slice(steps[1000], "catalyst")
+        points, _, _ = self.gs05.read_slice(steps[1000], "catalyst")
         self.assertEqual(points[(2, 3)], {(1.0, 0.5), (1.0, 0.6)})
+
+    def test_off_grid_and_nonfinite_points(self):
+        # Rounding to an index would put x = 0.22 on grid point 2, and
+        # max() would skip a NaN: both are reported instead.
+        with open(os.path.join(self.dir, "gs05_slice_000900.csv"), "w") as handle:
+            handle.write('"u","v","xyz:0","xyz:1","xyz:2"\n')
+            handle.write("1.0,0.5,0.2,0.3,3.15\n")
+            handle.write("1.0,0.5,0.22,0.4,3.15\n")
+            handle.write("nan,0.5,0.3,0.3,3.15\n")
+            handle.write("1.0,0.5,0.4,0.3000004,3.15\n")  # within precision
+        steps = self.gs05.saved_steps(self.dir, "catalyst")
+        points, _, problems = self.gs05.read_slice(steps[900], "catalyst")
+        self.assertEqual(sorted(points), [(2, 3), (4, 3)])
+        self.assertEqual(problems["off_grid"], [(0.22, 0.4)])
+        self.assertEqual(problems["nonfinite"], [(0.3, 0.3)])
+
+    def test_nan_never_matches(self):
+        a = {(0, 0): {(float("nan"), 0.5)}}
+        b = {(0, 0): {(1.0, 0.5)}}
+        self.assertEqual(self.gs05.max_difference(a, b, {(0, 0)}), float("inf"))
 
 
 class PerfRecord(Temp):

@@ -41,7 +41,9 @@ GS_BIN=/path/to/gray-scott sbatch gs05_shaheen_runScript.sbat
 GS_BIN=/path/to/gray-scott sbatch gs05_ibex_runScript.sbat
 ```
 
-On Shaheen, Ascent and Catalyst are two builds: set `GS_BIN_ASCENT` and
+A build with both Ascent and Catalyst needs only `GS_BIN`. Where the two
+are separate builds because they cannot share one process, as with the
+Shaheen builds on the site ParaView module (#182), set `GS_BIN_ASCENT` and
 `GS_BIN_CATALYST` instead ([gs01's README](../gs01_firstInSituImage/README.md)
 says why).
 

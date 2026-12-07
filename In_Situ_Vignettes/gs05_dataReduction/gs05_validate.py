@@ -43,6 +43,7 @@
 
 import csv
 import glob
+import math
 import os
 import re
 import sys
@@ -61,6 +62,10 @@ SPACING = 0.1
 # numerical-equivalence rule); the slice interpolates between the same two
 # planes, so only rounding in that interpolation may differ.
 VALUE_TOLERANCE = 1e-12
+# How far a saved point may sit from its grid point: x and y are on the
+# grid to the precision they are stored in (single precision at worst,
+# about 4e-7 at x = 6.3), and a point a fraction of a cell off is wrong.
+COORD_TOLERANCE = 1e-5
 
 
 # The step number in each saved file's name: Ascent's relay extract names
@@ -94,13 +99,23 @@ def read_slice(files, variant):
 
     Points on a rank boundary are saved once per rank that holds them (each
     rank's block includes its halo), so a point may appear more than once;
-    the set shows whether the copies agree. Also returns every z found.
+    the set shows whether the copies agree. Also returns every z found, and
+    {"off_grid": [(x, y)], "nonfinite": [(x, y)]}: points not on a grid
+    point, which rounding to an index would hide, and points whose u or v is
+    NaN or infinite, which no comparison of differences would catch.
     """
     points, zs = {}, set()
+    problems = {"off_grid": [], "nonfinite": []}
 
     def add(x, y, z, u, v):
-        key = (int(round(x / SPACING)), int(round(y / SPACING)))
-        points.setdefault(key, set()).add((u, v))
+        i, j = int(round(x / SPACING)), int(round(y / SPACING))
+        if max(abs(x - i * SPACING), abs(y - j * SPACING)) > COORD_TOLERANCE:
+            problems["off_grid"].append((x, y))
+            return
+        if not (math.isfinite(u) and math.isfinite(v)):
+            problems["nonfinite"].append((x, y))
+            return
+        points.setdefault((i, j), set()).add((u, v))
         # Six decimals: Ascent places the slice plane in single precision
         # (3.150000047), Catalyst in double.
         zs.add(round(z, 6))
@@ -143,14 +158,17 @@ def read_slice(files, variant):
                     float(row["u"]),
                     float(row["v"]),
                 )
-    return points, zs
+    return points, zs, problems
 
 
 def max_difference(a, b, keys):
     worst = 0.0
     for key in keys:
         (ua, va), (ub, vb) = min(a[key]), min(b[key])
-        worst = max(worst, abs(ua - ub), abs(va - vb))
+        diff = max(abs(ua - ub), abs(va - vb))
+        # max() would skip a NaN; read_slice keeps them out, and this makes
+        # sure a comparison never passes one.
+        worst = max(worst, diff if math.isfinite(diff) else math.inf)
     return worst
 
 
@@ -204,7 +222,25 @@ def judge_variant(ctx, verify, args, variant):
     points = None
     owned = {(i, j) for i in range(size) for j in range(size)}
     if steps:
-        points, zs = read_slice(steps[max(steps)], variant)
+        points, zs, problems = read_slice(steps[max(steps)], variant)
+        ctx.assert_true(
+            "{0}: every saved point is on the grid".format(variant),
+            not problems["off_grid"],
+            "{0} off the grid, e.g. {1}".format(
+                len(problems["off_grid"]), problems["off_grid"][:3]
+            )
+            if problems["off_grid"]
+            else "",
+        )
+        ctx.assert_true(
+            "{0}: every saved u and v is finite".format(variant),
+            not problems["nonfinite"],
+            "{0} points with NaN or infinity, e.g. {1}".format(
+                len(problems["nonfinite"]), problems["nonfinite"][:3]
+            )
+            if problems["nonfinite"]
+            else "",
+        )
         missing = owned - set(points)
         ctx.add_metric("{0}_slice_points".format(variant), len(owned & set(points)))
         ctx.assert_true(
