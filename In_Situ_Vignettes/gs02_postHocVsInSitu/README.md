@@ -55,10 +55,10 @@ One verdict for both goes to `output/np<ranks>/`, and prints the comparison:
 
 ```
                                         post hoc       in situ
-written to disk, MB                         68.8           2.1
-in the simulation's output calls, s          0.48          2.05
-pvbatch afterwards, s                       4.08             -
-start to every picture, s                   7.42          4.91
+written to disk, MB                         58.6           2.1
+in the simulation's output calls, s          0.37          2.06
+pvbatch afterwards, s                       4.03             -
+start to every picture, s                   7.28          4.95
 ```
 
 ## The files
@@ -73,18 +73,22 @@ start to every picture, s                   7.42          4.91
 
 ## What it costs
 
-On the workstation (KW61316, ParaView 6.2.1, 6 Dec 2026), 10 pictures of a
+On the workstation (KW61316, ParaView 6.2.1, 7 Dec 2026), 10 pictures of a
 64³ run:
 
 | Ranks | Way | Written to disk, MB | In the simulation's output calls, s | pvbatch afterwards, s | Start to every picture, s |
 | ---: | :--- | ---: | ---: | ---: | ---: |
-| 1 | post hoc | 68.8 | 0.48 | 4.1 | 7.4 |
-| 1 | in situ | 2.1 | 2.05 | - | 4.9 |
-| 2 | post hoc | 70.9 | 0.26 | 4.3 | 6.1 |
+| 1 | post hoc | 58.6 | 0.37 | 4.0 | 7.3 |
+| 1 | in situ | 2.1 | 2.06 | - | 5.0 |
+| 2 | post hoc | 59.5 | 0.22 | 4.2 | 6.0 |
 | 2 | in situ | 2.1 | 2.45 | - | 4.0 |
+| 4 | post hoc | 60.4 | 0.14 | 5.2 | 6.3 |
+| 4 | in situ | 2.1 | 3.32 | - | 4.2 |
 
 - *Written to disk* is every file the run made: the `.pvti` files and their
-  pieces post hoc, the pictures in situ.
+  pieces post hoc, the pictures in situ. Each piece holds the cells its rank
+  owns plus the plane of points it shares with the next rank, so more ranks
+  write only a little more.
 - *In the simulation's output calls* is the time the simulation spent in
   its output calls (`write_step`, slowest rank, summed over the 10 output
   steps): writing files post hoc, drawing in situ.
@@ -92,7 +96,7 @@ On the workstation (KW61316, ParaView 6.2.1, 6 Dec 2026), 10 pictures of a
   included.
 - *Start to every picture* is the simulation's loop plus, post hoc, pvbatch.
 
-At this size the files are 33 times the size of the pictures, and in situ
+At this size the files are 28 times the size of the pictures, and in situ
 has every picture about two seconds sooner, even though drawing makes its
 output calls slower than writing. Most of pvbatch's time is starting
 ParaView and reading the files back. Both gaps grow with the grid: the
