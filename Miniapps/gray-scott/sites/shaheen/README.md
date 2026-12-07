@@ -375,6 +375,8 @@ bash ../sites/shaheen/config.bash -DCMAKE_INSTALL_PREFIX=<prefix> \
     -DENABLE_ASCENT=OFF -DENABLE_CATALYST=ON -DENABLE_ADIOS2=ON -DBUILD_ANALYSIS_READER=OFF \
     -Dcatalyst_DIR=$PV/lib/cmake/catalyst-2.0 -DVTK_DIR=$PV/lib/cmake/paraview-6.2/vtk \
     -DADIOS2_DIR=$PV/lib/cmake/adios2
+cmake --build . -j 32
+cmake --install .
 # Ascent build: no Catalyst; config.bash's VTK_DIR is our ParaView build (Viskores off)
 cd ..   # build-gray-scott.sh makes its own build directory
 S=/scratch/kressjm/Visualization_Vignettes/software

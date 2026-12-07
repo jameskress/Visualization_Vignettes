@@ -41,6 +41,12 @@ function(gs_find_second_adios2 out adios2_dir)
     if(NOT _prefix)
       continue()
     endif()
+    # A multiarch install keeps cmake in <P>/lib/<triplet>/cmake: the walk
+    # above then stops at <P>/lib, so step up once more to <P>.
+    get_filename_component(_pname "${_prefix}" NAME)
+    if(_pname MATCHES "^lib(32|64)?$")
+      get_filename_component(_prefix "${_prefix}" DIRECTORY)
+    endif()
     # _cur is the libdir that holds the cmake directory found above, e.g.
     # lib/x86_64-linux-gnu on a multiarch install; it is searched last so lib
     # and lib64 keep their precedence.

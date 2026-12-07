@@ -45,6 +45,14 @@ file(WRITE "${ma}/cmake/adios2/adios2-config.cmake" "")
 gs_find_second_adios2(r "${ours}" "${ma}/cmake/paraview-6.2/vtk")
 expect("second ADIOS2 in a multiarch libdir" "${r}" "${ma}/cmake/adios2")
 
+# 3c. VTK in the multiarch libdir, ParaView's ADIOS2 in the standard
+# <prefix>/lib: caught too.
+set(mb "${WORK}/pv-multiarch-b")
+file(MAKE_DIRECTORY "${mb}/lib/x86_64-linux-gnu/cmake/paraview-6.2/vtk" "${mb}/lib/cmake/adios2")
+file(WRITE "${mb}/lib/cmake/adios2/adios2-config.cmake" "")
+gs_find_second_adios2(r "${ours}" "${mb}/lib/x86_64-linux-gnu/cmake/paraview-6.2/vtk")
+expect("multiarch VTK, ADIOS2 in lib" "${r}" "${mb}/lib/cmake/adios2")
+
 # 4. No ADIOS2 in gray-scott, or no ParaView: nothing to compare.
 gs_find_second_adios2(r "" "${pv}/lib/cmake/catalyst-2.0")
 expect("ADIOS2 off" "${r}" "")
