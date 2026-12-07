@@ -15,24 +15,29 @@ Performance records for every backend are described in the
 | Ascent | shared Blueprint tree | `set_external` on u, v | `ascent_ghosts` (element, int32, 0 owned, 1 ghost) | the solver's arrays, valid between steps |
 | Catalyst | shared Blueprint tree | `set_external` on u, v | `vtkGhostType` (element, uint8, `DUPLICATECELL` = 1) | the same; ParaView wraps them per `catalyst_execute` |
 | Kombyne-lite | `kb_rgrid` | `KB_MEM_BORROW` | ghost-cell mask (0 ghost, 1 real); exported as `__ghostCells` | borrowed for the duration of `kb_simulation_execute` |
-| PVTI | `vtkImageData` in a pipeline | `SetArray(..., save = 1)` | `vtkGhostType` on cells and points | borrowed for the duration of `Write()` |
+| PVTI | `vtkImageData` in a pipeline, owned cells only | none: u and v gathered into buffers allocated at start-up | none in the files (readers make their own) | borrowed for the duration of `Write()` |
 | ADIOS2 | global L^3 arrays, owned points only | memory selection (span and default modes copy) | none needed (each point stored once); `gs_*` attributes | until `EndStep()`; checked after it |
 
-The four in situ and file-per-block backends share the geometry (origin
-`(offset - 1) * 0.1`, spacing 0.1, each rank's full ghosted block) and the
-ownership rule (a cell belongs to the rank owning its low corner). That is
-what makes their outputs comparable cell for cell. ADIOS2 is the exception
-in form: it writes owned points only, as one global L^3 array with origin
-0, and no cells or ghosts. A reader that cuts it into blocks must add the
-overlap layer and the periodic wrap itself before its cells match the
-others (ADIOS2 section).
+The three in situ backends share the geometry (origin `(offset - 1) * 0.1`,
+spacing 0.1, each rank's full ghosted block) and the ownership rule (a cell
+belongs to the rank owning its low corner). That is what makes their
+outputs comparable cell for cell. The two file formats are the exceptions
+in form, because a file is read later on a decomposition of the reader's
+choosing, and ghost flags in it would describe the writer's. PVTI writes
+each rank's owned cells under the same ownership rule, with neighbouring
+pieces sharing one point plane and no ghost arrays (#181). ADIOS2 writes
+owned points only, as one global L^3 array with origin 0, and no cells or
+ghosts. A reader that cuts it into blocks must add the overlap layer and
+the periodic wrap itself before its cells match the others (ADIOS2
+section).
 
 ## The shared mesh description
 
 Every Conduit-based backend gets the same Mesh Blueprint tree, built by
 `simulation/mesh_blueprint.h` (#20). Ascent and Catalyst (#21) publish it.
 Kombyne-lite and PVTI take their own objects, so they use the same geometry
-helpers and ownership instead (#23).
+helpers and ownership instead (#23); PVTI writes only the owned cells
+(PVTI section).
 
 **Mesh.** One Blueprint domain per rank, with `state/domain_id` set to the
 rank. A uniform coordset and topology cover the rank's whole ghosted array,
@@ -271,29 +276,47 @@ Readers of Kombyne exports must apply the mask; #24's test does so.
 
 ## PVTI (VTK XML)
 
-`simulation/writerPVTI.cpp` (#23) writes the same geometry:
+`simulation/writerPVTI.cpp` (#23, #181) writes the standard PVTI layout,
+with the same spacing and ownership as the other backends:
 
-* **Extents:** each piece is its full ghosted block, with extents in
-  global point indices. The whole extent runs from -1 to L, the halo
-  layers included. The old writer placed every block one point too high
-  and flagged no ghosts.
-* **Fields:** `u` and `v` are the solver's arrays, borrowed by VTK
-  (`SetArray(..., save = 1)`) and written as doubles. The old writer copied
-  them to float. Files are about twice as large as before; in exchange they
-  hold exactly what every other backend sees.
-* **Ghosts:** `vtkGhostType` is written as both a cell array
-  (`DUPLICATECELL` on low-halo cells) and a point array (`DUPLICATEPOINT`
-  on halo points). ParaView applies both when reading.
+* **Extents:** each piece holds the cells its rank owns, from `offset` to
+  `offset + size` on each axis in global point indices. Its last point
+  plane is the neighbour's first (taken from the halo), so neighbouring
+  pieces share one point plane and no cell is in two pieces. The whole
+  extent runs from 0 to L, the periodic wrap-around cells included.
+* **Fields:** `u` and `v`, written as doubles. A piece is not contiguous
+  in the solver's ghosted arrays, so each write gathers it into two
+  buffers allocated at start-up (one copy, no allocation) and VTK borrows
+  those (`SetArray(..., save = 1)`).
+* **Ghosts:** none in the files. ParaView's parallel .pvti reader
+  (pvbatch, pvserver) ignores the file's pieces and splits the whole
+  extent across its own ranks, so ghost flags written for the writer's
+  decomposition are wrong for the reader's. Readers make ghosts with
+  `GhostCells` when a filter needs them, as in situ pipelines do.
 
-Timers: `wrap` (building the image inside the pipeline, about 90
-microseconds at 64^3, down from about 11 ms) and `io` (the rest of
+Until #181 each piece was the full ghosted block (whole extent -1 to L),
+with `vtkGhostType` on the low-halo cells and on the halo points. That read
+correctly in serial and on 2 pvbatch ranks, but on 4 ranks the layer that
+two pieces overlapped in, flagged as ghost in the higher piece only, landed
+only on reader ranks where it was a ghost and was dropped: at L = 64 from 4
+writers, 1.6% of the volume was missing and 5.3% of the volume-rendered
+pixels changed. `tests/pvti_parallel_read` reads the files with pvbatch on
+several rank counts and fails on that. Serial reads are unchanged: the
+volume image of the new files is pixel-identical to the old.
+
+Timers: `wrap` (building the image and gathering the piece inside the
+pipeline, about 0.15 ms per rank at 64 x 64 x 32) and `io` (the rest of
 `Write()`).
 
-Checked in ParaView 6.2 on 1, 2 and 4 ranks:
+Checked in ParaView 6.2.1 (`tests/pvti_parallel_read`), 4 writers at
+L = 64 and 8 writers at L = 37, read on 1, 2, 3, 4 and 8 pvbatch ranks:
 
-* The volume is 262.144 on every rank count.
-* The contour v = 0.2 area is 17.2025866257 on every rank count, the same
-  value as Catalyst.
+* The volume is (L x 0.1)^3 (262.144 at L = 64) on every reader rank
+  count, to 2e-12.
+* The integral of v agrees to 1e-14 and the area of the contour v = 0.15
+  to 1e-14 across reader rank counts.
+* The volume and contour images match one reader (no pixel off by more
+  than 24/255), and the contour image matches Catalyst in situ.
 
 ## ADIOS2 (BP5 files and SST staging)
 
@@ -429,7 +452,7 @@ write; release builds check the first. A copy aborts the run.
 | Adaptor | What is compared |
 | :--- | :--- |
 | Ascent and Catalyst | the data pointer of `fields/u/values` |
-| PVTI | the pointer inside VTK's `u` array |
+| PVTI | since #181, the pointer inside VTK's `u` array against the writer's own piece buffer: PVTI writes owned cells only, which are not contiguous in the solver's arrays, so it gathers them into buffers allocated at start-up by design, and VTK must borrow those |
 | ADIOS2 memory selection | nothing to compare: `Put` takes the solver's own pointer directly, and the writer checks after `EndStep()` that the arrays have not moved |
 | Kombyne | no getter exists; `KB_MEM_BORROW` is the API's zero-copy guarantee |
 
@@ -439,7 +462,7 @@ at 64^3 for 30 steps with output every 10:
 | Backend | solver step, steps 1 to 30 | wrap, per write (allocations / bytes) | whole backend call, per write |
 | :--- | ---: | ---: | ---: |
 | none | 0 | 0 / 0 | 0 |
-| PVTI | 0 (1 inside Open MPI) | 77 / 9 KB | 1138 |
+| PVTI (since #181, 6 Dec 2026) | 0 (1 inside Open MPI) | 53 / 7 KB (the gather itself allocates nothing) | about 1000 |
 | Catalyst | 0 | 389 / 20 KB | 4701 |
 | Kombyne-lite | 0 | 48 / 5 KB | 1775 |
 | ADIOS2 default | 0 | 2 / 2 MB (the deliberate copy of u and v) | 338 |
@@ -504,6 +527,11 @@ Workstation, 64^3, step 2000, 4 vs 1 ranks (pixels off by more than 24/255):
 | Ascent | 0.000% | 0.000% |
 | PVTI | 0.000% | 0.000% |
 | Kombyne-lite | (no volume) | 0.012% |
+
+The PVTI row reads the files in serial pvpython, which takes the writer's
+pieces as written, so it cannot see a fault that appears only when a
+parallel reader splits the extent differently. `tests/pvti_parallel_read`
+(PVTI section) covers that case.
 
 The pre-#21 adaptor, which moved each rank's block back by one cell per
 block index instead of marking ghosts, fails the same check: 2.1% of
@@ -596,8 +624,9 @@ Other options:
 * Ascent and Kombyne cannot be enabled together.
 * Add `ENABLE_TIMERS=ON` for the performance log's timers.
 * Add `GS_COUNT_ALLOCATIONS=ON` together with `ENABLE_TIMERS=ON` for allocation counts (test builds only; configuring fails without timers).
-* Set `GS_PVPYTHON` to run the ghost volume test's readers and the PVTI
-  render check.
+* Set `GS_PVPYTHON` to run the ghost volume test's readers, the PVTI
+  render check and the PVTI parallel read test (which uses the pvbatch
+  next to it, or `GS_PVBATCH`).
 
 ADIOS2 on the workstation. The older install in `adios2-build/install`
 uses the system's serial HDF5, which needs the system libcurl. The
@@ -640,7 +669,7 @@ Every backend reports into the same record (README, Performance):
 
 | Timer or counter | Meaning |
 | :--- | :--- |
-| `wrap` | building the backend's description of the data. Microseconds when zero-copy, milliseconds when copying (ADIOS2 default and span modes) |
+| `wrap` | building the backend's description of the data. Microseconds when zero-copy, longer when copying (ADIOS2 default and span modes, and PVTI's gather since #181) |
 | `execute` | the backend's own work |
 | `io` | data written or moved, where the backend lets us separate it (PVTI, ADIOS2, Ascent's manual relay save) |
 | `halo` | the solver's exchange, plus the refresh before each output step |

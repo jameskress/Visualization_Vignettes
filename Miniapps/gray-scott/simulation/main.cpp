@@ -382,15 +382,19 @@ int main(int argc, char **argv)
     perf.setStepPrint({{"stencil", "Stencil"}, {"halo", "Halo"}, {"wrap", "Wrap"},
                        {"execute", "Execute"}});
     // Field data handed to the backend per write (u and v, doubles): none
-    // for "none"; ADIOS2 writes each rank's interior block; the mesh-based
+    // for "none"; ADIOS2 writes each rank's interior block; PVTI its piece,
+    // the interior plus the shared plane above (#181); the other mesh-based
     // backends take the full block with its halo layer.
     const double interior_points = static_cast<double>(sim.size_x) * sim.size_y * sim.size_z;
+    const double piece_points = static_cast<double>(sim.size_x + 1) * (sim.size_y + 1) * (sim.size_z + 1);
     const double halo_points = static_cast<double>(sim.size_x + 2) * (sim.size_y + 2) * (sim.size_z + 2);
     double backend_bytes = 2.0 * sizeof(double) * halo_points;
     if (settings.output_type == "none")
         backend_bytes = 0.0;
     else if (settings.output_type == "adios")
         backend_bytes = 2.0 * sizeof(double) * interior_points;
+    else if (settings.output_type == "pvti")
+        backend_bytes = 2.0 * sizeof(double) * piece_points;
 
     // ------------------- Writer creation -------------------
     perf.start("create_writer");

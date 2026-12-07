@@ -646,10 +646,11 @@ How a run is sized (`run_output_estimate`):
   `ascent_ghosts`, times 0.66: Conduit's HDF5 relay compresses large
   arrays, measured 0.652 to 0.658 of raw on the sweep's fields. This ratio
   depends on the data; a much noisier state would compress less.
-* **PVTI** (Paper 1 baselines with output): as Catalyst plus a 1-byte
-  ghost array on points, uncompressed. Kombyne data is sized the same way.
-  Neither is measured: the baselines write nothing, and Shaheen has no
-  Kombyne.
+* **PVTI** (Paper 1 baselines with output): sized as Catalyst plus a
+  1-byte ghost array on points, uncompressed. Since #181 PVTI writes u and
+  v on each rank's owned cells only (one shared point plane, no ghost
+  arrays), so this errs high. Kombyne data is sized the same way. Neither
+  is measured: the baselines write nothing, and Shaheen has no Kombyne.
 * **Renders**: one image per output step (three for Paper 1's Kombyne render:
   x, y and z slices), 8 MB allowed (2 to 5 MB written).
 * **Every run**: 2 MB and 2 files per node, plus 512 MB and 200 files, for

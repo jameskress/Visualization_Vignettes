@@ -133,6 +133,26 @@ class MadeUpRepository(unittest.TestCase):
         entry["run"]["ParaView"]["shaheen"] = "sbatch ex13_shaheen_runScript.sbat"
         self.assertRefused({"ex13": entry}, "names ex13_shaheen_runScript.sbat")
 
+    def test_a_script_from_the_current_directory_is_checked(self):
+        entry = good_entry()
+        entry["run"]["ParaView"]["local"] = "pvbatch ./missing.py"
+        self.assertRefused({"ex13": entry}, "names missing.py")
+
+    def test_a_repository_wrapper_is_not_checked(self):
+        entry = good_entry()
+        entry["run"]["ParaView"][
+            "local"
+        ] = "../../Scripts/run_with_display.sh pvbatch ./ex13_pvReadYourData.py"
+        self.write({"ex13": entry})
+        self.assertEqual(catalogue.problems(self.root), [])
+
+    def test_a_directory_that_is_not_text_is_reported_not_raised(self):
+        for bad in (["ParaView_Vignettes/ex13_pvReadYourData"], None):
+            with self.subTest(directory=bad):
+                entry = good_entry()
+                entry["tools"]["ParaView"] = bad
+                self.assertRefused({"ex13": entry}, "directory must be text")
+
     def test_a_tool_without_a_local_command_is_refused(self):
         entry = good_entry()
         entry["run"]["VisIt"] = {

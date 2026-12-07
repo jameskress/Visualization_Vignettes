@@ -41,8 +41,8 @@
 #
 # RUNNING IT
 #
-#   visit -cli -nowin -s ex14_visitSliceClipProbe.py
-#   visit -cli -nowin -s ex14_visitSliceClipProbe.py --samples 400
+#   visit -noconfig -cli -nowin -s ex14_visitSliceClipProbe.py
+#   visit -noconfig -cli -nowin -s ex14_visitSliceClipProbe.py --samples 400
 #
 # Author: James Kress, <james@jameskress.com>
 #

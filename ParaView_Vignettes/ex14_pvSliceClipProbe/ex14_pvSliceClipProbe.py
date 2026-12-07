@@ -174,6 +174,17 @@ def outline(view, source):
 
 def run(ctx):
     paraview.simple._DisableFirstRenderCameraReset()
+    # Silo is read through ParaView's VisIt bridge, an optional build
+    # component (PARAVIEW_ENABLE_VISITBRIDGE). A build without it has no
+    # VisItSiloReader at all, which is a property of that install rather than
+    # a regression, so say so and stop (as ex03 and ex06 do).
+    if "VisItSiloReader" not in globals():
+        ctx.skip(
+            "this ParaView has no VisItSiloReader: it was built without the "
+            "VisIt bridge (PARAVIEW_ENABLE_VISITBRIDGE), which this vignette "
+            "needs to read Silo"
+        )
+        return
     path = ctx.dataset("noise_silo")
 
     with ctx.phase("read"):

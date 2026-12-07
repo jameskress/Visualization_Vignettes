@@ -268,8 +268,8 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   `vignettes.json`** (`Testing/catalogue.py`, REQUIRED): title, summary,
   level, tools and their directories, tasks, data types, scale, concepts,
   synonyms, a baseline thumbnail (or null for one that draws nothing) and a
-  run command per tool and site. The site's "Find a vignette" page and
-  people's AI assistants search it (#171, #172). A new vignette directory
+  run command per tool and site. People's AI assistants search it today, and
+  a planned "Find a vignette" page on the site will too (#171, #172). A new vignette directory
   without an entry, or an entry with a missing field, fails
   `check_submission.py`.
 * **A new vignette is ready to merge only when** it has a ParaView and a
@@ -278,7 +278,11 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   `machines.json` (a per-machine baseline only where a renderer really
   differs; the numeric gates pass unchanged everywhere) with that table in
   the PR, and at least two CodeRabbit reviews with every thread fixed or
-  answered (James, 6 Dec 2026).
+  answered (James, 6 Dec 2026). `test_suite.py` runs only the `ex`
+  vignettes, so the baseline and `--no-metrics` items apply to them. An in
+  situ vignette (`is`, `gs`) instead needs its own check passing on every
+  site it names a run command for (its CTest test or validate script), with
+  that table in the PR, plus the catalogue entry and the two reviews.
 * **Every vignette header opens with `WHAT YOU WILL LEARN`** straight after
   its title: a short list of what a reader takes away, in plain words. Why it
   is tested comes after (`WHY IT IS TESTED`). Teaching comes first; a new
@@ -299,7 +303,20 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   anchors differently, and a relative path does not exist on the KSL page.
   Write full `https://github.com/jameskress/Visualization_Vignettes/blob/master/`
   URLs instead. `Testing/ksl_docs_check.py` renders them as ksl-docs does and
-  fails CI on a link that would break (`ksl-docs-check.yml`).
+  fails CI on a link that would break (`ksl-docs-check.yml`). Run it before
+  pushing an edit to one of those pages. It needs the Sphinx and MyST versions
+  `ksl-docs-check.yml` installs, kept in their own virtual environment because
+  docutils is pinned old. From the repository root:
+
+  ```bash
+  python3 -m venv ~/.venvs/ksl-docs
+  ~/.venvs/ksl-docs/bin/python -m pip install 'sphinx==6.1.3' 'myst-nb==1.4.0' 'myst-parser==3.0.1' 'docutils==0.19'
+  ~/.venvs/ksl-docs/bin/python -m unittest Testing/test_ksl_docs_check.py
+  ~/.venvs/ksl-docs/bin/python Testing/ksl_docs_check.py
+  ```
+
+  A check that fails because a package is missing has not run: install the
+  package, never skip the check or rely on CI to run it.
 * **Tooling that has its own GitHub-hosted workflow goes into `docs_re` in
   `main.yml`.** Anything that filter does not match counts as code and runs
   the image build and suites on the shared self-hosted runner. The KSL docs
@@ -409,20 +426,30 @@ phase makes it true; update the line when that changes)
   pointer (`assert(wrapped_ptr == raw_sim_ptr)`), and nothing field-sized
   is allocated in the timestep loop. Small per-write metadata allocations
   inside the backends are accepted (James, 2026-11-08, on #25). *Today:*
-  true for Ascent and Catalyst (`set_external`), Kombyne (`KB_MEM_BORROW`)
-  and PVTI (`SetArray(..., save = 1)`), all on the full ghosted block
-  (phase 3, #20 to #25; `docs/in-situ-backends.md`, Zero-copy). ADIOS2
+  true for Ascent and Catalyst (`set_external`) and Kombyne
+  (`KB_MEM_BORROW`), all on the full ghosted block (phase 3, #20 to #25;
+  `docs/in-situ-backends.md`, Zero-copy). PVTI copies by design since
+  #181: it writes owned cells only, gathered into buffers allocated at
+  start-up. ADIOS2
   passes the simulation array to a deferred `Put()` only with
   `adios_memory_selection`; its default and span modes copy, so default
   ADIOS2 timings are not zero-copy timings.
 * **Ghost cell tagging.** Halo cells are flagged (Conduit Blueprint ghost
   field, `vtkGhostType` for ParaView) so pipelines drop duplicate boundaries
   and seams disappear; each cell is owned by exactly one rank. *Today:*
-  true for Ascent, Catalyst, Kombyne and PVTI from one ownership rule in
+  true for Ascent, Catalyst and Kombyne from one ownership rule in
   `simulation/mesh_blueprint.h`, checked by the ghost volume and render
   tests (phase 3, #20, #21, #23, #24). ADIOS2 stores each point once and
-  needs no ghosts. Kombyne exports (`__ghostCells`, 1 = real) and Ascent
-  extracts (`ascent_ghosts`, 0 = owned) keep the halo cells; readers must
+  needs no ghosts. PVTI writes each rank's owned cells under the same rule,
+  pieces sharing one point plane, and no ghost flags (#181). **Ghost flags
+  in a file describe the writer's decomposition**, so they are right only
+  for a reader that keeps the writer's pieces whole. ParaView's parallel
+  .pvti reader does not: it ignores the file's pieces and splits the whole
+  extent its own way, and flagged overlap layers were dropped. Test file
+  output by reading it in parallel on rank counts other than the writer's
+  (`tests/pvti_parallel_read`); a serial read hides this. Kombyne exports
+  (`__ghostCells`, 1 = real) and Ascent extracts (`ascent_ghosts`,
+  0 = owned) keep the halo cells; readers must
   apply the mask before counting or integrating, and ParaView does not
   apply `__ghostCells` on its own. Known exceptions: a slice exactly on a
   grid plane two ranks share is cut by both, and the cutter output has no
