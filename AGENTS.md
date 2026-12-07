@@ -268,8 +268,8 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   `vignettes.json`** (`Testing/catalogue.py`, REQUIRED): title, summary,
   level, tools and their directories, tasks, data types, scale, concepts,
   synonyms, a baseline thumbnail (or null for one that draws nothing) and a
-  run command per tool and site. The site's "Find a vignette" page and
-  people's AI assistants search it (#171, #172). A new vignette directory
+  run command per tool and site. People's AI assistants search it today, and
+  a planned "Find a vignette" page on the site will too (#171, #172). A new vignette directory
   without an entry, or an entry with a missing field, fails
   `check_submission.py`.
 * **A new vignette is ready to merge only when** it has a ParaView and a
@@ -278,7 +278,11 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   `machines.json` (a per-machine baseline only where a renderer really
   differs; the numeric gates pass unchanged everywhere) with that table in
   the PR, and at least two CodeRabbit reviews with every thread fixed or
-  answered (James, 6 Dec 2026).
+  answered (James, 6 Dec 2026). `test_suite.py` runs only the `ex`
+  vignettes, so the baseline and `--no-metrics` items apply to them. An in
+  situ vignette (`is`, `gs`) instead needs its own check passing on every
+  site it names a run command for (its CTest test or validate script), with
+  that table in the PR, plus the catalogue entry and the two reviews.
 * **Every vignette header opens with `WHAT YOU WILL LEARN`** straight after
   its title: a short list of what a reader takes away, in plain words. Why it
   is tested comes after (`WHY IT IS TESTED`). Teaching comes first; a new
@@ -302,7 +306,7 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   fails CI on a link that would break (`ksl-docs-check.yml`). Run it before
   pushing an edit to one of those pages. It needs the Sphinx and MyST versions
   `ksl-docs-check.yml` installs, kept in their own virtual environment because
-  docutils is pinned old:
+  docutils is pinned old. From the repository root:
 
   ```bash
   python3 -m venv ~/.venvs/ksl-docs

@@ -34,7 +34,7 @@ organized). -->
 
 - [ ] A complete entry in `vignettes.json` (`check_submission.py` passes)
 - [ ] Baselines blessed on KW61316 and looked at
-- [ ] `--no-metrics` pass on every configuration in `Testing/machines.json`, table below
+- [ ] `--no-metrics` pass on every active configuration in `Testing/machines.json` (not those in `Testing/retired_configurations.json`), table below
 - [ ] At least two CodeRabbit reviews, every thread fixed or answered
 
 ## Results
