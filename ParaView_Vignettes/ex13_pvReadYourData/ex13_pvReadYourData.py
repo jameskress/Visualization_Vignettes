@@ -122,9 +122,13 @@ def add_arguments(parser):
 
 
 def load_generator(ctx):
-    """Import data/make_read_your_data.py, which writes the three files."""
-    if ctx.data_dir not in sys.path:
-        sys.path.insert(0, ctx.data_dir)
+    """Import data/make_read_your_data.py, which writes the three files.
+
+    It is code, not a dataset, so it comes from the repository's data/ even
+    when --data-dir or VV_DATA_DIR points the datasets somewhere else."""
+    helpers = os.path.join(ctx.repo_root, "data")
+    if helpers not in sys.path:
+        sys.path.insert(0, helpers)
     import make_read_your_data  # noqa: E402
 
     return make_read_your_data

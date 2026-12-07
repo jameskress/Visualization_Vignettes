@@ -6,6 +6,7 @@
 #include "gray-scott.h"
 #include "settings.h"
 #include <mpi.h>
+#include <vector>
 #include <vtkVersion.h>
 #include <vtkSmartPointer.h>
 #include <vtkXMLPImageDataWriter.h>
@@ -25,11 +26,15 @@ class WriterPVTI : public Writer
     void printSelf() override;
     std::string backendVersion() const override
     {
-        return std::string("VTK ") + vtkVersion::GetVTKVersion() + " vtkXMLPImageDataWriter";
+        // "owned-cell pieces" marks the #181 layout in each run's metadata:
+        // wrap includes a gather and io writes less than before it.
+        return std::string("VTK ") + vtkVersion::GetVTKVersion() + " vtkXMLPImageDataWriter, owned-cell pieces";
     }
 
 private:
-    gs_mesh::Ghosts ghosts; // borrowed by each write's image data
+    // This rank's piece of u and v (owned points plus the shared plane
+    // above), gathered each write and borrowed by its image data (#181).
+    std::vector<double> u_piece, v_piece;
 };
 
 #endif
