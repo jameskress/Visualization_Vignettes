@@ -145,8 +145,9 @@ def _cmake_cache_value(build_dir, key):
 
 def catalyst_library_dir(gs_bin, explicit=None):
     """The Catalyst implementation directory (the one holding
-    libcatalyst-paraview.so): --catalyst-lib, then $CATALYST_LIB, then the
-    ParaView the binary was built against.
+    libcatalyst-paraview.so): --catalyst-lib, then $CATALYST_LIB, then
+    $GS_CATALYST_LIB_PATH (which a site install's MODULES.sh exports), then
+    the ParaView the binary was built against.
 
     The last is the right default, not a convenience: Catalyst must load the
     ParaView whose VTK the miniapp linked, or two VTKs end up in one process
@@ -154,7 +155,11 @@ def catalyst_library_dir(gs_bin, explicit=None):
     <install>/lib/cmake/catalyst-2.0, so the implementation is
     <install>/lib/catalyst.
     """
-    path = explicit or os.environ.get("CATALYST_LIB", "")
+    path = (
+        explicit
+        or os.environ.get("CATALYST_LIB", "")
+        or os.environ.get("GS_CATALYST_LIB_PATH", "")
+    )
     if not path:
         cmake_dir = _cmake_cache_value(os.path.dirname(gs_bin), "catalyst_DIR")
         if cmake_dir:
@@ -171,7 +176,9 @@ def catalyst_library_dir(gs_bin, explicit=None):
 def paraview_tool(gs_bin, tool="pvbatch", explicit=None):
     """A ParaView executable (pvbatch) from the ParaView the binary was built
     against: --pvbatch, then $GS_PVBATCH, then <install>/bin/<tool> found
-    from the build's VTK_DIR (<install>/lib/cmake/paraview-X.Y/vtk).
+    from the build's VTK_DIR (<install>/lib/cmake/paraview-X.Y/vtk), then
+    from the Catalyst implementation directory (<install>/lib/catalyst), for
+    an install without its build tree.
 
     The post hoc picture must come from the same ParaView as the in situ
     one, or a difference between the two pictures could be a version
@@ -184,6 +191,13 @@ def paraview_tool(gs_bin, tool="pvbatch", explicit=None):
             path = os.path.normpath(
                 os.path.join(vtk_dir, "..", "..", "..", "..", "bin", tool)
             )
+    if not path:
+        try:
+            catalyst = catalyst_library_dir(gs_bin)
+        except SystemExit:
+            catalyst = None
+        if catalyst:
+            path = os.path.normpath(os.path.join(catalyst, "..", "..", "bin", tool))
     if not path or not os.access(path, os.X_OK):
         raise SystemExit(
             "error: cannot find {0} from the ParaView gray-scott was built "

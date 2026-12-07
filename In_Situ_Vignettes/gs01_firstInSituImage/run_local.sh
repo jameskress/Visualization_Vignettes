@@ -19,7 +19,8 @@
 #              the two cannot share a process (Shaheen). Each launch runs in
 #              its build's environment: GS_MODULES_ASCENT or
 #              GS_MODULES_CATALYST, else a MODULES.sh beside that binary.
-# CATALYST_LIB optional: ParaView's lib/catalyst; found from GS_BIN's build
+# CATALYST_LIB optional: ParaView's lib/catalyst; else GS_CATALYST_LIB_PATH
+#              (a site install's MODULES.sh), else found from GS_BIN's build
 # VARIANTS     ascent catalyst (default: both)
 # RANKS        rank counts (default: "1 2 4")
 # GS_LAUNCHER  mpiexec (default), srun, or a command with {ranks}
