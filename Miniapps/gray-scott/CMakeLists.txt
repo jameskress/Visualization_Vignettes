@@ -171,6 +171,11 @@ if(ENABLE_ADIOS2)
   # loads the ADIOS2 its ParaView ships, so gray-scott must link that one.
   if(ENABLE_CATALYST)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/gs_single_adios2.cmake)
+    # find_package in config mode sets ADIOS2_DIR however it found ADIOS2;
+    # if it is empty anyway, say the check could not run.
+    if(NOT ADIOS2_DIR)
+      message(WARNING "ADIOS2_DIR is empty, so the one-ADIOS2-per-process check (#182) did not run.")
+    endif()
     gs_find_second_adios2(_gs_pv_adios2 "${ADIOS2_DIR}" "${VTK_DIR}" "${catalyst_DIR}")
     option(GS_ALLOW_SECOND_ADIOS2 "Build even though Catalyst's ParaView ships a different ADIOS2" OFF)
     if(_gs_pv_adios2 AND NOT GS_ALLOW_SECOND_ADIOS2)
