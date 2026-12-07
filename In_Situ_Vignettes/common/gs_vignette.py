@@ -89,24 +89,42 @@ def run_owner(work):
 # ---------------------------------------------------------------------------
 # Finding the build
 # ---------------------------------------------------------------------------
-def gs_binary(explicit=None):
-    """The gray-scott executable: --gs-bin, then $GS_BIN.
+def gs_binary(explicit=None, variant=None):
+    """The gray-scott executable for one variant: --gs-bin, then
+    $GS_BIN_ASCENT / $GS_BIN_CATALYST / $GS_BIN_PVTI for the variant being
+    run, then $GS_BIN.
+
+    One binary usually has every backend. The per-variant variables are for
+    a site where two backends cannot share a process: on Shaheen the site
+    ParaView builds Viskores with 64-bit ids and Ascent brings its own with
+    32-bit ids, so Catalyst and Ascent are two builds there.
 
     There is deliberately no search of build directories. Two builds against
     different ParaView or Ascent versions give different pictures, and a
     vignette that quietly picked the newest one would bless whichever was
     lying around.
     """
-    path = explicit or os.environ.get("GS_BIN", "")
+    names = ["GS_BIN"]
+    if variant:
+        names.insert(0, "GS_BIN_" + variant.upper())
+    source, path = "--gs-bin", explicit
+    for name in names:
+        if path:
+            break
+        source, path = name, os.environ.get(name, "")
     if not path:
         raise SystemExit(
-            "error: no gray-scott executable. Set GS_BIN (or pass --gs-bin) to "
+            "error: no gray-scott executable. Set {0} (or pass --gs-bin) to "
             "the miniapp you built: Miniapps/gray-scott/build/<preset>/gray-scott. "
-            "Miniapps/gray-scott/README.md has the build steps."
+            "Miniapps/gray-scott/README.md has the build steps.".format(
+                " or ".join(names)
+            )
         )
     path = os.path.abspath(os.path.expanduser(path))
     if not os.access(path, os.X_OK):
-        raise SystemExit("error: GS_BIN={0} is not an executable file".format(path))
+        raise SystemExit(
+            "error: {0}={1} is not an executable file".format(source, path)
+        )
     return path
 
 
@@ -214,7 +232,7 @@ def prepare_and_run(args):
     vignette_dir = os.path.abspath(args.vignette_dir)
     name = os.path.basename(vignette_dir)
     prefix = name.split("_")[0]
-    gs_bin = gs_binary(args.gs_bin)
+    gs_bin = gs_binary(args.gs_bin, args.variant)
 
     work = os.path.abspath(args.work)
     if os.path.exists(work):

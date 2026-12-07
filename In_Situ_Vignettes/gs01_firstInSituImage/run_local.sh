@@ -14,6 +14,11 @@
 #
 # GS_BIN       the gray-scott you built (Miniapps/gray-scott/README.md);
 #              Ascent and Catalyst on, ENABLE_TIMERS=ON
+# GS_BIN_ASCENT, GS_BIN_CATALYST
+#              optional: one build per backend, used before GS_BIN, where
+#              the two cannot share a process (Shaheen). Each launch runs in
+#              its build's environment: GS_MODULES_ASCENT or
+#              GS_MODULES_CATALYST, else a MODULES.sh beside that binary.
 # CATALYST_LIB optional: ParaView's lib/catalyst; found from GS_BIN's build
 # VARIANTS     ascent catalyst (default: both)
 # RANKS        rank counts (default: "1 2 4")
@@ -52,8 +57,26 @@ for ranks in $RANKS; do
   args=()
   for variant in $VARIANTS; do
     run="$OUT/runs/${variant}_np${ranks}"
-    "$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant "$variant" \
-      --ranks "$ranks" --work "$run"
+    launch=("$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant "$variant"
+      --ranks "$ranks" --work "$run")
+    # A build of this backend alone brings its own environment, which only
+    # this launch runs in (a subshell), so one backend's modules never reach
+    # the other's binary.
+    bin_var="GS_BIN_${variant^^}" mod_var="GS_MODULES_${variant^^}"
+    mods="${!mod_var:-}"
+    if [ -z "$mods" ] && [ -n "${!bin_var:-}" ] &&
+       [ -f "$(dirname "${!bin_var}")/MODULES.sh" ]; then
+      mods="$(dirname "${!bin_var}")/MODULES.sh"
+    fi
+    if [ -z "$mods" ]; then
+      "${launch[@]}"
+    elif [ -f "$mods" ]; then
+      # shellcheck disable=SC1090
+      (source "$mods" && exec "${launch[@]}")
+    else
+      echo "ERROR: $mod_var=$mods does not exist" >&2
+      exit 2
+    fi
     args+=(--run "$variant=$run" --sim-status "$variant=$?")
     [ -n "$first" ] && args+=(--reference-run "$variant=$OUT/runs/${variant}_np${first}")
   done
