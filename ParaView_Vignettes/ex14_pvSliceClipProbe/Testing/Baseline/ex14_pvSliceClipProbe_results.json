@@ -1,0 +1,123 @@
+{
+  "assertions": [
+    {
+      "detail": "z bounds [0.0, 0.0]",
+      "name": "slice: a flat plane at z = 0",
+      "passed": true
+    },
+    {
+      "detail": "slice [-10.0, 10.0, -10.0, 10.0], grid [-10.0, 10.0, -10.0, 10.0]",
+      "name": "slice: spans the grid in x and y",
+      "passed": true
+    },
+    {
+      "detail": "slice [1.6462618112564087, 5.222953796386719], field [1.0955432653427124, 5.889651775360107]",
+      "name": "slice: values inside the field's range",
+      "passed": true
+    },
+    {
+      "detail": "requested 1024x1024, got 1024x1024",
+      "name": "slice: image written at requested resolution",
+      "passed": true
+    },
+    {
+      "detail": "clip x bounds [-10.0, 0.20408153533935547]",
+      "name": "clip: keeps the x <= 0 side",
+      "passed": true
+    },
+    {
+      "detail": "clip 60025 of 117649 cells",
+      "name": "clip: fewer cells than the grid, and some",
+      "passed": true
+    },
+    {
+      "detail": "requested 1024x1024, got 1024x1024",
+      "name": "clip: image written at requested resolution",
+      "passed": true
+    },
+    {
+      "detail": "got 101, asked for 101",
+      "name": "line: the requested number of samples",
+      "passed": true
+    },
+    {
+      "detail": "actual=0.0 expected=0.0 tol=1e-09",
+      "name": "line: starts at the start point",
+      "passed": true
+    },
+    {
+      "detail": "actual=34.64101791381836 expected=34.64101615137755 tol=3.464101615137755e-05",
+      "name": "line: runs the full diagonal",
+      "passed": true
+    },
+    {
+      "detail": "first (-10.0, -10.0, -10.0), last (10.0, 10.0, 10.0)",
+      "name": "line: first and last samples at the end points",
+      "passed": true
+    },
+    {
+      "detail": "0 of 101 samples invalid",
+      "name": "line: every sample landed inside the grid",
+      "passed": true
+    },
+    {
+      "detail": "line [2.0853402614593506, 3.935774087905884], field [1.0955432653427124, 5.889651775360107]",
+      "name": "line: samples inside the field's range",
+      "passed": true
+    }
+  ],
+  "engine_outside_tree": false,
+  "engines_launched": 0,
+  "extracts": [
+    "ex14_pvSliceClipProbe_line.csv",
+    "ex14_pvSliceClipProbe_summary.csv"
+  ],
+  "hostname": "KW61316.kaust.edu.sa",
+  "image_size": [
+    1024,
+    1024
+  ],
+  "image_tolerance": null,
+  "images": [
+    "ex14_pvSliceClipProbe_slice.png",
+    "ex14_pvSliceClipProbe_clip.png"
+  ],
+  "machine": "local",
+  "message": "",
+  "metrics": {
+    "clip_cells": 60025,
+    "line_samples": 101,
+    "slice_cells": 2401
+  },
+  "nodes": 1,
+  "notes": [],
+  "numeric_extracts": [
+    {
+      "file": "ex14_pvSliceClipProbe_line.csv",
+      "key_columns": [
+        "sample"
+      ]
+    },
+    {
+      "file": "ex14_pvSliceClipProbe_summary.csv",
+      "key_columns": [
+        "step"
+      ]
+    }
+  ],
+  "platform": "Linux",
+  "ranks": 1,
+  "schema_version": 1,
+  "status": "ok",
+  "timings": {
+    "clip": 0.010167,
+    "probe": 0.020128,
+    "read": 0.075155,
+    "render_clip": 0.042293,
+    "render_slice": 0.053335,
+    "slice": 0.011026
+  },
+  "tool": "ParaView",
+  "vignette": "ex14_pvSliceClipProbe",
+  "wall_time_s": 1.489444
+}

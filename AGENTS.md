@@ -13,8 +13,8 @@ before changing anything.
 
 ## What this repository is
 
-Two parallel suites of fourteen vignettes each, `ParaView_Vignettes/ex00..ex13`
-and `VisIt_Vignettes/ex00..ex13`, run by one harness in `Testing/`. They serve
+Two parallel suites of fifteen vignettes each, `ParaView_Vignettes/ex00..ex14`
+and `VisIt_Vignettes/ex00..ex14`, run by one harness in `Testing/`. They serve
 two purposes at once, and both matter:
 
 1. **Regression testing** across ParaView and VisIt versions, machines

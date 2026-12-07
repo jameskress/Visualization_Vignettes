@@ -50,7 +50,7 @@ cd Testing
 # --tests: the vignettes run below (keep in step). Without it prepare_machine
 # would require data/topologies and the XML time series, which only pvbatch
 # builds and this image has no ParaView (see the ex09 and ex12 note below).
-python3 prepare_machine.py --tool VisIt --tests 0 1 3 6 7 8 10 11 13
+python3 prepare_machine.py --tool VisIt --tests 0 1 3 6 7 8 10 11 13 14
 
 # This job ran only ex00 for a long time, which meant it never compared a
 # single image: ex00 is a query vignette and has no baseline PNGs.
@@ -81,7 +81,7 @@ python3 prepare_machine.py --tool VisIt --tests 0 1 3 6 7 8 10 11 13
 python3 test_suite.py ../ --test_type VisIt \
     --visit_version "${VISIT_VERSION}" \
     --image-tolerance 0.0075 \
-    --test_number 0 1 3 6 7 8 10 13
+    --test_number 0 1 3 6 7 8 10 13 14
 
 # ex11 restores a saved session and covers the display path. VisIt only
 # warns without a display rather than failing, but warning and rendering

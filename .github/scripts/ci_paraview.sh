@@ -100,7 +100,7 @@ python3 prepare_machine.py
 python3 test_suite.py ../ --test_type ParaView \
     --paraview_version "${PARAVIEW_VERSION}" \
     --non_gpu_machine --image-tolerance 0.0075 \
-    --test_number 0 1 2 3 4 6 7 8 9 10 12 13
+    --test_number 0 1 2 3 4 6 7 8 9 10 12 13 14
 
 # ex11 verifies the on-display path a GUI user takes and fails when forced
 # offscreen, which is what every other vignette here wants. --no-offscreen
