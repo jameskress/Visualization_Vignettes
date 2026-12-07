@@ -35,6 +35,7 @@ import os
 import shlex
 import shutil
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -114,7 +115,25 @@ def write_files(args, env):
     f = d / f"pr-{STEP:04d}.pvti"
     if not f.exists():
         sys.exit(f"no {f.name} written (see {d}/run.log)")
+    # One piece per writer rank. mpiexec starting independent one-rank
+    # copies would still write a (one-piece) .pvti and every reader count
+    # would match it, so the writer layout must be checked here too.
+    pieces = piece_count(f)
+    if pieces != args.writers:
+        sys.exit(
+            f"{f.name} holds {pieces} piece(s), not {args.writers}: the miniapp "
+            f"did not run as one {args.writers}-rank job (see {d}/run.log)"
+        )
     return d, f
+
+
+def piece_count(pvti):
+    """The number of <Piece> entries in a .pvti, or None if it does not parse."""
+    try:
+        root = ET.parse(pvti).getroot()
+    except (ET.ParseError, OSError):
+        return None
+    return sum(1 for _ in root.iter("Piece"))
 
 
 def read_files(args, env, d, pvti, n):
