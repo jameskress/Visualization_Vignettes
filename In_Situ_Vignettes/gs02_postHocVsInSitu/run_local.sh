@@ -15,7 +15,8 @@
 #
 # GS_BIN       the gray-scott you built (Miniapps/gray-scott/README.md);
 #              Catalyst on, ENABLE_TIMERS=ON
-# CATALYST_LIB optional: ParaView's lib/catalyst; found from GS_BIN's build
+# CATALYST_LIB optional: ParaView's lib/catalyst; else GS_CATALYST_LIB_PATH
+#              (a site install's MODULES.sh), else found from GS_BIN's build
 # GS_PVBATCH   optional: pvbatch; found from the ParaView GS_BIN was built with
 # RANKS        rank counts (default: "1 2 4")
 # GS_LAUNCHER  mpiexec (default), srun, or a command with {ranks}
