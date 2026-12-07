@@ -16,7 +16,7 @@ big your data is.
 | Repeat the same steps on many files or timesteps | Ibex or Shaheen III, in batch | Script the steps; start from a vignette |
 | Explore data that fits on your own computer | Your laptop or desktop | Install ParaView or VisIt and open the files |
 | Explore data too big to copy | Ibex or Shaheen III, interactively | Client-server mode (see Interactive below) |
-| Make known images from very large data | Ibex or Shaheen III, in batch | A Slurm job with no window open |
+| Make images you already know you want, or handle very large data | Ibex or Shaheen III, in batch | Script it once, run it as a Slurm job with no window open |
 
 ## What each system supports
 
