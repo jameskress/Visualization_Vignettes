@@ -84,7 +84,8 @@ ABOUT = {
     ),
     15: (
         "Derived fields",
-        "Builds a vortex with the calculator, computes its vorticity and "
+        "Builds a vortex from the mesh coordinates, computes its vorticity "
+        "and "
         "Q-criterion, and checks both against their exact values.",
     ),
 }

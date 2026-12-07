@@ -306,9 +306,9 @@ def run(ctx):
     rows.append(
         {"quantity": "q_criterion", "minimum": q_range[0], "maximum": q_range[1]}
     )
-    rows.append(
-        {"quantity": "grad_field_curl_magnitude", "minimum": 0.0, "maximum": curl_max}
-    )
+    # No summary row for it: the curl of a gradient is roundoff (about 1e-6)
+    # and moves with the build, so it is checked above to be small, not
+    # compared against a blessed value.
     rows.append(
         {
             "quantity": "hardyglobal_gradient_magnitude",

@@ -162,6 +162,28 @@ class MadeUpRepository(unittest.TestCase):
         ] = "visit -cli -nowin -s ex13_visitReadYourData.py"
         self.assertRefused({"ex13": entry}, "VisIt local command must pass -noconfig")
 
+    def test_a_path_qualified_visit_without_noconfig_is_refused(self):
+        entry = good_entry()
+        entry["run"]["VisIt"][
+            "local"
+        ] = "/opt/visit/bin/visit -cli -nowin -s ex13_visitReadYourData.py"
+        self.assertRefused({"ex13": entry}, "VisIt local command must pass -noconfig")
+
+    def test_an_sbatch_visit_recipe_needs_no_noconfig(self):
+        entry = good_entry()
+        entry["run"]["VisIt"]["ibex"] = "sbatch ex13_ibex_runScript.sbat"
+        open(
+            os.path.join(
+                self.root,
+                "VisIt_Vignettes",
+                "ex13_visitReadYourData",
+                "ex13_ibex_runScript.sbat",
+            ),
+            "w",
+        ).close()
+        self.write({"ex13": entry})
+        self.assertEqual(catalogue.problems(self.root), [])
+
     def test_a_tool_without_a_local_command_is_refused(self):
         entry = good_entry()
         entry["run"]["VisIt"] = {

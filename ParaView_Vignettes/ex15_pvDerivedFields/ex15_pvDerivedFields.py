@@ -291,9 +291,9 @@ def run(ctx):
         curl_max < 1e-4 * grad_max,
         "|curl| {0} against |grad| {1}".format(curl_max, grad_max),
     )
-    rows.append(
-        {"quantity": "grad_field_curl_magnitude", "minimum": 0.0, "maximum": curl_max}
-    )
+    # No summary row for it: the curl of a gradient is roundoff (about 1e-6)
+    # and moves with the build, so it is checked above to be small, not
+    # compared against a blessed value.
 
     # -- 4. Gradient of a scalar, and its magnitude --------------------------------
     with ctx.phase("scalar_gradient"):

@@ -221,8 +221,12 @@ def entry_problems(repo_root, vid, entry):
                 # A saved ~/.visit profile can pick another VisIt install or
                 # engine layout; the README's direct run passes -noconfig, and
                 # so must every recipe (CodeRabbit on #237, 7 Dec 2026).
-                if tool == "VisIt" and re.search(r"(?<![\w/.-])visit\s", command):
-                    if "-noconfig" not in command.split():
+                words = command.split()
+                runs_visit = any(
+                    os.path.basename(word) in ("visit", "visit.exe") for word in words
+                )
+                if tool == "VisIt" and runs_visit and "sbatch" not in words:
+                    if "-noconfig" not in words:
                         problems.append(
                             "{0}: VisIt {1} command must pass -noconfig".format(
                                 vid, site

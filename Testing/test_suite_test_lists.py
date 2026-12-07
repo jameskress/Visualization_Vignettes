@@ -84,24 +84,57 @@ def _tool_of(invocation, script):
     raise ValueError("cannot tell which tool {0} runs".format(script))
 
 
+# Where a list of numbers may end: the next option, a shell operator, a
+# redirection, a comment or a closing quote of an echo.
+_LIST_END = re.compile(r"^(--?\w|[|;&<>#)]|\d*>)")
+
+
+def numbers_after(rest, where):
+    """The test numbers at the start of `rest` (shell whitespace, tabs
+    included), up to the next option or shell operator. Anything else there
+    is refused rather than read as the end of the list: "0 1 2x" or a typo
+    must not pass as "0 1"."""
+    numbers = []
+    for word in rest.split():
+        attached = re.match(r"^(\d+)[;&|)]", word)  # "5;" ends the list too
+        if word.isdigit():
+            numbers.append(int(word))
+        elif attached:
+            numbers.append(int(attached.group(1)))
+            break
+        elif _LIST_END.match(word):
+            break
+        else:
+            raise ValueError(
+                "{0}: cannot read the test list at {1!r}".format(where, word)
+            )
+    return numbers
+
+
 def listed_tests(repo, script):
     """{tool: [numbers named by --test_number, in every invocation]}.
 
     A `${TESTS:-0 1 2}` default counts as its default; a bare `$TESTS` (the
     caller's own selection) and an invocation with no --test_number (which
-    runs everything) name nothing."""
+    runs everything) name nothing. Raises ValueError for a list it cannot
+    read."""
     with open(os.path.join(repo, script), encoding="utf-8") as handle:
         text = handle.read().replace("\\\n", " ")
     result = {}
     for line in text.splitlines():
         if "test_suite.py" not in line or line.lstrip().startswith("#"):
             continue
-        match = re.search(r"--test_number\s+(\$\{TESTS:-([\d ]+)\}|[\d ]+)", line)
+        match = re.search(r"--test_number\s+(.*)", line)
         if not match:
             continue
-        numbers = match.group(2) if match.group(2) is not None else match.group(1)
+        rest = match.group(1)
+        default = re.match(r"\$\{TESTS:-([^}]*)\}", rest)
+        if default:
+            rest = default.group(1)
+        elif rest.startswith("$"):
+            continue  # the caller's own selection
         result.setdefault(_tool_of(line, script), []).extend(
-            int(n) for n in numbers.split()
+            numbers_after(rest, script)
         )
     return result
 
@@ -110,8 +143,13 @@ def problems(repo):
     """Every list that misses, repeats or invents a vignette."""
     found = []
     for script in scripts_with_lists(repo):
+        try:
+            listed = listed_tests(repo, script)
+        except ValueError as exc:
+            found.append(str(exc))
+            continue
         left_out = DELIBERATELY_LEFT_OUT.get(script, {})
-        for tool, numbers in sorted(listed_tests(repo, script).items()):
+        for tool, numbers in sorted(listed.items()):
             expected = vignette_numbers(repo, tool) - set(left_out.get(tool, {}))
             named = set(numbers)
             for n in sorted(expected - named):
@@ -147,10 +185,13 @@ def prepare_machine_problems(repo):
         # Join backslash continuations first, as listed_tests() does: a
         # --tests on a continued line would otherwise read as no list at all.
         text = handle.read().replace("\\\n", " ")
-    match = re.search(r"prepare_machine\.py[^\n]*--tests\s+([\d ]+)", text)
+    match = re.search(r"prepare_machine\.py[^\n]*--tests\s+([^\n]*)", text)
     if not match:
         return []
-    prepared = {int(n) for n in match.group(1).split()}
+    try:
+        prepared = set(numbers_after(match.group(1), script))
+    except ValueError as exc:
+        return [str(exc)]
     run = set(listed_tests(repo, script).get("VisIt", []))
     if prepared != run:
         return [
@@ -262,6 +303,33 @@ class PrepareMachineList(unittest.TestCase):
             "python test_suite.py $COMMON --test_number 0 15\n"
         )
         self.assertEqual(prepare_machine_problems(self.root), [])
+
+
+class ListParsing(unittest.TestCase):
+    def test_tabs_separate_numbers(self):
+        self.assertEqual(numbers_after("0 1\t2\t 3 --timeout 9", "x"), [0, 1, 2, 3])
+
+    def test_a_list_ends_at_an_option_or_operator(self):
+        self.assertEqual(numbers_after("4 5; echo done", "x"), [4, 5])
+        self.assertEqual(numbers_after("4 5 2>&1 | tee log", "x"), [4, 5])
+
+    def test_an_unreadable_word_is_refused_not_dropped(self):
+        with self.assertRaises(ValueError):
+            numbers_after("0 1 2x 3", "x")
+
+    def test_a_tab_list_naming_a_missing_vignette_is_caught(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        for suite in SUITE_DIRS.values():
+            for n in range(4):
+                os.makedirs(os.path.join(root, suite, "ex{0:02d}_x".format(n)))
+        os.makedirs(os.path.join(root, "Testing"))
+        with open(os.path.join(root, "Testing", "a_visit_suite.sbat"), "w") as h:
+            h.write("python test_suite.py $COMMON --test_number 0 1 2 3\t99\n")
+        self.assertTrue(
+            any("ex99, which does not exist" in p for p in problems(root)),
+            problems(root),
+        )
 
 
 class RealRepository(unittest.TestCase):
