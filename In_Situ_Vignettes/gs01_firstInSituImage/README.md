@@ -47,6 +47,13 @@ GS_BIN=/path/to/gray-scott sbatch gs01_shaheen_runScript.sbat
 GS_BIN=/path/to/gray-scott sbatch gs01_ibex_runScript.sbat
 ```
 
+Where Ascent and Catalyst cannot share one process, give each its own build
+with `GS_BIN_ASCENT` and `GS_BIN_CATALYST` (they win over `GS_BIN`). On
+Shaheen the site ParaView's Viskores and the one Ascent brings clash, so
+there are two builds there. Each launch then runs in the environment of its
+own build: the `MODULES.sh` beside that binary, or `GS_MODULES_ASCENT` /
+`GS_MODULES_CATALYST`.
+
 Each run gets its own directory, `output/runs/<variant>_np<ranks>/`, holding
 the settings file used, one PNG per picture (`gs01_ascent_000900.png`
 and so on), the simulation's log and its performance record under `perf/`.
