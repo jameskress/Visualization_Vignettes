@@ -33,8 +33,9 @@ organized). -->
 <!-- Only for a PR that adds a vignette (AGENTS.md, Conventions). Delete if none. -->
 
 - [ ] A complete entry in `vignettes.json` (`check_submission.py` passes)
-- [ ] Baselines blessed on KW61316 and looked at
-- [ ] `--no-metrics` pass on every active configuration in `Testing/machines.json` (not those in `Testing/retired_configurations.json`), table below
+- [ ] `ex` vignette: baselines blessed on KW61316 and looked at
+- [ ] `ex` vignette: `--no-metrics` pass on every active configuration in `Testing/machines.json` (not those in `Testing/retired_configurations.json`), table below
+- [ ] In situ vignette (`is`, `gs`): its own check (CTest test or validate script) passes on every site it names a run command for, table below
 - [ ] At least two CodeRabbit reviews, every thread fixed or answered
 
 ## Results
