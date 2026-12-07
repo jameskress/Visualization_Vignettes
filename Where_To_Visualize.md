@@ -6,27 +6,35 @@ full GitHub URLs into this repository's master branch instead.
 CI checks it: Testing/ksl_docs_check.py. -->
 
 Where to run ParaView or VisIt depends on how you want to work and on how
-big your data is. If you want to visualize while the simulation runs, or to
-repeat the same steps over many files, start with those rows; otherwise
-choose by data size.
+big your data is.
 
-| Your situation | Where | How |
+## Choose by what you want to do
+
+| You want to | Run it | How |
 | :--- | :--- | :--- |
-| You want to visualize while the simulation runs | Inside the simulation (in situ) | See the In situ section below. |
-| You repeat the same steps on many files or timesteps | Ibex or Shaheen III, in batch | Turn the steps into a script; the ParaView and VisIt vignettes in this repository are ready-made starting points. |
-| The data fits on your own computer | Your laptop or desktop | Install ParaView or VisIt and open the files directly. |
-| The data is too big to copy, and you want to explore it | Ibex or Shaheen III, interactively | Run the ParaView or VisIt program on your own computer, connected to a cluster job that reads and renders the data (client-server mode). |
-| You know what to produce, or the data is very large | Ibex or Shaheen III, in batch | Write a script once, then run it as a Slurm job with no window open. |
+| See results while the simulation runs | Inside the simulation (in situ) | See In situ below |
+| Repeat the same steps on many files or timesteps | Ibex or Shaheen III, in batch | Script the steps; start from a vignette |
+| Explore data that fits on your own computer | Your laptop or desktop | Install ParaView or VisIt and open the files |
+| Explore data too big to copy | Ibex or Shaheen III, interactively | Client-server mode (see Interactive below) |
+| Make known images from very large data | Ibex or Shaheen III, in batch | A Slurm job with no window open |
 
-Both ways of working are available almost everywhere:
+## What each system supports
 
-| System and nodes | Interactive (client-server) | Batch scripts |
-| :--- | :--- | :--- |
-| Ibex CPU nodes | ParaView and VisIt | ParaView and VisIt |
-| Ibex GPU nodes | ParaView and VisIt | ParaView and VisIt |
-| Shaheen III CPU nodes (`workq`, `shared`) | ParaView and VisIt | ParaView and VisIt |
-| Shaheen III `ppn` (large-memory and L40 GPU nodes) | ParaView and VisIt | ParaView and VisIt |
-| Shaheen III GH200 nodes | Not possible | ParaView scripts (`pvbatch`, `pvpython`) |
+Every Ibex and Shaheen III node type runs both ParaView and VisIt, both
+interactively and in batch. The one exception is the Shaheen III GH200
+nodes, which run ParaView scripts only.
+
+| System and nodes | ParaView, interactive | ParaView, batch | VisIt, interactive | VisIt, batch |
+| :--- | :---: | :---: | :---: | :---: |
+| Ibex CPU nodes | Yes | Yes | Yes | Yes |
+| Ibex GPU nodes | Yes | Yes | Yes | Yes |
+| Shaheen III CPU nodes (`workq`, `shared`) | Yes | Yes | Yes | Yes |
+| Shaheen III `ppn` (large-memory and L40 GPU nodes) | Yes | Yes | Yes | Yes |
+| Shaheen III GH200 nodes | **No** | Yes (`pvbatch`, `pvpython`) | **No** | **No** |
+
+Interactive means client-server mode: ParaView or VisIt runs on your own
+computer, connected to a cluster job. Batch means a script submitted as a
+Slurm job.
 
 The ParaView and VisIt versions installed on each system are listed by
 `module avail paraview visit`. Your local program must be the same version
