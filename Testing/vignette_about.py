@@ -75,7 +75,7 @@ ABOUT = {
     13: (
         "Read your data",
         "Reads a raw binary file, a NumPy array and a CSV of points, and checks "
-        "that the size, position and values read are the ones written.",
+        "that the size, position and value range read are the ones written.",
     ),
 }
 
