@@ -299,7 +299,20 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   anchors differently, and a relative path does not exist on the KSL page.
   Write full `https://github.com/jameskress/Visualization_Vignettes/blob/master/`
   URLs instead. `Testing/ksl_docs_check.py` renders them as ksl-docs does and
-  fails CI on a link that would break (`ksl-docs-check.yml`).
+  fails CI on a link that would break (`ksl-docs-check.yml`). Run it before
+  pushing an edit to one of those pages. It needs the Sphinx and MyST versions
+  `ksl-docs-check.yml` installs, kept in their own virtual environment because
+  docutils is pinned old:
+
+  ```bash
+  python3 -m venv ~/.venvs/ksl-docs
+  ~/.venvs/ksl-docs/bin/python -m pip install 'sphinx==6.1.3' 'myst-nb==1.4.0' 'myst-parser==3.0.1' 'docutils==0.19'
+  ~/.venvs/ksl-docs/bin/python -m unittest Testing/test_ksl_docs_check.py
+  ~/.venvs/ksl-docs/bin/python Testing/ksl_docs_check.py
+  ```
+
+  A check that fails because a package is missing has not run: install the
+  package, never skip the check or rely on CI to run it.
 * **Tooling that has its own GitHub-hosted workflow goes into `docs_re` in
   `main.yml`.** Anything that filter does not match counts as code and runs
   the image build and suites on the shared self-hosted runner. The KSL docs
