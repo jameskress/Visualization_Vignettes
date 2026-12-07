@@ -6,13 +6,19 @@
 // run_teardown_guard.cmake, which times the process: the guard must not end
 // it before the reader is done plus `timeout`, and must end it with status 0.
 //
-//   test_teardown_guard <dir> <role: leader|follower> <timeout> <reader_after> <max_reader_wait>
+//   test_teardown_guard <dir> <role> <timeout> <reader_after> <max_reader_wait>
+//
+// role: leader or follower; leader-symlink or follower-symlink first plant a
+// symbolic link at the node flag's path, pointing at <dir>/target (which
+// holds "keep"), as another user on the node could: the leader must not write
+// through it and a follower must not take it for the reader's end.
 
 #include "../../common/reader_done_marker.hpp"
 #include "../../common/teardown_guard.hpp"
 
 #include <chrono>
 #include <cstdlib>
+#include <unistd.h>
 #include <fstream>
 #include <string>
 #include <thread>
@@ -22,7 +28,9 @@ int main(int argc, char **argv)
     if (argc != 6)
         return 2;
     const std::string dir = argv[1];
-    const bool leader = std::string(argv[2]) == "leader";
+    const std::string role = argv[2];
+    const bool leader = role.rfind("leader", 0) == 0;
+    const bool planted = role.find("-symlink") != std::string::npos;
     const double timeout = std::atof(argv[3]);
     const double reader_after = std::atof(argv[4]);
     const double max_reader_wait = std::atof(argv[5]);
@@ -31,6 +39,12 @@ int main(int argc, char **argv)
     const std::string flag = dir + "/node-flag";
     gs::RemoveStaleReaderDoneMarker(stream, 0);
     std::remove(flag.c_str());
+    if (planted)
+    {
+        std::ofstream(dir + "/target") << "keep\n";
+        if (::symlink((dir + "/target").c_str(), flag.c_str()) != 0)
+            return 4;
+    }
     gs::ReaderDoneWatch watch(gs::ReaderDoneMarkerPath(stream), flag, leader);
 
     std::thread reader;

@@ -218,12 +218,15 @@ endif()
 find_package(Threads REQUIRED)
 add_executable(test_teardown_guard teardown_guard/test_teardown_guard.cpp)
 target_link_libraries(test_teardown_guard PRIVATE MPI::MPI_CXX Threads::Threads)
-# name role timeout reader_after max_wait min_s max_s
+# name role timeout reader_after max_wait min_s max_s [expect] [keep]
 set(_gs_tg_cases
   "slow_reader_leader\;leader\;2\;4\;60\;6\;8"
   "slow_reader_follower\;follower\;2\;4\;60\;6\;8"
   "stuck_after_reader\;leader\;2\;0.5\;60\;2\;4"
-  "reader_never_done\;leader\;1\;-1\;4\;4\;6")
+  "reader_done_in_first_wait\;leader\;4\;3\;60\;6\;9"
+  "reader_never_done\;leader\;1\;-1\;4\;4\;6\;reader has not finished after"
+  "planted_link_follower\;follower-symlink\;1\;-1\;4\;4\;6\;reader has not finished after"
+  "planted_link_leader\;leader-symlink\;1\;0.3\;60\;1\;3\;\;keep")
 foreach(_case IN LISTS _gs_tg_cases)
   list(GET _case 0 _n)
   list(GET _case 1 _role)
@@ -232,11 +235,20 @@ foreach(_case IN LISTS _gs_tg_cases)
   list(GET _case 4 _mw)
   list(GET _case 5 _min)
   list(GET _case 6 _max)
+  set(_exp "")
+  set(_keep "")
+  list(LENGTH _case _len)
+  if(_len GREATER 7)
+    list(GET _case 7 _exp)
+  endif()
+  if(_len GREATER 8)
+    set(_keep ${CMAKE_CURRENT_BINARY_DIR}/teardown_guard_${_n}/target)
+  endif()
   add_test(NAME gs_teardown_guard_${_n}
     COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:test_teardown_guard>
             -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/teardown_guard_${_n}
             -DROLE=${_role} -DTIMEOUT=${_to} -DREADER_AFTER=${_ra} -DMAX_WAIT=${_mw}
-            -DMIN_S=${_min} -DMAX_S=${_max}
+            -DMIN_S=${_min} -DMAX_S=${_max} "-DEXPECT=${_exp}" "-DKEEP=${_keep}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/teardown_guard/run_teardown_guard.cmake)
   set_tests_properties(gs_teardown_guard_${_n} PROPERTIES TIMEOUT 90)
 endforeach()

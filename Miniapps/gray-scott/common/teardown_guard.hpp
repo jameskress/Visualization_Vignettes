@@ -42,41 +42,66 @@ public:
             return;
         armed_ = true;
         watcher_ = std::thread([this, seconds, reader_done, max_reader_wait, poll_seconds] {
+            using clock = std::chrono::steady_clock;
             using dsec = std::chrono::duration<double>;
-            const auto start = std::chrono::steady_clock::now();
+            const auto start = clock::now();
             std::unique_lock<std::mutex> lock(mutex_);
             auto disarmed = [this] { return !armed_; };
-            if (cv_.wait_for(lock, dsec(seconds), disarmed))
-                return;
-            if (reader_done && !reader_done())
+            if (!reader_done)
             {
-                if (rank_ == 0)
-                    log("teardown has waited %.0f s, but the in transit reader has not finished; "
-                        "waiting for it (up to %.0f s in all)",
-                        seconds, max_reader_wait);
-                bool done = false;
-                while (!done)
-                {
-                    const double waited = dsec(std::chrono::steady_clock::now() - start).count();
-                    if (waited >= max_reader_wait)
-                        break;
-                    if (cv_.wait_for(lock, dsec(std::min(poll_seconds, max_reader_wait - waited)), disarmed))
-                        return;
-                    done = reader_done();
-                }
+                if (cv_.wait_for(lock, dsec(seconds), disarmed))
+                    return;
+                stuck(seconds);
+            }
+            // Teardown gets `seconds` from the moment the reader is seen to be
+            // done: from the start if it already is, otherwise from the poll
+            // that first sees it, even when that is inside the first
+            // `seconds` (a reader finishing at 1.5 s of 2 must not leave
+            // teardown 0.5 s). Until then the writer is waiting for the
+            // reader, for up to max_reader_wait in all.
+            bool done = reader_done();
+            auto done_at = start;
+            bool said_waiting = false;
+            for (;;)
+            {
+                const auto now = clock::now();
+                const double waited = dsec(now - start).count();
                 if (done)
                 {
-                    if (rank_ == 0)
-                        log("the in transit reader has finished; teardown gets %.0f s more", seconds);
-                    if (cv_.wait_for(lock, dsec(seconds), disarmed))
+                    const double left = seconds - dsec(now - done_at).count();
+                    if (left <= 0.0)
+                        stuck(seconds);
+                    if (cv_.wait_for(lock, dsec(left), disarmed))
                         return;
+                    continue;
+                }
+                if (waited >= max_reader_wait)
+                {
+                    log("the in transit reader has not finished after %.0f s (teardown_reader_wait_s); "
+                        "exiting without waiting further. This process's outputs and performance log are "
+                        "written; the reader's may not be (#243)",
+                        waited);
+                    std::fflush(stdout);
+                    std::_Exit(0);
+                }
+                if (!said_waiting && waited >= seconds)
+                {
+                    said_waiting = true;
+                    if (rank_ == 0)
+                        log("teardown has waited %.0f s, but the in transit reader has not finished; "
+                            "waiting for it (up to %.0f s in all)",
+                            waited, max_reader_wait);
+                }
+                if (cv_.wait_for(lock, dsec(std::min(poll_seconds, max_reader_wait - waited)), disarmed))
+                    return;
+                if (reader_done())
+                {
+                    done = true;
+                    done_at = clock::now();
+                    if (rank_ == 0 && said_waiting)
+                        log("the in transit reader has finished; teardown gets %.0f s more", seconds);
                 }
             }
-            log("teardown did not finish within %.0f s (output close or MPI_Finalize is stuck); "
-                "every output and the performance log are already written, so exiting now (#75)",
-                seconds);
-            std::fflush(stdout);
-            std::_Exit(0);
         });
     }
 
@@ -98,6 +123,15 @@ public:
     ~TeardownGuard() { disarm(); }
 
 private:
+    [[noreturn]] void stuck(double seconds) const
+    {
+        log("teardown did not finish within %.0f s (output close or MPI_Finalize is stuck); "
+            "every output and the performance log are already written, so exiting now (#75)",
+            seconds);
+        std::fflush(stdout);
+        std::_Exit(0);
+    }
+
     // One line on stderr, with the wall-clock time for matching against the
     // job's other logs.
     template <typename... Args> void log(const char *fmt, Args... args) const

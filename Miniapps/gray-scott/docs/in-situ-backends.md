@@ -418,10 +418,17 @@ every reader rank, reader rank 0 creates `<stream>.reader-done` next to the
 stream, and the simulation's guard counts `teardown_timeout_s` only from
 then on. It waits for the marker at most `teardown_reader_wait_s` seconds
 in all (default 3600); while it waits, simulation rank 0 prints `the in
-transit reader has not finished; waiting for it`. One simulation rank per
-node checks the marker; it tells the node's other ranks through a flag file
-in `/dev/shm`, so the file system sees one check per node every 10 s. The
-guard's lines carry the wall-clock time.
+transit reader has not finished; waiting for it`. A reader that finishes
+inside the first `teardown_timeout_s` still leaves teardown the full
+`teardown_timeout_s` from then. If the wait runs out, the guard says `the
+in transit reader has not finished after ... s` and exits, since the
+reader's results may be incomplete. One simulation rank per node checks
+the marker; it tells the node's other ranks through a flag file in
+`/dev/shm`, so the file system sees one check per node every 10 s. The flag
+is created only as a new file and accepted only as a regular file owned by
+the job's user, so another user on a shared node cannot plant it; where
+`/dev/shm` cannot be used, every rank checks the marker itself. The guard's
+lines carry the wall-clock time.
 
 Every result is on disk by then. The launcher may still call the end
 abnormal, because the processes skipped `MPI_Finalize` (Open MPI's `mpirun`
