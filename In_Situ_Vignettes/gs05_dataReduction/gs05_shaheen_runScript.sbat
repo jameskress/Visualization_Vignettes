@@ -10,6 +10,7 @@
 #
 # SUBMIT (from this directory)
 #     GS_BIN=/path/to/gray-scott sbatch gs05_shaheen_runScript.sbat
+#     GS_BIN_ASCENT=... GS_BIN_CATALYST=... sbatch gs05_shaheen_runScript.sbat
 #
 # EDIT
 #     The RUN CONFIGURATION block. GS_BIN is the Gray-Scott you built with the
@@ -48,8 +49,17 @@ if [ ! -f gs05_validate.py ]; then
     echo "ERROR: submit from the gs05_dataReduction directory" >&2
     exit 1
 fi
-if [ -z "${GS_BIN:-}" ]; then
-    echo "ERROR: set GS_BIN to the gray-scott built with the Shaheen stack" >&2
+# One build with every backend (GS_BIN), or one build per backend
+# (GS_BIN_ASCENT and GS_BIN_CATALYST), where the two cannot share a process.
+# On Shaheen the site ParaView's Viskores and Ascent's own Viskores clash.
+PER_BACKEND=1
+for variant in ascent catalyst; do
+    bin_var="GS_BIN_${variant^^}"
+    [ -n "${!bin_var:-}" ] || PER_BACKEND=0
+done
+if [ "$PER_BACKEND" = 0 ] && [ -z "${GS_BIN:-}" ]; then
+    echo "ERROR: set GS_BIN (or GS_BIN_ASCENT and GS_BIN_CATALYST)" \
+         "to the gray-scott built with the Shaheen stack" >&2
     exit 1
 fi
 
@@ -58,21 +68,31 @@ fi
 # ParaView's Python on PYTHONPATH, which Catalyst scripts need); GS_MODULES
 # names another. A binary run under different modules can load a different
 # MPI or compiler runtime than it was built with (AGENTS.md, "check what a
-# build made").
-GS_MODULES="${GS_MODULES:-$(dirname "$GS_BIN")/MODULES.sh}"
-if [ ! -f "$GS_MODULES" ]; then
-    echo "ERROR: no MODULES.sh beside $GS_BIN; set GS_MODULES" >&2
-    exit 1
+# build made"). With one build per backend, run_local.sh runs each launch in
+# its own build's MODULES.sh instead, and nothing is loaded here.
+if [ "$PER_BACKEND" = 0 ]; then
+    GS_MODULES="${GS_MODULES:-$(dirname "$GS_BIN")/MODULES.sh}"
+    if [ ! -f "$GS_MODULES" ]; then
+        echo "ERROR: no MODULES.sh beside $GS_BIN; set GS_MODULES" >&2
+        exit 1
+    fi
+    # shellcheck disable=SC1090
+    source "$GS_MODULES"
 fi
-# shellcheck disable=SC1090
-source "$GS_MODULES"
 
 export OMP_NUM_THREADS="$VV_THREADS"
 export GS_LAUNCHER="srun --kill-on-bad-exit=1 --nodes=$VV_NODES --ntasks={ranks} --cpus-per-task=$VV_THREADS --hint=nomultithread --cpu-bind=cores"
 export RANKS="$VV_RANKS_LIST"
 export VV_BASELINE_MACHINE="$VV_MACHINE_BASELINE"
-echo "gray-scott      : $GS_BIN"
-echo "modules         : $GS_MODULES"
+if [ "$PER_BACKEND" = 0 ]; then
+    echo "gray-scott      : $GS_BIN"
+    echo "modules         : $GS_MODULES"
+else
+    for variant in ascent catalyst; do
+        bin_var="GS_BIN_${variant^^}"
+        echo "gray-scott ($variant): ${!bin_var}"
+    done
+fi
 
 STATUS=0
 time ./run_local.sh --machine shaheen --nodes "$VV_NODES" \

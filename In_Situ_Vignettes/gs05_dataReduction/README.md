@@ -41,6 +41,10 @@ GS_BIN=/path/to/gray-scott sbatch gs05_shaheen_runScript.sbat
 GS_BIN=/path/to/gray-scott sbatch gs05_ibex_runScript.sbat
 ```
 
+On Shaheen, Ascent and Catalyst are two builds: set `GS_BIN_ASCENT` and
+`GS_BIN_CATALYST` instead ([gs01's README](../gs01_firstInSituImage/README.md)
+says why).
+
 Each run gets its own directory, `output/runs/<library>_np<ranks>/`, and
 each rank count's verdict goes to `output/np<ranks>/` (one results file for
 both libraries, their final pictures, and the costs in
