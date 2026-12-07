@@ -14,7 +14,8 @@ _pv=/sw/vis2/ibex-rl9-gpu.2026.12/paraview-build-6.2.1/install
 # one process abort in protobuf (jobs 57485372-4).
 case "${PARAVIEW_DIR:-}" in
   "$_pv") ;;
-  *) echo "MODULES.sh: paraview/6.2.1-gnu-mesa is not the 2026.12 build (PARAVIEW_DIR=${PARAVIEW_DIR:-unset})" >&2 ;;
+  *) echo "MODULES.sh: paraview/6.2.1-gnu-mesa is not the 2026.12 build (PARAVIEW_DIR=${PARAVIEW_DIR:-unset})" >&2
+     unset _pv; return 1 ;;
 esac
 export GS_BIN=/ibex/user/kressjm/vv-gs-builds/ee3dff5d/install-pv202612-catalyst/gray-scott
 export GS_BIN_CATALYST=$GS_BIN
