@@ -11,9 +11,8 @@
 # cite a vignette that runs on these machines today instead of guessing a
 # script (#171, #172).
 #
-# One entry per vignette number, keyed by "exNN" (or "isNN" for the in situ
-# contract tests, "gsNN" for the Gray-Scott in situ vignettes), covering
-# both tools' directories. Every field in REQUIRED is
+# One entry per vignette number, keyed by "exNN" (or "isNN" and "gsNN" for
+# the in situ vignettes), covering every tool's directory. Every field in REQUIRED is
 # mandatory, and check_submission.py refuses:
 #   * a vignette directory with no entry, and an entry with no directory;
 #   * a missing or empty field, or a value outside its allowed set;

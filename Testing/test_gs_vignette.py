@@ -384,6 +384,60 @@ class CatalystLibrary(Temp):
                 os.environ["GS_BIN"] = old
 
 
+class BinaryLookup(unittest.TestCase):
+    """--gs-bin, then GS_BIN_<VARIANT>, then GS_BIN (one build per backend
+    where two backends cannot share a process, as on Shaheen)."""
+
+    NAMES = ("GS_BIN", "GS_BIN_ASCENT", "GS_BIN_CATALYST", "GS_BIN_PVTI")
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.saved = {name: os.environ.pop(name, None) for name in self.NAMES}
+        self.bins = {}
+        for name in ("flag", "general", "ascent", "catalyst"):
+            path = os.path.join(self.dir, name)
+            with open(path, "w") as handle:
+                handle.write("#!/bin/sh\n")
+            os.chmod(path, 0o755)
+            self.bins[name] = path
+
+    def tearDown(self):
+        for name, value in self.saved.items():
+            os.environ.pop(name, None)
+            if value is not None:
+                os.environ[name] = value
+        shutil.rmtree(self.dir)
+
+    def test_order(self):
+        os.environ["GS_BIN"] = self.bins["general"]
+        os.environ["GS_BIN_ASCENT"] = self.bins["ascent"]
+        os.environ["GS_BIN_CATALYST"] = self.bins["catalyst"]
+        lookup = gs_vignette.gs_binary
+        self.assertEqual(lookup(None, "ascent"), self.bins["ascent"])
+        self.assertEqual(lookup(None, "catalyst"), self.bins["catalyst"])
+        # No GS_BIN_PVTI: the general binary.
+        self.assertEqual(lookup(None, "pvti"), self.bins["general"])
+        self.assertEqual(lookup(None), self.bins["general"])
+        # The flag beats every variable.
+        self.assertEqual(lookup(self.bins["flag"], "ascent"), self.bins["flag"])
+
+    def test_variant_binary_alone(self):
+        # A per-backend site need not set GS_BIN at all.
+        os.environ["GS_BIN_ASCENT"] = self.bins["ascent"]
+        self.assertEqual(gs_vignette.gs_binary(None, "ascent"), self.bins["ascent"])
+        with self.assertRaises(SystemExit) as caught:
+            gs_vignette.gs_binary(None, "catalyst")
+        self.assertIn("GS_BIN_CATALYST or GS_BIN", str(caught.exception))
+
+    def test_bad_variant_binary_names_its_variable(self):
+        os.environ["GS_BIN"] = self.bins["general"]
+        os.environ["GS_BIN_CATALYST"] = os.path.join(self.dir, "missing")
+        # A wrong per-variant path stops; it does not fall back to GS_BIN.
+        with self.assertRaises(SystemExit) as caught:
+            gs_vignette.gs_binary(None, "catalyst")
+        self.assertIn("GS_BIN_CATALYST=", str(caught.exception))
+
+
 class FakeContext(object):
     name = "gs99_demo_ascent"
 
