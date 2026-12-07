@@ -19,10 +19,11 @@ Build them with `build-vtk-noviskores.sh` (an sbatch job, once), then
 `MODULES-catalyst.sh` and `MODULES-ascent.sh` into the installs as
 `MODULES.sh`. The paths in them are the 8 Dec builds; change them for
 yours. The 8 Dec 2026 installs are `install-pv202612-catalyst` and
-`install-pv202612-ascent` in `/ibex/user/kressjm/vv-gs-builds/ee3dff5d/`.
-Each passed an 8-rank smoke job with a clean exit.
+`install-pv202612-ascent` in `/ibex/user/kressjm/vv-gs-builds/b33ee2b9/`,
+built from master after #240 (PVTI pieces hold owned cells only; gs02
+checks that layout). Each passed an 8-rank smoke job with a clean exit.
 
-- **Old build:** `install` was built against the 2026.11 static ParaView and is left as it was. Don't run its Catalyst path with the current module: its 2026.11 `libcatalyst-paraview.so` next to the 2026.12 libraries aborts in protobuf (`CHECK failed: GeneratedDatabase()->Add`).
+- **Older builds:** the same two installs under `ee3dff5d/` predate #240, so gs02 fails on them. `ee3dff5d/install` was built against the 2026.11 static ParaView and is left as it was. Don't run its Catalyst path with the current module: its 2026.11 `libcatalyst-paraview.so` next to the 2026.12 libraries aborts in protobuf (`CHECK failed: GeneratedDatabase()->Add`).
 - **Ascent build without the ParaView module:** its VTK config defines the `viskores::` targets, and Ascent's config then can't complete (`viskores::rendering` not found).
 - **PYTHONPATH:** the 2026.12 module puts ParaView's `site-packages` there itself, so the `_paraview.zip` / `_vtk.zip` workaround of the static build is gone.
 

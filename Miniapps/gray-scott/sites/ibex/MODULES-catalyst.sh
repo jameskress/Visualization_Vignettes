@@ -17,7 +17,7 @@ case "${PARAVIEW_DIR:-}" in
   *) echo "MODULES.sh: paraview/6.2.1-gnu-mesa is not the 2026.12 build (PARAVIEW_DIR=${PARAVIEW_DIR:-unset})" >&2
      unset _pv; return 1 ;;
 esac
-export GS_BIN=/ibex/user/kressjm/vv-gs-builds/ee3dff5d/install-pv202612-catalyst/gray-scott
+export GS_BIN=/ibex/user/kressjm/vv-gs-builds/b33ee2b9/install-pv202612-catalyst/gray-scott
 export GS_BIN_CATALYST=$GS_BIN
 export GS_CATALYST_LIB_PATH=$_pv/lib/catalyst
 export CATALYST_LIB=$GS_CATALYST_LIB_PATH

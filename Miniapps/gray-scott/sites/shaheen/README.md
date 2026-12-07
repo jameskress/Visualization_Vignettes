@@ -386,9 +386,12 @@ bash sites/shaheen/build-gray-scott.sh build-gs-ascent <prefix> \
     -DADIOS2_DIR=$S/adios2-52de5a205-noarena-gcc13/lib64/cmake/adios2
 ```
 
-The 7 Dec 2026 builds are in `/scratch/kressjm/vv-gs-builds/ee3dff5d/`:
-`install-catalyst-siteadios` and `install-ascent-only`. Both passed an
-8-rank smoke run that exits cleanly. `install-catalyst-only` is the broken
+The current builds are `install-catalyst-siteadios` and
+`install-ascent-only` in `/scratch/kressjm/vv-gs-builds/b33ee2b9/`, built
+on 8 Dec 2026 from master after #240 (PVTI pieces hold owned cells only;
+gs02 checks that layout). Both passed an 8-rank smoke run that exits
+cleanly. The 7 Dec builds of the same names in `ee3dff5d/` predate #240,
+so gs02 fails on them. `ee3dff5d/install-catalyst-only` is the broken
 two-ADIOS2 build, kept with a `BROKEN.txt`.
 
 **Why the Catalyst build uses ParaView's ADIOS2.** Catalyst's Python

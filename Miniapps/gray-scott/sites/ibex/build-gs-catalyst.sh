@@ -4,8 +4,8 @@
 # ADIOS2 per process (#247). No Ascent: its Viskores would clash with ParaView's.
 set -e -o pipefail
 D=/ibex/user/kressjm/vv-gs-builds/deps
-G=/ibex/user/kressjm/vv-gs-builds/ee3dff5d/Miniapps/gray-scott
-P=/ibex/user/kressjm/vv-gs-builds/ee3dff5d/install-pv202612-catalyst
+G=/ibex/user/kressjm/vv-gs-builds/b33ee2b9/Miniapps/gray-scott
+P=/ibex/user/kressjm/vv-gs-builds/b33ee2b9/install-pv202612-catalyst
 R=/sw/vis2/ibex-rl9-gpu.2026.12/paraview-build-6.2.1/install
 # shellcheck source=/dev/null
 source "$D/env-gcc13.sh"

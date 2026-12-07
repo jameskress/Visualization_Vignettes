@@ -6,8 +6,8 @@
 # the viskores:: targets Ascent's config then cannot complete.
 set -e -o pipefail
 D=/ibex/user/kressjm/vv-gs-builds/deps
-G=/ibex/user/kressjm/vv-gs-builds/ee3dff5d/Miniapps/gray-scott
-P=/ibex/user/kressjm/vv-gs-builds/ee3dff5d/install-pv202612-ascent
+G=/ibex/user/kressjm/vv-gs-builds/b33ee2b9/Miniapps/gray-scott
+P=/ibex/user/kressjm/vv-gs-builds/b33ee2b9/install-pv202612-ascent
 module purge
 module load openmpi/4.1.4/gnu11.2.1-cuda11.8
 module load gcc/13.2.0
