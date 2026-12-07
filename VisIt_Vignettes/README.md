@@ -372,8 +372,11 @@ test suite when it changes, rather than only demonstrating a technique.
     - the Isosurface operator on `q_criterion` shows the vortex core as a tube
     - `magnitude(curl(grad))` checks that ex04's gradient field has no
       vorticity
-    - the computed values are checked against the exact ones, and agree with
-      ParaView's to seven digits
+    - the largest vorticity and Q-criterion are checked against the exact
+      values (2 and 1) within 3%; their minima and maxima, and the gradient
+      magnitude's, match ParaView's to about seven significant digits. The
+      curl of the gradient field is roundoff (about 1e-6 in both tools), so
+      it is checked only to be small, not to match
 
     ![A slice coloured by the vortex's vorticity](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex15_visitDerivedFields/Testing/Baseline/ex15_visitDerivedFields_vorticity.png?raw=true) ![The Q-criterion isosurface around the vortex core](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex15_visitDerivedFields/Testing/Baseline/ex15_visitDerivedFields_qcriterion.png?raw=true)
 

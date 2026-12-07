@@ -144,7 +144,10 @@ def prepare_machine_problems(repo):
     if not os.path.isfile(path):
         return []
     with open(path, encoding="utf-8") as handle:
-        match = re.search(r"prepare_machine\.py[^\n]*--tests\s+([\d ]+)", handle.read())
+        # Join backslash continuations first, as listed_tests() does: a
+        # --tests on a continued line would otherwise read as no list at all.
+        text = handle.read().replace("\\\n", " ")
+    match = re.search(r"prepare_machine\.py[^\n]*--tests\s+([\d ]+)", text)
     if not match:
         return []
     prepared = {int(n) for n in match.group(1).split()}
@@ -230,6 +233,35 @@ class MadeUpRepository(unittest.TestCase):
             "python3 test_suite.py ../ --test_type ParaView --timeout 1800\n",
         )
         self.assertEqual(problems(self.root), [])
+
+
+class PrepareMachineList(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        os.makedirs(os.path.join(self.root, ".github", "scripts"))
+
+    def write(self, body):
+        path = os.path.join(self.root, ".github", "scripts", "ci_visit.sh")
+        with open(path, "w") as handle:
+            handle.write(body)
+
+    def test_a_continued_prepare_line_is_read(self):
+        self.write(
+            "python3 Testing/prepare_machine.py \\\n"
+            "    --tests 0 1 14\n"
+            "python test_suite.py $COMMON --test_number 0 1 14 15\n"
+        )
+        found = prepare_machine_problems(self.root)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("[0, 1, 14]", found[0])
+
+    def test_matching_lists_pass(self):
+        self.write(
+            "python3 Testing/prepare_machine.py --tests 0 15\n"
+            "python test_suite.py $COMMON --test_number 0 15\n"
+        )
+        self.assertEqual(prepare_machine_problems(self.root), [])
 
 
 class RealRepository(unittest.TestCase):

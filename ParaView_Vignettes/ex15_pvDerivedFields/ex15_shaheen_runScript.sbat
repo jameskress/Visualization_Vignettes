@@ -84,7 +84,7 @@ fi
 # 6.0+ needs that hint; without it an -egl module can quietly fall back to
 # llvmpipe and still render, at roughly a hundredth of the speed.
 # shellcheck disable=SC1091  # resolved at run time, one directory up
-source ../MODULES.sh "$VV_MODULE_VARIANT"
+source ../MODULES.sh "$VV_MODULE_VARIANT" || exit 1
 
 export OMP_NUM_THREADS="$VV_THREADS"
 export TBB_NUM_THREADS="$VV_THREADS"

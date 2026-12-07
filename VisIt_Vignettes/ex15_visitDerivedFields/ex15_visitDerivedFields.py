@@ -46,7 +46,7 @@
 #
 # RUNNING IT
 #
-#   visit -cli -nowin -s ex15_visitDerivedFields.py
+#   visit -noconfig -cli -nowin -s ex15_visitDerivedFields.py
 #
 # Author: James Kress, <james@jameskress.com>
 #
