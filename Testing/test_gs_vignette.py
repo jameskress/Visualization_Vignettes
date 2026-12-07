@@ -624,5 +624,43 @@ class TimingCsv(unittest.TestCase):
         self.assertEqual(row["bytes_written"], 123)
 
 
+def load_gs02():
+    import importlib.util
+
+    path = os.path.join(
+        ROOT, "In_Situ_Vignettes", "gs02_postHocVsInSitu", "gs02_validate.py"
+    )
+    spec = importlib.util.spec_from_file_location("gs02_validate", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Gs02Costs(Temp):
+    """gs02's cost table needs pvbatch's record. When pvbatch never ran, its
+    own check fails; the costs must not raise and take the in situ checks
+    down with them."""
+
+    def run_record(self):
+        return {
+            "run_dir": self.dir,
+            "summary": {
+                "loop_wall_s": 3.0,
+                "timers": {"write_step": {"total_s": {"max": 0.5}}},
+            },
+        }
+
+    def test_no_pvbatch_record(self):
+        self.assertIsNone(load_gs02().posthoc_costs(self.run_record(), None))
+
+    def test_costs(self):
+        with open(os.path.join(self.dir, "gs-0900.pvti"), "w") as handle:
+            handle.write("x" * 10)
+        costs = load_gs02().posthoc_costs(self.run_record(), {"wall_s": 4.0})
+        self.assertEqual(costs["bytes"], 10)
+        self.assertEqual(costs["posthoc_s"], 4.0)
+        self.assertEqual(costs["picture_s"], 7.0)
+
+
 if __name__ == "__main__":
     unittest.main()

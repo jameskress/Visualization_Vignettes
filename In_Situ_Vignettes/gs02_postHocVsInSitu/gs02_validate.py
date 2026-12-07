@@ -62,24 +62,23 @@ def data_bytes(run_dir):
     return total
 
 
-def posthoc_costs(run_dir):
+def posthoc_costs(run, launch):
     """Bytes and seconds for a pvti run: what the simulation wrote, how long
-    writing took, how long pvbatch took, and the time to every picture."""
-    perf = gs_vignette.perf_record(run_dir)
-    summary = gs_vignette.read_json(os.path.join(perf, "summary.json"))
-    launch = gs_vignette.read_json(os.path.join(run_dir, "posthoc_launch.json"))
-    write_s = summary["timers"]["write_step"]["total_s"]["max"]
+    writing took, how long pvbatch took, and the time to every picture.
+    None when pvbatch did not run (its check has already failed)."""
+    if launch is None:
+        return None
+    summary = run["summary"]
     return {
-        "bytes": data_bytes(run_dir),
-        "write_s": write_s,
+        "bytes": data_bytes(run["run_dir"]),
+        "write_s": summary["timers"]["write_step"]["total_s"]["max"],
         "posthoc_s": launch["wall_s"],
         "picture_s": summary["loop_wall_s"] + launch["wall_s"],
     }
 
 
-def insitu_costs(run_dir, images):
-    perf = gs_vignette.perf_record(run_dir)
-    summary = gs_vignette.read_json(os.path.join(perf, "summary.json"))
+def insitu_costs(run, images):
+    summary = run["summary"]
     return {
         "bytes": gs_vignette.files_bytes(images),
         "write_s": summary["timers"]["write_step"]["total_s"]["max"],
@@ -119,6 +118,7 @@ def judge_variant(ctx, verify, args, variant):
     """Every check of one way's run. Returns (run, final picture, costs)."""
     run = gs_vignette.judge_run(ctx, args, variant)
     run_dir, expected = run["run_dir"], run["expected"]
+    launch = None
     if variant == "pvti":
         indexes = glob.glob(os.path.join(run_dir, "gs-*.pvti"))
         ctx.add_metric("pvti_data_files_written", len(indexes))
@@ -145,7 +145,7 @@ def judge_variant(ctx, verify, args, variant):
         ctx, verify, HERE, args, variant, last, IMAGE_GLOB[variant]
     )
     costs = (
-        posthoc_costs(run_dir) if variant == "pvti" else insitu_costs(run_dir, images)
+        posthoc_costs(run, launch) if variant == "pvti" else insitu_costs(run, images)
     )
     gs_vignette.log_cost(ctx, run)
     return run, last, costs
@@ -165,9 +165,12 @@ def main(argv=None):
             run, finals[variant], costs[variant] = judge_variant(
                 ctx, verify, args, variant
             )
-            rows.append(
-                gs_vignette.timing_row(run, args.ranks, costs[variant]["bytes"])
+            written = (
+                costs[variant]["bytes"]
+                if costs[variant]
+                else data_bytes(run["run_dir"])
             )
+            rows.append(gs_vignette.timing_row(run, args.ranks, written))
         if "pvti" in finals and "catalyst" in finals:
             # The headline check: the same pipeline on the same data draws the
             # same picture whether it reads files or the live simulation.
@@ -178,6 +181,7 @@ def main(argv=None):
                 finals["pvti"],
                 finals["catalyst"],
             )
+        if costs.get("pvti") and costs.get("catalyst"):
             report(ctx, costs["pvti"], costs["catalyst"])
             # The rest of the lesson in numbers. Not in the timing CSV, whose
             # columns are the same for every gs vignette.
