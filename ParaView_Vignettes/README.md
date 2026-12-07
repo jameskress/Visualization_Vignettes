@@ -15,7 +15,7 @@ This repository serves two primary purposes for High Performance Computing (HPC)
 
 This page has four parts and an appendix (the page outline links to each):
 
-* **Part 1: Running the Vignettes** (batch processing): generic or local setup, KAUST Ibex setup, KAUST Shaheen III setup
+* **Part 1: Running the Vignettes** (batch processing): the vignettes, generic or local setup, KAUST Ibex setup, KAUST Shaheen III setup
 * **Part 2: Interactive ParaView** (client-server mode): client installation and prerequisites, connection setup, KAUST connection guide (GUI options)
 * **Part 3: HPC Resource Strategy** (performance cheat sheet)
 * **Part 4: Special Use Cases**: custom Python environments, running Jupyter notebooks
@@ -28,6 +28,26 @@ This page has four parts and an appendix (the page outline links to each):
 ## Part 1: Running the Vignettes
 
 Use this section if you want to run the provided example scripts (`ex01`, `ex02`, etc.) on a cluster. These examples are designed to run in **Batch Mode** (non-interactively).
+
+### The vignettes
+
+`ex00` to `ex06` show how to do a thing. `ex07` to `ex12` are verification vignettes: they also check what they produce and fail when it changes. Each VisIt vignette has a ParaView counterpart with the same number.
+
+| Vignette | What it shows |
+| :--- | :--- |
+| [`ex00_pvQuery`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex00_pvQuery) | Load a dataset and print its mesh and variable information |
+| [`ex01_pvScreenshot`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex01_pvScreenshot) | A basic rendering pipeline that saves one image |
+| [`ex02_pvAnimation`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex02_pvAnimation) | A camera path animation saved as an image sequence |
+| [`ex03_pvIsosurfaceAnimation`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex03_pvIsosurfaceAnimation) | An isosurface animated over time |
+| [`ex04_pvStreamlineAnimation`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex04_pvStreamlineAnimation) | Streamlines through a vector field |
+| [`ex05_pvMultiTimeStepFile`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex05_pvMultiTimeStepFile) | Time-series data, one image per timestep |
+| [`ex06_pvLargeData`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex06_pvLargeData) | A large dataset processed in parallel |
+| [`ex07_pvScaling`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex07_pvScaling) | Verification: isosurface timing across node and rank counts |
+| [`ex08_pvBackendCheck`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex08_pvBackendCheck) | Verification: the job renders on the hardware it asked for |
+| [`ex09_pvMeshTopologies`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex09_pvMeshTopologies) | Verification: one pipeline over four mesh topologies |
+| [`ex10_pvColormapFidelity`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex10_pvColormapFidelity) | Verification: built-in, custom, log and categorical colour maps with legends |
+| [`ex11_pvStateVerification`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex11_pvStateVerification) | Verification: a saved state file loads and renders headlessly |
+| [`ex12_pvExtractRegression`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex12_pvExtractRegression) | Verification: per-timestep numbers in a CSV, compared within a tolerance |
 
 ### Generic / Local Setup
 *Use this for your local machine or non-KAUST clusters.*

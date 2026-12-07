@@ -49,8 +49,8 @@ system:
 
 * ParaView: [Part 2: Interactive ParaView](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#part-2-interactive-paraview),
   with the connection settings for each Shaheen III queue and Ibex node type
-* VisIt: [Client/Server Setup](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/README.md#clientserver-setup)
-  for Ibex, and [Using VisIt Interactively on Shaheen III](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/README.md#using-visit-interactively-on-shaheen-iii)
+* VisIt: [Part 2: Interactive VisIt](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/README.md#part-2-interactive-visit),
+  with the host profiles for Ibex and Shaheen III
 
 Ibex has separate login nodes for CPU and GPU work: submit CPU-only jobs
 from `ilogin.ibex.kaust.edu.sa` and jobs that ask for a GPU from
@@ -69,7 +69,8 @@ to copy.
   [KAUST Shaheen III Setup](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#kaust-shaheen-iii-setup),
   and [Part 3: HPC Resource Strategy](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/README.md#part-3-hpc-resource-strategy)
   for how many nodes and tasks to ask for
-* VisIt: [KAUST HPC Systems](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/README.md#kaust-hpc-systems)
+* VisIt: [KAUST Ibex Setup](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/README.md#kaust-ibex-setup)
+  and [KAUST Shaheen III Setup](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/README.md#kaust-shaheen-iii-setup)
 
 ParaView is also installed as a module on the Shaheen III GH200 nodes, for
 script-based visualization (`pvbatch` or `pvpython`). Interactive
