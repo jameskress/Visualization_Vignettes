@@ -79,6 +79,17 @@ if [ "$PER_BACKEND" = 0 ]; then
     fi
     # shellcheck disable=SC1090
     source "$GS_MODULES"
+else
+    # Each build's own environment must be there, or its launch would run
+    # under whatever this job happens to have.
+    for variant in ascent catalyst; do
+        bin_var="GS_BIN_${variant^^}" mod_var="GS_MODULES_${variant^^}"
+        mods="${!mod_var:-$(dirname "${!bin_var}")/MODULES.sh}"
+        if [ ! -f "$mods" ]; then
+            echo "ERROR: no MODULES.sh beside ${!bin_var}; set $mod_var" >&2
+            exit 1
+        fi
+    done
 fi
 
 export OMP_NUM_THREADS="$VV_THREADS"
