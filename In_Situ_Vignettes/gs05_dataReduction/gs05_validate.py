@@ -57,11 +57,19 @@ IMAGE_GLOB = {"ascent": "gs05_ascent_*.png", "catalyst": "gs05_catalyst_*.png"}
 SLICE_Z = 3.15
 # The grid's spacing as the backends publish it (Miniapps/gray-scott README).
 SPACING = 0.1
-# Values on the same point from another rank count or the other library.
-# The fields are the same to the last bit on any rank count (the miniapp's
-# numerical-equivalence rule); the slice interpolates between the same two
-# planes, so only rounding in that interpolation may differ.
-VALUE_TOLERANCE = 1e-12
+# Values on the same point from another rank count, the other library, or
+# another rank's copy. The fields are the same to the last bit on any rank
+# count (the miniapp's numerical-equivalence rule), so only where the slice
+# is placed between the same two planes may differ:
+# - Catalyst places it in double precision: only rounding differs.
+# - Ascent places it in single precision relative to each block's origin.
+#   Blocks that start at different z put it at different heights (3.15000005
+#   and 3.15000014 at 8 ranks, z split at 3.2), so u and v differ by the
+#   fields' change over about 1e-7 in z: up to 6.8e-10, between two ranks'
+#   copies and from one rank, measured on KW61316 and Ibex (8 Dec 2026).
+#   1e-7 leaves room for steeper fields; a wrong plane or wrong data
+#   differs by far more.
+VALUE_TOLERANCE = {"catalyst": 1e-12, "ascent": 1e-7}
 # How far a saved point may sit from its grid point: x and y are on the
 # grid to the precision they are stored in (single precision at worst,
 # about 4e-7 at x = 6.3), and a point a fraction of a cell off is wrong.
@@ -179,18 +187,23 @@ def final_slice(run_dir, variant):
     return read_slice(steps[max(steps)], variant)[0]
 
 
-def compare_slices(ctx, label, points, other, owned, where):
+def copy_spread(copies):
+    """How far apart the copies of one point are, in u or v."""
+    return max(max(c[i] for c in copies) - min(c[i] for c in copies) for i in (0, 1))
+
+
+def compare_slices(ctx, label, points, other, owned, where, tolerance):
     """Assert two final slices hold the same values on every grid point."""
     keys = owned & set(points) & set(other)
     worst = max_difference(points, other, keys)
     detail = "largest difference {0:.3g} over {1} points (allowed {2:g})".format(
-        worst, len(keys), VALUE_TOLERANCE
+        worst, len(keys), tolerance
     )
     if keys != owned:
         detail += "; {0} of the plane's {1} points missing from {2}".format(
             len(owned - keys), len(owned), where
         )
-    return ctx.assert_true(label, keys == owned and worst <= VALUE_TOLERANCE, detail)
+    return ctx.assert_true(label, keys == owned and worst <= tolerance, detail)
 
 
 def judge_variant(ctx, verify, args, variant):
@@ -252,11 +265,19 @@ def judge_variant(ctx, verify, args, variant):
             if missing
             else "{0} points".format(len(owned)),
         )
-        clashes = [k for k, v in points.items() if len(v) > 1]
+        tolerance = VALUE_TOLERANCE[variant]
+        spreads = {k: copy_spread(v) for k, v in points.items() if len(v) > 1}
+        clashes = sorted(k for k, spread in spreads.items() if spread > tolerance)
         ctx.assert_true(
             "{0}: copies of a point saved by two ranks agree".format(variant),
             not clashes,
-            "{0} points disagree, e.g. {1}".format(len(clashes), clashes[:3]),
+            "{0} points disagree by more than {1:g}, e.g. {2}".format(
+                len(clashes), tolerance, clashes[:3]
+            )
+            if clashes
+            else "{0} points with copies, largest spread {1:.3g}".format(
+                len(spreads), max(spreads.values(), default=0.0)
+            ),
         )
         ctx.assert_true(
             "{0}: the slice is the plane z = {1}".format(variant, SLICE_Z),
@@ -286,6 +307,7 @@ def judge_variant(ctx, verify, args, variant):
                     other,
                     owned,
                     reference_dir,
+                    tolerance,
                 )
 
     images, last = gs_vignette.judge_images(
@@ -328,6 +350,7 @@ def main(argv=None):
                     slices["ascent"],
                     owned,
                     args.runs["ascent"],
+                    VALUE_TOLERANCE["ascent"],
                 )
         gs_vignette.write_timings(ctx, rows)
     except Exception as exc:  # the verdict must always be written

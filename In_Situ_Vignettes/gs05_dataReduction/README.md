@@ -124,10 +124,16 @@ library it is about. It fails when:
   steps 0, 100, ..., 900;
 - a step has no saved slice;
 - the final slice misses any of the plane's 64 × 64 grid points, holds two
-  different values for one point, or is not at z = 3.15;
-- its values differ by more than 1e-12 from the first rank count's
-  (`--reference-run`), or Ascent's from Catalyst's on the same rank count. On KW61316 they are identical across rank counts
-  and agree between Ascent and Catalyst to 1e-16;
+  different values for one point, has a point off the grid or a value that
+  is not a number, or is not at z = 3.15;
+- its values differ from the first rank count's (`--reference-run`), or
+  Ascent's from Catalyst's on the same rank count, by more than the
+  library's tolerance: 1e-12 for Catalyst, 1e-7 for Ascent. Ascent places
+  the slice in single precision from each rank's block, so where ranks
+  split the grid in z (8 ranks) two ranks put it about 1e-7 apart in z and
+  their values differ by up to 7e-10 on KW61316. Catalyst's are identical
+  across rank counts, and Ascent's agree with them to 1e-16 when z is not
+  split;
 - a picture is missing or blank, or the final picture differs from the
   first rank count's or from the baseline in `Testing/Baseline/` by more
   than 0.1% of pixels.

@@ -391,11 +391,17 @@ class Gs05SavedSlices(Temp):
         owned = {(0, 0), (1, 0)}
         a = {(0, 0): {(1.0, 0.5)}, (1, 0): {(1.0, 0.25)}}
         same = {(0, 0): {(1.0, 0.5 + 1e-15)}, (1, 0): {(1.0, 0.25)}}
-        self.assertTrue(self.gs05.compare_slices(ctx, "same", a, same, owned, "x"))
+        self.assertTrue(
+            self.gs05.compare_slices(ctx, "same", a, same, owned, "x", 1e-12)
+        )
         off = {(0, 0): {(1.0, 0.5 + 1e-9)}, (1, 0): {(1.0, 0.25)}}
-        self.assertFalse(self.gs05.compare_slices(ctx, "off", a, off, owned, "x"))
+        self.assertFalse(
+            self.gs05.compare_slices(ctx, "off", a, off, owned, "x", 1e-12)
+        )
         part = {(0, 0): {(1.0, 0.5)}}
-        self.assertFalse(self.gs05.compare_slices(ctx, "part", a, part, owned, "y"))
+        self.assertFalse(
+            self.gs05.compare_slices(ctx, "part", a, part, owned, "y", 1e-12)
+        )
         self.assertIn("1 of the plane's 2 points missing from y", ctx.assertions[-1][2])
 
     def test_catalyst_csv_and_disagreeing_copies(self):
@@ -423,6 +429,17 @@ class Gs05SavedSlices(Temp):
         self.assertEqual(sorted(points), [(2, 3), (4, 3)])
         self.assertEqual(problems["off_grid"], [(0.22, 0.4)])
         self.assertEqual(problems["nonfinite"], [(0.3, 0.3)])
+
+    def test_ascent_tolerance(self):
+        # Ascent's slice height differs by ~1e-7 between z-blocks (8 ranks):
+        # its values differ by under 1e-9, inside Ascent's tolerance but not
+        # Catalyst's.
+        tol = self.gs05.VALUE_TOLERANCE
+        self.assertLess(tol["catalyst"], 6.8e-10)
+        self.assertGreater(tol["ascent"], 6.8e-10)
+        self.assertAlmostEqual(
+            self.gs05.copy_spread({(1.0, 0.5), (1.0, 0.5 + 3.8e-10)}), 3.8e-10
+        )
 
     def test_nan_never_matches(self):
         a = {(0, 0): {(float("nan"), 0.5)}}
