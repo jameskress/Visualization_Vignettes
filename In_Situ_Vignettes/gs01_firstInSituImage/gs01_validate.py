@@ -65,7 +65,7 @@ def main(argv=None):
                 raise ValueError("gs01 has an ascent and a catalyst variant only")
             run = gs_vignette.judge_run(ctx, args, variant)
             images, last = gs_vignette.judge_images(
-                ctx, variant, run["run_dir"], IMAGE_GLOB[variant], len(run["expected"])
+                ctx, variant, run["run_dir"], IMAGE_GLOB[variant], run["expected"]
             )
             # The final picture is the one compared with the baseline: by then
             # the pattern fills the domain, so a missing block or a seam

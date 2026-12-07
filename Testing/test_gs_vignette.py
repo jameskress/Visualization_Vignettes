@@ -83,6 +83,9 @@ class StepSummary(Temp):
         )
         self.assertAlmostEqual(stats["vis_first_s"], 5.0)
         self.assertAlmostEqual(stats["vis_s_per_step"], 0.3)
+        # Each step's slowest rank, summed (5.0 + 0.3), not the slowest
+        # rank's own sum (rank 0: 5.0 + 0.2).
+        self.assertAlmostEqual(stats["vis_total_s"], 5.3)
         self.assertEqual(stats["steps"], 4)
 
     def test_records_split_across_node_files(self):
@@ -585,6 +588,40 @@ class Images(Temp):
                 self.image(os.path.join(self.dir, "n.png"), (0, 0, 0), True)
             )
         )
+
+    def test_images_for_the_wrong_steps_fail(self):
+        # Right count, wrong steps: 850 in place of 800.
+        for step_number in (0, 850, 900):
+            self.image(
+                os.path.join(self.dir, "gs99_ascent_{0:06d}.png".format(step_number)),
+                (0, 0, 0),
+                True,
+            )
+        ctx = FakeContext()
+        _, last = gs_vignette.judge_images(
+            ctx, "ascent", self.dir, "gs99_ascent_*.png", [0, 800, 900]
+        )
+        verdicts = {name: (ok, detail) for name, ok, detail in ctx.assertions}
+        self.assertTrue(verdicts["ascent: one image per output step"][0])
+        ok, detail = verdicts["ascent: an image for each output step"]
+        self.assertFalse(ok)
+        self.assertIn("missing steps [800]; unexpected [850]", detail)
+        self.assertTrue(last.endswith("gs99_ascent_000900.png"))
+
+    def test_final_image_is_the_last_step(self):
+        # Ordered by step, not by name: past step 999999 the names widen.
+        for step_number in (999900, 1000000):
+            self.image(
+                os.path.join(self.dir, "gs99_ascent_{0:06d}.png".format(step_number)),
+                (0, 0, 0),
+                True,
+            )
+        ctx = FakeContext()
+        _, last = gs_vignette.judge_images(
+            ctx, "ascent", self.dir, "gs99_ascent_*.png", [999900, 1000000]
+        )
+        self.assertTrue(last.endswith("gs99_ascent_1000000.png"))
+        self.assertTrue(all(ok for _, ok, _ in ctx.assertions))
 
     def baseline_args(self, machine=""):
         return types.SimpleNamespace(baseline_machine=machine)
