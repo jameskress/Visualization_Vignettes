@@ -253,7 +253,7 @@ def judge_variant(ctx, verify, args, variant):
                 )
 
     images, last = gs_vignette.judge_images(
-        ctx, variant, run_dir, IMAGE_GLOB[variant], len(expected)
+        ctx, variant, run_dir, IMAGE_GLOB[variant], expected
     )
     gs_vignette.judge_final_image(
         ctx, verify, HERE, args, variant, last, IMAGE_GLOB[variant]
