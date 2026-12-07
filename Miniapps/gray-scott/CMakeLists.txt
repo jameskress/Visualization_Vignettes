@@ -166,6 +166,25 @@ if(ENABLE_ADIOS2)
   endif()
 
   message(STATUS "ADIOS2 features enabled.")
+
+  # One ADIOS2 per process (#182, cmake/gs_single_adios2.cmake): Catalyst
+  # loads the ADIOS2 its ParaView ships, so gray-scott must link that one.
+  if(ENABLE_CATALYST)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/gs_single_adios2.cmake)
+    gs_find_second_adios2(_gs_pv_adios2 "${ADIOS2_DIR}" "${VTK_DIR}" "${catalyst_DIR}")
+    option(GS_ALLOW_SECOND_ADIOS2 "Build even though Catalyst's ParaView ships a different ADIOS2" OFF)
+    if(_gs_pv_adios2 AND NOT GS_ALLOW_SECOND_ADIOS2)
+      message(FATAL_ERROR
+        "The ParaView that Catalyst loads ships its own ADIOS2 (${_gs_pv_adios2}), "
+        "but gray-scott is linked against ${ADIOS2_DIR}. Both would load in one "
+        "process and the run aborts at exit with heap corruption. Set "
+        "-DADIOS2_DIR=${_gs_pv_adios2}, or build Catalyst and ADIOS2 into separate "
+        "binaries (sites/shaheen/README.md, \"Vignette builds\"). "
+        "-DGS_ALLOW_SECOND_ADIOS2=ON overrides this check.")
+    elseif(_gs_pv_adios2)
+      message(WARNING "GS_ALLOW_SECOND_ADIOS2=ON: two ADIOS2 libraries (${_gs_pv_adios2} and ${ADIOS2_DIR}) will share one process.")
+    endif()
+  endif()
 endif()
 
 

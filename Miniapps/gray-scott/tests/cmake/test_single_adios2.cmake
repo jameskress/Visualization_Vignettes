@@ -1,0 +1,49 @@
+# cmake -DGS_SOURCE_DIR=<Miniapps/gray-scott> -DWORK=<scratch dir> -P test_single_adios2.cmake
+# Checks gs_find_second_adios2 (cmake/gs_single_adios2.cmake, #182) on fake
+# install trees: a ParaView prefix that ships its own ADIOS2 must be caught,
+# one built against our ADIOS2 (or with none) must not.
+include("${GS_SOURCE_DIR}/cmake/gs_single_adios2.cmake")
+
+file(REMOVE_RECURSE "${WORK}")
+set(pv "${WORK}/pv")
+set(ours "${WORK}/adios2-ours/lib64/cmake/adios2")
+file(MAKE_DIRECTORY "${pv}/lib/cmake/paraview-6.2/vtk" "${pv}/lib/cmake/catalyst-2.0" "${ours}")
+file(WRITE "${ours}/adios2-config.cmake" "")
+
+set(fails 0)
+macro(expect what got want)
+  if(NOT "${got}" STREQUAL "${want}")
+    message(SEND_ERROR "${what}: got '${got}', want '${want}'")
+    math(EXPR fails "${fails}+1")
+  endif()
+endmacro()
+
+# 1. ParaView ships no ADIOS2: fine.
+gs_find_second_adios2(r "${ours}" "${pv}/lib/cmake/paraview-6.2/vtk" "${pv}/lib/cmake/catalyst-2.0")
+expect("no ADIOS2 in ParaView" "${r}" "")
+
+# 2. ParaView ships its own ADIOS2 (the Shaheen site module): caught, from VTK_DIR or catalyst_DIR.
+file(MAKE_DIRECTORY "${pv}/lib/cmake/adios2")
+file(WRITE "${pv}/lib/cmake/adios2/adios2-config.cmake" "")
+gs_find_second_adios2(r "${ours}" "${pv}/lib/cmake/paraview-6.2/vtk")
+expect("second ADIOS2 via VTK_DIR" "${r}" "${pv}/lib/cmake/adios2")
+gs_find_second_adios2(r "${ours}" "${pv}/lib/cmake/catalyst-2.0")
+expect("second ADIOS2 via catalyst_DIR" "${r}" "${pv}/lib/cmake/adios2")
+
+# 3. gray-scott built against ParaView's own ADIOS2: fine, also through a symlink.
+gs_find_second_adios2(r "${pv}/lib/cmake/adios2" "${pv}/lib/cmake/paraview-6.2/vtk")
+expect("same ADIOS2" "${r}" "")
+file(CREATE_LINK "${pv}" "${WORK}/pv-link" SYMBOLIC)
+gs_find_second_adios2(r "${WORK}/pv-link/lib/cmake/adios2" "${pv}/lib/cmake/catalyst-2.0")
+expect("same ADIOS2 through a symlink" "${r}" "")
+
+# 4. No ADIOS2 in gray-scott, or no ParaView: nothing to compare.
+gs_find_second_adios2(r "" "${pv}/lib/cmake/catalyst-2.0")
+expect("ADIOS2 off" "${r}" "")
+gs_find_second_adios2(r "${ours}")
+expect("no ParaView dirs" "${r}" "")
+
+if(fails)
+  message(FATAL_ERROR "${fails} check(s) failed")
+endif()
+message(STATUS "gs_find_second_adios2: all checks passed")

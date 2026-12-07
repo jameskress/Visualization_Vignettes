@@ -210,3 +210,10 @@ if(TARGET analysis-reader)
     set_tests_properties(gs_reader_write_error PROPERTIES LABELS reader PROCESSORS 4 TIMEOUT 300)
   endif()
 endif()
+
+# One ADIOS2 per process (#182): the configure-time check that refuses to link
+# an ADIOS2 other than the one Catalyst's ParaView ships.
+add_test(NAME gs_single_adios2_check
+  COMMAND ${CMAKE_COMMAND} -DGS_SOURCE_DIR=${PROJECT_SOURCE_DIR}
+          -DWORK=${CMAKE_CURRENT_BINARY_DIR}/single_adios2
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_single_adios2.cmake)

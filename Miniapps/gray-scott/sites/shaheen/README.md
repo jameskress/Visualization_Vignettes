@@ -345,6 +345,63 @@ cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUSE_SYSTEM_mpi=ON -DUSE_SYSTEM_python3
 ```
 
 
+# Vignette builds (#182)
+
+The gsNN vignettes run against the site ParaView module
+(`paraview/6.2.1-mesa`), which keeps Viskores on (64-bit IDs, TBB and
+OpenMP) so ParaView's Viskores-accelerated filters stay available to users
+and to Catalyst. That rules out one gray-scott with both Catalyst and
+Ascent: Ascent 0.9.6 brings its own Viskores 1.2.0 (32-bit IDs, MPI,
+rendering). Both define the same `viskores::` CMake targets, so the
+configure fails, and both export the same C++ symbols, so one process can't
+hold both. The vignettes therefore use one binary per backend:
+
+| Build | Links | Run environment | Harness variable |
+|---|---|---|---|
+| Catalyst | site ParaView 6.2.1 (Catalyst, VTK) and the **ADIOS2 2.12.1 that ParaView ships** | `MODULES.sh` loads `paraview/6.2.1-mesa` | `GS_BIN_CATALYST` |
+| Ascent | Ascent 0.9.6 (mesh-index patch) with its own Viskores; VTK from our ParaView 6.2.1 build (Viskores off); ADIOS2 52de5a205 without the arena | `MODULES.sh` loads no ParaView | `GS_BIN_ASCENT` |
+
+Each install has a `MODULES.sh` that sets `GS_BIN` and its harness
+variable; the harness takes the variable for the variant it runs, then
+falls back to `GS_BIN`.
+
+```bash
+# Catalyst build: ADIOS2_DIR must be the site ParaView's own ADIOS2
+PV=/sw/vis2/shaheen3.2026.11/paraview-build-6.2.1/install
+bash sites/shaheen/config.bash -DCMAKE_INSTALL_PREFIX=<prefix> \
+    -DENABLE_ASCENT=OFF -DENABLE_CATALYST=ON -DENABLE_ADIOS2=ON -DBUILD_ANALYSIS_READER=OFF \
+    -Dcatalyst_DIR=$PV/lib/cmake/catalyst-2.0 -DVTK_DIR=$PV/lib/cmake/paraview-6.2/vtk \
+    -DADIOS2_DIR=$PV/lib/cmake/adios2
+# Ascent build: no Catalyst; config.bash's VTK_DIR is our ParaView build (Viskores off)
+S=/scratch/kressjm/Visualization_Vignettes/software
+bash sites/shaheen/build-gray-scott.sh build-gs-ascent <prefix> \
+    -DENABLE_ASCENT=ON -DENABLE_CATALYST=OFF -DENABLE_ADIOS2=ON \
+    -DAscent_DIR=$S/ascent-0.9.6-gcc13-meshindex-install/ascent-checkout/lib/cmake/ascent \
+    -DADIOS2_DIR=$S/adios2-52de5a205-noarena-gcc13/lib64/cmake/adios2
+```
+
+The 7 Dec 2026 builds are in `/scratch/kressjm/vv-gs-builds/ee3dff5d/`:
+`install-catalyst-siteadios` and `install-ascent-only`. Both passed an
+8-rank smoke run that exits cleanly. `install-catalyst-only` is the broken
+two-ADIOS2 build, kept with a `BROKEN.txt`.
+
+**Why the Catalyst build uses ParaView's ADIOS2.** Catalyst's Python
+modules load `vtkIOADIOS2`, and with it the site ParaView's ADIOS2 2.12.1.
+A gray-scott linked against our 2.13 then holds two ADIOS2 libraries in one
+process. They share the unversioned `libadios2_core_derived.so` and
+`libadios2sys.so`, and their C++ symbols clash. The run finishes and writes
+every image, then aborts at exit (`malloc_consolidate(): unaligned fastbin
+chunk detected`, SIGABRT in `vtkPVGenericOutputWindow`'s static
+destructor). On 7 Dec 2026, `LD_DEBUG=files` showed both versions loaded,
+and the same source linked against 2.12.1 exited cleanly on 8 ranks. CMake
+now stops such a build (`cmake/gs_single_adios2.cmake`,
+`GS_ALLOW_SECOND_ADIOS2=ON` overrides it). The in transit sweep is
+unaffected: its ParaView build ships no ADIOS2.
+
+**Ibex** needs no split. Its site ParaView is a static build with Viskores
+and ADIOS2 off, and `libcatalyst-paraview.so` exports neither, so one
+binary with both backends runs and exits cleanly.
+
 
 # Build provenance
 
