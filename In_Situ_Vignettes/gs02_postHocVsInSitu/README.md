@@ -11,7 +11,7 @@ The same pictures of a running simulation, made two ways:
 
 Both draw with the same ParaView code, `gs02_pipeline.py`, so the two
 final pictures are the same picture: on the workstation they match pixel
-for pixel.
+for pixel on 1 and 2 ranks, and on 4 ranks 6 of 786,432 pixels differ.
 
 ![Step 900, post hoc and in situ alike](Testing/Baseline/gs02_postHocVsInSitu_catalyst.png)
 
