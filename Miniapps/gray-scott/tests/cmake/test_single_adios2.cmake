@@ -37,6 +37,14 @@ file(CREATE_LINK "${pv}" "${WORK}/pv-link" SYMBOLIC)
 gs_find_second_adios2(r "${WORK}/pv-link/lib/cmake/adios2" "${pv}/lib/cmake/catalyst-2.0")
 expect("same ADIOS2 through a symlink" "${r}" "")
 
+# 3b. A multiarch ParaView install (<prefix>/lib/x86_64-linux-gnu/cmake/...)
+# that ships its ADIOS2 in that same libdir: caught too.
+set(ma "${WORK}/pv-multiarch/lib/x86_64-linux-gnu")
+file(MAKE_DIRECTORY "${ma}/cmake/paraview-6.2/vtk" "${ma}/cmake/adios2")
+file(WRITE "${ma}/cmake/adios2/adios2-config.cmake" "")
+gs_find_second_adios2(r "${ours}" "${ma}/cmake/paraview-6.2/vtk")
+expect("second ADIOS2 in a multiarch libdir" "${r}" "${ma}/cmake/adios2")
+
 # 4. No ADIOS2 in gray-scott, or no ParaView: nothing to compare.
 gs_find_second_adios2(r "" "${pv}/lib/cmake/catalyst-2.0")
 expect("ADIOS2 off" "${r}" "")

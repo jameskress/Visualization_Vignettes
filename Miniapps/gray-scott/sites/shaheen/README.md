@@ -361,18 +361,22 @@ hold both. The vignettes therefore use one binary per backend:
 | Catalyst | site ParaView 6.2.1 (Catalyst, VTK) and the **ADIOS2 2.12.1 that ParaView ships** | `MODULES.sh` loads `paraview/6.2.1-mesa` | `GS_BIN_CATALYST` |
 | Ascent | Ascent 0.9.6 (mesh-index patch) with its own Viskores; VTK from our ParaView 6.2.1 build (Viskores off); ADIOS2 52de5a205 without the arena | `MODULES.sh` loads no ParaView | `GS_BIN_ASCENT` |
 
-Each install has a `MODULES.sh` that sets `GS_BIN` and its harness
-variable; the harness takes the variable for the variant it runs, then
-falls back to `GS_BIN`.
+Each install has a `MODULES.sh` that sets `GS_BIN`. Choosing the binary
+by variant (`GS_BIN_CATALYST`, `GS_BIN_ASCENT`) comes with the vignette
+harness in #238; until that merges, set `GS_BIN` to the right binary for
+each run.
 
 ```bash
-# Catalyst build: ADIOS2_DIR must be the site ParaView's own ADIOS2
+# Catalyst build: ADIOS2_DIR must be the site ParaView's own ADIOS2.
+# config.bash configures ../ (this directory), so run it from a build directory.
 PV=/sw/vis2/shaheen3.2026.11/paraview-build-6.2.1/install
-bash sites/shaheen/config.bash -DCMAKE_INSTALL_PREFIX=<prefix> \
+mkdir -p build-gs-catalyst && cd build-gs-catalyst
+bash ../sites/shaheen/config.bash -DCMAKE_INSTALL_PREFIX=<prefix> \
     -DENABLE_ASCENT=OFF -DENABLE_CATALYST=ON -DENABLE_ADIOS2=ON -DBUILD_ANALYSIS_READER=OFF \
     -Dcatalyst_DIR=$PV/lib/cmake/catalyst-2.0 -DVTK_DIR=$PV/lib/cmake/paraview-6.2/vtk \
     -DADIOS2_DIR=$PV/lib/cmake/adios2
 # Ascent build: no Catalyst; config.bash's VTK_DIR is our ParaView build (Viskores off)
+cd ..   # build-gray-scott.sh makes its own build directory
 S=/scratch/kressjm/Visualization_Vignettes/software
 bash sites/shaheen/build-gray-scott.sh build-gs-ascent <prefix> \
     -DENABLE_ASCENT=ON -DENABLE_CATALYST=OFF -DENABLE_ADIOS2=ON \

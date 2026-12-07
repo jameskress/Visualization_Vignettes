@@ -41,8 +41,11 @@ function(gs_find_second_adios2 out adios2_dir)
     if(NOT _prefix)
       continue()
     endif()
-    foreach(_lib lib lib64)
-      set(_theirs "${_prefix}/${_lib}/cmake/adios2")
+    # _cur is the libdir that holds the cmake directory found above, e.g.
+    # lib/x86_64-linux-gnu on a multiarch install; it is searched last so lib
+    # and lib64 keep their precedence.
+    foreach(_libdir IN ITEMS "${_prefix}/lib" "${_prefix}/lib64" "${_cur}")
+      set(_theirs "${_libdir}/cmake/adios2")
       if(EXISTS "${_theirs}/adios2-config.cmake" OR EXISTS "${_theirs}/ADIOS2Config.cmake")
         get_filename_component(_theirs "${_theirs}" REALPATH)
         if(NOT _theirs STREQUAL _ours)
