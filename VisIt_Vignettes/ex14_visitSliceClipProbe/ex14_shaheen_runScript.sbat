@@ -78,7 +78,7 @@ fi
 
 # Load the VisIt environment.
 # shellcheck disable=SC1091  # resolved at run time, one directory up
-source ../MODULES.sh
+source ../MODULES.sh || exit 1
 
 export OMP_NUM_THREADS="$VV_THREADS"
 
@@ -100,7 +100,7 @@ echo "Using visit: $VISIT"
 # from a login node and Testing/vignette_common.py switches to an sbatch/srun
 # launcher, which is the form the customlauncher expects.
 STATUS=0
-time "$VISIT" -nowin -cli -s ./ex14_visitSliceClipProbe.py \
+time "$VISIT" -noconfig -nowin -cli -s ./ex14_visitSliceClipProbe.py \
     --machine shaheen \
     --account "$VV_ACCOUNT" \
     --nodes "$VV_NODES" \

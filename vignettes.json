@@ -38,7 +38,7 @@
         "shaheen": "sbatch ex00_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex00_visitQuery.py",
+        "local": "visit -noconfig -cli -nowin -s ex00_visitQuery.py",
         "ibex": "sbatch ex00_ibex_runScript.sbat",
         "shaheen": "sbatch ex00_shaheen_runScript.sbat"
       }
@@ -81,7 +81,7 @@
         "shaheen": "sbatch ex01_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex01_visitScreenshot.py",
+        "local": "visit -noconfig -cli -nowin -s ex01_visitScreenshot.py",
         "ibex": "sbatch ex01_ibex_runScript.sbat",
         "shaheen": "sbatch ex01_shaheen_runScript.sbat"
       }
@@ -123,7 +123,7 @@
         "shaheen": "sbatch ex02_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex02_visitAnimation.py",
+        "local": "visit -noconfig -cli -nowin -s ex02_visitAnimation.py",
         "ibex": "sbatch ex02_ibex_runScript.sbat",
         "shaheen": "sbatch ex02_shaheen_runScript.sbat"
       }
@@ -164,7 +164,7 @@
         "shaheen": "sbatch ex03_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex03_visitIsosurfaceAnimation.py",
+        "local": "visit -noconfig -cli -nowin -s ex03_visitIsosurfaceAnimation.py",
         "ibex": "sbatch ex03_ibex_runScript.sbat",
         "shaheen": "sbatch ex03_shaheen_runScript.sbat"
       }
@@ -207,7 +207,7 @@
         "shaheen": "sbatch ex04_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex04_visitStreamlineAnimation.py",
+        "local": "visit -noconfig -cli -nowin -s ex04_visitStreamlineAnimation.py",
         "ibex": "sbatch ex04_ibex_runScript.sbat",
         "shaheen": "sbatch ex04_shaheen_runScript.sbat"
       }
@@ -250,7 +250,7 @@
         "shaheen": "sbatch ex05_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex05_visitMultiTimeStepFile.py",
+        "local": "visit -noconfig -cli -nowin -s ex05_visitMultiTimeStepFile.py",
         "ibex": "sbatch ex05_ibex_runScript.sbat",
         "shaheen": "sbatch ex05_shaheen_runScript.sbat"
       }
@@ -296,7 +296,7 @@
         "shaheen": "sbatch ex06_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex06_visitLargeData.py",
+        "local": "visit -noconfig -cli -nowin -s ex06_visitLargeData.py",
         "ibex": "sbatch ex06_ibex_runScript.sbat",
         "shaheen": "sbatch ex06_shaheen_runScript.sbat"
       }
@@ -338,7 +338,7 @@
         "shaheen": "sbatch ex07_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex07_visitScaling.py",
+        "local": "visit -noconfig -cli -nowin -s ex07_visitScaling.py",
         "ibex": "sbatch ex07_ibex_runScript.sbat",
         "shaheen": "sbatch ex07_shaheen_runScript.sbat"
       }
@@ -380,7 +380,7 @@
         "shaheen": "sbatch ex08_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex08_visitBackendCheck.py",
+        "local": "visit -noconfig -cli -nowin -s ex08_visitBackendCheck.py",
         "ibex": "sbatch ex08_ibex_runScript.sbat",
         "shaheen": "sbatch ex08_shaheen_runScript.sbat"
       }
@@ -425,7 +425,7 @@
         "shaheen": "sbatch ex09_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex09_visitMeshTopologies.py",
+        "local": "visit -noconfig -cli -nowin -s ex09_visitMeshTopologies.py",
         "ibex": "sbatch ex09_ibex_runScript.sbat",
         "shaheen": "sbatch ex09_shaheen_runScript.sbat"
       }
@@ -468,7 +468,7 @@
         "shaheen": "sbatch ex10_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex10_visitColormapFidelity.py",
+        "local": "visit -noconfig -cli -nowin -s ex10_visitColormapFidelity.py",
         "ibex": "sbatch ex10_ibex_runScript.sbat",
         "shaheen": "sbatch ex10_shaheen_runScript.sbat"
       }
@@ -510,7 +510,7 @@
         "shaheen": "sbatch ex11_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "../../Scripts/run_with_display.sh visit -cli -nowin -s ex11_visitStateVerification.py",
+        "local": "../../Scripts/run_with_display.sh visit -noconfig -cli -nowin -s ex11_visitStateVerification.py",
         "ibex": "sbatch ex11_ibex_runScript.sbat",
         "shaheen": "sbatch ex11_shaheen_runScript.sbat"
       }
@@ -555,7 +555,7 @@
         "shaheen": "sbatch ex12_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex12_visitExtractRegression.py",
+        "local": "visit -noconfig -cli -nowin -s ex12_visitExtractRegression.py",
         "ibex": "sbatch ex12_ibex_runScript.sbat",
         "shaheen": "sbatch ex12_shaheen_runScript.sbat"
       }
@@ -603,7 +603,7 @@
         "shaheen": "sbatch ex13_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex13_visitReadYourData.py",
+        "local": "visit -noconfig -cli -nowin -s ex13_visitReadYourData.py",
         "ibex": "sbatch ex13_ibex_runScript.sbat",
         "shaheen": "sbatch ex13_shaheen_runScript.sbat"
       }
@@ -650,7 +650,7 @@
         "shaheen": "sbatch ex14_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex14_visitSliceClipProbe.py",
+        "local": "visit -noconfig -cli -nowin -s ex14_visitSliceClipProbe.py",
         "ibex": "sbatch ex14_ibex_runScript.sbat",
         "shaheen": "sbatch ex14_shaheen_runScript.sbat"
       }
@@ -704,7 +704,7 @@
         "shaheen": "sbatch ex15_shaheen_runScript.sbat"
       },
       "VisIt": {
-        "local": "visit -cli -nowin -s ex15_visitDerivedFields.py",
+        "local": "visit -noconfig -cli -nowin -s ex15_visitDerivedFields.py",
         "ibex": "sbatch ex15_ibex_runScript.sbat",
         "shaheen": "sbatch ex15_shaheen_runScript.sbat"
       }
@@ -786,7 +786,7 @@
         "local": "./run_local.sh"
       },
       "Ascent": {
-        "local": "./run_local.sh"
+        "local": "./run_local.sh --image=is01_np3  # needs a build configured with -DINSITU_ENABLE_ASCENT=ON"
       }
     }
   }

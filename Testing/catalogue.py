@@ -55,10 +55,11 @@ SCALES = ("laptop", "one node", "multi-node")
 TOOLS = ("ParaView", "VisIt", "Conduit", "Ascent", "Catalyst")
 SITES = ("local", "ibex", "shaheen")
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg")
-# A word in a run command that names a file the vignette directory must have.
-# A path with a directory in it ("../../Scripts/run_with_display.sh") names a
+# A word in a run command that names a file the vignette directory must have,
+# bare ("ex01.py") or from the current directory ("./run_local.sh"). A path
+# with another directory in it ("../../Scripts/run_with_display.sh") names a
 # repository script, not one of the vignette's own, and is not checked.
-SCRIPT_RE = re.compile(r"(?<![\w/.-])[\w.-]+\.(?:py|sbat|sh)\b(?!/)")
+SCRIPT_RE = re.compile(r"(?<![\w/.-])(?:\./)?([\w.-]+\.(?:py|sbat|sh))\b(?!/)")
 
 
 def load(repo_root=None):
@@ -130,6 +131,10 @@ def entry_problems(repo_root, vid, entry):
         )
 
     tools = entry.get("tools")
+    # Tools whose directory is text: only these have paths to check below. A
+    # directory of another type is reported once and its run commands are
+    # not resolved against it (no exception before the diagnostics print).
+    usable = {}
     if "tools" in entry:
         if not isinstance(tools, dict) or not tools:
             problems.append(
@@ -141,9 +146,15 @@ def entry_problems(repo_root, vid, entry):
                 problems.append(
                     "{0}: tool '{1}' is not one of {2}".format(vid, tool, list(TOOLS))
                 )
-            if not isinstance(directory, str) or not os.path.isdir(
-                os.path.join(repo_root, directory)
-            ):
+            if not isinstance(directory, str):
+                problems.append(
+                    "{0}: {1} directory must be text, not {2!r}".format(
+                        vid, tool, directory
+                    )
+                )
+                continue
+            usable[tool] = directory
+            if not os.path.isdir(os.path.join(repo_root, directory)):
                 problems.append(
                     "{0}: {1} directory '{2}' does not exist".format(
                         vid, tool, directory
@@ -194,7 +205,7 @@ def entry_problems(repo_root, vid, entry):
                     "{0}: {1} needs at least a 'local' run command".format(vid, tool)
                 )
                 continue
-            directory = os.path.join(repo_root, tools[tool])
+            directory = usable.get(tool)
             for site, command in sites.items():
                 if site not in SITES:
                     problems.append(
@@ -207,11 +218,13 @@ def entry_problems(repo_root, vid, entry):
                         "{0}: {1} {2} command is empty".format(vid, tool, site)
                     )
                     continue
+                if directory is None:
+                    continue
                 for script in SCRIPT_RE.findall(command):
-                    if not os.path.isfile(os.path.join(directory, script)):
+                    if not os.path.isfile(os.path.join(repo_root, directory, script)):
                         problems.append(
                             "{0}: {1} {2} command names {3}, which {4} lacks".format(
-                                vid, tool, site, script, tools[tool]
+                                vid, tool, site, script, directory
                             )
                         )
     return problems
@@ -237,7 +250,11 @@ def problems(repo_root=None):
             continue
         entry = entries[vid]
         tools = entry.get("tools") if isinstance(entry, dict) else None
-        listed = set(tools.values()) if isinstance(tools, dict) else set()
+        listed = (
+            {d for d in tools.values() if isinstance(d, str)}
+            if isinstance(tools, dict)
+            else set()
+        )
         for directory in dirs:
             if directory not in listed:
                 result.append(
