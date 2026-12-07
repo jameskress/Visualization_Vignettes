@@ -47,6 +47,22 @@ def step(rank, number, compute, write=0.0, backend_bytes=0.0):
     }
 
 
+class clean_env(object):
+    """Unset some environment variables for a block, then restore them."""
+
+    def __init__(self, *names):
+        self.names = names
+
+    def __enter__(self):
+        self.saved = {n: os.environ.pop(n, None) for n in self.names}
+
+    def __exit__(self, *exc):
+        for name, value in self.saved.items():
+            os.environ.pop(name, None)
+            if value is not None:
+                os.environ[name] = value
+
+
 class Temp(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -360,22 +376,36 @@ class CatalystLibrary(Temp):
             handle.write(
                 "catalyst_DIR:UNINITIALIZED={0}/cmake/catalyst-2.0\n".format(install)
             )
-        old = os.environ.pop("CATALYST_LIB", None)
-        try:
+        with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH"):
             found = gs_vignette.catalyst_library_dir(os.path.join(build, "gray-scott"))
-        finally:
-            if old is not None:
-                os.environ["CATALYST_LIB"] = old
         self.assertEqual(found, os.path.join(install, "catalyst"))
 
     def test_no_library_stops(self):
-        old = os.environ.pop("CATALYST_LIB", None)
-        try:
+        with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH"):
             with self.assertRaises(SystemExit):
                 gs_vignette.catalyst_library_dir(os.path.join(self.dir, "gray-scott"))
-        finally:
-            if old is not None:
-                os.environ["CATALYST_LIB"] = old
+
+    def test_site_install_variable(self):
+        # A site install has no CMakeCache beside it; its MODULES.sh exports
+        # GS_CATALYST_LIB_PATH, and pvbatch is found beside that ParaView.
+        install = os.path.join(self.dir, "pv")
+        catalyst = os.path.join(install, "lib", "catalyst")
+        os.makedirs(catalyst)
+        os.makedirs(os.path.join(install, "bin"))
+        pvbatch = os.path.join(install, "bin", "pvbatch")
+        with open(pvbatch, "w") as handle:
+            handle.write("#!/bin/sh\n")
+        os.chmod(pvbatch, 0o755)
+        binary = os.path.join(self.dir, "install", "gray-scott")
+        with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH", "GS_PVBATCH"):
+            os.environ["GS_CATALYST_LIB_PATH"] = catalyst
+            self.assertEqual(gs_vignette.catalyst_library_dir(binary), catalyst)
+            self.assertEqual(gs_vignette.paraview_tool(binary), pvbatch)
+            # CATALYST_LIB still wins.
+            other = os.path.join(self.dir, "other")
+            os.makedirs(other)
+            os.environ["CATALYST_LIB"] = other
+            self.assertEqual(gs_vignette.catalyst_library_dir(binary), other)
 
     def test_no_binary_stops(self):
         old = os.environ.pop("GS_BIN", None)
