@@ -2125,6 +2125,7 @@ srun --overlap --network=no_vni --mpi=none \\
 # The span starts only once every node's sampler has two samples: srun
 # starts the samplers asynchronously, and on 8 Dec 2026 their first samples
 # came 0.1-0.4 s after the marker, outside which no energy can be read.
+IDLE_SHORT_ABOVE_NODES = 64
 IDLE_BASELINE = """for i in $(seq 120); do
     n=0
     for f in $TEL/nodes/*.csv; do
@@ -3879,6 +3880,15 @@ def generate_scripts(args):
                 "    $EXE_STAGE \\\n",
                 "    $GS_SCRIPTS/perf_rank_wrap.sh $EXE_STAGE \\\n",
             )
+        # Idle baseline length (#254): 30 s up to IDLE_SHORT_ABOVE_NODES nodes,
+        # 10 s above, unless --idle-baseline-s says otherwise. On 8 Dec 2026
+        # (12 nodes, two runs) the first 10 s gave 0.989x and 1.005x the 30 s
+        # mean node power; at 4096 nodes 30 s is 34 node-hours a job, 10 s 11.
+        idle_s = (
+            args.idle_baseline_s
+            if args.idle_baseline_s is not None
+            else (30 if total_nodes <= IDLE_SHORT_ABOVE_NODES else 10)
+        )
         stage_setup, stage_cleanup = stage_scripts(exp, args.results_dir)
         time_limit = exp.get("time_limit", SYSTEM_CONFIG["time_limit"])
         large = total_nodes > WORKQ_MAX_NODES
@@ -3927,8 +3937,8 @@ def generate_scripts(args):
                     else f"--preload {args.darshan_prefix}/lib/libdarshan.so "
                 )
                 + ("--extra counters=on " if exp.get("counters") else ""),
-                idle_baseline=IDLE_BASELINE.format(seconds=args.idle_baseline_s)
-                if args.idle_baseline_s > 0
+                idle_baseline=IDLE_BASELINE.format(seconds=idle_s)
+                if idle_s > 0
                 else "",
                 darshan_start=(
                     ""
@@ -4021,9 +4031,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "--idle-baseline-s",
         type=int,
-        default=30,
+        default=None,
         help="With --telemetry: seconds of the sampler alone on the nodes before "
-        "the run, for idle vs run power (#254); 0 leaves it out",
+        "the run, for idle vs run power (#254); 0 leaves it out. Default: 30 up "
+        "to 64 nodes, 10 above",
     )
     parser.add_argument(
         "--no-darshan",
@@ -4203,7 +4214,7 @@ if __name__ == "__main__":
     check_bin_path_builds(args.bin_path, args.allow_mixed_builds)
     if args.repeats < 1 or args.repeats > 99:
         parser.error("--repeats must be between 1 and 99")
-    if args.idle_baseline_s < 0:
+    if args.idle_baseline_s is not None and args.idle_baseline_s < 0:
         parser.error("--idle-baseline-s must be 0 or more")
     if args.counters and not args.telemetry:
         parser.error("--counters needs --telemetry (its files go under the telemetry)")

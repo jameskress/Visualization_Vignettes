@@ -390,7 +390,8 @@ class GeneratedScripts(unittest.TestCase):
                 self.assertLess(sampler, wait)
                 self.assertLess(wait, s.index("PHASE idle_start"))
                 self.assertLess(s.index("PHASE idle_end"), s.index("PHASE run_start"))
-                self.assertIn("sleep 30\n", s)
+                nodes = int(re.search(r"^#SBATCH --nodes=(\d+)", s, re.M).group(1))
+                self.assertIn("sleep %d\n" % (30 if nodes <= 64 else 10), s)
         self.assertGreater(seen, 700)
 
     def test_reduction_saves_phases_manifest_and_probes(self):

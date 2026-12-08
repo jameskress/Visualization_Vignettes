@@ -1509,9 +1509,13 @@ records, for every run:
     metadata, an uncached 4 MiB read and a 64 KiB fsync'd write on /scratch,
     and a listing and read in the ParaView install, in milliseconds
     (`storage_start.json`, `storage_end.json`).
-  * An idle baseline: `--idle-baseline-s` seconds (default 30, 0 to leave
-    out) of the sampler alone before the run, between `PHASE idle_start`
-    and `PHASE idle_end`. `<id>_telemetry.json` then has `phases`: the
+  * An idle baseline: `--idle-baseline-s` seconds of the sampler alone
+    before the run (default 30 up to 64 nodes and 10 above; 0 leaves it
+    out), between `PHASE idle_start` and `PHASE idle_end`, which the job
+    writes only once every node's sampler has samples; the sampler runs on
+    2 s past `PHASE run_end`. Over 12 nodes on 8 Dec 2026 the first 10 s
+    gave 0.989x and 1.005x the 30 s mean node power (two runs); at 4096
+    nodes 30 s costs 34 node-hours a job, 10 s 11. `<id>_telemetry.json` then has `phases`: the
     energy of `idle` and of `run` (`run_start` to `run_end`), from each
     node's cumulative pm_counters interpolated at the marker times and
     summed over nodes, with the mean power per node; and `cgroup_steps`,
