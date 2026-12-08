@@ -736,5 +736,374 @@
             ]
         },
         "run_id": "ibex-gpu-2026-11-24"
+    },
+    "2026-12-07T23:19:08.404519": {
+        "test_name": "ex05_visitMultiTimeStepFile",
+        "metrics_schema": 9,
+        "execution_time": 16.75427283706665,
+        "memory_measurement_scope": "srun-step-pss-single-node",
+        "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+        "cpu_seconds": 111.641,
+        "cpu_usage_percent": 666.3434521193233,
+        "cpu_user_seconds": 67.404,
+        "cpu_system_seconds": 44.236999999999995,
+        "memory_max_task_mb": 303.84765625,
+        "disk_read_mb": 325.47463512420654,
+        "disk_write_mb": 0.021340370178222656,
+        "slurm_steps": [
+            "57466260.5"
+        ],
+        "slurm_memory_mb": 1878.3974609375,
+        "slurm_memory_scope": "slurm-steps-plus-local-tree",
+        "slurm_step_memory_mb": 1640.9140625,
+        "memory_usage_mb": 1470.580078125,
+        "memory_usage": 1542014976.0,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 16.590279,
+        "load_1m_at_start": 18.95,
+        "load_1m_at_end": 18.22,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.08,
+        "storage_probe_read_ms": 4.72,
+        "storage_probe_write_ms": 2.38,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 6.49,
+        "storage_probe_sw_read_ms": 36.03,
+        "gpu_telemetry": [
+            {
+                "energy_j": 1043.8,
+                "index": 0,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 62.9,
+                "power_peak_w": 66.92,
+                "samples": 17,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "step_hwm_processes": 20,
+        "step_hwm_steps": 1,
+        "step_hwm_samples": 166,
+        "step_hwm_mean_sample_s": 0.00984,
+        "step_pss_samples": 94,
+        "step_pss_steps": 1,
+        "step_pss_mean_sample_s": 0.01246,
+        "srun_steps_expected": 1,
+        "step_pss_peak_mb": 1470.580078125,
+        "step_hwm_mb": 2168.1796875,
+        "tool_tree_pss_peak_mb": 1698.9560546875,
+        "gpu_memory_peak_mib": 1.0,
+        "gpu_power_peak_w": 66.92,
+        "gpu_energy_joules": 1043.8,
+        "harness_rss_mb": 172.5859375,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 5,
+                "NOT BASELINED": 15
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": true,
+            "passed": true
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.5.0",
+            "launcher": "visit",
+            "ranks": 8,
+            "id": "e6351a500560"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "shared": 5
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 1,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "gpu201-23-l",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": "3.5.0",
+            "logical_cpus": 64,
+            "cpu_model": "AMD EPYC 7713P 64-Core Processor",
+            "memory_total_gb": 503.7,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "smt_active": false,
+            "numa_nodes": 2,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0xa0011d5",
+            "kernel_cmdline_digest": "bc6091e490c8",
+            "gpus": [
+                {
+                    "name": "NVIDIA A100-SXM4-80GB",
+                    "driver": "570.86.15"
+                }
+            ]
+        },
+        "run_id": "ibex-gpu-2026-12-07"
+    },
+    "2026-12-07T23:25:31.494300": {
+        "test_name": "ex05_visitMultiTimeStepFile",
+        "metrics_schema": 9,
+        "execution_time": 16.96763521080017,
+        "memory_measurement_scope": "srun-step-pss-single-node",
+        "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+        "cpu_seconds": 109.845,
+        "cpu_usage_percent": 647.3795472104557,
+        "cpu_user_seconds": 66.795,
+        "cpu_system_seconds": 43.05,
+        "memory_max_task_mb": 300.41796875,
+        "disk_read_mb": 334.7419729232788,
+        "disk_write_mb": 0.021508216857910156,
+        "slurm_steps": [
+            "57466260.19"
+        ],
+        "slurm_memory_mb": 1871.744140625,
+        "slurm_memory_scope": "slurm-steps-plus-local-tree",
+        "slurm_step_memory_mb": 1633.9296875,
+        "memory_usage_mb": 1464.5126953125,
+        "memory_usage": 1535652864.0,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 16.792512,
+        "load_1m_at_start": 17.63,
+        "load_1m_at_end": 18.43,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.07,
+        "storage_probe_read_ms": 4.22,
+        "storage_probe_write_ms": 3.38,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 7.62,
+        "storage_probe_sw_read_ms": 36.05,
+        "gpu_telemetry": [
+            {
+                "energy_j": 1062.1,
+                "index": 0,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 63.3,
+                "power_peak_w": 70.24,
+                "samples": 17,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "step_hwm_processes": 19,
+        "step_hwm_steps": 1,
+        "step_hwm_samples": 168,
+        "step_hwm_mean_sample_s": 0.0098,
+        "step_pss_samples": 99,
+        "step_pss_steps": 1,
+        "step_pss_mean_sample_s": 0.01183,
+        "srun_steps_expected": 1,
+        "step_pss_peak_mb": 1464.5126953125,
+        "step_hwm_mb": 2166.94140625,
+        "tool_tree_pss_peak_mb": 1680.45703125,
+        "gpu_memory_peak_mib": 1.0,
+        "gpu_power_peak_w": 70.24,
+        "gpu_energy_joules": 1062.1,
+        "harness_rss_mb": 168.03125,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 5,
+                "NOT BASELINED": 15
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": true,
+            "passed": true
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.5.0",
+            "launcher": "visit",
+            "ranks": 8,
+            "id": "e6351a500560"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "shared": 5
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 2,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "gpu201-23-l",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": "3.5.0",
+            "logical_cpus": 64,
+            "cpu_model": "AMD EPYC 7713P 64-Core Processor",
+            "memory_total_gb": 503.7,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "smt_active": false,
+            "numa_nodes": 2,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0xa0011d5",
+            "kernel_cmdline_digest": "bc6091e490c8",
+            "gpus": [
+                {
+                    "name": "NVIDIA A100-SXM4-80GB",
+                    "driver": "570.86.15"
+                }
+            ]
+        },
+        "run_id": "ibex-gpu-2026-12-07"
+    },
+    "2026-12-07T23:32:03.736960": {
+        "test_name": "ex05_visitMultiTimeStepFile",
+        "metrics_schema": 9,
+        "execution_time": 16.892053952789308,
+        "memory_measurement_scope": "srun-step-pss-single-node",
+        "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+        "cpu_seconds": 111.999,
+        "cpu_usage_percent": 663.0277189086654,
+        "cpu_user_seconds": 38.101,
+        "cpu_system_seconds": 73.89800000000001,
+        "memory_max_task_mb": 302.4765625,
+        "disk_read_mb": 334.74381256103516,
+        "disk_write_mb": 0.021520614624023438,
+        "slurm_steps": [
+            "57466260.33"
+        ],
+        "slurm_memory_mb": 1880.8056640625,
+        "slurm_memory_scope": "slurm-steps-plus-local-tree",
+        "slurm_step_memory_mb": 1639.09375,
+        "memory_usage_mb": 1483.212890625,
+        "memory_usage": 1555261440.0,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 16.713197,
+        "load_1m_at_start": 21.6,
+        "load_1m_at_end": 20.33,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.11,
+        "storage_probe_read_ms": 3.87,
+        "storage_probe_write_ms": 1.56,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 7.52,
+        "storage_probe_sw_read_ms": 40.51,
+        "gpu_telemetry": [
+            {
+                "energy_j": 1051.5,
+                "index": 0,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 62.9,
+                "power_peak_w": 66.92,
+                "samples": 17,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "step_hwm_processes": 18,
+        "step_hwm_steps": 1,
+        "step_hwm_samples": 167,
+        "step_hwm_mean_sample_s": 0.01025,
+        "step_pss_samples": 89,
+        "step_pss_steps": 1,
+        "step_pss_mean_sample_s": 0.01331,
+        "srun_steps_expected": 1,
+        "step_pss_peak_mb": 1483.212890625,
+        "step_hwm_mb": 2168.83203125,
+        "tool_tree_pss_peak_mb": 1675.8193359375,
+        "gpu_memory_peak_mib": 1.0,
+        "gpu_power_peak_w": 66.92,
+        "gpu_energy_joules": 1051.5,
+        "harness_rss_mb": 173.796875,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 5,
+                "NOT BASELINED": 15
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": true,
+            "passed": true
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.5.0",
+            "launcher": "visit",
+            "ranks": 8,
+            "id": "e6351a500560"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "shared": 5
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 3,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "gpu201-23-l",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": "3.5.0",
+            "logical_cpus": 64,
+            "cpu_model": "AMD EPYC 7713P 64-Core Processor",
+            "memory_total_gb": 503.7,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "smt_active": false,
+            "numa_nodes": 2,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0xa0011d5",
+            "kernel_cmdline_digest": "bc6091e490c8",
+            "gpus": [
+                {
+                    "name": "NVIDIA A100-SXM4-80GB",
+                    "driver": "570.86.15"
+                }
+            ]
+        },
+        "run_id": "ibex-gpu-2026-12-07"
     }
 }
