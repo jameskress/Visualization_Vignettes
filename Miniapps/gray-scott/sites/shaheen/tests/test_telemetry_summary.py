@@ -168,13 +168,13 @@ class CgroupSteps(unittest.TestCase):
                 [[1, "0", "0", 120], [1, "0", "1", 180]],
             )
             out = st.cgroup_steps(tmp)
-            self.assertEqual(out["0"]["nodes"], 2)
+            self.assertEqual(out["0"]["nodes_sampled"], 2)
             self.assertEqual(out["0"]["mem_peak_node_max_bytes"], 300)
             self.assertEqual(out["0"]["mem_peak_node_max_anon_bytes"], 200)
             self.assertEqual(out["0"]["mem_peak_nodes_sum_bytes"], 500)
-            self.assertEqual(out["0"]["cpu_s"], 2.5)
+            self.assertEqual(out["0"]["cpu_s_sampled"], 2.5)
             self.assertEqual(out["0"]["task_memory_peak_max_bytes"], 180)
-            self.assertIsNone(out["1"]["cpu_s"])  # one sample: no difference
+            self.assertIsNone(out["1"]["cpu_s_sampled"])  # one sample: no difference
         finally:
             shutil.rmtree(tmp)
 
@@ -303,6 +303,91 @@ class CountersRepeatNotPooled(unittest.TestCase):
         ]
         out = corpus_index.summarize_repeats(rows)
         self.assertEqual([(o["config"], o["runs"]) for o in out], [("c", 2)])
+
+
+# ---- CodeRabbit on #262 (each failed before its fix)
+
+
+class ReviewFixes262(unittest.TestCase):
+    def test_a_reset_inside_a_phase_gives_no_energy(self):
+        rows = [
+            {"time_s": str(t), "pm_energy": str(v)}
+            for t, v in ((0, 100), (1, 200), (2, 0), (3, 150), (4, 250))
+        ]
+        out = st.phase_energy({"a": rows}, {"run_start": 0.0, "run_end": 3.0}, True)
+        self.assertIsNone(out["run"]["energy_j"])
+        out = st.phase_energy({"a": rows}, {"run_start": 2.0, "run_end": 4.0}, True)
+        self.assertEqual(out["run"]["energy_j"], 250.0)
+
+    def test_step_sums_only_when_every_node_has_samples(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            d = os.path.join(tmp, "nodes", "cgroup")
+            head = [
+                "time_s",
+                "step",
+                "mem_current",
+                "anon",
+                "file",
+                "shmem",
+                "cpu_usage_usec",
+                "ntasks",
+            ]
+            write_csv(
+                os.path.join(d, "n1.steps.csv"),
+                head,
+                [[1, "3", 100, 0, 0, 0, 0, 1], [2, "3", 100, 0, 0, 0, 10, 1]],
+            )
+            out = st.cgroup_steps(tmp, [{"step": "77.3", "node_list": "n[1-2]"}])
+            self.assertEqual(out["3"]["nodes_expected"], 2)
+            self.assertEqual(out["3"]["nodes_sampled"], 1)
+            self.assertIsNone(out["3"]["mem_peak_nodes_sum_bytes"])
+            self.assertIsNone(out["3"]["cpu_s_sampled"])
+            self.assertEqual(out["3"]["mem_peak_node_max_bytes"], 100)
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_mpi_io_records_are_counted(self):
+        rec = "{0}\t{1}\t77\t{2}\t{3}\t/f\t/scratch\tlustre\n"
+        lines = [
+            "# nprocs: 8\n",
+            rec.format("MPI-IO", 0, "MPIIO_BYTES_WRITTEN", 64),
+            rec.format("MPI-IO", 5, "MPIIO_COLL_WRITES", 3),
+            rec.format("MPI-IO", 5, "MPIIO_INDEP_OPENS", 1),
+        ]
+        p = dbp.split(lines, 4)["programs"]
+        self.assertEqual(p["simulation"], {"mpiio_bytes_written": 64.0})
+        self.assertEqual(
+            p["reader"], {"mpiio_coll_writes": 3.0, "mpiio_indep_opens": 1.0}
+        )
+
+    def test_counters_missing_ranks_and_matched_ipc(self):
+        import tarfile
+
+        tmp = tempfile.mkdtemp()
+        try:
+            src = os.path.join(tmp, "n1")
+            os.makedirs(src)
+            full = "100,,cycles:u,1,100.00,,\n200,,instructions:u,1,100.00,,\n"
+            no_ins = (
+                "100,,cycles:u,1,100.00,,\n<not counted>,,instructions:u,1,0.00,,\n"
+            )
+            for name, text in (
+                ("gray-scott.n1.3.0.csv", full),
+                ("gray-scott.n1.3.1.csv", no_ins),
+            ):
+                with open(os.path.join(src, name), "w") as f:
+                    f.write(text)
+            with tarfile.open(os.path.join(tmp, "n1.tar"), "w") as tar:
+                tar.add(src, arcname=".")
+            out = sc.summarize(tmp, {"gray-scott": 4, "analysis-reader": 2})
+            gs = out["programs"]["gray-scott"]
+            self.assertEqual(gs["ipc"], 2.0)  # the one rank with both events
+            self.assertEqual(gs["ipc_ranks"], 1)
+            self.assertEqual(gs["ranks_missing"], 2)
+            self.assertEqual(out["programs"]["analysis-reader"]["ranks_missing"], 2)
+        finally:
+            shutil.rmtree(tmp)
 
 
 if __name__ == "__main__":

@@ -2201,13 +2201,12 @@ if [ -f $TEL/job_id ]; then
         # the corpus index leaves the run's Darshan totals empty.
         for log in $(find $TEL/darshan -name '*.darshan' 2>/dev/null); do
             out="${{log%.darshan}}"
-            rm -f "$out.total.txt" "$out.parse-failed.txt"
+            rm -f "$out.total.txt" "$out.parse-failed.txt" "$out.by_program.json"
             if "{darshan_prefix}/bin/darshan-parser" --total --perf "$log" > "$out.total.tmp" 2>&1 \\
                 && ! grep -q '^Error:' "$out.total.tmp"; then
                 mv "$out.total.tmp" "$out.total.txt"
                 # One log holds both programs of an MPMD launch: split its
                 # I/O by rank, simulation ranks first (#254).
-                rm -f "$out.by_program.json"
                 if (set -o pipefail; "{darshan_prefix}/bin/darshan-parser" "$log" 2>/dev/null \\
                     | python {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/darshan_by_program.py --sim-ranks {sim_ranks} \\
                     > "$out.by_program.tmp"); then
@@ -2251,7 +2250,7 @@ if [ -f $TEL/job_id ]; then
         [ -f $TEL/$f.json ] && cp $TEL/$f.json "{results_dir}/{id}_$f.json"
     done
     # The --counters repeat's perf files, per program (summarize_counters.py).
-    if [ -d $TEL/counters ] && python {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/summarize_counters.py $TEL/counters $TEL/counters.json; then
+    if [ -d $TEL/counters ] && python {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/summarize_counters.py $TEL/counters $TEL/counters.json {counters_expect}; then
         cp $TEL/counters.json "{results_dir}/{id}_counters.json"
     fi
     SUMMARY="{results_dir}/{id}_telemetry.json"
@@ -2386,6 +2385,11 @@ def check_settings_unchanged(output_dir, exp):
         # without it was written before the option, without overwrite.
         if name == "settings-stage.json":
             file_checks.append(("overwrite_last_step", False, reader_overwrites(exp)))
+        # A --counters repeat holds perf and DXT measurements: regenerating
+        # its directory as a timed repeat (or the reverse) would put those
+        # measurements in the timed medians (#254, CodeRabbit on #262).
+        if name == "settings.json":
+            file_checks.append(("counters", False, bool(exp.get("counters"))))
         if name == tiled_file and ascent_renders(exp):
             file_checks.append(
                 ("ascent_tiled_rendering", "Ascent default", ASCENT_TILED_RENDERING)
@@ -2452,7 +2456,7 @@ CATALYST_TIMER_ENV = (
 INLINE_CATALYST_ENV = "OMP_PROC_BIND=false OMP_NUM_THREADS={cpus} LP_NUM_THREADS={cpus}"
 
 
-def inline_viz_env(exp):
+def inline_viz_env(exp, telemetry=False):
     """export lines for an inline run's visualization threads ("" if none)."""
     if exp.get("paper") == "paper1" or exp["type"] != "inline":
         return ""
@@ -2461,7 +2465,8 @@ def inline_viz_env(exp):
     env = INLINE_CATALYST_ENV.format(cpus=SYSTEM_CONFIG["sim_cpus_per_task"])
     # The stage timers the in transit reader has (png_write among them), from
     # rank 0 only (#254): execute holds the PNG write to /scratch otherwise.
-    env += " " + CATALYST_TIMER_ENV + " GS_CATALYST_TIMERS_RANKS=0"
+    if telemetry:
+        env += " " + CATALYST_TIMER_ENV + " GS_CATALYST_TIMERS_RANKS=0"
     return (
         "# Inline Catalyst: its threads may use the rank's whole CPU mask\n"
         "# (INLINE_CATALYST_ENV in the generator), and rank 0 logs the\n"
@@ -3962,7 +3967,7 @@ def generate_scripts(args):
             paraview_lib_path=os.path.dirname(CATALYST_LIB_PATH.rstrip("/")),
             gallium_driver="softpipe" if exp.get("paper") == "paper1" else "llvmpipe",
             mesa_cache_line="" if exp.get("paper") == "paper1" else MESA_CACHE_LINE,
-            inline_viz_env=inline_viz_env(exp),
+            inline_viz_env=inline_viz_env(exp, args.telemetry),
         )
 
         reduce_content = REDUCE_TEMPLATE.format(
@@ -3982,6 +3987,13 @@ def generate_scripts(args):
                 id=exp["id"],
                 darshan_prefix=args.darshan_prefix,
                 sim_ranks=sim_ranks,
+                # ranks each program must report (summarize_counters.py)
+                counters_expect=f"--expect gray-scott={sim_ranks}"
+                + (
+                    f" --expect analysis-reader={total_stage_ranks}"
+                    if exp["type"] == "intransit"
+                    else ""
+                ),
             )
             if args.telemetry
             else "",

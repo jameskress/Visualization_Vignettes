@@ -34,9 +34,12 @@ sacct.txt), and writes per-run totals:
 * Slurm step memory and CPU from the job's cgroup tree (#254;
   nodes/cgroup/<node>.steps.csv and .taskpeak.csv): per step, the highest
   memory.current of any node and the sum of each node's highest, anon /
-  file / shmem at those peaks, the CPU seconds the step used on its nodes,
-  and the highest memory.peak of any one task (rank). Unlike sacct these
-  cover the in transit reader too.
+  file / shmem at those peaks, the CPU seconds the step used between each
+  node's first and last sample (cpu_s_sampled, with cpu_sampled_from/to:
+  not the step's lifetime total), and the highest memory.peak of any one
+  task (rank). Sums only when every node sacct lists for the step has
+  samples (nodes_expected). Unlike sacct these cover the in transit reader.
+  A phase whose counter goes down on a node (a reset) has no energy.
 
 Counters that go backwards (a reset) are treated as missing for that node.
 Only the standard library is used, so it runs in any Python 3.
@@ -158,6 +161,26 @@ def read_phases(path):
 PHASE_SPANS = (("idle", "idle_start", "idle_end"), ("run", "run_start", "run_end"))
 
 
+def _monotonic_around(rows, key, t0, t1):
+    """True when the counter never goes down from the last sample at or
+    before t0 to the first at or after t1 (a reset inside a phase makes the
+    difference of its two ends meaningless)."""
+    span = []
+    for row in rows:
+        t, v = _num(row.get("time_s")), _num(row.get(key))
+        if t is None:
+            continue
+        if t <= t0:
+            span = [v]
+        elif t < t1:
+            span.append(v)
+        else:
+            span.append(v)
+            break
+    values = [v for v in span if v is not None]
+    return all(b >= a for a, b in zip(values, values[1:]))
+
+
 def phase_energy(node_rows, phases, covered):
     """Energy per phase, summed over nodes (see the module notes)."""
     out = {}
@@ -170,7 +193,12 @@ def phase_energy(node_rows, phases, covered):
             per_node = []
             for rows in node_rows.values():
                 a, b = _at(rows, key, t0), _at(rows, key, t1)
-                per_node.append(b - a if a is not None and b is not None else None)
+                ok_node = (
+                    a is not None
+                    and b is not None
+                    and _monotonic_around(rows, key, t0, t1)
+                )
+                per_node.append(b - a if ok_node else None)
             ok = (
                 covered and per_node and all(v is not None and v >= 0 for v in per_node)
             )
@@ -233,8 +261,9 @@ def cgroup_steps(tel_dir, steps=None):
                         shmem=_int(row.get("shmem")),
                     )
                 cpu = _int(row.get("cpu_usage_usec"))
-                if cpu is not None:
-                    n["cpu"].append(cpu)
+                t = _num(row.get("time_s"))
+                if cpu is not None and t is not None:
+                    n["cpu"].append((t, cpu))
     for path in sorted(
         glob.glob(os.path.join(tel_dir, "nodes", "cgroup", "*.taskpeak.csv"))
     ):
@@ -246,23 +275,49 @@ def cgroup_steps(tel_dir, steps=None):
                 if st in per and pk is not None:
                     cur = per[st]["task_peak"]
                     per[st]["task_peak"] = pk if cur is None else max(cur, pk)
+    expected = _step_nodes(steps)
     out = {}
     for st, d in sorted(per.items()):
         nodes = d["nodes"]
+        want = expected.get(st)
+        # Totals over a step's nodes only when every node it ran on (sacct's
+        # node list) has samples, as for the Slurm steps; the highest single
+        # node and task are kept either way.
+        complete = want is None or set(want) <= set(nodes)
         top = max(nodes.values(), key=lambda n: n["peak"])
-        cpus = [
-            n["cpu"][-1] - n["cpu"][0] for n in nodes.values() if len(n["cpu"]) >= 2
-        ]
+        windows = [n["cpu"] for n in nodes.values() if len(n["cpu"]) >= 2]
+        cpu = sum(w[-1][1] - w[0][1] for w in windows)
         out[st] = {
-            "nodes": len(nodes),
+            "nodes_sampled": len(nodes),
+            "nodes_expected": len(want) if want is not None else None,
             "mem_peak_node_max_bytes": top["peak"],
             "mem_peak_node_max_anon_bytes": top.get("anon"),
             "mem_peak_node_max_file_bytes": top.get("file"),
             "mem_peak_node_max_shmem_bytes": top.get("shmem"),
-            "mem_peak_nodes_sum_bytes": sum(n["peak"] for n in nodes.values()),
-            "cpu_s": round(sum(cpus) / 1e6, 3) if len(cpus) == len(nodes) else None,
+            "mem_peak_nodes_sum_bytes": sum(n["peak"] for n in nodes.values())
+            if complete
+            else None,
+            # CPU time used between each node's first and last sample of the
+            # step, not the step's lifetime total: what ran before the first
+            # sample or after the last is not in it.
+            "cpu_s_sampled": round(cpu / 1e6, 3)
+            if complete and len(windows) == len(nodes)
+            else None,
+            "cpu_sampled_from": min(w[0][0] for w in windows) if windows else None,
+            "cpu_sampled_to": max(w[-1][0] for w in windows) if windows else None,
             "task_memory_peak_max_bytes": d["task_peak"],
         }
+    return out
+
+
+def _step_nodes(steps):
+    """{cgroup step key: [nodes]} from sacct: "3" for step 3, "3+1" for a
+    het component."""
+    out = {}
+    for step in steps or ():
+        suffix = step["step"].split(".", 1)[1] if "." in step["step"] else ""
+        if re.fullmatch(r"\d+(\+\d+)?", suffix):
+            out[suffix] = expand_nodelist(step.get("node_list"))
     return out
 
 

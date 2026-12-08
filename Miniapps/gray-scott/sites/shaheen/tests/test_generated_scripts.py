@@ -901,6 +901,46 @@ class CountersRepeat(unittest.TestCase):
         for i in transit[:5]:
             self.assertIn("$GS_SCRIPTS/perf_rank_wrap.sh $EXE_STAGE", self.job(i))
 
+    def test_inline_timers_only_with_telemetry(self):
+        sys.path.insert(0, os.path.join(SHAHEEN, "2026-WOIV-scripts"))
+        import generate_experiments as ge
+
+        exp = {"paper": "paper2", "type": "inline", "backend": "catalyst"}
+        self.assertNotIn("GS_CATALYST_TIMERS", ge.inline_viz_env(exp))
+        self.assertIn("GS_CATALYST_TIMERS_RANKS=0", ge.inline_viz_env(exp, True))
+
+    def test_a_counters_repeat_is_not_regenerated_as_timed(self):
+        # r04 holds perf and DXT measurements; a generation with --repeats 4
+        # and no --counters must not turn it into a timed repeat.
+        args = [
+            sys.executable,
+            GENERATOR,
+            "--repo-path",
+            REPO,
+            "--bin-path",
+            os.path.join(self.tmp, "bin"),
+            "--results-dir",
+            os.path.join(self.tmp, "runs"),
+            "--output-dir",
+            os.path.join(self.tmp, "scripts2"),
+            "--telemetry",
+            "--repeats",
+            "4",
+        ]
+        r = subprocess.run(args, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("counters", r.stdout + r.stderr)
+
+    def test_reduction_clears_the_old_split_before_parsing(self):
+        r = open(
+            glob.glob(os.path.join(self.tmp, "runs", "*_r04", "reduce.sbat"))[0]
+        ).read()
+        clear = r.index(
+            'rm -f "$out.total.txt" "$out.parse-failed.txt" "$out.by_program.json"'
+        )
+        self.assertLess(clear, r.index('darshan-parser" --total'))
+        self.assertIn("--expect gray-scott=", r)
+
     def test_counters_need_telemetry(self):
         self.assertNotEqual(self.no_tel.returncode, 0)
         self.assertIn("--counters needs --telemetry", self.no_tel.stderr)

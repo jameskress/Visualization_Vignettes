@@ -23,6 +23,9 @@ import os
 import sys
 
 MODULES = ("POSIX", "MPIIO", "STDIO")
+# darshan-parser prints the MPI-IO module as "MPI-IO" but names its counters
+# MPIIO_* (darshan 3.4.7).
+MODULE_ALIASES = {"MPI-IO": "MPIIO"}
 SUFFIXES = (
     "BYTES_READ",
     "BYTES_WRITTEN",
@@ -32,6 +35,17 @@ SUFFIXES = (
     "F_READ_TIME",
     "F_WRITE_TIME",
     "F_META_TIME",
+    # MPI-IO has no plain READS/WRITES/OPENS: one counter per category
+    "INDEP_READS",
+    "INDEP_WRITES",
+    "COLL_READS",
+    "COLL_WRITES",
+    "SPLIT_READS",
+    "SPLIT_WRITES",
+    "NB_READS",
+    "NB_WRITES",
+    "INDEP_OPENS",
+    "COLL_OPENS",
 )
 
 
@@ -53,6 +67,7 @@ def split(lines, sim_ranks):
         if len(parts) < 5:
             continue
         module, rank, _record, counter, value = parts[:5]
+        module = MODULE_ALIASES.get(module, module)
         if module not in MODULES or not counter.startswith(module + "_"):
             continue
         suffix = counter[len(module) + 1 :]

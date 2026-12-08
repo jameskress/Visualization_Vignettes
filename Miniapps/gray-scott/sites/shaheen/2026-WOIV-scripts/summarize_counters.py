@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Summarise the --counters repeat's perf stat files (#254).
 
-Usage: summarize_counters.py <telemetry_dir>/counters <out.json>
+Usage: summarize_counters.py <telemetry_dir>/counters <out.json> [--expect <program>=<ranks> ...]
 
 Reads every <node>.tar the job wrote (perf_rank_wrap.sh: one perf stat CSV
 per rank, named <program>.<node>.<step>.<rank>.csv) and writes, per program:
@@ -15,7 +15,12 @@ per rank, named <program>.<node>.<step>.<rank>.csv) and writes, per program:
 * counted_fraction_min: the lowest share of the run an event was counted
   in, over ranks and events (1.0: no multiplexing).
 
-A rank whose file is missing or unreadable is counted in files_bad.
+A file perf wrote nothing countable into, or a tar that cannot be read,
+counts in files_bad; with --expect, ranks_missing is how many of the ranks
+the job launched have no file (a node whose collection failed). Each
+derived figure uses only the ranks that report both of its events
+(ipc_ranks, ghz_ranks); a sum over the ranks that report an event comes
+with <event>_ranks.
 Standard library only.
 """
 import csv
@@ -57,8 +62,11 @@ def parse(text):
     return out
 
 
-def summarize(counters_dir):
-    progs = {}
+def summarize(counters_dir, expect=None):
+    """Per program sums and derived figures. `expect`: {program: ranks} the
+    job launched; a program with fewer readable rank files says how many
+    are missing (a node whose tar failed leaves no file at all)."""
+    progs = {}  # program -> [ {event: (value, fraction)} per rank ]
     bad = 0
     for name in sorted(os.listdir(counters_dir)):
         if not name.endswith(".tar"):
@@ -72,48 +80,79 @@ def summarize(counters_dir):
                     data = parse(
                         tar.extractfile(member).read().decode("utf-8", "replace")
                     )
-                    if "cycles" not in data:
+                    if not data:
                         bad += 1
                         continue
-                    p = progs.setdefault(prog, {"ranks": 0, "sums": {}, "frac": 1.0})
-                    p["ranks"] += 1
-                    for key, (value, frac) in data.items():
-                        p["sums"][key] = p["sums"].get(key, 0.0) + value
-                        p["frac"] = min(p["frac"], frac)
+                    progs.setdefault(prog, []).append(data)
         except (OSError, tarfile.TarError):
             bad += 1
     out = {"files_bad": bad, "programs": {}}
-    for prog, p in sorted(progs.items()):
-        s = p["sums"]
-        cpu_s = s.get("task_clock_ms", 0.0) / 1e3
-        rec = {"ranks": p["ranks"], "counted_fraction_min": round(p["frac"], 4)}
-        rec.update({k: v for k, v in sorted(s.items())})
-        rec["cpu_s"] = round(cpu_s, 3)
-        rec["ipc"] = (
-            round(s["instructions"] / s["cycles"], 3) if s.get("cycles") else None
+    for prog in sorted(set(progs) | set(expect or {})):
+        ranks = progs.get(prog, [])
+        rec = {"ranks": len(ranks)}
+        if expect and prog in expect:
+            rec["ranks_expected"] = expect[prog]
+            rec["ranks_missing"] = max(expect[prog] - len(ranks), 0)
+        fracs = [f for r in ranks for (_, f) in r.values()]
+        rec["counted_fraction_min"] = round(min(fracs), 4) if fracs else None
+        for event in sorted(set(EVENTS.values())):
+            have = [r[event][0] for r in ranks if event in r]
+            rec[event] = sum(have) if have else None
+            rec[event + "_ranks"] = len(have)
+
+        def both(a, b):
+            """Sums of a and b over the ranks that report both."""
+            pairs = [(r[a][0], r[b][0]) for r in ranks if a in r and b in r]
+            return sum(x for x, _ in pairs), sum(y for _, y in pairs), len(pairs)
+
+        # Each derived figure from the same ranks for both of its events.
+        ins, cyc, n_ipc = both("instructions", "cycles")
+        rec["ipc"] = round(ins / cyc, 3) if n_ipc and cyc else None
+        rec["ipc_ranks"] = n_ipc
+        cyc2, clk_ms, n_ghz = both("cycles", "task_clock_ms")
+        rec["ghz"] = round(cyc2 / (clk_ms / 1e3) / 1e9, 3) if n_ghz and clk_ms else None
+        rec["ghz_ranks"] = n_ghz
+        rec["cpu_s"] = (
+            round(rec["task_clock_ms"] / 1e3, 3)
+            if rec["task_clock_ms"] is not None
+            else None
         )
-        rec["ghz"] = (
-            round(s["cycles"] / cpu_s / 1e9, 3) if cpu_s and s.get("cycles") else None
+        rec["dram_fill_bytes"] = (
+            rec["dram_fills"] * 64 if rec["dram_fills"] is not None else None
         )
-        rec["dram_fill_bytes"] = s["dram_fills"] * 64 if "dram_fills" in s else None
         out["programs"][prog] = rec
     return out
 
 
 def main(argv):
-    if len(argv) != 3:
+    args = argv[1:]
+    expect = {}
+    while "--expect" in args:
+        i = args.index("--expect")
+        prog, _, n = args[i + 1].partition("=")
+        expect[prog] = int(n)
+        del args[i : i + 2]
+    if len(args) != 2:
         print(__doc__.strip().splitlines()[2])
         return 2
-    out = summarize(argv[1])
-    if not out["programs"]:
+    out = summarize(args[0], expect)
+    if not any(r["ranks"] for r in out["programs"].values()):
         print("counters: no readable perf files; no summary written")
         return 1
-    with open(argv[2], "w") as handle:
+    with open(args[1], "w") as handle:
         json.dump(out, handle, indent=1)
     for prog, rec in out["programs"].items():
         print(
-            "counters: %s %d ranks, IPC %s, %s GHz"
-            % (prog, rec["ranks"], rec["ipc"], rec["ghz"])
+            "counters: %s %d ranks%s, IPC %s, %s GHz"
+            % (
+                prog,
+                rec["ranks"],
+                " (%d missing)" % rec["ranks_missing"]
+                if rec.get("ranks_missing")
+                else "",
+                rec["ipc"],
+                rec["ghz"],
+            )
         )
     return 0
 
