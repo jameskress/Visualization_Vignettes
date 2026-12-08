@@ -53,6 +53,20 @@ file(WRITE "${mb}/lib/cmake/adios2/adios2-config.cmake" "")
 gs_find_second_adios2(r "${ours}" "${mb}/lib/x86_64-linux-gnu/cmake/paraview-6.2/vtk")
 expect("multiarch VTK, ADIOS2 in lib" "${r}" "${mb}/lib/cmake/adios2")
 
+# 3d. A standard install whose prefix ends in lib (/stack/lib): its own
+# lib64 ADIOS2 is still found, and an unrelated /stack/lib/cmake/adios2 one
+# level up is not mistaken for ParaView's.
+set(sl "${WORK}/stack/lib")
+file(MAKE_DIRECTORY "${sl}/lib/cmake/paraview-6.2/vtk")
+file(MAKE_DIRECTORY "${WORK}/stack/lib/cmake/adios2")
+file(WRITE "${WORK}/stack/lib/cmake/adios2/adios2-config.cmake" "")
+gs_find_second_adios2(r "${ours}" "${sl}/lib/cmake/paraview-6.2/vtk")
+expect("prefix ending in lib, no ParaView ADIOS2" "${r}" "")
+file(MAKE_DIRECTORY "${sl}/lib64/cmake/adios2")
+file(WRITE "${sl}/lib64/cmake/adios2/adios2-config.cmake" "")
+gs_find_second_adios2(r "${ours}" "${sl}/lib/cmake/paraview-6.2/vtk")
+expect("prefix ending in lib, ADIOS2 in its lib64" "${r}" "${sl}/lib64/cmake/adios2")
+
 # 4. No ADIOS2 in gray-scott, or no ParaView: nothing to compare.
 gs_find_second_adios2(r "" "${pv}/lib/cmake/catalyst-2.0")
 expect("ADIOS2 off" "${r}" "")

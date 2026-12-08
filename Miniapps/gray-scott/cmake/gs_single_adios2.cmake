@@ -42,9 +42,13 @@ function(gs_find_second_adios2 out adios2_dir)
       continue()
     endif()
     # A multiarch install keeps cmake in <P>/lib/<triplet>/cmake: the walk
-    # above then stops at <P>/lib, so step up once more to <P>.
+    # above then stops at <P>/lib, so step up once more to <P>. Judged by the
+    # layout, not the prefix's name: the directory holding cmake must look
+    # like a triplet (x86_64-linux-gnu), so a standard install whose prefix
+    # happens to end in lib (/stack/lib/lib/cmake) keeps its own prefix.
     get_filename_component(_pname "${_prefix}" NAME)
-    if(_pname MATCHES "^lib(32|64)?$")
+    get_filename_component(_curname "${_cur}" NAME)
+    if(_pname MATCHES "^lib(32|64)?$" AND _curname MATCHES "^[A-Za-z0-9_]+-[A-Za-z0-9_]+-[A-Za-z0-9_.-]+$")
       get_filename_component(_prefix "${_prefix}" DIRECTORY)
     endif()
     # _cur is the libdir that holds the cmake directory found above, e.g.
