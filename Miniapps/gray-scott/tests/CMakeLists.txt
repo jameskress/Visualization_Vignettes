@@ -170,6 +170,35 @@ if(Python3_Interpreter_FOUND AND _gs_no_pil EQUAL 0)
     set_tests_properties(gs_render_${b} PROPERTIES
       LABELS "backends;render" TIMEOUT 1800 PROCESSORS 4)
   endforeach()
+  # The .pvti read by pvbatch on several ranks must match one reader (#181).
+  # gs_render_pvti reads in serial pvpython, which takes the writer's pieces
+  # as written; ParaView's parallel reader splits the whole extent its own
+  # way, which is where a file tied to the writer's decomposition goes wrong.
+  # Two layouts: 2x2x1 writers at L = 64 (the seam of #181), and 2x2x2 at
+  # L = 37, which no rank count divides.
+  set(GS_PVBATCH "" CACHE FILEPATH "pvbatch for the PVTI parallel read test (default: next to GS_PVPYTHON)")
+  if(NOT GS_PVBATCH AND GS_PVPYTHON)
+    get_filename_component(_gs_pvbin "${GS_PVPYTHON}" DIRECTORY)
+    find_program(GS_PVBATCH_FOUND pvbatch HINTS "${_gs_pvbin}" NO_DEFAULT_PATH)
+    if(GS_PVBATCH_FOUND)
+      set(GS_PVBATCH "${GS_PVBATCH_FOUND}")
+    endif()
+  endif()
+  if(GS_PVBATCH)
+    set(_gs_pr ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/pvti_parallel_read/pvti_parallel_read.py
+               --exe $<TARGET_FILE:gray-scott> --pvbatch ${GS_PVBATCH}
+               --mpiexec ${MPIEXEC_EXECUTABLE} "--mpiexec-numproc-flag=${MPIEXEC_NUMPROC_FLAG}"
+               ${_gs_py_mpi_preflags} "--mpiexec-preflags=${GS_TEST_MPIEXEC_PREFLAGS}")
+    add_test(NAME gs_pvti_parallel_read_w4
+      COMMAND ${_gs_pr} --workdir ${CMAKE_CURRENT_BINARY_DIR}/pvti_parallel_read/w4_L64
+              --writers 4 --L 64 --readers 2 3 4)
+    add_test(NAME gs_pvti_parallel_read_w8_L37
+      COMMAND ${_gs_pr} --workdir ${CMAKE_CURRENT_BINARY_DIR}/pvti_parallel_read/w8_L37
+              --writers 8 --L 37 --readers 3 4 8)
+    set_tests_properties(gs_pvti_parallel_read_w4 gs_pvti_parallel_read_w8_L37 PROPERTIES
+      LABELS "backends;render" TIMEOUT 1800 PROCESSORS 8)
+    message(STATUS "PVTI parallel read test: ${GS_PVBATCH}")
+  endif()
   if(_gs_rc_backends)
     message(STATUS "Render check backends: ${_gs_rc_backends}")
   endif()
@@ -217,3 +246,46 @@ add_test(NAME gs_single_adios2_check
   COMMAND ${CMAKE_COMMAND} -DGS_SOURCE_DIR=${PROJECT_SOURCE_DIR}
           -DWORK=${CMAKE_CURRENT_BINARY_DIR}/single_adios2
           -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_single_adios2.cmake)
+
+# Teardown guard with a slow in transit reader (#243): a writer's
+# guard must wait for the reader to finish before counting its teardown time,
+# or it ends the writers while the reader still works and the reader dies.
+# Timings are in whole seconds (string(TIMESTAMP)), so the windows allow 1 s.
+find_package(Threads REQUIRED)
+add_executable(test_teardown_guard teardown_guard/test_teardown_guard.cpp)
+target_link_libraries(test_teardown_guard PRIVATE MPI::MPI_CXX Threads::Threads)
+# name role timeout reader_after max_wait min_s max_s [expect] [keep]
+set(_gs_tg_cases
+  "slow_reader_leader\;leader\;2\;4\;60\;6\;8"
+  "slow_reader_follower\;follower\;2\;4\;60\;6\;8"
+  "stuck_after_reader\;leader\;2\;0.5\;60\;2\;4"
+  "reader_done_in_first_wait\;leader\;4\;3\;60\;6\;9"
+  "reader_never_done\;leader\;1\;-1\;4\;4\;6\;reader has not finished after"
+  "planted_link_follower\;follower-symlink\;1\;-1\;4\;4\;6\;reader has not finished after"
+  "planted_link_leader\;leader-symlink\;1\;0.3\;60\;1\;3\;\;keep"
+  "lost_flag_follower\;follower-lostflag\;2\;4\;15\;6\;9")
+foreach(_case IN LISTS _gs_tg_cases)
+  list(GET _case 0 _n)
+  list(GET _case 1 _role)
+  list(GET _case 2 _to)
+  list(GET _case 3 _ra)
+  list(GET _case 4 _mw)
+  list(GET _case 5 _min)
+  list(GET _case 6 _max)
+  set(_exp "")
+  set(_keep "")
+  list(LENGTH _case _len)
+  if(_len GREATER 7)
+    list(GET _case 7 _exp)
+  endif()
+  if(_len GREATER 8)
+    set(_keep ${CMAKE_CURRENT_BINARY_DIR}/teardown_guard_${_n}/target)
+  endif()
+  add_test(NAME gs_teardown_guard_${_n}
+    COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:test_teardown_guard>
+            -DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/teardown_guard_${_n}
+            -DROLE=${_role} -DTIMEOUT=${_to} -DREADER_AFTER=${_ra} -DMAX_WAIT=${_mw}
+            -DMIN_S=${_min} -DMAX_S=${_max} "-DEXPECT=${_exp}" "-DKEEP=${_keep}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/teardown_guard/run_teardown_guard.cmake)
+  set_tests_properties(gs_teardown_guard_${_n} PROPERTIES TIMEOUT 90)
+endforeach()

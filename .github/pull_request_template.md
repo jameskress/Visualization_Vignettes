@@ -28,6 +28,16 @@ organized). -->
 - [ ] Shared palette, colour-blind checked; numbers printed where colour matters
 - [ ] Rendered and looked at: light, dark, phone width
 
+## New vignette
+
+<!-- Only for a PR that adds a vignette (AGENTS.md, Conventions). Delete if none. -->
+
+- [ ] A complete entry in `vignettes.json` (`check_submission.py` passes)
+- [ ] `ex` vignette: baselines blessed on KW61316 and looked at
+- [ ] `ex` vignette: `--no-metrics` pass on every active configuration in `Testing/machines.json` (not those in `Testing/retired_configurations.json`), table below
+- [ ] In situ vignette (`is`, `gs`): its own check (CTest test or validate script) passes on every site it names a run command for, table below
+- [ ] At least two CodeRabbit reviews, every thread fixed or answered
+
 ## Results
 
 <!-- Only for a PR that adds records or a configuration (Testing/ADD_YOUR_SITE.md). Delete if none. -->

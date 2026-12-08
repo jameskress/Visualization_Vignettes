@@ -1,0 +1,218 @@
+{
+  "assertions": [
+    {
+      "detail": "read 21489, expected 21489",
+      "name": "raw: cell count is (nx-1)(ny-1)(nz-1)",
+      "passed": true
+    },
+    {
+      "detail": "read 24000, wrote 24000",
+      "name": "raw: point count is the number written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=-5.0 expected=-5.0 tol=1e-06",
+      "name": "raw: xmin matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=4.75 expected=4.75 tol=1e-06",
+      "name": "raw: xmax matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=-7.5 expected=-7.5 tol=1e-06",
+      "name": "raw: ymin matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=7.0 expected=7.0 tol=1e-06",
+      "name": "raw: ymax matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=-10.0 expected=-10.0 tol=1e-06",
+      "name": "raw: zmin matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=9.0 expected=9.0 tol=1e-06",
+      "name": "raw: zmax matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "actual=20.000003814697266 expected=20.000003814697266 tol=2.0000003814697264e-05",
+      "name": "raw: temperature min matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "actual=100.0194091796875 expected=100.0194091796875 tol=0.0001000194091796875",
+      "name": "raw: temperature max matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "requested 1024x1024, got 1024x1024",
+      "name": "raw: image written at requested resolution",
+      "passed": true
+    },
+    {
+      "detail": "read 21489, expected 21489",
+      "name": "npy: cell count is (nx-1)(ny-1)(nz-1)",
+      "passed": true
+    },
+    {
+      "detail": "read 24000, wrote 24000",
+      "name": "npy: point count is the number written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=-5.0 expected=-5.0 tol=1e-06",
+      "name": "npy: xmin matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=4.75 expected=4.75 tol=1e-06",
+      "name": "npy: xmax matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=-7.5 expected=-7.5 tol=1e-06",
+      "name": "npy: ymin matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=7.0 expected=7.0 tol=1e-06",
+      "name": "npy: ymax matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=-10.0 expected=-10.0 tol=1e-06",
+      "name": "npy: zmin matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=9.0 expected=9.0 tol=1e-06",
+      "name": "npy: zmax matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "actual=99.80070721102462 expected=99.80070721102462 tol=9.98007072110246e-05",
+      "name": "npy: pressure min matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "actual=102.74929278897538 expected=102.74929278897538 tol=0.00010274929278897537",
+      "name": "npy: pressure max matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "requested 1024x1024, got 1024x1024",
+      "name": "npy: image written at requested resolution",
+      "passed": true
+    },
+    {
+      "detail": "read 400, wrote 400",
+      "name": "csv: point count is the number written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=-4.171777 expected=-4.171777 tol=1e-06",
+      "name": "csv: xmin matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=4.243098 expected=4.243098 tol=1e-06",
+      "name": "csv: xmax matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=-4.285239 expected=-4.285239 tol=1e-06",
+      "name": "csv: ymin matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=4.329475 expected=4.329475 tol=1e-06",
+      "name": "csv: ymax matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=-4.212997 expected=-4.212997 tol=1e-06",
+      "name": "csv: zmin matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "a wrong spacing, origin or axis order moves the bounds actual=4.452662 expected=4.452662 tol=1e-06",
+      "name": "csv: zmax matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "actual=0.506639 expected=0.506639 tol=1e-06",
+      "name": "csv: mass min matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "actual=2.497126 expected=2.497126 tol=2.497126e-06",
+      "name": "csv: mass max matches what was written",
+      "passed": true
+    },
+    {
+      "detail": "requested 1024x1024, got 1024x1024",
+      "name": "csv: image written at requested resolution",
+      "passed": true
+    }
+  ],
+  "engine_outside_tree": false,
+  "engines_launched": 0,
+  "extracts": [
+    "ex13_pvReadYourData_summary.csv"
+  ],
+  "hostname": "KW61316.kaust.edu.sa",
+  "image_size": [
+    1024,
+    1024
+  ],
+  "image_tolerance": null,
+  "images": [
+    "ex13_pvReadYourData_raw.png",
+    "ex13_pvReadYourData_npy.png",
+    "ex13_pvReadYourData_csv.png"
+  ],
+  "machine": "local",
+  "message": "",
+  "metrics": {
+    "csv_cells": 1,
+    "csv_points": 400,
+    "files_read": 3,
+    "npy_cells": 21489,
+    "npy_points": 24000,
+    "raw_cells": 21489,
+    "raw_points": 24000
+  },
+  "nodes": 1,
+  "notes": [],
+  "numeric_extracts": [
+    {
+      "file": "ex13_pvReadYourData_summary.csv",
+      "key_columns": [
+        "kind",
+        "array"
+      ]
+    }
+  ],
+  "platform": "Linux",
+  "ranks": 1,
+  "schema_version": 1,
+  "status": "ok",
+  "timings": {
+    "read_csv": 0.008303,
+    "read_npy": 0.071052,
+    "read_raw": 0.003856,
+    "render_csv": 0.0393,
+    "render_npy": 0.041719,
+    "render_raw": 0.047006,
+    "write_files": 0.048095
+  },
+  "tool": "ParaView",
+  "vignette": "ex13_pvReadYourData",
+  "wall_time_s": 1.421209
+}
