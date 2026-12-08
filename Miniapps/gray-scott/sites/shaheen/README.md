@@ -1315,6 +1315,55 @@ rerunning.
 `perf/` was archived, so restore that first:
 `tar -xzf <run>/perf.tar.gz -C <run>`.
 
+## Run catalog (#253)
+
+A sweep rerun moves the earlier results of a run into a subdirectory
+(`layout-B/`, `pre-adios52de/` and others), and two install paths were
+symlinks whose targets were changed in place on 29 Nov 2026, so `ldd` prints
+one path for different builds. `run_catalog.py` lists every attempt, the
+set-aside ones included, with its software stack, launch layout, exit status
+and whether its numbers are still valid. It reads the run folders only.
+
+```bash
+cd Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts
+python3 run_catalog.py --help-registry          # the registry format
+python3 run_catalog.py --registry <sweep>/registry.json \
+    --db <sweep>/catalog.sqlite --csv <sweep>/catalog.csv <sweep>/runs
+python3 run_catalog.py --db <sweep>/catalog.sqlite --query stacks
+python3 run_catalog.py --db <sweep>/catalog.sqlite --query valid-current
+python3 run_catalog.py --db <sweep>/catalog.sqlite \
+    --sql "select attempt_id, status, stack_name, issues from attempts where id like 'paper2_strong_N1024%'"
+```
+
+* **Attempt**: one job's results. The current one is `<run>`; a set-aside
+  one is `<run>@<subdirectory>` with `superseded` = 1.
+* **Status**: `completed` only with "Run exit status: 0" in the job output;
+  otherwise `failed`, `no_status`, `no_output` or `not_run`.
+* **Stack**: the components resolved from `ldd`, the Catalyst library, the
+  OpenMP runtimes, the Darshan preload and the module list. The registry maps
+  each library directory to a named build, with a timeline by start time for
+  a path swapped in place; a directory it does not know is kept as found and
+  listed by `--query unregistered`.
+* **Issues**: registry conditions on components, layout, settings, nodes or
+  run id, each with an effect: `invalid` (the numbers cannot be used),
+  `biased` (usable with a caveat) or `note`. `valid` = completed and no
+  `invalid` issue.
+
+Building the catalog of a 2,900-attempt sweep takes about 30 minutes on
+/scratch (it reads every run folder); run it in the daytime. The sweep's
+registry stays beside the sweep, not in the repository.
+
+`run_manifest.py` writes a `run.json` for one run before it starts (about
+1 s): the programs' sha256, every library's path, real path, size, mtime and
+inode, the nearest `build-provenance.json`, settings, Slurm, environment and
+modules, and a stack id that changes when a library behind a symlink is
+swapped. It never fails the job. Common fields use Adiak's key names.
+
+```bash
+python3 run_manifest.py --out <run>/run.json --run-id <run> \
+    --exe sim=<gray-scott> --exe reader=<reader> --settings <run>/settings.json
+```
+
 ## Lessons from Shaheen III at scale
 
 **MPMD jobs overlap unless told not to.** For `srun sim : reader`, Slurm
