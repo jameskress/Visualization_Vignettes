@@ -43,16 +43,17 @@ GS_BIN=/path/to/gray-scott VARIANTS=catalyst RANKS=2 ./run_local.sh
 On the clusters, from this directory:
 
 ```bash
-GS_BIN=/path/to/gray-scott sbatch gs01_shaheen_runScript.sbat
-GS_BIN=/path/to/gray-scott sbatch gs01_ibex_runScript.sbat
+GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst \
+    sbatch gs01_shaheen_runScript.sbat     # or gs01_ibex_runScript.sbat
 ```
 
-Where Ascent and Catalyst cannot share one process, give each its own build
-with `GS_BIN_ASCENT` and `GS_BIN_CATALYST` (they win over `GS_BIN`). On
-Shaheen the site ParaView's Viskores and the one Ascent brings clash, so
-there are two builds there. Each launch then runs in the environment of its
-own build: the `MODULES.sh` beside that binary, or `GS_MODULES_ASCENT` /
-`GS_MODULES_CATALYST`.
+Both clusters need one build per library: the site ParaView's Viskores and
+the one Ascent brings clash, so Ascent and Catalyst cannot share one
+process there. `GS_BIN_ASCENT` and `GS_BIN_CATALYST` name the two builds
+(they win over `GS_BIN`, which is enough where one build has both, as on a
+workstation). Each launch runs in the environment of its own build: the
+`MODULES.sh` beside that binary, or `GS_MODULES_ASCENT` /
+`GS_MODULES_CATALYST`. The site script checks both before it starts.
 
 Each run gets its own directory, `output/runs/<variant>_np<ranks>/`, holding
 the settings file used, one PNG per picture (`gs01_ascent_000900.png`

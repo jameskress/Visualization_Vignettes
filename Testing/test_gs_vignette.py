@@ -556,6 +556,19 @@ class Images(Temp):
         self.assertTrue(last.endswith("gs99_ascent_1000000.png"))
         self.assertTrue(all(ok for _, ok, _ in ctx.assertions))
 
+    def test_reference_final_image_by_step(self):
+        # The reference run's final image is chosen as this run's is: by
+        # step, so 1000000 comes after 999900 in both.
+        for step_number in (999900, 1000000):
+            open(
+                os.path.join(self.dir, "gs99_ascent_{0:06d}.png".format(step_number)),
+                "w",
+            ).close()
+        found = gs_vignette.final_image(
+            gs_vignette.sorted_images(self.dir, "gs99_ascent_*.png")
+        )
+        self.assertTrue(found.endswith("gs99_ascent_1000000.png"))
+
     def baseline_args(self, machine=""):
         return types.SimpleNamespace(baseline_machine=machine)
 
@@ -638,7 +651,9 @@ class ExitStatus(Temp):
     """The verdict needs the simulation's exit status: from --sim-status, or
     the launcher's launch.json. Unknown is a failure, never a pass."""
 
-    def run_judge(self, sim_status, record):
+    def run_judge(
+        self, sim_status, record, numbers=(0, 1), check="simulation exited cleanly"
+    ):
         os.makedirs(os.path.join(self.dir, "perf", "r", "steps"))
         meta = {"mpi": {"ranks": 1}, "problem": {"steps": 2, "plotgap": 1}}
         with open(os.path.join(self.dir, "perf", "r", "metadata.json"), "w") as h:
@@ -648,7 +663,7 @@ class ExitStatus(Temp):
         with open(
             os.path.join(self.dir, "perf", "r", "steps", "node_00000.jsonl"), "w"
         ) as h:
-            for number in (0, 1):
+            for number in numbers:
                 h.write(json.dumps(step(0, number, 0.001, 0.1, 10)) + "\n")
         if record is not None:
             with open(os.path.join(self.dir, gs_vignette.LAUNCH_RECORD), "w") as h:
@@ -660,9 +675,7 @@ class ExitStatus(Temp):
         )
         ctx = FakeContext()
         gs_vignette.judge_run(ctx, args, "ascent")
-        return {name: ok for name, ok, _ in ctx.assertions}[
-            "ascent: simulation exited cleanly"
-        ]
+        return {name: ok for name, ok, _ in ctx.assertions}["ascent: " + check]
 
     def test_status_sources(self):
         self.assertTrue(self.run_judge(0, None))
@@ -673,6 +686,14 @@ class ExitStatus(Temp):
         shutil.rmtree(os.path.join(self.dir, "perf"))
         os.remove(os.path.join(self.dir, gs_vignette.LAUNCH_RECORD))
         self.assertTrue(self.run_judge(None, 0))
+
+    def test_truncated_step_log_fails(self):
+        # The settings ask for 2 steps; a log that ends after step 0 on a
+        # record boundary parses, and its timings would cover half the run.
+        check = "every step has a performance record"
+        self.assertFalse(self.run_judge(0, None, numbers=(0,), check=check))
+        shutil.rmtree(os.path.join(self.dir, "perf"))
+        self.assertTrue(self.run_judge(0, None, numbers=(0, 1), check=check))
 
 
 class TimingCsv(unittest.TestCase):
