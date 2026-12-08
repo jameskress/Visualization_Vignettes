@@ -288,8 +288,11 @@ def judge_variant(ctx, verify, args, variant):
         # range of v on the final slice, rounded well above the 1e-12 the
         # rank counts and libraries agree to.
         v_values = [v for copies in points.values() for _, v in copies]
-        ctx.add_metric("{0}_slice_v_min".format(variant), round(min(v_values), 6))
-        ctx.add_metric("{0}_slice_v_max".format(variant), round(max(v_values), 6))
+        # With no valid point there is no range; the coverage check has
+        # already failed, and the other library is still judged.
+        if v_values:
+            ctx.add_metric("{0}_slice_v_min".format(variant), round(min(v_values), 6))
+            ctx.add_metric("{0}_slice_v_max".format(variant), round(max(v_values), 6))
         reference_dir = args.reference_runs.get(variant)
         if reference_dir:
             other = final_slice(reference_dir, variant)

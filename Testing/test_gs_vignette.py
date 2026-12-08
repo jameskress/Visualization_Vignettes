@@ -454,8 +454,45 @@ class Gs05SavedSlices(Temp):
         self.assertLess(tol["catalyst"], 6.8e-10)
         self.assertGreater(tol["ascent"], 6.8e-10)
         self.assertAlmostEqual(
-            self.gs05.copy_spread({(1.0, 0.5), (1.0, 0.5 + 3.8e-10)}), 3.8e-10
+            self.gs05.copy_spread({(1.0, 0.5), (1.0, 0.5 + 3.8e-10)}),
+            3.8e-10,
+            delta=1e-15,
         )
+
+    def test_empty_slice_does_not_abort(self):
+        # Every saved point invalid: coverage fails, and the verdict goes on
+        # to the image checks instead of raising on an empty range.
+        perf = os.path.join(self.dir, "perf", "r")
+        os.makedirs(os.path.join(perf, "steps"))
+        meta = {"mpi": {"ranks": 1}, "problem": {"steps": 1, "plotgap": 1, "L": 2}}
+        with open(os.path.join(perf, "metadata.json"), "w") as h:
+            json.dump(meta, h)
+        with open(os.path.join(perf, "summary.json"), "w") as h:
+            json.dump({"loop_wall_s": 1.0}, h)
+        with open(os.path.join(perf, "steps", "node_00000.jsonl"), "w") as h:
+            h.write(json.dumps(step(0, 0, 0.001, 0.1, 10)) + "\n")
+        with open(os.path.join(self.dir, "gs05_slice_000000.csv"), "w") as h:
+            h.write('"u","v","xyz:0","xyz:1","xyz:2"\n')
+            h.write("nan,nan,0.0,0.0,3.15\n")
+        out = os.path.join(self.dir, "out")
+        self.gs05.main(
+            [
+                "--ranks",
+                "1",
+                "--run",
+                "catalyst=" + self.dir,
+                "--sim-status",
+                "catalyst=0",
+                "--output-dir",
+                out,
+                "--testing-dir",
+                out,
+                "--no-metrics",
+            ]
+        )
+        with open(os.path.join(out, "gs05_dataReduction_results.json")) as h:
+            text = json.dumps(json.load(h))
+        self.assertIn("catalyst: drew at least one image", text)
 
     def test_nan_never_matches(self):
         a = {(0, 0): {(float("nan"), 0.5)}}
