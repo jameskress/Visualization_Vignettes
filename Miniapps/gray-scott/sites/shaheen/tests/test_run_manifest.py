@@ -257,6 +257,37 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(len(m["settings"]), 2)
         self.assertEqual(len(m["stack"]["id"]), 16)
 
+    def test_catalyst_path_that_is_not_a_string(self):
+        p = os.path.join(self.tmp, "bad.json")
+        with open(p, "w") as f:
+            json.dump({"catalyst_lib_path": ["/opt/catalyst"]}, f)
+        m = self.run_strict("--settings", p)
+        self.assertTrue(
+            any("catalyst_lib_path is not a string" in e for e in m["errors"])
+        )
+
+    def test_catalyst_implementation_swap_changes_the_stack(self):
+        # catalyst_lib_path is a directory; the implementation library in it
+        # is loaded at run time, so a swap there must change the stack id.
+        cat = os.path.join(self.tmp, "catalyst")
+        os.makedirs(cat)
+        for name in ("impl-a.so", "impl-b.so"):
+            with open(os.path.join(self.tmp, name), "w") as f:
+                f.write(name * 10)
+        link = os.path.join(cat, "libcatalyst-paraview.so")
+        os.symlink(os.path.join(self.tmp, "impl-a.so"), link)
+        p = os.path.join(self.tmp, "s.json")
+        with open(p, "w") as f:
+            json.dump({"catalyst_lib_path": cat}, f)
+        a = self.run_strict("--settings", p)
+        os.remove(link)
+        os.symlink(os.path.join(self.tmp, "impl-b.so"), link)
+        b = self.run_strict("--settings", p)
+        self.assertNotEqual(a["stack"]["id"], b["stack"]["id"])
+        self.assertTrue(
+            b["settings"][0]["catalyst_impl"]["realpath"].endswith("impl-b.so")
+        )
+
 
 class LddText(unittest.TestCase):
     def test_not_found_is_not_a_path(self):

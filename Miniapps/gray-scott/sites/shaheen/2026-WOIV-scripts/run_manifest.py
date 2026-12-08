@@ -270,11 +270,25 @@ def _write(args):
             if not isinstance(s, dict):
                 raise ValueError("not a JSON object")
             cat = s.get("catalyst_lib_path")
+            if cat is not None and not isinstance(cat, str):
+                m["errors"].append(
+                    "settings %s: catalyst_lib_path is not a string: %r" % (path, cat)
+                )
+                cat = None
             if cat:
                 info["catalyst_lib"] = file_id(cat)
                 bp = build_provenance(os.path.join(cat, "x"))
                 if bp:
                     info["catalyst_lib"]["build_provenance"] = bp
+                # catalyst_lib_path is a directory; Catalyst loads
+                # libcatalyst-<implementation>.so from it at run time, which
+                # ldd of the programs never sees. Its identity goes into the
+                # stack id (CodeRabbit on #258).
+                impl = s.get("catalyst_implementation") or "paraview"
+                if isinstance(impl, str):
+                    info["catalyst_impl"] = file_id(
+                        os.path.join(cat, "libcatalyst-%s.so" % impl)
+                    )
             stage = s.get("catalyst_stage")
             if isinstance(stage, dict) and stage.get("sha256"):
                 info["catalyst_stage_sha256"] = stage["sha256"]
@@ -319,7 +333,14 @@ def _write(args):
         ),
         "catalyst": sorted(
             (
-                (s["catalyst_lib"].get("realpath"), s.get("catalyst_stage_sha256"))
+                (
+                    s["catalyst_lib"].get("realpath"),
+                    s.get("catalyst_stage_sha256"),
+                )
+                + tuple(
+                    (s.get("catalyst_impl") or {}).get(k)
+                    for k in ("realpath", "size", "mtime", "inode")
+                )
                 for s in m["settings"]
                 if s.get("catalyst_lib")
             ),

@@ -373,6 +373,10 @@ class CatalogTest(unittest.TestCase):
             f.write("200\n")
         with open(os.path.join(self.runs, RUN + "_tel_job.txt"), "w") as f:
             f.write("100\n")
+        with open(os.path.join(self.runs, RUN + "_telemetry.json"), "w") as f:
+            json.dump(
+                {"job_id": "100", "totals": {"energy_j": 5.0, "nodes_sampled": 2}}, f
+            )
         with open(os.path.join(self.runs, RUN + "_tel_ldd.txt"), "w") as f:
             f.write(ldd(SW + "/adios2-a", SW + "/ascent-link"))
         with open(os.path.join(self.runs, RUN + "_job.sbat"), "w") as f:
@@ -389,6 +393,18 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(r["start_utc"], "2026-11-30T00:53:20Z")
         # job 100's ldd capture is not this attempt's software
         self.assertIsNone(r["c_adios2"])
+        # nor are its measurements (second CodeRabbit review on #258)
+        self.assertIsNone(r["energy_j"])
+        self.assertIsNone(r["nodes_sampled"])
+        self.assertEqual(r["telemetry_not_this_job"], "100")
+
+    def test_own_telemetry_measurements_are_kept(self):
+        self.make_two_attempts()
+        with open(os.path.join(self.runs, RUN + "_telemetry.json"), "w") as f:
+            json.dump({"job_id": "200", "totals": {"energy_j": 5.0}}, f)
+        _, rows = self.build()
+        self.assertEqual(rows[RUN]["energy_j"], 5.0)
+        self.assertEqual(rows[RUN]["telemetry_job_id"], "200")
 
     def test_openmp_unknown_from_metadata_alone(self):
         top = os.path.join(self.runs, RUN)
