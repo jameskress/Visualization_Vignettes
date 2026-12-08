@@ -118,6 +118,22 @@ if(Python3_Interpreter_FOUND AND ENABLE_CATALYST)
     set_tests_properties(gs_startup_divergent_adios_config PROPERTIES TIMEOUT 120 PROCESSORS 2)
   endif()
 endif()
+# Start-up marks (#255): two ranks, no backend, so it runs everywhere,
+# CI included. metadata.json "startup" and summary.json "startup_after_loop";
+# with ADIOS2, the analysis reader's marks too.
+if(Python3_Interpreter_FOUND)
+  set(_gs_sm_reader "")
+  if(TARGET analysis-reader)
+    set(_gs_sm_reader "--reader=$<TARGET_FILE:analysis-reader>")
+  endif()
+  add_test(NAME gs_startup_marks
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/startup/startup_marks.py
+            $<TARGET_FILE:gray-scott>
+            ${PROJECT_SOURCE_DIR}/configs/miniapp-settings/settings-none.json
+            ${MPIEXEC_EXECUTABLE} ${_gs_sm_reader} "--mpiexec-numproc-flag=${MPIEXEC_NUMPROC_FLAG}"
+            ${_gs_py_mpi_preflags} "--mpiexec-preflags=${GS_TEST_MPIEXEC_PREFLAGS}")
+  set_tests_properties(gs_startup_marks PROPERTIES TIMEOUT 300 PROCESSORS 2)
+endif()
 # The AdiosCatalyst launcher's own logic (cleanup when a launch fails, which
 # side failed): stand-in commands, no backend needed, so it runs everywhere.
 if(Python3_Interpreter_FOUND)

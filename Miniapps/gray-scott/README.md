@@ -358,12 +358,16 @@ covers Docker, checkpoint and restart, and the in transit reader.
 
 Every run writes a performance record to its own directory,
 `<perf_dir>/<UTC date-time>_<output_type>_np<ranks>/`. The format is
-versioned (`schema_version`, now 4) because the analysis script and papers
+versioned (`schema_version`, now 5) because the analysis script and papers
 depend on it. Change it only by bumping the version and updating this
 section. Version 2 added the allocation counters (#25); version 3 added
 `problem.restart_read_s` (#78) and `backend.overwrite_last_step` (#85);
 version 4 writes the step records one file per node instead of one per
-rank (the lines are the same, each carrying its rank).
+rank (the lines are the same, each carrying its rank); version 5 adds the
+start-up marks, `startup` in `metadata.json` and `startup_after_loop` in
+`summary.json` (#255). Only keys were added in each version, so a reader
+of an older version still works; the newer keys are missing from older
+records.
 
 The record is written once the last step is done and before the output is
 closed, so a shutdown that hangs (ADIOS2 SST over RDMA can) cannot lose it
@@ -372,7 +376,7 @@ closed, so a shutdown that hangs (ADIOS2 SST over RDMA can) cannot lose it
 | File | Written | Contents |
 | :--- | :--- | :--- |
 | `metadata.json` | always, rank 0 | what ran, where and how it was built (below) |
-| `summary.json` | always, rank 0 | loop wall time and ms/step; with timers on, per-timer totals across ranks |
+| `summary.json` | always, rank 0 | loop wall time and ms/step; rank 0's `startup_after_loop` marks (below); with timers on, per-timer totals across ranks |
 | `steps/node_NNNNN.jsonl` | timers on, one per node (named after its lowest rank) | one JSON object per step per rank on that node; `steps/rank_NNNNN.jsonl`, one per rank, before version 4 or when a node's records exceed 256 MB; readers (`reader_timers/`) always write one file per rank |
 
 The in transit reader writes the same record (build, host, platform, libraries) as `reader_timers/metadata.json`, with its options and settings. `metadata.json` records:
@@ -384,6 +388,18 @@ The in transit reader writes the same record (build, host, platform, libraries) 
 * **Problem:** `L`, steps, plotgap, F, k, Du, Dv, dt, noise, seed, the restart step, and `restart_read_s` (slowest rank's checkpoint read, seconds).
 * **Inputs:** the settings file path and its full contents, the command line.
 * **Backend:** output type, backend version, its script or configuration file, for Catalyst the implementation and the path of the implementation library it loaded, and `overwrite_last_step` as in effect (a backend can turn the requested setting off: ADIOS2 does for SST, and `catalyst_insitu` scripts name their own files).
+* **Start-up** (`startup`, version 5): when each rank reached each point before the first step, as a Unix time in seconds (`clock` is `"unix_s"`, from the system clock, so it compares with the job script's own timestamps), reduced to `min` and `max` over the ranks in one `MPI_Allreduce` before this file is written. In order:
+
+  | Mark | Taken |
+  | :--- | :--- |
+  | `process_start` | first line of `main()`, before `MPI_Init_thread`: the time since the job's launch is the launcher plus loading the libraries |
+  | `mpi_init_done` | `MPI_Init_thread` returned |
+  | `comm_split_done` | the MPMD `MPI_Comm_split` returned |
+  | `restart_read_done` | the checkpoint read (after `restart_read_s` is reduced), or the same as `comm_split_done` without a restart |
+  | `writer_open_done` | the backend is open (`writer_open` stopped): Catalyst, Ascent or ADIOS2 initialization ends here |
+  | `loop_start` | just before this file is written; only rank 0 writing it, the settings print and one barrier lie between it and the first step |
+
+  The reader's `reader_timers/metadata.json` has the same marks: it reads no checkpoint, so `restart_read_done` equals `comm_split_done`, and `writer_open_done` is when its backend has been created.
 
 The timers are compiled in only with `ENABLE_TIMERS`, in the
 `host-cpu-timers` preset or with `-DENABLE_TIMERS=ON` in your user preset.
@@ -427,6 +443,12 @@ At the end it prints a summary: each timer's min, mean and max of the
 per-rank totals, the imbalance across ranks (max/mean - 1) and its share of
 the step. `summary.json` holds the same numbers.
 
+`summary.json` also has `startup_after_loop` (version 5, with timers on or
+off): two Unix times from rank 0 only, so the step loop gets no collective.
+`first_step_done` is when the first step's record was closed, and
+`first_output_done` when the first output step's backend call returned
+(`write_step` stopped); it is null when the run had no output step.
+
 Overhead: timers on against off on 64^3 for 1000 steps, median of 7 runs
 on the workstation, cost +0.09% on 1 rank and +0.07% on 4 ranks. Step
 records are kept in memory and written at the end, so the step loop does no
@@ -461,12 +483,13 @@ ctest --test-dir build/my-host-cpu --output-on-failure
 About ten seconds on the workstation. CI runs the same build and tests on
 every pull request and every push to master (the "Gray-Scott Miniapp Tests" job,
 `.github/scripts/ci_gray_scott.sh`, Debian 12 with its VTK 9.1 package).
-Four tests run:
+These tests run:
 
 | Test | Checks |
 | :--- | :--- |
 | `gs_regression_np1`, `_np2`, `_np4` | budget every step, and the final norms against the golden file |
 | `gs_regression_bitwise_1_2_4` | final U and V are bitwise identical on 1, 2 and 4 ranks |
+| `gs_startup_marks` | a 2-rank run writes the start-up marks (version 5): every mark in order, inside the run, `min` <= `max`; `first_output_done` null with no output step |
 
 What each check means:
 

@@ -28,6 +28,10 @@ after this one keep the detailed notes from the local validation work.
   opt-in telemetry (power, NIC, Darshan), the SST write-path split (EndStep
   barrier and delivery latency), and provenance, platform and network
   placement recorded for every run (#56, #109, #115, #122, #124).
+- Start-up marks in the performance record (schema 5): when the slowest and
+  fastest rank reached MPI_Init, the MPMD split, the restart read, the open
+  backend and the loop, and rank 0's first step and first output, in the
+  simulation and the in transit reader (#255).
 - Docs written for people: a rewritten README, a getting-started guide, a
   tested Docker quick start, and `docs/in-situ-backends.md` (#49, #68, #87,
   #105).

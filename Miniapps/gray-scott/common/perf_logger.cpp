@@ -3,6 +3,7 @@
 #include <sys/resource.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -254,6 +255,29 @@ void PerfLogger::setRunTotals(double loop_wall_s, int steps_run)
     steps_run_ = steps_run;
 }
 
+void PerfLogger::declareMark(const std::string &name)
+{
+    if (rank_ != 0)
+        return;
+    for (const auto &m : marks_)
+        if (m.first == name)
+            return;
+    marks_.emplace_back(name, std::numeric_limits<double>::quiet_NaN());
+}
+
+void PerfLogger::setMark(const std::string &name, double unix_s)
+{
+    if (rank_ != 0)
+        return;
+    for (auto &m : marks_)
+        if (m.first == name)
+        {
+            m.second = unix_s;
+            return;
+        }
+    marks_.emplace_back(name, unix_s);
+}
+
 std::string PerfLogger::stepLines() const
 {
     std::string lines;
@@ -413,6 +437,13 @@ void PerfLogger::finalize()
     s["loop_wall_s"] = loop_wall_s_;
     s["loop_wall_per_step_ms"] = per_step_ms;
     s["rss_high_water_MB"] = {{"min", mn[n - 1]}, {"mean", sum[n - 1] / procs}, {"max", mx[n - 1]}};
+    if (!marks_.empty())
+    {
+        nlohmann::json after = {{"clock", "unix_s"}};
+        for (const auto &m : marks_)
+            after[m.first] = std::isnan(m.second) ? nlohmann::json(nullptr) : nlohmann::json(m.second);
+        s["startup_after_loop"] = after;
+    }
 
     if (timersEnabled())
     {
