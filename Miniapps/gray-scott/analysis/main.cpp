@@ -12,7 +12,9 @@
 #include <iomanip>
 #include <cerrno>
 
+#include "../common/reader_done_marker.hpp"
 #include "../common/teardown_guard.hpp"
+#include <algorithm>
 #include "../common/run_metadata_string.hpp"
 #include <filesystem>
 #include <sstream>
@@ -306,6 +308,15 @@ int main(int argc, char **argv)
         catch (...)
         {
             AbortReader("unknown exception in the analysis backend");
+        }
+        // Tell a streaming writer that the reader has finished, so its
+        // teardown guard stops counting the wait for the reader as a stuck
+        // teardown (reader_done_marker.hpp).
+        {
+            std::string engine = opts.adios_engine;
+            std::transform(engine.begin(), engine.end(), engine.begin(), ::tolower);
+            if (engine == "sst" || engine == "effis")
+                gs::MarkReaderDone(opts.adios_file, app_comm);
         }
         // Run() has written every output and the timings. Bound the rest:
         // destroying the backend (SST close, catalyst_finalize) and

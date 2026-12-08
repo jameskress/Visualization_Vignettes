@@ -400,7 +400,7 @@ def anchor(tool, n):
 
 
 def render_gallery(found, placed, with_results=None):
-    """ParaView ex00 to ex12, then VisIt ex00 to ex12; frames in order.
+    """ParaView ex00 to ex15, then VisIt ex00 to ex15; frames in order.
 
     with_results: the vignettes the dashboard has a page for (those with
     records); others get no Results link. None: link every vignette.
@@ -675,11 +675,11 @@ compared against, ParaView then VisIt. Select one to open it in the gallery.</p>
  </div>
 </section>
 <section>
- <p class='eyebrow'>What's inside</p><h2>Thirteen vignettes in each tool, and in situ
+ <p class='eyebrow'>What's inside</p><h2>Sixteen vignettes in each tool, and in situ
  examples</h2>
  <p class='note'>Each number is the same exercise in ParaView and in VisIt, with batch
- scripts for Ibex and Shaheen. ex00 to ex06 show how to do a thing; ex07 to ex12 check
- that a thing still works and fail the suite when it changes.</p>
+ scripts for Ibex and Shaheen. ex00 to ex06 and ex13 to ex15 show how to do a thing;
+ ex07 to ex12 check that a thing still works and fail the suite when it changes.</p>
  <div class='inside'>
   <div class='card'><h3>How to do a thing</h3><ol>{how}</ol></div>
   <div class='card'><h3>Checks that it still works</h3><ol>{checks}</ol></div>
@@ -699,7 +699,7 @@ compared against, ParaView then VisIt. Select one to open it in the gallery.</p>
         pin=esc(dashboard.CURRENT_PINS["ParaView"]),
         docker=esc(DOCKER_CMD),
         blob=REPO_URL + "/blob/master/",
-        how="".join(item(n) for n in range(0, 7)),
+        how="".join(item(n) for n in list(range(0, 7)) + [13, 14, 15]),
         checks="".join(item(n) for n in range(7, 13)),
     )
     footer = (

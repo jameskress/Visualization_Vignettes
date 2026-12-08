@@ -79,7 +79,7 @@ python -E prepare_machine.py || { echo "prepare_machine failed"; exit 1; }
 python -E test_suite.py ../ --test_type ParaView --paraview_version "$PV_VERSION" \
   --machine_name "$MACHINE" --machine ibex --launcher mpirun \
   $TOL ${EXTRA:---no-metrics} --ranks ${RANKS:-1} \
-  --test_number ${TESTS:-0 1 2 3 4 5 6 7 8 9 10 12} --timeout 1800
+  --test_number ${TESTS:-0 1 2 3 4 5 6 7 8 9 10 12 13 14 15} --timeout 1800
 echo "suite exit=$? end=$(date)"
 if [ -z "${TESTS:-}" ] && command -v Xvfb >/dev/null; then
     XVFB_SCREEN=1280x1280x24 ../Scripts/run_with_display.sh python -E test_suite.py ../ --test_type ParaView \

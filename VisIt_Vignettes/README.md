@@ -5,23 +5,217 @@ at every build. Use no in-page (#...) or relative links here: write
 full GitHub URLs into this repository's master branch instead.
 CI checks it: Testing/ksl_docs_check.py. -->
 
-[VisIt_Vignettes Repository](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes)
+VisIt is an interactive, parallel analysis and visualization tool for scientific data. It handles scalar and vector fields on 2D and 3D structured and unstructured meshes, and was built to analyze very large datasets on distributed-memory computers, either from its GUI or headless in batch.
 
-## What is VisIt
-VisIt is an interactive, parallel analysis and visualization tool for scientific data. VisIt contains a rich set of visualization features so you can view your data in a variety of ways. It can be used to visualize scalar and vector fields defined on two- and three-dimensional (2D and 3D) structured and unstructured meshes.
+This folder serves two purposes for High Performance Computing (HPC) visualization:
+1.  **The Vignettes:** A collection of self-contained examples demonstrating how to run VisIt scripts in batch mode on HPC resources.
+2.  **Interactive Guide:** Documentation on configuring a local VisIt client to connect to remote KAUST HPC clusters (Ibex and Shaheen III).
 
-VisIt was developed to analyze extremely large datasets using distributed memory computing resources. It can be run both in interactive GUI mode and headless batch processing mode, making it ideal for HPC environments. The examples in this repository demonstrate both interactive and batch processing workflows.
+<br>
 
-## Getting Started
+## Table of Contents
 
-This repository provides both generic setup instructions that work on any HPC system and detailed instructions for specific known HPC installations. Choose the appropriate section based on your needs:
+This page has three parts and an appendix (the page outline links to each):
 
-- **Generic HPC Setup**: instructions for setting up VisIt on any HPC system
-- **KAUST HPC Systems**: specific instructions for KAUST's Ibex and Shaheen III clusters
-- **Example Details** (under Repository Organization): information about the included visualization examples
+* **Part 1: Running the Vignettes** (batch processing): the vignettes, generic or local setup, KAUST Ibex setup, KAUST Shaheen III setup
+* **Part 2: Interactive VisIt** (client-server mode): client installation, host profiles, connecting from the GUI
+* **Part 3: Writing Your Own Scripts**: recording a Python trace, batch mode, VisIt documentation
+* **Appendix** (example details and reference)
 
+<br>
 
-## Repository Organization
+---
+
+## Part 1: Running the Vignettes
+
+Use this section if you want to run the provided example scripts (`ex01`, `ex02`, etc.) on a cluster or on your own computer. These examples are designed to run in **Batch Mode** (non-interactively).
+
+### The vignettes
+
+`ex00` to `ex06` show how to do a thing. `ex07` to `ex12` are verification vignettes: they also check what they produce and fail when it changes. `ex13` to `ex15` are first steps on your own data: reading files, slicing, clipping and probing them, then computing new fields from them. Each ParaView vignette has a VisIt counterpart with the same number.
+
+| Vignette | What it shows |
+| :--- | :--- |
+| [`ex00_visitQuery`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex00_visitQuery) | Load a dataset and print its mesh and variable information |
+| [`ex01_visitScreenshot`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex01_visitScreenshot) | A basic rendering pipeline that saves one image |
+| [`ex02_visitAnimation`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex02_visitAnimation) | A camera path animation saved as an image sequence |
+| [`ex03_visitIsosurfaceAnimation`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex03_visitIsosurfaceAnimation) | An isosurface animated over time |
+| [`ex04_visitStreamlineAnimation`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex04_visitStreamlineAnimation) | Streamlines through a vector field |
+| [`ex05_visitMultiTimeStepFile`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex05_visitMultiTimeStepFile) | Time-series data, one image per timestep |
+| [`ex06_visitLargeData`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex06_visitLargeData) | A large dataset processed in parallel |
+| [`ex07_visitScaling`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex07_visitScaling) | Verification: isosurface timing across node and rank counts |
+| [`ex08_visitBackendCheck`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex08_visitBackendCheck) | Verification: the job renders on the hardware it asked for |
+| [`ex09_visitMeshTopologies`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex09_visitMeshTopologies) | Verification: one pipeline over four mesh topologies |
+| [`ex10_visitColormapFidelity`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex10_visitColormapFidelity) | Verification: built-in, custom, log and categorical colour tables with legends |
+| [`ex11_visitStateVerification`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex11_visitStateVerification) | Verification: a saved session restores and renders headlessly |
+| [`ex12_visitExtractRegression`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex12_visitExtractRegression) | Verification: per-timestep numbers in a CSV, compared within a tolerance |
+| [`ex13_visitReadYourData`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex13_visitReadYourData) | Read your own raw binary, NumPy and CSV files, and check what was read |
+| [`ex14_visitSliceClipProbe`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex14_visitSliceClipProbe) | Slice, clip and plot values along a line |
+| [`ex15_visitDerivedFields`](https://github.com/jameskress/Visualization_Vignettes/tree/master/VisIt_Vignettes/ex15_visitDerivedFields) | New fields from old: a calculator, a gradient, vorticity and the Q-criterion |
+
+### Generic / Local Setup
+*Use this for your local machine or non-KAUST clusters.*
+
+1.  **Clone the Repository:**
+    ```bash
+    git clone https://github.com/jameskress/Visualization_Vignettes.git
+    cd Visualization_Vignettes/VisIt_Vignettes
+    ```
+2.  **Environment Setup:** on a cluster, `module load visit` (the module name
+    may differ); on your own computer, install VisIt from the
+    [VisIt website](https://visit-dav.github.io/visit-website/releases-as-tables/#latest).
+    `MODULES.sh` is the module setup the job scripts use; adapt it to your
+    system's modules.
+3.  **Run an Example:**
+    On a computer with no scheduler, run the vignette directly:
+
+    ```bash
+    visit -cli -nowin -noconfig -s ex01_visitScreenshot/ex01_visitScreenshot.py --machine local
+    ```
+
+    Output prints to the terminal. Keep `-noconfig`, and expect exit code 250 whether or not the
+    run worked (see "Three VisIt behaviours" in the Appendix).
+
+    To run a script from the VisIt GUI instead, open the VisIt "Command"
+    window, paste the following and click "Execute":
+
+    ```python
+    import os
+    from os.path import join as pjoin
+    scripts_dir = "<path to>/Visualization_Vignettes/VisIt_Vignettes"
+    Source(pjoin(scripts_dir, "<name of the python script>"))
+    ```
+
+    On a cluster with a scheduler: there is no template script. Each example
+    folder carries two real ones, `<ex>_shaheen_runScript.sbat` and
+    `<ex>_ibex_runScript.sbat`, and the `RUN CONFIGURATION` block near the top
+    of either is the only part you normally edit. Copy the one closer to your
+    scheduler and adjust it.
+
+    To run the whole suite with all five gates, use `Testing/test_suite.py`
+    (see `Testing/README.md`).
+
+### KAUST Ibex Setup
+
+1.  **Connect:** `ssh <username>@ilogin.ibex.kaust.edu.sa`
+    Ibex submits CPU-only jobs from `ilogin` and jobs that ask for a GPU
+    from `glogin` (KSL: [Ibex login nodes](https://docs.hpc.kaust.edu.sa/systems/ibex/login_node.html)). Only `ex08` asks
+    for a GPU; submit it from `glogin.ibex.kaust.edu.sa`.
+2.  **Clone:**
+    ```bash
+    cd /ibex/scratch/<username>
+    git clone https://github.com/jameskress/Visualization_Vignettes.git
+    cd Visualization_Vignettes/VisIt_Vignettes
+    ```
+3.  **Run:**
+    ```bash
+    sbatch ex01_visitScreenshot/ex01_ibex_runScript.sbat
+    ```
+4.  **Results:** the job log is `exNN.ibex.<job_number>.out`. View images with
+    `display *.png`; copy movies to your own computer to watch them.
+
+### KAUST Shaheen III Setup
+
+1.  **Connect:** `ssh <username>@shaheen.hpc.kaust.edu.sa`
+2.  **Clone:**
+    ```bash
+    cd /scratch/<username>
+    git clone https://github.com/jameskress/Visualization_Vignettes.git
+    cd Visualization_Vignettes/VisIt_Vignettes
+    ```
+3.  **Configure & Run:**
+    ```bash
+    # You MUST edit the script to add your Project Account (e.g., k01)
+    vim ex01_visitScreenshot/ex01_shaheen_runScript.sbat
+    # Change: #SBATCH --account=k##
+
+    sbatch ex01_visitScreenshot/ex01_shaheen_runScript.sbat
+    ```
+4.  **Results:** the job log is `exNN.shaheen.<job_number>.out`. View images
+    with `display *.png`; copy movies to your own computer to watch them.
+
+<br>
+
+---
+
+## Part 2: Interactive VisIt
+
+Use this section if you want to use the VisIt GUI on your laptop to visualize data stored on the supercomputer (client-server mode). The VisIt client runs on your computer, and the VisIt server runs in a batch job on Ibex or Shaheen III, so you can explore very large datasets interactively.
+
+### Client Installation
+
+1.  **Check the version on the cluster:** `module avail visit` on Ibex or
+    Shaheen III.
+2.  **Install the same version locally** from the
+    [VisIt website](https://visit-dav.github.io/visit-website/releases-as-tables/#latest).
+
+**WARNING**: Version matching between client and server is critical. A local VisIt of a different version than the one on Ibex or Shaheen III WILL fail to connect.
+
+### Host Profiles
+
+VisIt is distributed with the KAUST host profiles, so the first time you use VisIt on KAUST resources, load them from the GUI:
+
+1.  Click "Options"
+2.  Click "Host profiles and configuration setup"
+3.  Select KAUST and click "Install"
+4.  Save the settings (Options/Save Settings).
+
+Exit and re-launch VisIt. You should now be able to connect to Ibex and Shaheen III.
+
+**Note:** VisIt 3.4.1 and older do not get the `Shaheen 3` host profile this way. For those versions, create the host profile by hand from the [KAUST Shaheen 3 VisIt Host Profile](https://github.com/visit-dav/visit/blob/develop/src/resources/hosts/kaust/host_kaust_shaheen.xml) in the VisIt repository.
+
+**Other HPC systems:** a host profile for a Slurm cluster looks like this:
+
+```xml
+<?xml version="1.0"?>
+<Object name="VIEWER">
+   <Field name="HOST_PROFILES" type="stringVector">
+      "my_hpc_system", "SLURM_SBATCH", "localhost",
+      "parallel", "SLURM", "", "/path/to/visit/install"
+   </Field>
+</Object>
+```
+
+The vignettes' `ex*_shaheen_runScript.sbat` and `ex*_ibex_runScript.sbat` scripts show the resources each example asks for.
+
+### Connecting from the GUI
+
+-  Open VisIt on your local computer.
+-  Go to: "File→Open file" or click the "Open" button on the GUI.
+-  Click the "Host" dropdown menu on the "File open" window that popped up and choose "Ibex" or "Shaheen 3".
+-  This will prompt you for your password, unless you have passwordless ssh set up.
+-  Navigate to the appropriate file.
+-  Once you choose a file, you will be prompted for the number of nodes and processors you would like to use.
+-  Once specified, the server side of VisIt will be launched, and you can interact with your data after the job starts.
+
+<br>
+
+---
+
+## Part 3: Writing Your Own Scripts
+
+### Recording a Python Trace
+One of the most convenient tools available in the GUI is the ability to convert (or "trace") interactive actions in VisIt to Python code. Users that repeat a sequence of actions in VisIt to visualize their data may find the Trace tool useful. The Trace tool creates a Python script that reflects most actions taken in VisIt, which then can be used in batch mode to accomplish the same actions on Ibex or Shaheen III.
+
+To start tracing from the GUI, click on ``Controls/Command``. An options window will pop up, at the top there will be a ``Record`` button. Hit ``Record`` to start the trace, any time you modify properties, create filters, open files, etc., your actions will be translated into Python syntax. Once you are finished tracing the actions you want to script, click ``Stop``. A Python script should then be displayed to you and can be saved.
+
+### Batch Mode
+Run a script with `visit -cli -nowin -s <script.py>`. The vignettes' job scripts show how to submit one as a Slurm job on Ibex and Shaheen III: copy the closest one and change its `RUN CONFIGURATION` block.
+
+### VisIt Documentation
+[VisIt User Manual](https://visit-sphinx-github-user-manual.readthedocs.io/en/develop/index.html)
+
+The appendix (repository layout, the details of each example, the shared
+command-line interface and how the compute engine is launched) is on
+[GitHub](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/README.md#appendix).
+
+<!-- ksl-docs: end of the part the KSL user docs include (:end-before:) -->
+
+---
+
+## Appendix
+
+### Repository Organization
 
 Each example is self-contained in its own directory with the following structure:
 
@@ -135,6 +329,57 @@ test suite when it changes, rather than only demonstrating a technique.
     - The volume-weighted mean is `Weighted Variable Sum / Volume`; both
       terms are carried in the CSV so a surprising mean can be diagnosed
       without re-running anything
+
+14. `ex13_visitReadYourData`: Read your own data
+    - The vignette first writes three files the way your own code might:
+      `temperature.raw` (float32, no header), `pressure.npy` (a NumPy array)
+      and `particles.csv` (columns `x,y,z,mass`);
+      `data/make_read_your_data.py` shows how
+    - A raw file is read through a BOV header: a few lines of text beside it
+      that give the value type, byte order, number of values along each
+      axis, the origin and the size of the box
+    - A `.npy` file is read the same way: it is a short header followed by
+      the raw values, so the BOV header's `BYTE_OFFSET` skips the header.
+      VisIt's own Python needs no NumPy for this
+    - The CSV is read by the PlainText reader, told that the first row holds
+      the names and which columns are x, y and z
+    - The check to make on your own data: the extents, node count and value
+      range VisIt reports must be the ones you wrote
+
+    ![Two temperature isosurfaces from the raw file, cut open](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex13_visitReadYourData/Testing/Baseline/ex13_visitReadYourData_raw.png?raw=true) ![A slice of the NumPy pressure array](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex13_visitReadYourData/Testing/Baseline/ex13_visitReadYourData_npy.png?raw=true) ![The CSV points, coloured by mass](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex13_visitReadYourData/Testing/Baseline/ex13_visitReadYourData_csv.png?raw=true)
+
+15. `ex14_visitSliceClipProbe`: Slice, clip and Lineout, on `data/noise.silo`
+    - The Slice operator cuts the field with the plane z = 0; `project2d = 0`
+      keeps it in place in 3D
+    - The Clip operator with `crinkleClip` keeps the whole zones on one side
+      of a plane, so you can see inside the volume
+    - `Lineout` with sampling on takes evenly spaced samples along the
+      grid's diagonal into a curve window; the values come back from
+      `GetPlotInformation()["Curve"]` and are saved to a CSV, and the curve
+      window is saved as a chart
+    - VisIt spaces N samples a length/N apart, so the last one falls one step
+      short of the end point. ParaView's `PlotOverLine` includes both ends.
+      The vignette checks the spacing
+
+    ![A slice through the noise field at z = 0](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex14_visitSliceClipProbe/Testing/Baseline/ex14_visitSliceClipProbe_slice.png?raw=true) ![The noise field with the x > 0 half clipped away](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex14_visitSliceClipProbe/Testing/Baseline/ex14_visitSliceClipProbe_clip.png?raw=true)
+
+16. `ex15_visitDerivedFields`: Derived quantities with expressions, on
+    `data/noise.silo`
+    - `DefineVectorExpression` builds a vortex from `coord(Mesh)`
+    - `curl()`, `gradient()` and `q_criterion()` give its vorticity and
+      Q-criterion; `q_criterion` takes the gradients of the three velocity
+      components
+    - the Isosurface operator on `q_criterion` shows the vortex core as a tube
+    - `magnitude(curl(grad))` checks that ex04's gradient field has no
+      vorticity
+    - the largest vorticity and Q-criterion are checked against the exact
+      values (2 and 1) within 3%; the vortex's largest vorticity and
+      Q-criterion match ParaView's to about seven significant digits, and
+      the other minima and maxima to about six. The curl of the gradient
+      field is roundoff (about 1e-6 in both tools), so it is checked only to
+      be small, not to match
+
+    ![A slice coloured by the vortex's vorticity](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex15_visitDerivedFields/Testing/Baseline/ex15_visitDerivedFields_vorticity.png?raw=true) ![The Q-criterion isosurface around the vortex core](https://github.com/jameskress/Visualization_Vignettes/blob/master/VisIt_Vignettes/ex15_visitDerivedFields/Testing/Baseline/ex15_visitDerivedFields_qcriterion.png?raw=true)
 
 ### The shared command-line interface
 
@@ -268,195 +513,3 @@ profile it chose, and warns when `--ranks`/`--nodes` exceed the allocation.
 > with a message about an unrecognised operating system. Rocky, RHEL and
 > AlmaLinux are matched alongside CentOS now, and the CentOS case is kept so
 > an older node still works.
-
-## Generic HPC Setup
-
-### Basic Setup Steps
-
-1. **Install Local VisIt Client:**
-   - Download from [VisIt website](https://visit-dav.github.io/visit-website/releases-as-tables/#latest)
-   - Choose version matching your HPC system's version
-
-2. **Configure Host Profile:**
-   ```xml
-   <?xml version="1.0"?>
-   <Object name="VIEWER">
-      <Field name="HOST_PROFILES" type="stringVector">
-         "my_hpc_system", "SLURM_SBATCH", "localhost",
-         "parallel", "SLURM", "", "/path/to/visit/install"
-      </Field>
-   </Object>
-   ```
-
-3. **Run Example Scripts:**
-   ```bash
-   # Load VisIt module (adjust name as needed)
-   module load visit
-
-   # Run example in batch mode
-   visit -nowin -cli -s ex01_visitScreenshot.py
-   ```
-
-## KAUST HPC Systems
-
-### Ibex Cluster
-
-1. **Connect and Setup:**
-   ```bash
-   ssh <username>@ilogin.ibex.kaust.edu.sa
-   cd /ibex/scratch/<username>
-   git clone https://github.com/jameskress/Visualization_Vignettes.git
-   module load visit
-   ```
-   Ibex submits CPU-only jobs from `ilogin` and jobs that ask for a GPU
-   from `glogin` (KSL: [Ibex login nodes](https://docs.hpc.kaust.edu.sa/systems/ibex/login_node.html)). Only `ex08` asks
-   for a GPU; submit it from `glogin.ibex.kaust.edu.sa`.
-
-2. **Client Configuration:**
-   - Click "Options → Host profiles and configuration setup"
-   - Select KAUST and click "Install"
-   - Save settings and restart VisIt
-
-3. **Run Examples:**
-   ```bash
-   cd Visualization_Vignettes/VisIt_Vignettes
-   sbatch ex01_visitScreenshot/ex01_ibex_runScript.sbat
-   ```
-
-### Shaheen III
-
-1. **Connect and Setup:**
-   ```bash
-   ssh <username>@shaheen.hpc.kaust.edu.sa
-   cd /scratch/<username>
-   git clone https://github.com/jameskress/Visualization_Vignettes.git
-   module load visit
-   ```
-
-2. **Client Configuration:**
-   - Use steps above for Ibex
-   - For VisIt < 3.4.1: Use [KAUST Shaheen 3 Profile](https://github.com/visit-dav/visit/blob/develop/src/resources/hosts/kaust/host_kaust_shaheen.xml)
-
-3. **Run Examples:**
-   ```bash
-   cd Visualization_Vignettes/VisIt_Vignettes
-   # Edit account information
-   vim ex01_visitScreenshot/ex01_shaheen_runScript.sbat
-   # Replace --account=<##> with your account
-   sbatch ex01_visitScreenshot/ex01_shaheen_runScript.sbat
-   ```
-
-**WARNING**: Version matching between client and server is critical. Always check available versions with `module avail visit`.
-
-### Client/Server Setup
-1. Install the VisIt client on your local machine
-2. Check available VisIt versions on your HPC system: `module avail visit`
-3. Download and install the matching client version
-4. Configure host profiles for your HPC systems (the `ex*_shaheen_runScript.sbat` and `ex*_ibex_runScript.sbat` scripts show the resources each example asks for)
-
-The examples in this repository include batch scripts that can be adapted for your specific HPC environment.
-
-**WARNING**: Using a different version of VisIt than what is available on IBEX WILL fail.
-
-If this is your first time using VisIt on KAUST resources you will need to have VisIt load the KAUST host profile to be able to connect to KAUST systems. VisIt is distributed with the KAUST profiles, so they can be directly loaded from the VisIt GUI as follows:
-1. Click "Options"
-2. Click "Host profiles and configuration setup"
-3. Select KAUST and click "Install"
-4. Save the settings (Options/Save Settings).
-Exit and re-launch VisIt.
-
-After successfully completing the above steps, you should now be able to connect to Ibex.
-
-
-#### Remote GUI Usage
-Once you have VisIt installed and set up on your local computer:
-
--  Open VisIt on your local computer.
--  Go to: "File→Open file" or click the "Open" button on the GUI.
--  Click the "Host" dropdown menu on the "File open" window that popped up and choose "Ibex".
--  This will prompt you for your Ibex password, unless you have passwordless ssh setup.
--  Navigate to the appropriate file.
--  Once you choose a file, you will be prompted for the number of nodes and processors you would like to use.
--  Once specified, the server side of VisIt will be launched, and you can interact with your data (after the job launches and reaches to top of the Ibex queue).
-
-
-### Using VisIt Interactively on Shaheen III
-It is possible to run a local VisIt client to display and interact with your data while the VisIt server runs in an Shaheen batch job (``client/server mode``), allowing interactive analysis of very large data sets. You will obtain the best performance by running the VisIt client on your local computer and running the server on Shaheen with the same version of VisIt. It is highly recommended to check the available VisIt versions using ``module avail visit`` on the system you plan to connect to with VisIt.
-
-**WARNING**: Using a different version of VisIt than what is available on Shaheen WILL fail.
-
-If this is your first time using VisIt on KAUST resources you will need to have VisIt load the KAUST host profile to be able to connect to KAUST systems. VisIt is distributed with the KAUST profiles, so they can be directly loaded from the VisIt GUI as follows:
-1. Click "Options"
-2. Click "Host profiles and configuration setup"
-3. Select KAUST and click "Install"
-4. Save the settings (Options/Save Settings).
-Exit and re-launch VisIt.
-
-After successfully completing the above steps, you should now be able to connect to Shaheen.
-
-**Note:** The above process will not give you the ``Shaheen 3`` host profile in VisIt versions ``3.4.1`` or older. For thos instances you will need to manually create the host profile using the information for the VisIt repository, located here: [KAUST Shaheen 3 VisIt Host Profile](https://github.com/visit-dav/visit/blob/develop/src/resources/hosts/kaust/host_kaust_shaheen.xml).
-
-
-### Using VisIt in Batch Processing Mode ###
-See the examples in this repo for how to create a job script to run a VisIt batch jobs.
-
-
-### Creating a Python Trace for Batch Processing
-One of the most convenient tools available in the GUI is the ability to convert (or "trace") interactive actions in VisIt to Python code. Users that repeat
-a sequence of actions in VisIt to visualize their data may find the Trace tool useful. The Trace tool creates a Python script that reflects most actions
-taken in VisIt, which then can be used in batch mode to accomplish the same actions on Ibex or Shaheen.
-
-To start tracing from the GUI, click on ``Controls/Command``. An options window will pop up, at the top there will be a ``Record`` button. Hit ``Record`` to start the trace, any time you modify properties, create filters, open files, etc., your actions will be translated into Python syntax. Once you are finished tracing the actions you want to script, click ``Stop``. A Python script should then be displayed to you and can be saved.
-
-
-### For more information on VisIt
-[Documentation](https://visit-sphinx-github-user-manual.readthedocs.io/en/develop/index.html)
-
-
-## How to Run Examples in This Repo
-
-### ex*.py
-1. Run scripts locally or log on to either Ibex (<username>@ilogin.ibex.kaust.edu.sa) or Shaheen (<username>@shaheen.hpc.kaust.edu.sa)
-2. Clone this repo
-    1. Locally wherever you like
-        * ``git clone https://github.com/jameskress/Visualization_Vignettes.git``
-    2. Ibex scratch:
-        * ``cd /ibex/scratch/<username>``
-        * ``git clone https://github.com/jameskress/Visualization_Vignettes.git``
-    3. Shaheen scratch
-        * ``cd /scratch/<username>``
-        * ``git clone https://github.com/jameskress/Visualization_Vignettes.git``
-3. If using a cluster load the VisIt module file
-    1. Ibex
-        * ``module load visit``
-    2. Shaheen
-        * ``module load visit``
-4. Run the example locally or on one of the clusters
-    1. Locally:
-        1. We can run the *.py script directly on the command line, not using a batch script
-            * ``visit -cli -nowin -noconfig -s <path to the python script> --machine local``
-            * ``-noconfig`` matters: see "Three VisIt behaviours" above. Remember that the exit code will be 250 either way.
-            * To run the whole suite with all five gates instead, use ``Testing/test_suite.py`` -- see ``Testing/README.md``.
-        2. We can run the script live in the VisIt interface
-            * Open the VisIt "command" window
-            * Paste the following:
-                ``import os
-                  from os.path import join as pjoin
-                  scripts_dir = "<path to>/Visualization_Vignettes/VisIt_Vignettes"
-                  Source(pjoin(scripts_dir,"<name of the python script>"))``
-            * Click "Execute"
-    2. Clusters: From the scratch directory run the appropriate batch script for either Ibex or Shaheen:
-        1. Ibex: ``sbatch ex*_ibex_runScript.sbat``
-        2. Shaheen:
-            * Edit each Shaheen batch script by adding your account: ``vim ex*_shaheen_runScribt.sbat`` , and replace ``--account=<##>`` with your account
-            * ``sbatch ex*_shaheen_runScribt.sbat``
-5. View the output messages from the tests:
-    1. Locally: the output will print live to the terminal while running
-    2. Ibex: ``cat ex*.ibex.<job_number>.out``
-    3. Shaheen: ``cat ex*.shaheen_<job_number>.out``
-6. View images from tests that write images:
-    1. Locally: use your preferred image viewer
-    2. Ibex: ``display *.png``
-        a. To view videos copy them to your local machine
-    3. Shaheen ``display *.png``
-        a. To view videos copy them to your local machine

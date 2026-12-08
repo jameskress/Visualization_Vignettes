@@ -34,6 +34,10 @@
 # not a failure: it is either a run on another node kind or a description to
 # update, and a person decides which.
 #
+# Every vignette directory has a complete entry in vignettes.json, the
+# catalogue the site's "Find a vignette" page searches (Testing/catalogue.py,
+# REQUIRED; #171).
+#
 #   python3 Testing/check_submission.py                       all files
 #   python3 Testing/check_submission.py --base origin/master  and new records
 #
@@ -52,6 +56,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import catalogue  # noqa: E402
 from dashboard import (  # noqa: E402
     PUBLIC_NAMES,
     REPO_ROOT,
@@ -307,6 +312,7 @@ def main(argv=None):
     problems.extend(baseline_problems(args.repo))
     configs = {os.path.basename(p)[len(PREFIX) : -len(".json")] for p in files}
     problems.extend(machine_problems(args.repo, configs))
+    problems.extend(catalogue.problems(args.repo))
     notes = []
     if args.base:
         for path in files:

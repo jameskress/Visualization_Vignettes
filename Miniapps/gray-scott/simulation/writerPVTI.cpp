@@ -3,10 +3,8 @@
 #include <vtkInformation.h>
 #include <vtkInformationVector.h>
 #include <vtkStreamingDemandDrivenPipeline.h>
-#include <vtkCellData.h>
-#include <vtkDataSetAttributes.h>
-#include <vtkUnsignedCharArray.h>
 
+#include <algorithm>
 #include <chrono>
 
 //--------------------------------------------------------------
@@ -16,7 +14,7 @@
 class ImageSource : public vtkImageAlgorithm
 {
 public:
-    ImageSource(int L, const GrayScott &sim, const gs_mesh::Ghosts &ghosts, int rank);
+    ImageSource(int L, const GrayScott &sim, std::vector<double> &u_piece, std::vector<double> &v_piece);
     // Time spent building the vtkImageData in the last pipeline update (s).
     double wrap_seconds() const { return wrap_s_; }
     std::uint64_t wrap_allocs = 0, wrap_alloc_bytes = 0;
@@ -26,11 +24,9 @@ private:
     double origin_[3], spacing_[3];
     int wholeExtent_[6], localExtent_[6];
     int L_;
-    int rank_;
     const GrayScott &sim_;
+    std::vector<double> &u_piece_, &v_piece_;
     double wrap_s_ = 0.0;
-
-    const gs_mesh::Ghosts &ghosts_;
 
     void setWholeExtent(int x1, int x2, int y1, int y2, int z1, int z2);
     void setLocalExtent(int x1, int x2, int y1, int y2, int z1, int z2);
@@ -44,23 +40,43 @@ private:
     int FillOutputPortInformation(int port, vtkInformation *info);
 };
 
-ImageSource::ImageSource(int L, const GrayScott &sim, const gs_mesh::Ghosts &ghosts, int rank)
-    : L_(L), rank_(rank), sim_(sim), ghosts_(ghosts)
+// Points in one rank's piece: its owned points plus the first plane of the
+// neighbour above on each axis (#181).
+static std::size_t piece_points(const GrayScott &sim)
 {
-    // Same geometry as the shared Blueprint description (mesh_blueprint.h,
-    // #23): the full ghosted block, local point i at global index
-    // offset + i - 1, spacing 0.1. Extents are in global point indices, so
-    // the halo layers sit at -1 and L in the whole extent. (The old writer
-    // put the block one point too far up and flagged no ghosts.)
+    return (sim.size_x + 1) * (sim.size_y + 1) * (sim.size_z + 1);
+}
+
+ImageSource::ImageSource(int L, const GrayScott &sim, std::vector<double> &u_piece,
+                         std::vector<double> &v_piece)
+    : L_(L), sim_(sim), u_piece_(u_piece), v_piece_(v_piece)
+{
+    // The standard PVTI layout (#181): each piece holds the cells this rank
+    // owns and nothing else, and neighbouring pieces share one point plane.
+    // Same geometry and ownership as the shared Blueprint description
+    // (mesh_blueprint.h): spacing 0.1, extents in global point indices, a
+    // cell owned by the rank owning its low corner. So a piece runs from
+    // offset to offset + size on each axis (the last point is the
+    // neighbour's first, from the halo), and the whole extent is 0 to L,
+    // the periodic wrap-around cells included.
+    //
+    // No vtkGhostType is written. Ghost flags in a file describe the
+    // writer's decomposition, and ParaView's parallel .pvti reader ignores
+    // the file's pieces and splits the whole extent its own way, so flags
+    // that are right for the writer are wrong for the reader. Before #181
+    // each piece was the full ghosted block (whole extent -1 to L) with the
+    // low halo flagged; on 4 pvbatch ranks a flagged overlap layer landed
+    // only where it was a ghost and was dropped, a seam at every boundary
+    // (tests/pvti_parallel_read). Readers make their own ghosts
+    // (GhostCells) when a filter needs them.
     this->setOrigin(0.0, 0.0, 0.0);
     this->setSpacing(gs_mesh::kSpacing, gs_mesh::kSpacing, gs_mesh::kSpacing);
-    const int x0 = static_cast<int>(sim_.offset_x) - 1;
-    const int y0 = static_cast<int>(sim_.offset_y) - 1;
-    const int z0 = static_cast<int>(sim_.offset_z) - 1;
-    this->setLocalExtent(x0, x0 + static_cast<int>(sim_.size_x) + 1, y0,
-                         y0 + static_cast<int>(sim_.size_y) + 1, z0,
-                         z0 + static_cast<int>(sim_.size_z) + 1);
-    this->setWholeExtent(-1, this->L_, -1, this->L_, -1, this->L_);
+    const int x0 = static_cast<int>(sim_.offset_x);
+    const int y0 = static_cast<int>(sim_.offset_y);
+    const int z0 = static_cast<int>(sim_.offset_z);
+    this->setLocalExtent(x0, x0 + static_cast<int>(sim_.size_x), y0, y0 + static_cast<int>(sim_.size_y), z0,
+                         z0 + static_cast<int>(sim_.size_z));
+    this->setWholeExtent(0, this->L_, 0, this->L_, 0, this->L_);
     this->SetNumberOfInputPorts(0);
 }
 
@@ -130,28 +146,35 @@ void ImageSource::ExecuteDataWithInformation(vtkDataObject *, vtkInformation *ou
     imageData->SetSpacing(spacing_);
     imageData->SetOrigin(origin_);
 
-    // u and v are the solver's own arrays (SetArray with save = 1: VTK
-    // borrows them and never frees them), written as doubles. The ghost
-    // flags are borrowed the same way.
-    const vtkIdType npts = static_cast<vtkIdType>(sim_.u_ghost().size());
+    // The piece is a sub-block of the solver's ghosted arrays (local indices
+    // 1 .. size + 1 on each axis), not contiguous in them, so u and v are
+    // gathered into buffers the writer allocated once at start-up: one copy
+    // per write, no allocation (#181). VTK borrows the buffers
+    // (SetArray with save = 1). The halo is current: main.cpp refreshes it
+    // before every write.
+    const std::size_t gx = sim_.size_x + 2, gy = sim_.size_y + 2;
+    const std::size_t nx = sim_.size_x + 1, ny = sim_.size_y + 1, nz = sim_.size_z + 1;
+    const std::vector<double> &u = sim_.u_ghost();
+    const std::vector<double> &v = sim_.v_ghost();
+    std::size_t n = 0;
+    for (std::size_t k = 1; k <= nz; k++)
+        for (std::size_t j = 1; j <= ny; j++, n += nx)
+        {
+            // One row of the piece is contiguous in both arrays.
+            const std::size_t row = 1 + gx * (j + gy * k);
+            std::copy_n(u.begin() + row, nx, u_piece_.begin() + n);
+            std::copy_n(v.begin() + row, nx, v_piece_.begin() + n);
+        }
+    const vtkIdType npts = static_cast<vtkIdType>(u_piece_.size());
     auto var_u = vtkSmartPointer<vtkDoubleArray>::New();
     var_u->SetName("u");
-    var_u->SetArray(const_cast<double *>(sim_.u_ghost().data()), npts, 1);
+    var_u->SetArray(u_piece_.data(), npts, 1);
     auto var_v = vtkSmartPointer<vtkDoubleArray>::New();
     var_v->SetName("v");
-    var_v->SetArray(const_cast<double *>(sim_.v_ghost().data()), npts, 1);
-    auto ghost_pts = vtkSmartPointer<vtkUnsignedCharArray>::New();
-    ghost_pts->SetName(vtkDataSetAttributes::GhostArrayName());
-    ghost_pts->SetArray(const_cast<unsigned char *>(ghosts_.vtk_points.data()), npts, 1);
-    auto ghost_cells = vtkSmartPointer<vtkUnsignedCharArray>::New();
-    ghost_cells->SetName(vtkDataSetAttributes::GhostArrayName());
-    ghost_cells->SetArray(const_cast<unsigned char *>(ghosts_.vtk_cells.data()),
-                          static_cast<vtkIdType>(ghosts_.vtk_cells.size()), 1);
+    var_v->SetArray(v_piece_.data(), npts, 1);
 
     imageData->GetPointData()->AddArray(var_u);
     imageData->GetPointData()->AddArray(var_v);
-    imageData->GetPointData()->AddArray(ghost_pts);
-    imageData->GetCellData()->AddArray(ghost_cells);
     wrap_s_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     wrap_allocs = wrap_alloc.delta_calls();
     wrap_alloc_bytes = wrap_alloc.delta_bytes();
@@ -172,7 +195,10 @@ int ImageSource::FillOutputPortInformation(int port, vtkInformation *info)
 void WriterPVTI::CreateWriter(const Settings &_settings, const GrayScott &sim, MPI_Comm comm, int rank)
 {
     settings = _settings;
-    ghosts.build(sim);
+    // The piece buffers (#181), allocated here so writes allocate nothing
+    // field-sized.
+    u_piece.assign(piece_points(sim), 0.0);
+    v_piece.assign(piece_points(sim), 0.0);
     vtkLog(TRACE, "");
     controller = static_cast<vtkMPIController *>(vtkMultiProcessController::GetGlobalController());
     if (!controller)
@@ -201,7 +227,7 @@ void WriterPVTI::write(int step, const GrayScott &sim, int rank, int numRanks)
     }
 
     vtkLogStartScope(TRACE, "Creating custom ImageSource object");
-    ImageSource *source = new ImageSource(int(settings.L), sim, ghosts, rank);
+    ImageSource *source = new ImageSource(int(settings.L), sim, u_piece, v_piece);
     vtkLogEndScope("Creating custom ImageSource object");
 
     // =================================================================
@@ -258,7 +284,10 @@ void WriterPVTI::write(int step, const GrayScott &sim, int rank, int numRanks)
     phases.split = true;
     phases.wrap_allocs = source->wrap_allocs;
     phases.wrap_alloc_bytes = source->wrap_alloc_bytes;
-    check_zero_copy(source->u_handed, sim.u_ghost().data(), "PVTI u");
+    // Since #181 PVTI hands VTK its own piece buffers, filled by one gather
+    // (docs/in-situ-backends.md, Zero-copy). VTK must borrow those buffers
+    // and not copy them again.
+    check_zero_copy(source->u_handed, u_piece.data(), "PVTI u piece");
 
     vtkLogEndScope("Writing: VTK");
 

@@ -334,5 +334,1421 @@
             ]
         },
         "run_id": "render01-gpu-A6000-2026-11-30"
+    },
+    "2026-12-07T13:18:42.692355": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 1.9777742546081543,
+        "memory_measurement_scope": "child-tree-working-set",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 1.109,
+        "cpu_usage_percent": 56.07313359530612,
+        "io_scope": "child-tree-windows-io",
+        "io_read_mb": 4.237621307373047,
+        "io_write_mb": 0.000885009765625,
+        "io_rchar_mb": 0.0,
+        "io_wchar_mb": 0.0,
+        "peak_processes": 5,
+        "peak_threads": 30,
+        "cpu_user_seconds": 0.406,
+        "cpu_system_seconds": 0.703,
+        "memory_usage_mb": 150.609,
+        "memory_usage": 157924982.784,
+        "returncode": 2,
+        "timed_out": false,
+        "run_succeeded": false,
+        "subprocess_time": 1.693388,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.17,
+        "storage_probe_read_ms": 0.68,
+        "storage_probe_write_ms": 2.11,
+        "storage_probe_scope": "data-4MiB-maybe-cached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.13,
+        "storage_probe_sw_read_ms": 0.34,
+        "gpu_telemetry": [
+            {
+                "energy_j": 77.4,
+                "index": 0,
+                "memory_peak_mib": 1931.0,
+                "power_mean_w": 61.4,
+                "power_peak_w": 81.99,
+                "samples": 2,
+                "util_mean_pct": 3.0,
+                "util_peak_pct": 5.0
+            },
+            {
+                "energy_j": 32.5,
+                "index": 1,
+                "memory_peak_mib": 1931.0,
+                "power_mean_w": 25.1,
+                "power_peak_w": 25.23,
+                "samples": 2,
+                "util_mean_pct": 5.0,
+                "util_peak_pct": 5.0
+            }
+        ],
+        "rapl_package_joules": 160.1,
+        "rapl_dram_joules": 56.5,
+        "rapl_samples": 2,
+        "rapl_source": "windows_energy_meter",
+        "gpu_memory_peak_mib": 1931.0,
+        "gpu_power_peak_w": 81.99,
+        "gpu_energy_joules": 109.9,
+        "harness_rss_mb": 170.41796875,
+        "verdicts": {
+            "run": false,
+            "image": "FAIL",
+            "image_statuses": {
+                "MISSING OUTPUT": 3
+            },
+            "numeric": "FAIL",
+            "csv": null,
+            "text": null,
+            "passed": false
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.4.2",
+            "launcher": "visit.exe",
+            "ranks": 1
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "render01-gpu-A6000": 3
+            }
+        },
+        "repo": {
+            "commit": "a4988ba6b2b8",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 1,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Windows",
+            "node": "render-01",
+            "release": "11",
+            "version": "10.0.26300",
+            "machine": "AMD64",
+            "processor": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+            "paraview_version": null,
+            "visit_version": "3.4.2",
+            "logical_cpus": 72,
+            "cpu_model": "Intel(R) Xeon(R) Gold 6150 CPU @ 2.70GHz",
+            "memory_total_gb": 190.7,
+            "os_release": "Windows 11 Pro (build 26300.10075)",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                },
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                }
+            ]
+        },
+        "run_id": "render01-gpu-A6000-backfill-visit-3.4.2-2026-12-07"
+    },
+    "2026-12-07T13:28:52.328698": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 1.8934720344543456,
+        "memory_measurement_scope": "child-tree-working-set",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 1.031,
+        "cpu_usage_percent": 54.45023645660075,
+        "io_scope": "child-tree-windows-io",
+        "io_read_mb": 4.813839912414551,
+        "io_write_mb": 0.00217437744140625,
+        "io_rchar_mb": 0.0,
+        "io_wchar_mb": 0.0,
+        "peak_processes": 5,
+        "peak_threads": 30,
+        "cpu_user_seconds": 0.422,
+        "cpu_system_seconds": 0.609,
+        "memory_usage_mb": 153.516,
+        "memory_usage": 160973193.216,
+        "returncode": 2,
+        "timed_out": false,
+        "run_succeeded": false,
+        "subprocess_time": 1.616919,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.15,
+        "storage_probe_read_ms": 0.71,
+        "storage_probe_write_ms": 1.79,
+        "storage_probe_scope": "data-4MiB-maybe-cached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.14,
+        "storage_probe_sw_read_ms": 0.38,
+        "gpu_telemetry": [
+            {
+                "energy_j": 101.3,
+                "index": 0,
+                "memory_peak_mib": 2046.0,
+                "power_mean_w": 83.2,
+                "power_peak_w": 83.53,
+                "samples": 2,
+                "util_mean_pct": 19.5,
+                "util_peak_pct": 37.0
+            },
+            {
+                "energy_j": 32.1,
+                "index": 1,
+                "memory_peak_mib": 2046.0,
+                "power_mean_w": 26.4,
+                "power_peak_w": 26.5,
+                "samples": 2,
+                "util_mean_pct": 6.0,
+                "util_peak_pct": 6.0
+            }
+        ],
+        "rapl_package_joules": 164.7,
+        "rapl_dram_joules": 56.8,
+        "rapl_samples": 2,
+        "rapl_source": "windows_energy_meter",
+        "gpu_memory_peak_mib": 2046.0,
+        "gpu_power_peak_w": 83.53,
+        "gpu_energy_joules": 133.4,
+        "harness_rss_mb": 168.05859375,
+        "verdicts": {
+            "run": false,
+            "image": "FAIL",
+            "image_statuses": {
+                "MISSING OUTPUT": 3
+            },
+            "numeric": "FAIL",
+            "csv": null,
+            "text": null,
+            "passed": false
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.4.2",
+            "launcher": "visit.exe",
+            "ranks": 1
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "render01-gpu-A6000": 3
+            }
+        },
+        "repo": {
+            "commit": "a4988ba6b2b8",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 2,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Windows",
+            "node": "render-01",
+            "release": "11",
+            "version": "10.0.26300",
+            "machine": "AMD64",
+            "processor": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+            "paraview_version": null,
+            "visit_version": "3.4.2",
+            "logical_cpus": 72,
+            "cpu_model": "Intel(R) Xeon(R) Gold 6150 CPU @ 2.70GHz",
+            "memory_total_gb": 190.7,
+            "os_release": "Windows 11 Pro (build 26300.10075)",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                },
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                }
+            ]
+        },
+        "run_id": "render01-gpu-A6000-backfill-visit-3.4.2-2026-12-07"
+    },
+    "2026-12-07T13:38:54.703516": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 1.8807959674835204,
+        "memory_measurement_scope": "child-tree-working-set",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 1.031,
+        "cpu_usage_percent": 54.8172166372445,
+        "io_scope": "child-tree-windows-io",
+        "io_read_mb": 4.813839912414551,
+        "io_write_mb": 0.0022430419921875,
+        "io_rchar_mb": 0.0,
+        "io_wchar_mb": 0.0,
+        "peak_processes": 5,
+        "peak_threads": 30,
+        "cpu_user_seconds": 0.469,
+        "cpu_system_seconds": 0.562,
+        "memory_usage_mb": 153.191,
+        "memory_usage": 160632406.016,
+        "returncode": 2,
+        "timed_out": false,
+        "run_succeeded": false,
+        "subprocess_time": 1.596817,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.15,
+        "storage_probe_read_ms": 0.7,
+        "storage_probe_write_ms": 1.49,
+        "storage_probe_scope": "data-4MiB-maybe-cached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.13,
+        "storage_probe_sw_read_ms": 0.35,
+        "gpu_telemetry": [
+            {
+                "energy_j": 99.5,
+                "index": 0,
+                "memory_peak_mib": 2236.0,
+                "power_mean_w": 83.8,
+                "power_peak_w": 83.78,
+                "samples": 2,
+                "util_mean_pct": 2.5,
+                "util_peak_pct": 3.0
+            },
+            {
+                "energy_j": 31.5,
+                "index": 1,
+                "memory_peak_mib": 2236.0,
+                "power_mean_w": 26.6,
+                "power_peak_w": 26.58,
+                "samples": 2,
+                "util_mean_pct": 6.5,
+                "util_peak_pct": 7.0
+            }
+        ],
+        "rapl_package_joules": 164.1,
+        "rapl_dram_joules": 56.1,
+        "rapl_samples": 2,
+        "rapl_source": "windows_energy_meter",
+        "gpu_memory_peak_mib": 2236.0,
+        "gpu_power_peak_w": 83.78,
+        "gpu_energy_joules": 131.0,
+        "harness_rss_mb": 157.4453125,
+        "verdicts": {
+            "run": false,
+            "image": "FAIL",
+            "image_statuses": {
+                "MISSING OUTPUT": 3
+            },
+            "numeric": "FAIL",
+            "csv": null,
+            "text": null,
+            "passed": false
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.4.2",
+            "launcher": "visit.exe",
+            "ranks": 1
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "render01-gpu-A6000": 3
+            }
+        },
+        "repo": {
+            "commit": "a4988ba6b2b8",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 3,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Windows",
+            "node": "render-01",
+            "release": "11",
+            "version": "10.0.26300",
+            "machine": "AMD64",
+            "processor": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+            "paraview_version": null,
+            "visit_version": "3.4.2",
+            "logical_cpus": 72,
+            "cpu_model": "Intel(R) Xeon(R) Gold 6150 CPU @ 2.70GHz",
+            "memory_total_gb": 190.7,
+            "os_release": "Windows 11 Pro (build 26300.10075)",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                },
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                }
+            ]
+        },
+        "run_id": "render01-gpu-A6000-backfill-visit-3.4.2-2026-12-07"
+    },
+    "2026-12-07T13:49:36.484273": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 1.8664945224761962,
+        "memory_measurement_scope": "child-tree-working-set",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 0.969,
+        "cpu_usage_percent": 51.9155019386004,
+        "io_scope": "child-tree-windows-io",
+        "io_read_mb": 4.799722671508789,
+        "io_write_mb": 0.002185821533203125,
+        "io_rchar_mb": 0.0,
+        "io_wchar_mb": 0.0,
+        "peak_processes": 5,
+        "peak_threads": 30,
+        "cpu_user_seconds": 0.5,
+        "cpu_system_seconds": 0.469,
+        "memory_usage_mb": 150.152,
+        "memory_usage": 157445783.552,
+        "returncode": 2,
+        "timed_out": false,
+        "run_succeeded": false,
+        "subprocess_time": 1.586284,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.17,
+        "storage_probe_read_ms": 0.7,
+        "storage_probe_write_ms": 2.03,
+        "storage_probe_scope": "data-4MiB-maybe-cached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.17,
+        "storage_probe_sw_read_ms": 0.81,
+        "gpu_telemetry": [
+            {
+                "energy_j": 73.3,
+                "index": 0,
+                "memory_peak_mib": 2124.0,
+                "power_mean_w": 60.8,
+                "power_peak_w": 78.68,
+                "samples": 2,
+                "util_mean_pct": 21.0,
+                "util_peak_pct": 37.0
+            },
+            {
+                "energy_j": 32.5,
+                "index": 1,
+                "memory_peak_mib": 2124.0,
+                "power_mean_w": 26.7,
+                "power_peak_w": 26.89,
+                "samples": 2,
+                "util_mean_pct": 7.5,
+                "util_peak_pct": 8.0
+            }
+        ],
+        "rapl_package_joules": 156.2,
+        "rapl_dram_joules": 54.9,
+        "rapl_samples": 2,
+        "rapl_source": "windows_energy_meter",
+        "gpu_memory_peak_mib": 2124.0,
+        "gpu_power_peak_w": 78.68,
+        "gpu_energy_joules": 105.8,
+        "harness_rss_mb": 141.27734375,
+        "verdicts": {
+            "run": false,
+            "image": "FAIL",
+            "image_statuses": {
+                "MISSING OUTPUT": 3
+            },
+            "numeric": "FAIL",
+            "csv": null,
+            "text": null,
+            "passed": false
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.4.1",
+            "launcher": "visit.exe",
+            "ranks": 1
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "render01-gpu-A6000": 3
+            }
+        },
+        "repo": {
+            "commit": "a4988ba6b2b8",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 1,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Windows",
+            "node": "render-01",
+            "release": "11",
+            "version": "10.0.26300",
+            "machine": "AMD64",
+            "processor": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+            "paraview_version": null,
+            "visit_version": "3.4.1",
+            "logical_cpus": 72,
+            "cpu_model": "Intel(R) Xeon(R) Gold 6150 CPU @ 2.70GHz",
+            "memory_total_gb": 190.7,
+            "os_release": "Windows 11 Pro (build 26300.10075)",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                },
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                }
+            ]
+        },
+        "run_id": "render01-gpu-A6000-backfill-visit-3.4.1-2026-12-07"
+    },
+    "2026-12-07T13:59:35.508528": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 1.8610791191101075,
+        "memory_measurement_scope": "child-tree-working-set",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 1.0,
+        "cpu_usage_percent": 53.732266926844005,
+        "io_scope": "child-tree-windows-io",
+        "io_read_mb": 4.799722671508789,
+        "io_write_mb": 0.0024137496948242188,
+        "io_rchar_mb": 0.0,
+        "io_wchar_mb": 0.0,
+        "peak_processes": 5,
+        "peak_threads": 30,
+        "cpu_user_seconds": 0.375,
+        "cpu_system_seconds": 0.625,
+        "memory_usage_mb": 150.645,
+        "memory_usage": 157962731.52,
+        "returncode": 2,
+        "timed_out": false,
+        "run_succeeded": false,
+        "subprocess_time": 1.568657,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.15,
+        "storage_probe_read_ms": 0.68,
+        "storage_probe_write_ms": 1.46,
+        "storage_probe_scope": "data-4MiB-maybe-cached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.19,
+        "storage_probe_sw_read_ms": 0.85,
+        "gpu_telemetry": [
+            {
+                "energy_j": 100.1,
+                "index": 0,
+                "memory_peak_mib": 2282.0,
+                "power_mean_w": 83.2,
+                "power_peak_w": 83.25,
+                "samples": 2,
+                "util_mean_pct": 1.5,
+                "util_peak_pct": 2.0
+            },
+            {
+                "energy_j": 31.6,
+                "index": 1,
+                "memory_peak_mib": 2282.0,
+                "power_mean_w": 26.3,
+                "power_peak_w": 26.49,
+                "samples": 2,
+                "util_mean_pct": 7.0,
+                "util_peak_pct": 7.0
+            }
+        ],
+        "rapl_package_joules": 165.7,
+        "rapl_dram_joules": 58.5,
+        "rapl_samples": 2,
+        "rapl_source": "windows_energy_meter",
+        "gpu_memory_peak_mib": 2282.0,
+        "gpu_power_peak_w": 83.25,
+        "gpu_energy_joules": 131.7,
+        "harness_rss_mb": 136.55078125,
+        "verdicts": {
+            "run": false,
+            "image": "FAIL",
+            "image_statuses": {
+                "MISSING OUTPUT": 3
+            },
+            "numeric": "FAIL",
+            "csv": null,
+            "text": null,
+            "passed": false
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.4.1",
+            "launcher": "visit.exe",
+            "ranks": 1
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "render01-gpu-A6000": 3
+            }
+        },
+        "repo": {
+            "commit": "a4988ba6b2b8",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 2,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Windows",
+            "node": "render-01",
+            "release": "11",
+            "version": "10.0.26300",
+            "machine": "AMD64",
+            "processor": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+            "paraview_version": null,
+            "visit_version": "3.4.1",
+            "logical_cpus": 72,
+            "cpu_model": "Intel(R) Xeon(R) Gold 6150 CPU @ 2.70GHz",
+            "memory_total_gb": 190.7,
+            "os_release": "Windows 11 Pro (build 26300.10075)",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                },
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                }
+            ]
+        },
+        "run_id": "render01-gpu-A6000-backfill-visit-3.4.1-2026-12-07"
+    },
+    "2026-12-07T14:09:25.575831": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 1.8674196529388427,
+        "memory_measurement_scope": "child-tree-working-set",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 0.969,
+        "cpu_usage_percent": 51.889782699621954,
+        "io_scope": "child-tree-windows-io",
+        "io_read_mb": 4.799722671508789,
+        "io_write_mb": 0.0024137496948242188,
+        "io_rchar_mb": 0.0,
+        "io_wchar_mb": 0.0,
+        "peak_processes": 5,
+        "peak_threads": 30,
+        "cpu_user_seconds": 0.5,
+        "cpu_system_seconds": 0.469,
+        "memory_usage_mb": 150.438,
+        "memory_usage": 157745676.288,
+        "returncode": 2,
+        "timed_out": false,
+        "run_succeeded": false,
+        "subprocess_time": 1.589696,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.17,
+        "storage_probe_read_ms": 0.75,
+        "storage_probe_write_ms": 2.16,
+        "storage_probe_scope": "data-4MiB-maybe-cached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.2,
+        "storage_probe_sw_read_ms": 0.83,
+        "gpu_telemetry": [
+            {
+                "energy_j": 98.1,
+                "index": 0,
+                "memory_peak_mib": 2419.0,
+                "power_mean_w": 83.7,
+                "power_peak_w": 83.86,
+                "samples": 2,
+                "util_mean_pct": 4.5,
+                "util_peak_pct": 6.0
+            },
+            {
+                "energy_j": 31.8,
+                "index": 1,
+                "memory_peak_mib": 2419.0,
+                "power_mean_w": 27.1,
+                "power_peak_w": 27.22,
+                "samples": 2,
+                "util_mean_pct": 10.5,
+                "util_peak_pct": 12.0
+            }
+        ],
+        "rapl_package_joules": 163.5,
+        "rapl_dram_joules": 55.7,
+        "rapl_samples": 2,
+        "rapl_source": "windows_energy_meter",
+        "gpu_memory_peak_mib": 2419.0,
+        "gpu_power_peak_w": 83.86,
+        "gpu_energy_joules": 129.9,
+        "harness_rss_mb": 137.27734375,
+        "verdicts": {
+            "run": false,
+            "image": "FAIL",
+            "image_statuses": {
+                "MISSING OUTPUT": 3
+            },
+            "numeric": "FAIL",
+            "csv": null,
+            "text": null,
+            "passed": false
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.4.1",
+            "launcher": "visit.exe",
+            "ranks": 1
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "render01-gpu-A6000": 3
+            }
+        },
+        "repo": {
+            "commit": "a4988ba6b2b8",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 3,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Windows",
+            "node": "render-01",
+            "release": "11",
+            "version": "10.0.26300",
+            "machine": "AMD64",
+            "processor": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+            "paraview_version": null,
+            "visit_version": "3.4.1",
+            "logical_cpus": 72,
+            "cpu_model": "Intel(R) Xeon(R) Gold 6150 CPU @ 2.70GHz",
+            "memory_total_gb": 190.7,
+            "os_release": "Windows 11 Pro (build 26300.10075)",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                },
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                }
+            ]
+        },
+        "run_id": "render01-gpu-A6000-backfill-visit-3.4.1-2026-12-07"
+    },
+    "2026-12-07T14:28:40.202197": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 3.7203681224823,
+        "memory_measurement_scope": "child-tree-working-set",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 2.359,
+        "cpu_usage_percent": 63.40770381684785,
+        "io_scope": "child-tree-windows-io",
+        "io_read_mb": 9.161848068237305,
+        "io_write_mb": 0.15442371368408203,
+        "io_rchar_mb": 0.0,
+        "io_wchar_mb": 0.0,
+        "peak_processes": 9,
+        "peak_threads": 52,
+        "cpu_user_seconds": 1.188,
+        "cpu_system_seconds": 1.172,
+        "memory_usage_mb": 321.746,
+        "memory_usage": 337375133.696,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 3.455643,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.16,
+        "storage_probe_read_ms": 0.67,
+        "storage_probe_write_ms": 1.92,
+        "storage_probe_scope": "data-4MiB-maybe-cached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.13,
+        "storage_probe_sw_read_ms": 0.38,
+        "gpu_telemetry": [
+            {
+                "energy_j": 177.4,
+                "index": 0,
+                "memory_peak_mib": 2532.0,
+                "power_mean_w": 58.3,
+                "power_peak_w": 69.28,
+                "samples": 3,
+                "util_mean_pct": 6.7,
+                "util_peak_pct": 12.0
+            },
+            {
+                "energy_j": 152.7,
+                "index": 1,
+                "memory_peak_mib": 2532.0,
+                "power_mean_w": 43.5,
+                "power_peak_w": 76.16,
+                "samples": 3,
+                "util_mean_pct": 4.0,
+                "util_peak_pct": 6.0
+            }
+        ],
+        "rapl_package_joules": 401.1,
+        "rapl_dram_joules": 142.9,
+        "rapl_samples": 2,
+        "rapl_source": "windows_energy_meter",
+        "gpu_memory_peak_mib": 2532.0,
+        "gpu_power_peak_w": 76.16,
+        "gpu_energy_joules": 330.1,
+        "harness_rss_mb": 101.8125,
+        "verdicts": {
+            "run": true,
+            "image": "FAIL",
+            "image_statuses": {
+                "DIFFERENT": 3
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": false
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.4.2",
+            "launcher": "visit.exe",
+            "ranks": 1
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "render01-gpu-A6000": 3
+            }
+        },
+        "repo": {
+            "commit": "a4988ba6b2b8",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 1,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Windows",
+            "node": "render-01",
+            "release": "11",
+            "version": "10.0.26300",
+            "machine": "AMD64",
+            "processor": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+            "paraview_version": null,
+            "visit_version": "3.4.2",
+            "logical_cpus": 72,
+            "cpu_model": "Intel(R) Xeon(R) Gold 6150 CPU @ 2.70GHz",
+            "memory_total_gb": 190.7,
+            "os_release": "Windows 11 Pro (build 26300.10075)",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                },
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                }
+            ]
+        },
+        "run_id": "render01-gpu-A6000-backfill-visit-3.4.2-ownfixtures-2026-12-07"
+    },
+    "2026-12-07T14:28:48.263928": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 3.8962776779174804,
+        "memory_measurement_scope": "child-tree-working-set",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 2.734,
+        "cpu_usage_percent": 70.16953682472894,
+        "io_scope": "child-tree-windows-io",
+        "io_read_mb": 9.995977401733398,
+        "io_write_mb": 0.15442371368408203,
+        "io_rchar_mb": 0.0,
+        "io_wchar_mb": 0.0,
+        "peak_processes": 9,
+        "peak_threads": 52,
+        "cpu_user_seconds": 1.453,
+        "cpu_system_seconds": 1.281,
+        "memory_usage_mb": 326.297,
+        "memory_usage": 342147203.072,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 3.60048,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.19,
+        "storage_probe_read_ms": 0.66,
+        "storage_probe_write_ms": 1.47,
+        "storage_probe_scope": "data-4MiB-maybe-cached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.15,
+        "storage_probe_sw_read_ms": 0.36,
+        "gpu_telemetry": [
+            {
+                "energy_j": 236.7,
+                "index": 0,
+                "memory_peak_mib": 2590.0,
+                "power_mean_w": 75.4,
+                "power_peak_w": 81.5,
+                "samples": 4,
+                "util_mean_pct": 1.8,
+                "util_peak_pct": 3.0
+            },
+            {
+                "energy_j": 171.2,
+                "index": 1,
+                "memory_peak_mib": 2590.0,
+                "power_mean_w": 53.3,
+                "power_peak_w": 80.66,
+                "samples": 4,
+                "util_mean_pct": 3.5,
+                "util_peak_pct": 7.0
+            }
+        ],
+        "rapl_package_joules": 419.0,
+        "rapl_dram_joules": 143.5,
+        "rapl_samples": 2,
+        "rapl_source": "windows_energy_meter",
+        "gpu_memory_peak_mib": 2590.0,
+        "gpu_power_peak_w": 81.5,
+        "gpu_energy_joules": 407.9,
+        "harness_rss_mb": 168.16015625,
+        "verdicts": {
+            "run": true,
+            "image": "FAIL",
+            "image_statuses": {
+                "DIFFERENT": 3
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": false
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.4.2",
+            "launcher": "visit.exe",
+            "ranks": 1
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "render01-gpu-A6000": 3
+            }
+        },
+        "repo": {
+            "commit": "a4988ba6b2b8",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 2,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Windows",
+            "node": "render-01",
+            "release": "11",
+            "version": "10.0.26300",
+            "machine": "AMD64",
+            "processor": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+            "paraview_version": null,
+            "visit_version": "3.4.2",
+            "logical_cpus": 72,
+            "cpu_model": "Intel(R) Xeon(R) Gold 6150 CPU @ 2.70GHz",
+            "memory_total_gb": 190.7,
+            "os_release": "Windows 11 Pro (build 26300.10075)",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                },
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                }
+            ]
+        },
+        "run_id": "render01-gpu-A6000-backfill-visit-3.4.2-ownfixtures-2026-12-07"
+    },
+    "2026-12-07T14:28:54.853756": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 3.704891147232056,
+        "memory_measurement_scope": "child-tree-working-set",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 2.781,
+        "cpu_usage_percent": 75.06293409126744,
+        "io_scope": "child-tree-windows-io",
+        "io_read_mb": 9.099348068237305,
+        "io_write_mb": 0.23700618743896484,
+        "io_rchar_mb": 0.0,
+        "io_wchar_mb": 0.0,
+        "peak_processes": 9,
+        "peak_threads": 52,
+        "cpu_user_seconds": 1.562,
+        "cpu_system_seconds": 1.219,
+        "memory_usage_mb": 321.844,
+        "memory_usage": 337477894.144,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 3.427743,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.16,
+        "storage_probe_read_ms": 0.69,
+        "storage_probe_write_ms": 1.77,
+        "storage_probe_scope": "data-4MiB-maybe-cached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.13,
+        "storage_probe_sw_read_ms": 0.41,
+        "gpu_telemetry": [
+            {
+                "energy_j": 246.9,
+                "index": 0,
+                "memory_peak_mib": 2494.0,
+                "power_mean_w": 81.7,
+                "power_peak_w": 82.36,
+                "samples": 3,
+                "util_mean_pct": 22.3,
+                "util_peak_pct": 37.0
+            },
+            {
+                "energy_j": 133.2,
+                "index": 1,
+                "memory_peak_mib": 2494.0,
+                "power_mean_w": 39.0,
+                "power_peak_w": 64.25,
+                "samples": 3,
+                "util_mean_pct": 3.7,
+                "util_peak_pct": 6.0
+            }
+        ],
+        "rapl_package_joules": 413.8,
+        "rapl_dram_joules": 141.1,
+        "rapl_samples": 2,
+        "rapl_source": "windows_energy_meter",
+        "gpu_memory_peak_mib": 2494.0,
+        "gpu_power_peak_w": 82.36,
+        "gpu_energy_joules": 380.1,
+        "harness_rss_mb": 167.7734375,
+        "verdicts": {
+            "run": true,
+            "image": "FAIL",
+            "image_statuses": {
+                "DIFFERENT": 3
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": false
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.4.2",
+            "launcher": "visit.exe",
+            "ranks": 1
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "render01-gpu-A6000": 3
+            }
+        },
+        "repo": {
+            "commit": "a4988ba6b2b8",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 3,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Windows",
+            "node": "render-01",
+            "release": "11",
+            "version": "10.0.26300",
+            "machine": "AMD64",
+            "processor": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+            "paraview_version": null,
+            "visit_version": "3.4.2",
+            "logical_cpus": 72,
+            "cpu_model": "Intel(R) Xeon(R) Gold 6150 CPU @ 2.70GHz",
+            "memory_total_gb": 190.7,
+            "os_release": "Windows 11 Pro (build 26300.10075)",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                },
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                }
+            ]
+        },
+        "run_id": "render01-gpu-A6000-backfill-visit-3.4.2-ownfixtures-2026-12-07"
+    },
+    "2026-12-07T14:29:18.403560": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 3.9489049938201903,
+        "memory_measurement_scope": "child-tree-working-set",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 2.859,
+        "cpu_usage_percent": 72.39981727780665,
+        "io_scope": "child-tree-windows-io",
+        "io_read_mb": 19.490550994873047,
+        "io_write_mb": 0.15430927276611328,
+        "io_rchar_mb": 0.0,
+        "io_wchar_mb": 0.0,
+        "peak_processes": 9,
+        "peak_threads": 52,
+        "cpu_user_seconds": 1.656,
+        "cpu_system_seconds": 1.203,
+        "memory_usage_mb": 317.191,
+        "memory_usage": 332598870.016,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 3.648819,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.15,
+        "storage_probe_read_ms": 0.77,
+        "storage_probe_write_ms": 1.88,
+        "storage_probe_scope": "data-4MiB-maybe-cached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.25,
+        "storage_probe_sw_read_ms": 0.83,
+        "gpu_telemetry": [
+            {
+                "energy_j": 209.7,
+                "index": 0,
+                "memory_peak_mib": 2566.0,
+                "power_mean_w": 66.5,
+                "power_peak_w": 83.57,
+                "samples": 4,
+                "util_mean_pct": 3.5,
+                "util_peak_pct": 7.0
+            },
+            {
+                "energy_j": 181.8,
+                "index": 1,
+                "memory_peak_mib": 2566.0,
+                "power_mean_w": 55.0,
+                "power_peak_w": 81.7,
+                "samples": 4,
+                "util_mean_pct": 3.8,
+                "util_peak_pct": 6.0
+            }
+        ],
+        "rapl_package_joules": 431.9,
+        "rapl_dram_joules": 149.0,
+        "rapl_samples": 2,
+        "rapl_source": "windows_energy_meter",
+        "gpu_memory_peak_mib": 2566.0,
+        "gpu_power_peak_w": 83.57,
+        "gpu_energy_joules": 391.5,
+        "harness_rss_mb": 102.17578125,
+        "verdicts": {
+            "run": true,
+            "image": "FAIL",
+            "image_statuses": {
+                "DIFFERENT": 3
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": false
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.4.1",
+            "launcher": "visit.exe",
+            "ranks": 1
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "render01-gpu-A6000": 3
+            }
+        },
+        "repo": {
+            "commit": "a4988ba6b2b8",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 1,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Windows",
+            "node": "render-01",
+            "release": "11",
+            "version": "10.0.26300",
+            "machine": "AMD64",
+            "processor": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+            "paraview_version": null,
+            "visit_version": "3.4.1",
+            "logical_cpus": 72,
+            "cpu_model": "Intel(R) Xeon(R) Gold 6150 CPU @ 2.70GHz",
+            "memory_total_gb": 190.7,
+            "os_release": "Windows 11 Pro (build 26300.10075)",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                },
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                }
+            ]
+        },
+        "run_id": "render01-gpu-A6000-backfill-visit-3.4.1-ownfixtures-2026-12-07"
+    },
+    "2026-12-07T14:29:26.612752": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 4.026318927001953,
+        "memory_measurement_scope": "child-tree-working-set",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 3.031,
+        "cpu_usage_percent": 75.27967989999541,
+        "io_scope": "child-tree-windows-io",
+        "io_read_mb": 18.001981735229492,
+        "io_write_mb": 0.23717403411865234,
+        "io_rchar_mb": 0.0,
+        "io_wchar_mb": 0.0,
+        "peak_processes": 9,
+        "peak_threads": 52,
+        "cpu_user_seconds": 1.906,
+        "cpu_system_seconds": 1.125,
+        "memory_usage_mb": 313.953,
+        "memory_usage": 329203580.928,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 3.733644,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.15,
+        "storage_probe_read_ms": 0.68,
+        "storage_probe_write_ms": 2.26,
+        "storage_probe_scope": "data-4MiB-maybe-cached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.2,
+        "storage_probe_sw_read_ms": 0.74,
+        "gpu_telemetry": [
+            {
+                "energy_j": 246.5,
+                "index": 0,
+                "memory_peak_mib": 2565.0,
+                "power_mean_w": 75.4,
+                "power_peak_w": 83.98,
+                "samples": 4,
+                "util_mean_pct": 2.5,
+                "util_peak_pct": 4.0
+            },
+            {
+                "energy_j": 175.2,
+                "index": 1,
+                "memory_peak_mib": 2565.0,
+                "power_mean_w": 51.6,
+                "power_peak_w": 81.65,
+                "samples": 4,
+                "util_mean_pct": 4.2,
+                "util_peak_pct": 7.0
+            }
+        ],
+        "rapl_package_joules": 450.2,
+        "rapl_dram_joules": 154.2,
+        "rapl_samples": 2,
+        "rapl_source": "windows_energy_meter",
+        "gpu_memory_peak_mib": 2565.0,
+        "gpu_power_peak_w": 83.98,
+        "gpu_energy_joules": 421.7,
+        "harness_rss_mb": 162.796875,
+        "verdicts": {
+            "run": true,
+            "image": "FAIL",
+            "image_statuses": {
+                "DIFFERENT": 3
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": false
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.4.1",
+            "launcher": "visit.exe",
+            "ranks": 1
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "render01-gpu-A6000": 3
+            }
+        },
+        "repo": {
+            "commit": "a4988ba6b2b8",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 2,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Windows",
+            "node": "render-01",
+            "release": "11",
+            "version": "10.0.26300",
+            "machine": "AMD64",
+            "processor": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+            "paraview_version": null,
+            "visit_version": "3.4.1",
+            "logical_cpus": 72,
+            "cpu_model": "Intel(R) Xeon(R) Gold 6150 CPU @ 2.70GHz",
+            "memory_total_gb": 190.7,
+            "os_release": "Windows 11 Pro (build 26300.10075)",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                },
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                }
+            ]
+        },
+        "run_id": "render01-gpu-A6000-backfill-visit-3.4.1-ownfixtures-2026-12-07"
+    },
+    "2026-12-07T14:29:33.428702": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 3.9249136112213137,
+        "memory_measurement_scope": "child-tree-working-set",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 2.656,
+        "cpu_usage_percent": 67.67027922363708,
+        "io_scope": "child-tree-windows-io",
+        "io_read_mb": 19.490550994873047,
+        "io_write_mb": 0.1543102264404297,
+        "io_rchar_mb": 0.0,
+        "io_wchar_mb": 0.0,
+        "peak_processes": 9,
+        "peak_threads": 52,
+        "cpu_user_seconds": 1.484,
+        "cpu_system_seconds": 1.172,
+        "memory_usage_mb": 321.02,
+        "memory_usage": 336613867.52,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 3.637049,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.2,
+        "storage_probe_read_ms": 0.74,
+        "storage_probe_write_ms": 2.58,
+        "storage_probe_scope": "data-4MiB-maybe-cached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.19,
+        "storage_probe_sw_read_ms": 0.78,
+        "gpu_telemetry": [
+            {
+                "energy_j": 273.9,
+                "index": 0,
+                "memory_peak_mib": 2566.0,
+                "power_mean_w": 84.3,
+                "power_peak_w": 84.96,
+                "samples": 4,
+                "util_mean_pct": 2.0,
+                "util_peak_pct": 2.0
+            },
+            {
+                "energy_j": 176.2,
+                "index": 1,
+                "memory_peak_mib": 2566.0,
+                "power_mean_w": 53.9,
+                "power_peak_w": 81.53,
+                "samples": 4,
+                "util_mean_pct": 4.0,
+                "util_peak_pct": 7.0
+            }
+        ],
+        "rapl_package_joules": 436.5,
+        "rapl_dram_joules": 148.7,
+        "rapl_samples": 2,
+        "rapl_source": "windows_energy_meter",
+        "gpu_memory_peak_mib": 2566.0,
+        "gpu_power_peak_w": 84.96,
+        "gpu_energy_joules": 450.1,
+        "harness_rss_mb": 162.07421875,
+        "verdicts": {
+            "run": true,
+            "image": "FAIL",
+            "image_statuses": {
+                "DIFFERENT": 3
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": false
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.4.1",
+            "launcher": "visit.exe",
+            "ranks": 1
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "render01-gpu-A6000": 3
+            }
+        },
+        "repo": {
+            "commit": "a4988ba6b2b8",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 3,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Windows",
+            "node": "render-01",
+            "release": "11",
+            "version": "10.0.26300",
+            "machine": "AMD64",
+            "processor": "Intel64 Family 6 Model 85 Stepping 4, GenuineIntel",
+            "paraview_version": null,
+            "visit_version": "3.4.1",
+            "logical_cpus": 72,
+            "cpu_model": "Intel(R) Xeon(R) Gold 6150 CPU @ 2.70GHz",
+            "memory_total_gb": 190.7,
+            "os_release": "Windows 11 Pro (build 26300.10075)",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                },
+                {
+                    "name": "NVIDIA RTX A6000",
+                    "driver": "597.16"
+                }
+            ]
+        },
+        "run_id": "render01-gpu-A6000-backfill-visit-3.4.1-ownfixtures-2026-12-07"
     }
 }

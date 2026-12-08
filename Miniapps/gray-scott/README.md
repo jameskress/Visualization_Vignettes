@@ -312,6 +312,7 @@ distances by 0.1, and multiply output gradients by 0.1, to get solver units.
 | `overwrite_last_step` | optional: keep only the latest output step. Every backend honours it except `catalyst_insitu`, whose script names its own files and keeps every step unless the script overwrites them, and ADIOS2 with SST, which ignores it (reopening would drop the reader's connection; `metadata.json` records the setting in effect) | false |
 | `perf_dir` | optional: parent directory of each run's performance log directory ([performance](#performance)) | `perf` |
 | `sst_open_timeout_s` | analysis reader only (its settings file): whole seconds (rounded up, at least 1) the in transit reader waits for the simulation's SST stream to appear. The simulation may spend minutes reading a checkpoint first; ADIOS2's own default is 60 s | 600 |
+| `teardown_reader_wait_s` | optional: with a streaming output (ADIOS2 SST), the longest the simulation waits in all for the in transit reader to mark itself done before it starts counting `teardown_timeout_s` ([in situ backends](docs/in-situ-backends.md), Shutdown) | 3600 |
 | `teardown_timeout_s` | optional: seconds allowed for closing the output and `MPI_Finalize` once every output and the performance log are written; after that the process logs why and exits with status 0. 0 disables it. The analysis reader reads the same key from its settings file ([in situ backends](docs/in-situ-backends.md), Shutdown) | 300 |
 
 Checkpointing and restart use ADIOS2 and are compiled only when
@@ -408,7 +409,7 @@ Each record also holds the memory high-water mark (`rss_MB`), the
 cumulative CPU time (`user_s`, `sys_s`) and these counters:
 
 * `halo_bytes`: bytes this rank sent in the exchange, from the MPI datatype sizes.
-* `backend_bytes`: bytes of field data handed to the backend on output steps: u and v with their halo layer for the mesh-based backends, the interior block for ADIOS2, 0 for `none`.
+* `backend_bytes`: bytes of field data handed to the backend on output steps: u and v with their halo layer for the in situ mesh-based backends, the interior block plus the shared plane above for PVTI, the interior block for ADIOS2, 0 for `none`.
 * `allocs_step`, `alloc_bytes_step`, `allocs_wrap`, `alloc_bytes_wrap`, `allocs_write`: heap allocations in the solver step, in our wrapping code and in the whole backend call (#25). These are counted only in builds configured with `-DGS_COUNT_ALLOCATIONS=ON` (which needs `ENABLE_TIMERS=ON`), a test-only replacement of the global allocation functions (Linux with glibc only) that must not be used for timing runs. Otherwise they are 0. The step and wrap counts cover the calling thread; the write count covers all threads.
 
 How each backend reports `wrap`, `execute` and `io`:
@@ -529,6 +530,16 @@ numpy and Pillow. See docs/in-situ-backends.md, Rendering.
 ```bash
 ctest --test-dir build/my-host-cpu -L render --output-on-failure   # use your build directory
 ```
+
+**PVTI parallel read** (#181, labels `backends` and `render`). The PVTI
+render check reads the files in serial pvpython. ParaView's parallel reader
+ignores the writer's pieces and splits the whole extent across its own
+ranks, so `gs_pvti_parallel_read_w4` and `gs_pvti_parallel_read_w8_L37`
+write the files on 4 ranks (L = 64) and on 8 ranks (L = 37, which no rank
+count divides), read them with pvbatch on several rank counts, and require
+the result of one reader: the integrated volume and v to 1e-9, the contour
+area to 1e-6, and the same images as the render check. It needs a pvbatch,
+found next to `GS_PVPYTHON` or set with `GS_PVBATCH`.
 
 Set `GS_PVPYTHON` to a pvpython (any ParaView 6.2) for the PVTI and Kombyne
 readers. `bpls` is found next to the ADIOS2 install. The Ascent test needs

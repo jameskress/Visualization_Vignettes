@@ -1,0 +1,793 @@
+{
+  "_about": "The vignette catalogue (#171): one entry per vignette, read by the site's 'Find a vignette' page and by anyone's AI assistant. Every field is mandatory; Testing/catalogue.py lists them and check_submission.py refuses a vignette without a complete entry. Run commands are given from inside the vignette's directory.",
+  "ex00": {
+    "title": "Query",
+    "summary": "Prints facts about a dataset instead of drawing it; the printout is compared line by line with a saved copy.",
+    "level": "first steps",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex00_pvQuery",
+      "VisIt": "VisIt_Vignettes/ex00_visitQuery"
+    },
+    "tasks": [
+      "query a dataset",
+      "print metadata",
+      "count points and cells"
+    ],
+    "data_types": [
+      "polygonal surface",
+      "structured grid"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "data information",
+      "bounds",
+      "array ranges"
+    ],
+    "synonyms": [
+      "inspect",
+      "metadata",
+      "statistics",
+      "info",
+      "what is in my file"
+    ],
+    "thumbnail": null,
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex00_pvConeStat.py",
+        "ibex": "sbatch ex00_ibex_runScript.sbat",
+        "shaheen": "sbatch ex00_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex00_visitQuery.py",
+        "ibex": "sbatch ex00_ibex_runScript.sbat",
+        "shaheen": "sbatch ex00_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex01": {
+    "title": "Screenshot",
+    "summary": "The smallest rendering pipeline: load or make one dataset, save one image.",
+    "level": "first steps",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex01_pvScreenshot",
+      "VisIt": "VisIt_Vignettes/ex01_visitScreenshot"
+    },
+    "tasks": [
+      "render an image",
+      "save a screenshot"
+    ],
+    "data_types": [
+      "polygonal surface",
+      "structured grid"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "pipeline",
+      "render view",
+      "offscreen rendering"
+    ],
+    "synonyms": [
+      "picture",
+      "snapshot",
+      "png",
+      "first script",
+      "hello world"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex01_pvScreenshot/Testing/Baseline/ex01_pvScreenshot.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex01_pvScreenshot.py",
+        "ibex": "sbatch ex01_ibex_runScript.sbat",
+        "shaheen": "sbatch ex01_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex01_visitScreenshot.py",
+        "ibex": "sbatch ex01_ibex_runScript.sbat",
+        "shaheen": "sbatch ex01_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex02": {
+    "title": "Camera animation",
+    "summary": "A camera flies around a scene for 100 frames, and the frames become a movie.",
+    "level": "first steps",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex02_pvAnimation",
+      "VisIt": "VisIt_Vignettes/ex02_visitAnimation"
+    },
+    "tasks": [
+      "animate the camera",
+      "make a movie"
+    ],
+    "data_types": [
+      "structured grid"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "camera path",
+      "frames",
+      "animation"
+    ],
+    "synonyms": [
+      "fly around",
+      "orbit",
+      "video",
+      "mp4",
+      "rotate"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex02_pvAnimation/Testing/Baseline/ex02_pv_png_sequence.0000.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex02_pvAnimation.py",
+        "ibex": "sbatch ex02_ibex_runScript.sbat",
+        "shaheen": "sbatch ex02_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex02_visitAnimation.py",
+        "ibex": "sbatch ex02_ibex_runScript.sbat",
+        "shaheen": "sbatch ex02_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex03": {
+    "title": "Isosurface animation",
+    "summary": "An isosurface (the surface where a field equals one value) swept from 2.0 to 5.4 over 35 frames.",
+    "level": "first steps",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex03_pvIsosurfaceAnimation",
+      "VisIt": "VisIt_Vignettes/ex03_visitIsosurfaceAnimation"
+    },
+    "tasks": [
+      "isosurface",
+      "animate a parameter"
+    ],
+    "data_types": [
+      "structured grid"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "contour",
+      "isovalue",
+      "parameter sweep"
+    ],
+    "synonyms": [
+      "contour",
+      "level set",
+      "surface",
+      "sweep"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex03_pvIsosurfaceAnimation/Testing/Baseline/ex03_contour_0000.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex03_pvIsosurfaceAnimation.py",
+        "ibex": "sbatch ex03_ibex_runScript.sbat",
+        "shaheen": "sbatch ex03_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex03_visitIsosurfaceAnimation.py",
+        "ibex": "sbatch ex03_ibex_runScript.sbat",
+        "shaheen": "sbatch ex03_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex04": {
+    "title": "Streamlines",
+    "summary": "343 streamlines traced through a vector field, growing over 125 frames.",
+    "level": "intermediate",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex04_pvStreamlineAnimation",
+      "VisIt": "VisIt_Vignettes/ex04_visitStreamlineAnimation"
+    },
+    "tasks": [
+      "trace streamlines",
+      "visualize a vector field"
+    ],
+    "data_types": [
+      "structured grid",
+      "vector field"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "seeding",
+      "integration",
+      "particle tracing"
+    ],
+    "synonyms": [
+      "flow lines",
+      "stream tracer",
+      "velocity",
+      "wind",
+      "flow"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex04_pvStreamlineAnimation/Testing/Baseline/ex04_0000.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex04_pvStreamlineAnimation.py",
+        "ibex": "sbatch ex04_ibex_runScript.sbat",
+        "shaheen": "sbatch ex04_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex04_visitStreamlineAnimation.py",
+        "ibex": "sbatch ex04_ibex_runScript.sbat",
+        "shaheen": "sbatch ex04_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex05": {
+    "title": "Time series",
+    "summary": "One image per step of a 20-step time series, each labelled with its cycle and time.",
+    "level": "first steps",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex05_pvMultiTimeStepFile",
+      "VisIt": "VisIt_Vignettes/ex05_visitMultiTimeStepFile"
+    },
+    "tasks": [
+      "read a time series",
+      "label frames with time"
+    ],
+    "data_types": [
+      "time series",
+      "rectilinear grid"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "timesteps",
+      "cycle and time",
+      "annotation"
+    ],
+    "synonyms": [
+      "evolves",
+      "over time",
+      "transient",
+      "animation",
+      "simulation output"
+    ],
+    "thumbnail": "VisIt_Vignettes/ex05_visitMultiTimeStepFile/Testing/Baseline/ex05_visit_0000.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex05_pvMultiTimeStepFile.py",
+        "ibex": "sbatch ex05_ibex_runScript.sbat",
+        "shaheen": "sbatch ex05_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex05_visitMultiTimeStepFile.py",
+        "ibex": "sbatch ex05_ibex_runScript.sbat",
+        "shaheen": "sbatch ex05_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex06": {
+    "title": "Large data",
+    "summary": "A 5.7 GB cyclone simulation drawn as slices, terrain, volume rendering and wind, in parallel.",
+    "level": "HPC",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex06_pvLargeData",
+      "VisIt": "VisIt_Vignettes/ex06_visitLargeData"
+    },
+    "tasks": [
+      "render large data in parallel",
+      "volume render",
+      "slice"
+    ],
+    "data_types": [
+      "multiblock",
+      "structured grid",
+      "large data"
+    ],
+    "scale": "multi-node",
+    "concepts": [
+      "parallel rendering",
+      "ghost cells",
+      "OSPRay",
+      "GUI trace"
+    ],
+    "synonyms": [
+      "big data",
+      "cyclone",
+      "weather",
+      "scaling up",
+      "many ranks"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex06_pvLargeData/Testing/Baseline/ex06.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex06_pvLargeData.py",
+        "ibex": "sbatch ex06_ibex_runScript.sbat",
+        "shaheen": "sbatch ex06_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex06_visitLargeData.py",
+        "ibex": "sbatch ex06_ibex_runScript.sbat",
+        "shaheen": "sbatch ex06_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex07": {
+    "title": "Scaling",
+    "summary": "Extracts and measures one isosurface at any number of ranks; the measurements must not change with the rank count.",
+    "level": "HPC",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex07_pvScaling",
+      "VisIt": "VisIt_Vignettes/ex07_visitScaling"
+    },
+    "tasks": [
+      "measure scaling",
+      "time I/O, filters and rendering"
+    ],
+    "data_types": [
+      "structured grid"
+    ],
+    "scale": "multi-node",
+    "concepts": [
+      "MPI ranks",
+      "strong scaling",
+      "rank invariance"
+    ],
+    "synonyms": [
+      "performance",
+      "speedup",
+      "benchmark",
+      "parallel",
+      "timing"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex07_pvScaling/Testing/Baseline/ex07_pvScaling_isosurface.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex07_pvScaling.py",
+        "ibex": "sbatch ex07_ibex_runScript.sbat",
+        "shaheen": "sbatch ex07_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex07_visitScaling.py",
+        "ibex": "sbatch ex07_ibex_runScript.sbat",
+        "shaheen": "sbatch ex07_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex08": {
+    "title": "Backend check",
+    "summary": "Fails when a job that asked for a GPU renders in software.",
+    "level": "HPC",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex08_pvBackendCheck",
+      "VisIt": "VisIt_Vignettes/ex08_visitBackendCheck"
+    },
+    "tasks": [
+      "check GPU rendering",
+      "detect software fallback"
+    ],
+    "data_types": [
+      "structured grid"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "EGL",
+      "Mesa",
+      "OpenGL renderer"
+    ],
+    "synonyms": [
+      "GPU",
+      "llvmpipe",
+      "hardware rendering",
+      "is my GPU used",
+      "backend"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex08_pvBackendCheck/Testing/Baseline/ex08_pvBackendCheck_probe.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex08_pvBackendCheck.py",
+        "ibex": "sbatch ex08_ibex_runScript.sbat",
+        "shaheen": "sbatch ex08_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex08_visitBackendCheck.py",
+        "ibex": "sbatch ex08_ibex_runScript.sbat",
+        "shaheen": "sbatch ex08_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex09": {
+    "title": "Mesh topologies",
+    "summary": "The same contour over four kinds of mesh; the point, cell and contour counts of each are checked.",
+    "level": "intermediate",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex09_pvMeshTopologies",
+      "VisIt": "VisIt_Vignettes/ex09_visitMeshTopologies"
+    },
+    "tasks": [
+      "contour different mesh types",
+      "inspect mesh topology"
+    ],
+    "data_types": [
+      "unstructured grid",
+      "AMR",
+      "polygonal surface",
+      "multiblock"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "mesh topology",
+      "composite data",
+      "decomposition"
+    ],
+    "synonyms": [
+      "tetrahedra",
+      "adaptive mesh",
+      "unstructured",
+      "blocks",
+      "mesh kinds"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex09_pvMeshTopologies/Testing/Baseline/ex09_pvMeshTopologies_amr.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex09_pvMeshTopologies.py",
+        "ibex": "sbatch ex09_ibex_runScript.sbat",
+        "shaheen": "sbatch ex09_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex09_visitMeshTopologies.py",
+        "ibex": "sbatch ex09_ibex_runScript.sbat",
+        "shaheen": "sbatch ex09_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex10": {
+    "title": "Colormap fidelity",
+    "summary": "One field through four colour maps (built in, custom, logarithmic, categorical), each with its legend.",
+    "level": "intermediate",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex10_pvColormapFidelity",
+      "VisIt": "VisIt_Vignettes/ex10_visitColormapFidelity"
+    },
+    "tasks": [
+      "choose a colour map",
+      "add a colour legend"
+    ],
+    "data_types": [
+      "structured grid"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "transfer function",
+      "logarithmic scale",
+      "categorical colours"
+    ],
+    "synonyms": [
+      "colormap",
+      "color map",
+      "palette",
+      "legend",
+      "colour bar",
+      "log scale"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex10_pvColormapFidelity/Testing/Baseline/ex10_pvColormapFidelity_categorical.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex10_pvColormapFidelity.py",
+        "ibex": "sbatch ex10_ibex_runScript.sbat",
+        "shaheen": "sbatch ex10_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex10_visitColormapFidelity.py",
+        "ibex": "sbatch ex10_ibex_runScript.sbat",
+        "shaheen": "sbatch ex10_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex11": {
+    "title": "State verification",
+    "summary": "A saved session reloaded without a GUI and stepped through three time steps.",
+    "level": "intermediate",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex11_pvStateVerification",
+      "VisIt": "VisIt_Vignettes/ex11_visitStateVerification"
+    },
+    "tasks": [
+      "load a saved state",
+      "run a GUI session in batch"
+    ],
+    "data_types": [
+      "time series"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "state file",
+      "session file",
+      "display"
+    ],
+    "synonyms": [
+      "pvsm",
+      "session",
+      "reload",
+      "GUI to script",
+      "reproduce"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex11_pvStateVerification/Testing/Baseline/ex11_pvStateVerification_step00.png",
+    "run": {
+      "ParaView": {
+        "local": "../../Scripts/run_with_display.sh pvbatch ex11_pvStateVerification.py",
+        "ibex": "sbatch ex11_ibex_runScript.sbat",
+        "shaheen": "sbatch ex11_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "../../Scripts/run_with_display.sh visit -noconfig -cli -nowin -s ex11_visitStateVerification.py",
+        "ibex": "sbatch ex11_ibex_runScript.sbat",
+        "shaheen": "sbatch ex11_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex12": {
+    "title": "Extract regression",
+    "summary": "Writes three kinds of output per time step (contour geometry, an image and a row of measurements) and checks each one against its baseline.",
+    "level": "intermediate",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex12_pvExtractRegression",
+      "VisIt": "VisIt_Vignettes/ex12_visitExtractRegression"
+    },
+    "tasks": [
+      "write extracts",
+      "measure quantities over time",
+      "test with numbers"
+    ],
+    "data_types": [
+      "time series",
+      "structured grid"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "extractors",
+      "integrated quantities",
+      "numeric regression"
+    ],
+    "synonyms": [
+      "export",
+      "area",
+      "volume",
+      "csv",
+      "integrate",
+      "measurements"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex12_pvExtractRegression/Testing/Baseline/ex12_pvExtractRegression_frame_000000.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex12_pvExtractRegression.py",
+        "ibex": "sbatch ex12_ibex_runScript.sbat",
+        "shaheen": "sbatch ex12_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex12_visitExtractRegression.py",
+        "ibex": "sbatch ex12_ibex_runScript.sbat",
+        "shaheen": "sbatch ex12_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex13": {
+    "title": "Read your data",
+    "summary": "Reads a raw binary file, a NumPy array and a CSV of points, and checks that the size, position and values read are the ones written.",
+    "level": "first steps",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex13_pvReadYourData",
+      "VisIt": "VisIt_Vignettes/ex13_visitReadYourData"
+    },
+    "tasks": [
+      "read raw binary",
+      "read a NumPy array",
+      "read CSV points"
+    ],
+    "data_types": [
+      "structured grid",
+      "point cloud"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "byte order",
+      "spacing and origin",
+      "array layout",
+      "BOV header"
+    ],
+    "synonyms": [
+      "import",
+      "load my data",
+      "npy",
+      "numpy",
+      "binary file",
+      "csv",
+      "table",
+      "particles"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex13_pvReadYourData/Testing/Baseline/ex13_pvReadYourData_raw.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex13_pvReadYourData.py",
+        "ibex": "sbatch ex13_ibex_runScript.sbat",
+        "shaheen": "sbatch ex13_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex13_visitReadYourData.py",
+        "ibex": "sbatch ex13_ibex_runScript.sbat",
+        "shaheen": "sbatch ex13_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex14": {
+    "title": "Slice, clip and probe",
+    "summary": "Cuts a 3D field with a plane, clips half of it away, and samples it along a line into a CSV and a chart.",
+    "level": "first steps",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex14_pvSliceClipProbe",
+      "VisIt": "VisIt_Vignettes/ex14_visitSliceClipProbe"
+    },
+    "tasks": [
+      "slice",
+      "clip",
+      "plot over a line",
+      "save line data to CSV"
+    ],
+    "data_types": [
+      "structured grid"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "cut plane",
+      "crinkle clip",
+      "line sampling",
+      "chart"
+    ],
+    "synonyms": [
+      "cross section",
+      "cut",
+      "probe",
+      "lineout",
+      "profile",
+      "plot over line",
+      "sample"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex14_pvSliceClipProbe/Testing/Baseline/ex14_pvSliceClipProbe_slice.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex14_pvSliceClipProbe.py",
+        "ibex": "sbatch ex14_ibex_runScript.sbat",
+        "shaheen": "sbatch ex14_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex14_visitSliceClipProbe.py",
+        "ibex": "sbatch ex14_ibex_runScript.sbat",
+        "shaheen": "sbatch ex14_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "ex15": {
+    "title": "Derived fields",
+    "summary": "Builds a vortex with the calculator, computes its vorticity and Q-criterion, and checks both against their exact values.",
+    "level": "intermediate",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex15_pvDerivedFields",
+      "VisIt": "VisIt_Vignettes/ex15_visitDerivedFields"
+    },
+    "tasks": [
+      "compute a derived field",
+      "compute a gradient",
+      "compute vorticity",
+      "find vortex cores"
+    ],
+    "data_types": [
+      "structured grid",
+      "vector field"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "calculator",
+      "expressions",
+      "gradient",
+      "curl",
+      "Q-criterion",
+      "verification against an exact solution"
+    ],
+    "synonyms": [
+      "vortex",
+      "vortices",
+      "swirl",
+      "rotation",
+      "curl",
+      "derivative",
+      "calculator",
+      "expression",
+      "turbulence",
+      "Q criterion",
+      "lambda2"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex15_pvDerivedFields/Testing/Baseline/ex15_pvDerivedFields_qcriterion.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex15_pvDerivedFields.py",
+        "ibex": "sbatch ex15_ibex_runScript.sbat",
+        "shaheen": "sbatch ex15_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex15_visitDerivedFields.py",
+        "ibex": "sbatch ex15_ibex_runScript.sbat",
+        "shaheen": "sbatch ex15_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "is00": {
+    "title": "Zero-copy adapter",
+    "summary": "Hands a simulation's array to Conduit without copying it, and checks pointer identity, aliasing, flat memory over many publishes, and a valid Blueprint mesh.",
+    "level": "HPC",
+    "tools": {
+      "Conduit": "In_Situ_Vignettes/is00_zeroCopyAdapter"
+    },
+    "tasks": [
+      "hand simulation data to an in situ library",
+      "avoid copies"
+    ],
+    "data_types": [
+      "structured grid",
+      "simulation arrays"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "zero copy",
+      "Conduit Blueprint",
+      "set_external",
+      "memory footprint"
+    ],
+    "synonyms": [
+      "in situ",
+      "coupling",
+      "adapter",
+      "Catalyst",
+      "Ascent",
+      "no copy",
+      "memory"
+    ],
+    "thumbnail": null,
+    "run": {
+      "Conduit": {
+        "local": "./run_local.sh"
+      }
+    }
+  },
+  "is01": {
+    "title": "Ghost correctness",
+    "summary": "Decomposes a grid over 1 to 8 ranks unevenly, exchanges halos, publishes each rank's block as the miniapp does, and checks every cell is owned once and the result matches one rank.",
+    "level": "HPC",
+    "tools": {
+      "Conduit": "In_Situ_Vignettes/is01_ghostCorrectness",
+      "Ascent": "In_Situ_Vignettes/is01_ghostCorrectness"
+    },
+    "tasks": [
+      "describe a decomposed grid to an in situ backend",
+      "exchange halos",
+      "check for seams"
+    ],
+    "data_types": [
+      "structured grid",
+      "domain decomposition"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "ghost cells",
+      "halo exchange",
+      "ownership",
+      "uneven decomposition"
+    ],
+    "synonyms": [
+      "ghost zones",
+      "seams",
+      "halo",
+      "MPI decomposition",
+      "in situ",
+      "boundary artifacts"
+    ],
+    "thumbnail": null,
+    "run": {
+      "Conduit": {
+        "local": "./run_local.sh"
+      },
+      "Ascent": {
+        "local": "./run_local.sh --image=is01_np3  # needs a build configured with -DINSITU_ENABLE_ASCENT=ON"
+      }
+    }
+  }
+}

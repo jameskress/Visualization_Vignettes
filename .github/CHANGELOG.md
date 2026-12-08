@@ -32,6 +32,22 @@ after this one keep the detailed notes from the local validation work.
   tested Docker quick start, and `docs/in-situ-backends.md` (#49, #68, #87,
   #105).
 
+**Vignettes**
+- ex13 ReadYourData, the first teaching vignette, in ParaView and VisIt: read
+  a headerless raw binary file, a NumPy `.npy` array and a CSV of points,
+  and check the bounds, counts and value range against what was written
+  (#173).
+- ex14 SliceClipProbe, in ParaView and VisIt: slice, clip and sample along a
+  line, with the samples saved to a CSV the suite compares and to a chart
+  (#174).
+- ex15 DerivedFields, in ParaView and VisIt: calculator, gradient,
+  vorticity and Q-criterion on a vortex whose values are known exactly, plus
+  the zero curl of ex04's gradient field (#176).
+- `vignettes.json`, a catalogue of every vignette (level, tasks, data,
+  scale, concepts, synonyms, thumbnail, run command per site) for search and
+  for AI assistants; `check_submission.py` refuses a vignette without a
+  complete entry (#171).
+
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on
   the workstation, Ibex (CPU and six GPU types) and Shaheen III (#95 to #102).

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <vector>
 #include <string>
+#include <functional>
 #include <memory>
 #include <mpi.h>
 #include <filesystem>
@@ -23,6 +24,7 @@
 #include "../../gray-scott/common/perf_logger.hpp"
 #include "../../gray-scott/common/run_metadata.hpp"
 #include "../../gray-scott/common/alloc_count.hpp"
+#include "../../gray-scott/common/reader_done_marker.hpp"
 #include "../../gray-scott/common/teardown_guard.hpp"
 #include "json.hpp"
 
@@ -382,15 +384,19 @@ int main(int argc, char **argv)
     perf.setStepPrint({{"stencil", "Stencil"}, {"halo", "Halo"}, {"wrap", "Wrap"},
                        {"execute", "Execute"}});
     // Field data handed to the backend per write (u and v, doubles): none
-    // for "none"; ADIOS2 writes each rank's interior block; the mesh-based
+    // for "none"; ADIOS2 writes each rank's interior block; PVTI its piece,
+    // the interior plus the shared plane above (#181); the other mesh-based
     // backends take the full block with its halo layer.
     const double interior_points = static_cast<double>(sim.size_x) * sim.size_y * sim.size_z;
+    const double piece_points = static_cast<double>(sim.size_x + 1) * (sim.size_y + 1) * (sim.size_z + 1);
     const double halo_points = static_cast<double>(sim.size_x + 2) * (sim.size_y + 2) * (sim.size_z + 2);
     double backend_bytes = 2.0 * sizeof(double) * halo_points;
     if (settings.output_type == "none")
         backend_bytes = 0.0;
     else if (settings.output_type == "adios")
         backend_bytes = 2.0 * sizeof(double) * interior_points;
+    else if (settings.output_type == "pvti")
+        backend_bytes = 2.0 * sizeof(double) * piece_points;
 
     // ------------------- Writer creation -------------------
     perf.start("create_writer");
@@ -443,6 +449,8 @@ int main(int argc, char **argv)
     perf.stop("create_writer");
 
     perf.start("writer_open");
+    if (writer_main->streamsToReader())
+        gs::RemoveStaleReaderDoneMarker(settings.output_file_name, rank);
     writer_main->open(settings.output_file_name, (restart_step > 0), rank);
     perf.stop("writer_open");
 
@@ -614,8 +622,19 @@ int main(int argc, char **argv)
     // never returns (ADIOS2 SST over RDMA) must not cost the run its timings.
     perf.finalize();
 
-    // Everything that matters is written; bound what is left (#75).
-    TeardownGuard guard(settings.teardown_timeout_s, rank, "gray-scott");
+    // Everything that matters is written; bound what is left (#75). With a
+    // streaming output the close and MPI_Finalize also wait for the in
+    // transit reader, which may still be working on the last steps: that
+    // time is not counted until the reader marks itself done.
+    std::unique_ptr<gs::ReaderDoneWatch> reader_watch;
+    std::function<bool()> reader_done;
+    if (writer_main->streamsToReader() && settings.teardown_timeout_s > 0.0)
+    {
+        reader_watch = std::make_unique<gs::ReaderDoneWatch>(settings.output_file_name, app_comm);
+        reader_done = [w = reader_watch.get()] { return w->done(); };
+    }
+    TeardownGuard guard(settings.teardown_timeout_s, rank, "gray-scott", reader_done,
+                        settings.teardown_reader_wait_s);
     if (std::getenv("GS_TEST_STUCK_TEARDOWN")) // test hook: a close that never returns
         for (;;)
             std::this_thread::sleep_for(std::chrono::seconds(1));

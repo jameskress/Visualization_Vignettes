@@ -1,0 +1,115 @@
+{
+  "assertions": [
+    {
+      "detail": "z extents [0.0, 0.0]",
+      "name": "slice: a flat plane at z = 0",
+      "passed": true
+    },
+    {
+      "detail": "slice [-10.0, 10.0, -10.0, 10.0], grid [-10.0, 10.0, -10.0, 10.0]",
+      "name": "slice: spans the grid in x and y",
+      "passed": true
+    },
+    {
+      "detail": "slice [1.6462618112564087, 5.222953796386719], field [1.0955432653427124, 5.889651775360107]",
+      "name": "slice: values inside the field's range",
+      "passed": true
+    },
+    {
+      "detail": "requested 1024x1024, got 1024x1024",
+      "name": "slice: image written at requested resolution",
+      "passed": true
+    },
+    {
+      "detail": "clip x extents [-10.0, 0.20408153533935547]",
+      "name": "clip: keeps the x <= 0 side",
+      "passed": true
+    },
+    {
+      "detail": "clip 60025 of 117649 zones",
+      "name": "clip: fewer zones than the grid, and some",
+      "passed": true
+    },
+    {
+      "detail": "requested 1024x1024, got 1024x1024",
+      "name": "clip: image written at requested resolution",
+      "passed": true
+    },
+    {
+      "detail": "got 101, asked for 101",
+      "name": "line: the requested number of samples",
+      "passed": true
+    },
+    {
+      "detail": "actual=0.0 expected=0.0 tol=1e-09",
+      "name": "line: starts at the start point",
+      "passed": true
+    },
+    {
+      "detail": "step 0.34298035793443116, last sample at 34.29803466796875 of 34.64101615137755",
+      "name": "line: samples evenly spaced length/N apart",
+      "passed": true
+    },
+    {
+      "detail": "line [2.0853402614593506, 3.934359312057495], field [1.0955432653427124, 5.889651775360107]",
+      "name": "line: samples inside the field's range",
+      "passed": true
+    }
+  ],
+  "engine_outside_tree": false,
+  "engines_launched": 0,
+  "extracts": [
+    "ex14_visitSliceClipProbe_line.csv",
+    "ex14_visitSliceClipProbe_summary.csv"
+  ],
+  "hostname": "KW61316.kaust.edu.sa",
+  "image_size": [
+    1024,
+    1024
+  ],
+  "image_tolerance": null,
+  "images": [
+    "ex14_visitSliceClipProbe_slice.png",
+    "ex14_visitSliceClipProbe_clip.png"
+  ],
+  "machine": "local",
+  "message": "",
+  "metrics": {
+    "clip_cells": 60025,
+    "line_samples": 101,
+    "slice_cells": 2401
+  },
+  "nodes": 1,
+  "notes": [
+    "compute_engine_launched=False"
+  ],
+  "numeric_extracts": [
+    {
+      "file": "ex14_visitSliceClipProbe_line.csv",
+      "key_columns": [
+        "sample"
+      ]
+    },
+    {
+      "file": "ex14_visitSliceClipProbe_summary.csv",
+      "key_columns": [
+        "step"
+      ]
+    }
+  ],
+  "platform": "Linux",
+  "ranks": 1,
+  "schema_version": 1,
+  "status": "ok",
+  "timings": {
+    "clip": 0.083228,
+    "probe": 0.055196,
+    "read": 0.56171,
+    "render_clip": 0.156222,
+    "render_slice": 0.24628,
+    "slice": 0.044506
+  },
+  "tool": "VisIt",
+  "vignette": "ex14_visitSliceClipProbe",
+  "wall_time_s": 2.247629
+}
