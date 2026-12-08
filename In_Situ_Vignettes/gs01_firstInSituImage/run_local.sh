@@ -51,6 +51,28 @@ if ! "$PYTHON" -c "import PIL" 2>/dev/null; then
   exit 2
 fi
 
+# One sweep per output directory at a time. The launcher keeps a run
+# directory only while its own launch is alive, so a second sweep into the
+# same directory could replace a run this sweep has finished but not yet
+# judged. mkdir is atomic on every file system, unlike flock.
+LOCK="$OUT/.run_local.lock"
+mkdir -p "$OUT"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  owner="$(cat "$LOCK/owner" 2>/dev/null || true)"
+  if [ "${owner% *}" = "$(hostname)" ] && ! kill -0 "${owner##* }" 2>/dev/null; then
+    # Left by a sweep on this host that is no longer running.
+    rm -rf "$LOCK" && mkdir "$LOCK"
+  else
+    echo "ERROR: $OUT is in use by another run_local.sh (${owner:-owner unknown});" \
+         "wait, set GS_OUTPUT, or remove $LOCK if that sweep is gone" >&2
+    exit 2
+  fi
+fi
+echo "$(hostname) $$" > "$LOCK/owner"
+trap 'rm -rf "$LOCK"' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
 failed=0
 first=""
 for ranks in $RANKS; do

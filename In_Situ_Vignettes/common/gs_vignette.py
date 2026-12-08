@@ -680,7 +680,7 @@ def judge_run(ctx, args, variant):
     first = meta["problem"].get("restart_step", 0) or 0
     simulated = list(range(first, meta["problem"]["steps"]))
     recorded = stats["recorded_steps"]
-    ctx.assert_true(
+    complete = ctx.assert_true(
         "{0}: every step has a performance record".format(variant),
         recorded == simulated,
         "{0} of {1} steps recorded{2}".format(
@@ -701,6 +701,9 @@ def judge_run(ctx, args, variant):
     return {
         "variant": variant,
         "run_dir": run_dir,
+        # False when steps are missing from the log: its averages would
+        # describe part of the run, so timing_row leaves them out.
+        "complete": complete,
         "perf": perf,
         "meta": meta,
         "problem": meta["problem"],
@@ -837,10 +840,14 @@ TIMING_COLUMNS = (
 
 
 def timing_row(run, ranks, bytes_written):
+    """One CSV row. The seconds are left empty for a run whose step log is
+    incomplete (judge_run has failed it): an average over part of the run
+    would read as the run's cost."""
     stats = run["stats"]
+    complete = run.get("complete", True)
 
     def seconds(value):
-        return "" if value is None else round(value, 6)
+        return "" if value is None or not complete else round(value, 6)
 
     return {
         "variant": run["variant"],
@@ -861,7 +868,7 @@ def write_timings(ctx, rows):
 
 def log_cost(ctx, run):
     stats = run["stats"]
-    if stats["vis_s_per_step"] is not None:
+    if stats["vis_s_per_step"] is not None and run.get("complete", True):
         ctx.log(
             "{0}: simulation {1:.2f} ms/step; backend {2:.1f} ms per call after "
             "a first of {3:.2f} s".format(

@@ -711,6 +711,22 @@ class TimingCsv(unittest.TestCase):
         self.assertEqual(row["vis_s_per_step"], "")
         self.assertEqual(row["bytes_written"], 123)
 
+    def test_incomplete_run_has_no_timings(self):
+        # A run whose step log is cut short: no averages over part of it.
+        run = {
+            "variant": "ascent",
+            "complete": False,
+            "stats": {
+                "sim_s_per_step": 0.0015,
+                "vis_s_per_step": 0.1,
+                "vis_first_s": 1.9,
+            },
+        }
+        row = gs_vignette.timing_row(run, 4, 123.0)
+        for column in ("sim_s_per_step", "vis_s_per_step", "vis_first_step_s"):
+            self.assertEqual(row[column], "")
+        self.assertEqual(row["bytes_written"], 123)
+
 
 def load_gs02():
     import importlib.util
