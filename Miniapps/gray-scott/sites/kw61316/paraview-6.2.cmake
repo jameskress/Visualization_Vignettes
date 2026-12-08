@@ -18,7 +18,7 @@
 #       ~/packages/paraview-src/superbuild-v6.2.1
 #   ninja -j 48          # about 12 minutes on the workstation
 #
-# Result: ~/packages/paraview-src/build_6.2.0/install (760 MB), with
+# Result: <build dir>/install (build-gs-deps.sh: <deps>/paraview-6.2.1/install), with
 #   lib/cmake/paraview-6.2/vtk   (VTK_DIR for the miniapp)
 #   lib/cmake/catalyst-2.0       (catalyst_DIR)
 #   lib/catalyst                 (catalyst_lib_path / CATALYST_IMPLEMENTATION_PATHS)

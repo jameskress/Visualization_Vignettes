@@ -1284,9 +1284,10 @@ The gsNN vignettes (`In_Situ_Vignettes/`) run the Gray-Scott miniapp with an
 in situ backend. Ascent 0.9.6 brings its own Viskores, and the ParaView every
 site uses for Catalyst has Viskores on and ships its own ADIOS2, so the two
 cannot share one process: every site builds **two binaries**, one per backend, and points the harness
-at each through `GS_BIN_CATALYST` and `GS_BIN_ASCENT` (#182, #247). Each
-build has a `MODULES-<backend>.sh` that sets its run environment and those
-variables; source it, then run a vignette with its own `run_local.sh`
+at each through `GS_BIN_CATALYST` and `GS_BIN_ASCENT` (#182, #247). The
+workstation and Ibex have a `MODULES-catalyst.sh` and a `MODULES-ascent.sh`
+per build; each Shaheen install has one `MODULES.sh`, which sets `GS_BIN` (set
+`GS_BIN_CATALYST` / `GS_BIN_ASCENT` from it). Source it, then run a vignette with its own `run_local.sh`
 (`In_Situ_Vignettes/gs01_firstInSituImage/run_local.sh`, which
 `gs_vignette.py` drives). Running them through the suite (`test_suite.py`)
 is still to come (#184).
@@ -1302,7 +1303,7 @@ mostly ParaView and Ascent's dependencies, and about 9 GB of disk; later
 runs reuse what is built):
 
 ```bash
-export PATH=~/packages/cmake-3.31.9-linux-x86_64/bin:$PATH   # ParaView needs CMake >= 3.25
+export PATH=~/packages/cmake-3.31.9-linux-x86_64/bin:$PATH   # ParaView 6.2.1's Catalyst needs CMake >= 3.26
 Miniapps/gray-scott/sites/kw61316/build-gs-deps.sh ~/packages/vv-gs-deps
 Miniapps/gray-scott/sites/kw61316/build-gs-catalyst.sh ~/packages/vv-gs-deps ~/packages/vv-gs-builds/install-catalyst
 Miniapps/gray-scott/sites/kw61316/build-gs-ascent.sh ~/packages/vv-gs-deps ~/packages/vv-gs-builds/install-ascent
