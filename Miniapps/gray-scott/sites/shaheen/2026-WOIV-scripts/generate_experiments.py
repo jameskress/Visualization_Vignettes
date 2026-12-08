@@ -2100,6 +2100,20 @@ timeout 300 python3 -I $GS_SCRIPTS/job_storage_probe.py --out $TEL/storage_end.j
     || echo "storage probe failed (rc $?)"
 """
 
+# The --counters repeat (#254): perf stat per rank (perf_rank_wrap.sh, files
+# on node-local /tmp) and Darshan's DXT trace. Never on a timed repeat: DXT
+# made the in transit reader step 3.7% longer than without it (8 Dec 2026).
+COUNTERS_START = """# --counters repeat: per rank hardware counters and the DXT I/O trace.
+export DXT_ENABLE_IO_TRACE=1
+"""
+COUNTERS_STOP = """# Each node's perf files from /tmp into one tar ($TEL/counters/<node>.tar).
+mkdir -p $TEL/counters
+srun --overlap --network=no_vni --mpi=none \\
+    --nodes=$SLURM_NNODES --ntasks=$SLURM_NNODES --ntasks-per-node=1 --cpus-per-task=1 --mem=1G \\
+    bash -c "d=/tmp/gs-counters-$SLURM_JOB_ID; [ -d \\$d ] && tar -cf $TEL/counters/\\$(hostname -s).tar -C \\$d .; rm -rf \\$d" \\
+    || echo "counter collection failed (rc $?)"
+"""
+
 # Idle baseline (#254): the nodes' power with only the sampler running, so
 # the run's energy splits into what the nodes draw anyway and what the run
 # adds. The sampler's cumulative pm_counters at these two markers give it
@@ -2133,7 +2147,7 @@ if [ -f $TEL/job_id ]; then
             "{results_dir}/{id}_tel_topology.txt" "{results_dir}/{id}_tel_platform.txt" \\
             "{results_dir}/{id}_tel_platform_nodes.txt" \\
             "{results_dir}/{id}_run.json" "{results_dir}/{id}_storage_start.json" \\
-            "{results_dir}/{id}_storage_end.json"
+            "{results_dir}/{id}_storage_end.json" "{results_dir}/{id}_counters.json"
         echo "$RUN_JOB" > "$TJ"
     fi
     # Accounting counts only once sacct answers, lists the run's numbered
@@ -2174,6 +2188,13 @@ if [ -f $TEL/job_id ]; then
             if "{darshan_prefix}/bin/darshan-parser" --total --perf "$log" > "$out.total.tmp" 2>&1 \\
                 && ! grep -q '^Error:' "$out.total.tmp"; then
                 mv "$out.total.tmp" "$out.total.txt"
+                # One log holds both programs of an MPMD launch: split its
+                # I/O by rank, simulation ranks first (#254).
+                rm -f "$out.by_program.json"
+                "{darshan_prefix}/bin/darshan-parser" "$log" 2>/dev/null \\
+                    | python {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/darshan_by_program.py --sim-ranks {sim_ranks} \\
+                    > "$out.by_program.tmp" && mv "$out.by_program.tmp" "$out.by_program.json" \\
+                    || {{ rm -f "$out.by_program.tmp"; echo "Darshan split by program failed for $log"; }}
             else
                 mv "$out.total.tmp" "$out.parse-failed.txt"
                 echo "darshan-parser could not read $log; see $out.parse-failed.txt"
@@ -2184,7 +2205,7 @@ if [ -f $TEL/job_id ]; then
         # -exec ... + find fails if cp does, and the old export stays.
         DX="{results_dir}/{id}_darshan"
         rm -rf "$DX.tmp" && mkdir -p "$DX.tmp" \\
-            && find $TEL/darshan \\( -name '*.darshan' -o -name '*.total.txt' -o -name '*.parse-failed.txt' \\) -exec cp -t "$DX.tmp/" {{}} + \\
+            && find $TEL/darshan \\( -name '*.darshan' -o -name '*.total.txt' -o -name '*.by_program.json' -o -name '*.parse-failed.txt' \\) -exec cp -t "$DX.tmp/" {{}} + \\
             && rm -rf "$DX" && mv "$DX.tmp" "$DX"
     fi
     # Cray MPICH's NIC counter summary, from the run's job output, and the
@@ -2209,6 +2230,10 @@ if [ -f $TEL/job_id ]; then
     for f in run storage_start storage_end; do
         [ -f $TEL/$f.json ] && cp $TEL/$f.json "{results_dir}/{id}_$f.json"
     done
+    # The --counters repeat's perf files, per program (summarize_counters.py).
+    if [ -d $TEL/counters ] && python {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/summarize_counters.py $TEL/counters $TEL/counters.json; then
+        cp $TEL/counters.json "{results_dir}/{id}_counters.json"
+    fi
     SUMMARY="{results_dir}/{id}_telemetry.json"
     if [ -d $TEL/nodes ] && python {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/summarize_telemetry.py $TEL "$SUMMARY.tmp"; then
         mv "$SUMMARY.tmp" "$SUMMARY"
@@ -3654,18 +3679,23 @@ def generate_scripts(args):
     # initialisations stay single (the repeats share their checkpoint).
     # getattr: sites/kw61316/run_generator_locally.py builds its own args.
     repeats = getattr(args, "repeats", 1)
-    if repeats > 1 or getattr(args, "repeats_always_suffix", False):
+    # --counters (#254) adds one more repeat, r<repeats+1>, carrying perf
+    # stat and DXT; the timed repeats r01..r<repeats> stay as they are.
+    counters = getattr(args, "counters", False)
+    if repeats > 1 or getattr(args, "repeats_always_suffix", False) or counters:
         expanded = []
         for exp in EXPERIMENTS:
             if exp["workload"] == "initialization" or exp.get("paper") == "paper1":
                 expanded.append(exp)
                 continue
-            for k in range(1, repeats + 1):
+            for k in range(1, repeats + 1 + (1 if counters else 0)):
                 rep_exp = dict(exp)
                 rep_exp["id"] = f"{exp['id']}_r{k:02d}"
                 rep_exp["repeat_of"] = exp["id"]
                 rep_exp["repeat"] = k
                 rep_exp["repeats"] = repeats
+                if k > repeats:
+                    rep_exp["counters"] = True
                 expanded.append(rep_exp)
         EXPERIMENTS = expanded
 
@@ -3819,6 +3849,14 @@ def generate_scripts(args):
             reader_hint="" if reader_smt(exp) else "--hint=nomultithread",
         )
 
+        if exp.get("counters"):
+            # perf stat around each rank of both programs (perf_rank_wrap.sh).
+            command = command.replace(
+                "    $EXE_SIM \\\n", "    $GS_SCRIPTS/perf_rank_wrap.sh $EXE_SIM \\\n"
+            ).replace(
+                "    $EXE_STAGE \\\n",
+                "    $GS_SCRIPTS/perf_rank_wrap.sh $EXE_STAGE \\\n",
+            )
         stage_setup, stage_cleanup = stage_scripts(exp, args.results_dir)
         time_limit = exp.get("time_limit", SYSTEM_CONFIG["time_limit"])
         large = total_nodes > WORKQ_MAX_NODES
@@ -3857,21 +3895,29 @@ def generate_scripts(args):
                 id=exp["id"],
                 results_dir=args.results_dir,
                 software_root=software_root,
-                manifest_extra=""
-                if args.no_darshan
-                else f"--preload {args.darshan_prefix}/lib/libdarshan.so ",
+                manifest_extra=(
+                    ""
+                    if args.no_darshan
+                    else f"--preload {args.darshan_prefix}/lib/libdarshan.so "
+                )
+                + ("--extra counters=on " if exp.get("counters") else ""),
                 idle_baseline=IDLE_BASELINE.format(seconds=args.idle_baseline_s)
                 if args.idle_baseline_s > 0
                 else "",
-                darshan_start=""
-                if args.no_darshan
-                else DARSHAN_START.format(darshan_prefix=args.darshan_prefix),
+                darshan_start=(
+                    ""
+                    if args.no_darshan
+                    else DARSHAN_START.format(darshan_prefix=args.darshan_prefix)
+                )
+                + (COUNTERS_START if exp.get("counters") else ""),
             )
             if args.telemetry
             else "",
+            # The counter files are collected after Darshan's preload is gone.
             telemetry_stop=TELEMETRY_STOP.format(
                 repo_path=args.repo_path, software_root=software_root
             )
+            + (COUNTERS_STOP if exp.get("counters") else "")
             if args.telemetry
             else "",
             expect_compiler=EXPECTED_COMPILER,
@@ -3898,6 +3944,7 @@ def generate_scripts(args):
                 results_dir=args.results_dir,
                 id=exp["id"],
                 darshan_prefix=args.darshan_prefix,
+                sim_ranks=sim_ranks,
             )
             if args.telemetry
             else "",
@@ -3938,6 +3985,12 @@ if __name__ == "__main__":
         help="Sample per-node power, CPU, memory and NIC counters at 1 Hz, record "
         "Slurm step accounting with energy and an environment snapshot "
         "(sites/shaheen/README.md, Telemetry)",
+    )
+    parser.add_argument(
+        "--counters",
+        action="store_true",
+        help="With --telemetry: add one more repeat per run with perf stat per rank "
+        "and Darshan DXT (#254). Off by default; never on the timed repeats",
     )
     parser.add_argument(
         "--idle-baseline-s",
@@ -4126,6 +4179,8 @@ if __name__ == "__main__":
         parser.error("--repeats must be between 1 and 99")
     if args.idle_baseline_s < 0:
         parser.error("--idle-baseline-s must be 0 or more")
+    if args.counters and not args.telemetry:
+        parser.error("--counters needs --telemetry (its files go under the telemetry)")
     if args.quota_tib is not None and args.quota_tib <= 0:
         parser.error("--quota-tib must be positive")
     if args.quota_files is not None and args.quota_files <= 0:

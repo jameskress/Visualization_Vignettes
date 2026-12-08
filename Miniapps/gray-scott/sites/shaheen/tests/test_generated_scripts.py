@@ -385,6 +385,8 @@ class GeneratedScripts(unittest.TestCase):
         self.assertIn(
             "grep '^PHASE ' $OUTPUT_DIR/slurm-$RUN_JOB.out > $TEL/phases.txt", r
         )
+        self.assertIn("darshan_by_program.py --sim-ranks ", r)
+        self.assertNotIn("{sim_ranks}", r)
         for f in ("run", "storage_start", "storage_end"):
             self.assertIn('cp $TEL/$f.json "', r)
             self.assertIn(f"_{f}.json", r)
@@ -802,6 +804,80 @@ class AuditRuns(unittest.TestCase):
             with contextlib.redirect_stdout(buf):
                 audit_runs.audit_runs(t)
             self.assertIn("SUMMARY: 1 Successful", buf.getvalue())
+
+
+class CountersRepeat(unittest.TestCase):
+    """--counters (#254): one more repeat with perf and DXT; the timed
+    repeats are unchanged."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="vv-gen-cnt-")
+        bin_dir = os.path.join(cls.tmp, "bin")
+        os.makedirs(bin_dir)
+        for b in ("gray-scott", "analysis-reader"):
+            write_stub(os.path.join(bin_dir, b), "exit 0")
+        cls.scripts = os.path.join(cls.tmp, "scripts")
+        args = [
+            sys.executable,
+            GENERATOR,
+            "--repo-path",
+            REPO,
+            "--bin-path",
+            bin_dir,
+            "--results-dir",
+            os.path.join(cls.tmp, "runs"),
+            "--output-dir",
+            cls.scripts,
+            "--telemetry",
+            "--repeats",
+            "3",
+            "--counters",
+        ]
+        r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"generator failed:\n{r.stdout}\n{r.stderr}")
+        cls.no_tel = subprocess.run(
+            [a for a in args if a != "--telemetry"], capture_output=True, text=True
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def job(self, run_id):
+        with open(os.path.join(self.scripts, run_id + ".sbat")) as f:
+            return f.read()
+
+    def test_only_the_extra_repeat_carries_counters(self):
+        base = "paper2_strong_N0256_catalyst_render"
+        for k in (1, 2, 3):
+            s = self.job(f"{base}_r{k:02d}")
+            self.assertNotIn("perf_rank_wrap.sh", s)
+            self.assertNotIn("DXT_ENABLE_IO_TRACE", s)
+        s = self.job(f"{base}_r04")
+        self.assertIn("    $GS_SCRIPTS/perf_rank_wrap.sh $EXE_SIM \\\n", s)
+        self.assertIn("export DXT_ENABLE_IO_TRACE=1\n", s)
+        self.assertIn("--extra counters=on", s)
+        # collected after the preload is gone, from every node
+        self.assertLess(s.index("unset LD_PRELOAD"), s.index("tar -cf $TEL/counters/"))
+        self.assertEqual(
+            subprocess.run(["bash", "-n"], input=s, text=True).returncode, 0
+        )
+
+    def test_in_transit_reader_is_wrapped_too(self):
+        ids = [
+            os.path.basename(p)[:-5]
+            for p in glob.glob(os.path.join(self.scripts, "*_r04.sbat"))
+        ]
+        transit = [i for i in ids if "transit" in i]
+        self.assertTrue(transit)
+        for i in transit[:5]:
+            self.assertIn("$GS_SCRIPTS/perf_rank_wrap.sh $EXE_STAGE", self.job(i))
+
+    def test_counters_need_telemetry(self):
+        self.assertNotEqual(self.no_tel.returncode, 0)
+        self.assertIn("--counters needs --telemetry", self.no_tel.stderr)
 
 
 if __name__ == "__main__":

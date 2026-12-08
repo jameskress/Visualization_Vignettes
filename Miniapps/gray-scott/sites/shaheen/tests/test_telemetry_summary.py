@@ -24,6 +24,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(os.path.dirname(HERE), "2026-WOIV-scripts")
 sys.path.insert(0, SCRIPTS)
+import darshan_by_program as dbp  # noqa: E402
+import summarize_counters as sc  # noqa: E402
 import summarize_telemetry as st  # noqa: E402
 
 SAMPLER = os.path.join(SCRIPTS, "node_sampler.sh")
@@ -174,6 +176,85 @@ class CgroupSteps(unittest.TestCase):
             self.assertIsNone(out["1"]["cpu_s"])  # one sample: no difference
         finally:
             shutil.rmtree(tmp)
+
+
+# One rank's perf stat -x, file as perf printed it on Shaheen (8 Dec 2026).
+PERF_FILE = """# started on Tue Dec  8 06:58:37 2026
+
+277135634097,,cycles:u,161630939740,100.00,1.715,GHz
+1071947701046,,instructions:u,161630939740,100.00,3.87,insn per cycle
+57686442,,ls_any_fills_from_sys.dram_io_all:u,161630939740,100.00,356.902,K/sec
+9303412052,,fp_ret_sse_avx_ops.all:u,161630939740,80.00,57.560,M/sec
+69021473,,l2_cache_req_stat.ic_dc_miss_in_l2:u,161630939740,100.00,427.031,K/sec
+161630.94,msec,task-clock:u,161630939740,100.00,0.153,CPUs utilized
+0,,context-switches:u,161630939740,100.00,0.000,/sec
+"""
+
+
+class Counters(unittest.TestCase):
+    def test_tars_per_node_summed_per_program(self):
+        import tarfile
+
+        tmp = tempfile.mkdtemp()
+        try:
+            for node in ("n1", "n2"):
+                src = os.path.join(tmp, node)
+                os.makedirs(src)
+                for name in (
+                    "gray-scott.%s.3.0.csv" % node,
+                    "analysis-reader.%s.3.0.csv" % node,
+                ):
+                    with open(os.path.join(src, name), "w") as f:
+                        f.write(PERF_FILE)
+                with open(os.path.join(src, "gray-scott.%s.3.1.csv" % node), "w") as f:
+                    f.write("# started\n<not counted>,,cycles:u,0,0.00,,\n")
+                with tarfile.open(os.path.join(tmp, node + ".tar"), "w") as tar:
+                    tar.add(src, arcname=".")
+            out = sc.summarize(tmp)
+            gs = out["programs"]["gray-scott"]
+            self.assertEqual(gs["ranks"], 2)
+            self.assertEqual(out["files_bad"], 2)
+            self.assertEqual(gs["ipc"], 3.868)
+            self.assertEqual(gs["ghz"], 1.715)
+            self.assertEqual(gs["cpu_s"], 323.262)
+            self.assertEqual(gs["dram_fill_bytes"], 2 * 57686442 * 64)
+            self.assertEqual(gs["counted_fraction_min"], 0.8)
+            self.assertEqual(out["programs"]["analysis-reader"]["ranks"], 2)
+        finally:
+            shutil.rmtree(tmp)
+
+
+class DarshanByProgram(unittest.TestCase):
+    # darshan-parser 3.4.7's record lines: module, rank, record id, counter,
+    # value, file, mount point, file system (tab-separated).
+    def log(self, nprocs):
+        rec = "{0}\t{1}\t77\t{2}\t{3}\t/f\t/scratch\tlustre\n"
+        return [
+            "# exe: /x/install/bin/gray-scott --settings-file=s.json\n",
+            "# nprocs: %d\n" % nprocs,
+            rec.format("POSIX", 0, "POSIX_BYTES_WRITTEN", 100),
+            rec.format("POSIX", 4095, "POSIX_BYTES_WRITTEN", 50),
+            rec.format("POSIX", 4096, "POSIX_BYTES_WRITTEN", 7),
+            rec.format("POSIX", 4096, "POSIX_F_WRITE_TIME", 0.5),
+            rec.format("STDIO", -1, "STDIO_BYTES_READ", 9),
+            rec.format("POSIX", 0, "POSIX_MAX_BYTE_READ", 1000),  # not summed
+            rec.format("POSIX", 0, "POSIX_BYTES_READ", -1),  # not recorded
+        ]
+
+    def test_mpmd_log_split_by_rank(self):
+        out = dbp.split(self.log(4128), 4096)
+        p = out["programs"]
+        self.assertEqual(out["nprocs"], 4128)
+        self.assertEqual(p["simulation"], {"posix_bytes_written": 150.0})
+        self.assertEqual(
+            p["reader"], {"posix_bytes_written": 7.0, "posix_f_write_time": 0.5}
+        )
+        self.assertEqual(p["shared"], {"stdio_bytes_read": 9.0})
+
+    def test_one_program_log_is_whole(self):
+        out = dbp.split(self.log(4096), 4096)
+        self.assertEqual(sorted(out["programs"]), ["gray-scott"])
+        self.assertEqual(out["programs"]["gray-scott"]["posix_bytes_written"], 157.0)
 
 
 if __name__ == "__main__":

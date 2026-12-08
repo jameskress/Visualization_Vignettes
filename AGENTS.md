@@ -475,6 +475,10 @@ phase makes it true; update the line when that changes)
   CPU, with data moved only when a backend on the other side asks.
   *Today:* no GPU code. *Phase 4* (#31, #34). ParaView-Catalyst stays CPU
   only.
+* **A new per-node output goes in its own subdirectory.** Readers take
+  `telemetry/<job>/nodes/*.csv` as one file per node; a second CSV per
+  host beside them is counted as another node (the 8 Dec 2026 cgroup
+  sampler prototype, `test_cgroup_files_are_not_nodes`).
 * **A timeout on one side of a coupled run must not count time spent
   waiting for the other side.** In an MPMD job the simulation and the
   reader share one MPI job: when one side exits early, the other dies in
