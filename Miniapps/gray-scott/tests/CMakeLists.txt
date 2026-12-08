@@ -240,6 +240,13 @@ if(TARGET analysis-reader)
   endif()
 endif()
 
+# One ADIOS2 per process (#182): the configure-time check that refuses to link
+# an ADIOS2 other than the one Catalyst's ParaView ships.
+add_test(NAME gs_single_adios2_check
+  COMMAND ${CMAKE_COMMAND} -DGS_SOURCE_DIR=${PROJECT_SOURCE_DIR}
+          -DWORK=${CMAKE_CURRENT_BINARY_DIR}/single_adios2
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_single_adios2.cmake)
+
 # Teardown guard with a slow in transit reader (#243): a writer's
 # guard must wait for the reader to finish before counting its teardown time,
 # or it ends the writers while the reader still works and the reader dies.

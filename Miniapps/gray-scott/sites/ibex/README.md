@@ -1,12 +1,27 @@
 # IBEX specific notes
 
+## Vignette build (#182)
+
+One gray-scott with both Catalyst and Ascent works on Ibex. The site
+ParaView (`paraview/6.2.1-gnu-mesa`) is a static build with Viskores and
+ADIOS2 off, and its `libcatalyst-paraview.so` exports neither. Ascent's
+Viskores and our ADIOS2 are therefore the only copies in the process.
+Shaheen is different; see `sites/shaheen/README.md`, "Vignette builds".
+
+The module leaves `_paraview.zip` and `_vtk.zip` off `PYTHONPATH`, and
+Catalyst's embedded Python needs them. The install's `MODULES.sh` adds both
+(built 6 Dec 2026, smoke job: Catalyst and Ascent, 8 ranks, both exit 0).
+Don't import `paraview` from a plain `python` in the same environment: its
+static VTK module next to the static Catalyst library can load VTK twice.
+Use `pvpython` for that. The gs harness imports no ParaView, so it's fine.
+
 ## Building software to run gray-scott
 
-System openmpi does not include the mpi_cxx that is needed for kombyne. 
+System openmpi does not include the mpi_cxx that is needed for kombyne.
 
 
 ### Building openmpi
-module load ucx/1.13.1/gnu11.2.1 
+module load ucx/1.13.1/gnu11.2.1
 ./configure --prefix=/ibex/scratch/kressjm/Visualization_Vignettes/software/openmpi-4.1.4-cxx \
             --enable-mpi-cxx \
             --with-slurm \

@@ -415,6 +415,17 @@ ADIOS2 in transit).
   must come from the same ParaView build that Catalyst loads at run time, or
   two VTKs end up in one process; the workstation uses a ParaView 6.2 source
   build (#19; recipe in #52).
+* **One copy of each library per process, ADIOS2 and Viskores too.** A
+  ParaView install can ship its own ADIOS2 and Viskores; Catalyst loads them.
+  A gray-scott linked against a different ADIOS2 runs to the end, then
+  aborts at exit with heap corruption (Shaheen site ParaView ships 2.12.1,
+  #182); CMake now refuses that (`cmake/gs_single_adios2.cmake`). Ascent
+  brings its own Viskores, so Catalyst and Ascent share a binary only when
+  ParaView has Viskores off. Against a ParaView with Viskores on (the
+  Shaheen site module), build one binary per backend
+  (`sites/shaheen/README.md`, "Vignette builds"). Check a new stack with
+  `LD_DEBUG=files` on a real Catalyst run, not `ldd`: the duplicates are
+  loaded at run time.
 * **Backend equivalence is the headline rule.** Every backend (PVTI,
   Catalyst, Ascent, ADIOS2, Kombyne) does roughly the same thing with the
   same data, so results across them can be claimed equivalent. A change to
