@@ -301,6 +301,12 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
 * Comments explain **why**, especially where the code looks wrong and is not.
   Most of this file exists because someone later will reasonably think "that
   defensive branch is pointless" and delete it.
+* **Records-only pull requests.** Performance records (`*/Testing/
+  performance_metrics_*.json`) go in a pull request of their own that
+  changes nothing else; it needs no CodeRabbit review. Code, docs and
+  baselines go in separate pull requests, under 100 files so CodeRabbit
+  reviews them, with the usual two reviews (James, 8 Dec 2026).
+  `check_submission.py --base` refuses a pull request that mixes them.
 * No em dashes in prose.
 * **Some pages here are also KSL's pages.** The KSL user docs
   (github.com/kaust-rccl/ksl-docs) include `Where_To_Visualize.md`, the

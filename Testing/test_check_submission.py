@@ -237,6 +237,63 @@ class Checks(unittest.TestCase):
         self.assertIn("configuration name 'bad name'", out.getvalue())
 
 
+class RecordsOnly(Checks):
+    """A pull request with records carries nothing else (James, 8 Dec 2026)."""
+
+    def branch(self, *extra):
+        self.describe(**{"mycluster-cpu": machine()})
+        self.write("mycluster-cpu", {"2026-11-22T10:00:00": record()})
+        git(self.repo, "init", "-q")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "base")
+        git(self.repo, "branch", "base")
+        self.write(
+            "mycluster-cpu",
+            {"2026-11-22T10:00:00": record(), "2026-11-23T10:00:00": record()},
+        )
+        for name in extra:
+            with open(os.path.join(self.repo, name), "w") as fh:
+                fh.write("changed\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "change")
+        return cs.changed_paths(self.repo, "base")
+
+    def test_records_alone_pass(self):
+        self.assertEqual(cs.mixed_change_problems(self.branch()), [])
+
+    def test_records_with_a_doc_are_refused(self):
+        found = cs.mixed_change_problems(self.branch("AGENTS.md"))
+        self.assertEqual(len(found), 1)
+        self.assertIn("1 history file(s) and 1 other file(s) (AGENTS.md)", found[0])
+
+    def test_main_refuses_a_mixed_branch(self):
+        self.branch("notes.md")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.assertEqual(cs.main(["--repo", self.repo, "--base", "base"]), 1)
+        self.assertIn("records-only pull request", out.getvalue())
+
+    def test_code_alone_passes(self):
+        self.assertEqual(
+            cs.mixed_change_problems(["Testing/dashboard.py", "AGENTS.md"]), []
+        )
+
+    def test_only_history_files_count_as_records(self):
+        self.assertTrue(
+            cs.is_history_file(
+                "ParaView_Vignettes/ex01_pvScreenshot/Testing/"
+                "performance_metrics_ibex-cpu.json"
+            )
+        )
+        for path in (
+            "ParaView_Vignettes/ex01_pvScreenshot/Testing/Baseline/a.png",
+            "Testing/machines.json",
+            "performance_metrics_x.json",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(cs.is_history_file(path))
+
+
 class MachineDescriptions(Checks):
     """Every configuration with results has a complete machines.json entry."""
 
