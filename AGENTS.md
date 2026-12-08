@@ -13,8 +13,8 @@ before changing anything.
 
 ## What this repository is
 
-Two parallel suites of fifteen vignettes each, `ParaView_Vignettes/ex00..ex14`
-and `VisIt_Vignettes/ex00..ex14`, run by one harness in `Testing/`. They serve
+Two parallel suites of sixteen vignettes each, `ParaView_Vignettes/ex00..ex15`
+and `VisIt_Vignettes/ex00..ex15`, run by one harness in `Testing/`. They serve
 two purposes at once, and both matter:
 
 1. **Regression testing** across ParaView and VisIt versions, machines
@@ -272,6 +272,15 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   a planned "Find a vignette" page on the site will too (#171, #172). A new vignette directory
   without an entry, or an entry with a missing field, fails
   `check_submission.py`.
+* **A new vignette goes into every hand-written test list.** The cluster
+  suite scripts (`Testing/*_suite.sbat`), `Testing/record_local_run.sh` and
+  the CI scripts (`.github/scripts/ci_paraview.sh`, `ci_visit.sh`, including
+  its `prepare_machine --tests` line) each name their tests, because ex11
+  runs on its own under a virtual display. A list that misses the new number
+  does not fail on its own; that site just never runs it.
+  `Testing/test_suite_test_lists.py` fails instead, unless the script leaves
+  the vignette out on purpose through `DELIBERATELY_LEFT_OUT`, with the
+  reason. Log lines say "every test but 11", never a list of numbers.
 * **A new vignette is ready to merge only when** it has a ParaView and a
   VisIt version (or says why not), its catalogue entry, baselines blessed on
   KW61316, a `--no-metrics` pass on every active configuration in
