@@ -2,18 +2,30 @@
 
 ## Vignette build (#182)
 
-One gray-scott with both Catalyst and Ascent works on Ibex. The site
-ParaView (`paraview/6.2.1-gnu-mesa`) is a static build with Viskores and
-ADIOS2 off, and its `libcatalyst-paraview.so` exports neither. Ascent's
-Viskores and our ADIOS2 are therefore the only copies in the process.
-Shaheen is different; see `sites/shaheen/README.md`, "Vignette builds".
+Since 7 Dec 2026, `paraview/6.2.1-gnu-mesa` loads the 2026.12 build
+(`/sw/vis2/ibex-rl9-gpu.2026.12`). It's shared, has Viskores on (64-bit
+IDs, TBB and OpenMP) and ships ADIOS2 2.12.1, like the Shaheen module. So
+Ibex now needs what Shaheen needs (`sites/shaheen/README.md`, "Vignette
+builds"): one binary per backend, and the Catalyst one linked against
+ParaView's own ADIOS2.
 
-The module leaves `_paraview.zip` and `_vtk.zip` off `PYTHONPATH`, and
-Catalyst's embedded Python needs them. The install's `MODULES.sh` adds both
-(built 6 Dec 2026, smoke job: Catalyst and Ascent, 8 ranks, both exit 0).
-Don't import `paraview` from a plain `python` in the same environment: its
-static VTK module next to the static Catalyst library can load VTK twice.
-Use `pvpython` for that. The gs harness imports no ParaView, so it's fine.
+| Build | Links | Run environment | Harness variables |
+|---|---|---|---|
+| Catalyst | site ParaView 2026.12 (Catalyst, VTK) and its ADIOS2 2.12.1 | `MODULES.sh` loads `paraview/6.2.1-gnu-mesa` and checks that it's 2026.12 | `GS_BIN_CATALYST`, `GS_CATALYST_LIB_PATH` (also `CATALYST_LIB`), `GS_PVBATCH` |
+| Ascent and `analysis-reader` | Ascent 0.9.6 (mesh-index patch) with its own Viskores; ADIOS2 52de5a205 without the arena; a minimal VTK with Viskores off (`deps/vtk-pv621-noviskores`, built from the module's VTK source) | `MODULES.sh` loads Open MPI and GCC 13, no ParaView | `GS_BIN_ASCENT` |
+
+Build them with `build-vtk-noviskores.sh` (an sbatch job, once), then
+`build-gs-catalyst.sh` and `build-gs-ascent.sh`, and copy
+`MODULES-catalyst.sh` and `MODULES-ascent.sh` into the installs as
+`MODULES.sh`. The paths in them are the 8 Dec builds; change them for
+yours. The 8 Dec 2026 installs are `install-pv202612-catalyst` and
+`install-pv202612-ascent` in `/ibex/user/kressjm/vv-gs-builds/b33ee2b9/`,
+built from master after #240 (PVTI pieces hold owned cells only; gs02
+checks that layout). Each passed an 8-rank smoke job with a clean exit.
+
+- **Older builds:** the same two installs under `ee3dff5d/` predate #240, so gs02 fails on them. `ee3dff5d/install` was built against the 2026.11 static ParaView and is left as it was. Don't run its Catalyst path with the current module: its 2026.11 `libcatalyst-paraview.so` next to the 2026.12 libraries aborts in protobuf (`CHECK failed: GeneratedDatabase()->Add`).
+- **Ascent build without the ParaView module:** its VTK config defines the `viskores::` targets, and Ascent's config then can't complete (`viskores::rendering` not found).
+- **PYTHONPATH:** the 2026.12 module puts ParaView's `site-packages` there itself, so the `_paraview.zip` / `_vtk.zip` workaround of the static build is gone.
 
 ## Building software to run gray-scott
 
