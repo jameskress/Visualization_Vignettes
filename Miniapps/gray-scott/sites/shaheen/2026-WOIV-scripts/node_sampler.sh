@@ -28,12 +28,15 @@ pm_keys="power energy cpu_power cpu_energy memory_power memory_energy cpu0_temp 
 nic_keys="hni_sts_tx_ok_octets hni_sts_rx_ok_octets pct_no_tct_nacks pct_no_mst_nacks pct_no_trs_nacks pct_bad_seq_nacks pct_retry_srb_requests pct_req_blocked_retry pct_retry_mst_get pct_retry_trs_put hni_pause_sent hni_pause_recv_0 hni_pause_xoff_sent_0 hni_llr_rx_replay_event hni_llr_tx_discard hni_llr_rx_bad_lossless"
 # The job's cgroup: /proc/self/cgroup is "0::/system.slice/.../<job>/step_N/..."
 # for this step; its job directory holds every step of the job.
+# cgroup v2 is the "0::" line (a hybrid node lists v1 controllers too).
 cg=""
-read -r cg < /proc/self/cgroup
-cg=${cg#0::}
+while read -r line; do
+  case $line in 0::*) cg=${line#0::} ;; esac
+done < /proc/self/cgroup
 jobcg=""
 case $cg in */step_*) jobcg=/sys/fs/cgroup${cg%%/step_*} ;; esac
 jobcg=${GS_SAMPLER_JOBCG:-$jobcg}
+[ -n "$jobcg" ] || echo "node_sampler: no cgroup v2 step path in /proc/self/cgroup; no per-step files" >&2
 mkdir -p "$out/cgroup"
 fs="$out/cgroup/$host.steps.csv"
 ft="$out/cgroup/$host.taskpeak.csv"

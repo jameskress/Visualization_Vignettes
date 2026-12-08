@@ -24,6 +24,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(os.path.dirname(HERE), "2026-WOIV-scripts")
 sys.path.insert(0, SCRIPTS)
+import corpus_index  # noqa: E402
 import darshan_by_program as dbp  # noqa: E402
 import summarize_counters as sc  # noqa: E402
 import summarize_telemetry as st  # noqa: E402
@@ -177,6 +178,42 @@ class CgroupSteps(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_het_step_split_by_component_nodes(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            d = os.path.join(tmp, "nodes", "cgroup")
+            head = [
+                "time_s",
+                "step",
+                "mem_current",
+                "anon",
+                "file",
+                "shmem",
+                "cpu_usage_usec",
+                "ntasks",
+            ]
+            for node, mem in (("n1", 100), ("n2", 900)):
+                write_csv(
+                    os.path.join(d, node + ".steps.csv"),
+                    head,
+                    [[1, "3", mem, 0, 0, 0, 0, 1], [2, "3", mem, 0, 0, 0, 1000000, 1]],
+                )
+                write_csv(
+                    os.path.join(d, node + ".taskpeak.csv"),
+                    ["time_s", "step", "task", "memory_peak"],
+                    [[1, "3", "0", mem]],
+                )
+            steps = [
+                {"step": "77.3+0", "node_list": "n1"},
+                {"step": "77.3+1", "node_list": "n2"},
+            ]
+            out = st.cgroup_steps(tmp, steps)
+            self.assertEqual(sorted(out), ["3+0", "3+1"])
+            self.assertEqual(out["3+0"]["mem_peak_nodes_sum_bytes"], 100)
+            self.assertEqual(out["3+1"]["task_memory_peak_max_bytes"], 900)
+        finally:
+            shutil.rmtree(tmp)
+
 
 # One rank's perf stat -x, file as perf printed it on Shaheen (8 Dec 2026).
 PERF_FILE = """# started on Tue Dec  8 06:58:37 2026
@@ -255,6 +292,17 @@ class DarshanByProgram(unittest.TestCase):
         out = dbp.split(self.log(4096), 4096)
         self.assertEqual(sorted(out["programs"]), ["gray-scott"])
         self.assertEqual(out["programs"]["gray-scott"]["posix_bytes_written"], 157.0)
+
+
+class CountersRepeatNotPooled(unittest.TestCase):
+    def test_counters_repeat_left_out_of_the_repeat_summary(self):
+        rows = [
+            {"id": "c_r01", "repeat_of": "c"},
+            {"id": "c_r02", "repeat_of": "c"},
+            {"id": "c_r03", "repeat_of": "c", "counters": True},
+        ]
+        out = corpus_index.summarize_repeats(rows)
+        self.assertEqual([(o["config"], o["runs"]) for o in out], [("c", 2)])
 
 
 if __name__ == "__main__":

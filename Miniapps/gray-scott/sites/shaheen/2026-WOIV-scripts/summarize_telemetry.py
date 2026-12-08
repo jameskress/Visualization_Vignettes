@@ -192,8 +192,24 @@ def _int(text):
         return None
 
 
-def cgroup_steps(tel_dir):
-    """Per Slurm step memory and CPU from the cgroup files (module notes)."""
+def _het_components(steps):
+    """{"3": {node: "3+0", ...}} from sacct's het step components: the
+    simulation and the reader of an MPMD launch share one step number (and
+    one cgroup step directory name) on different nodes."""
+    out = {}
+    for step in steps or ():
+        suffix = step["step"].split(".", 1)[1] if "." in step["step"] else ""
+        m = re.fullmatch(r"(\d+)\+\d+", suffix)
+        if m:
+            for node in expand_nodelist(step.get("node_list")):
+                out.setdefault(m.group(1), {})[node] = suffix
+    return out
+
+
+def cgroup_steps(tel_dir, steps=None):
+    """Per Slurm step memory and CPU from the cgroup files (module notes).
+    A het step is reported per component ("3+0", "3+1") by its nodes."""
+    het = _het_components(steps)
     per = {}  # step -> {"nodes": {node: {...}}, "task_peak": int}
     for path in sorted(
         glob.glob(os.path.join(tel_dir, "nodes", "cgroup", "*.steps.csv"))
@@ -205,6 +221,7 @@ def cgroup_steps(tel_dir):
                 mem = _int(row.get("mem_current"))
                 if not st or mem is None:
                     continue
+                st = het.get(st, {}).get(node, st)
                 n = per.setdefault(st, {"nodes": {}, "task_peak": None})[
                     "nodes"
                 ].setdefault(node, {"peak": -1, "cpu": []})
@@ -221,9 +238,11 @@ def cgroup_steps(tel_dir):
     for path in sorted(
         glob.glob(os.path.join(tel_dir, "nodes", "cgroup", "*.taskpeak.csv"))
     ):
+        node = os.path.basename(path)[: -len(".taskpeak.csv")]
         with open(path, newline="") as handle:
             for row in csv.DictReader(handle):
                 st, pk = row.get("step"), _int(row.get("memory_peak"))
+                st = het.get(st, {}).get(node, st)
                 if st in per and pk is not None:
                     cur = per[st]["task_peak"]
                     per[st]["task_peak"] = pk if cur is None else max(cur, pk)
@@ -396,7 +415,7 @@ def main(argv):
             read_phases(os.path.join(tel_dir, "phases.txt")),
             covered,
         ),
-        "cgroup_steps": cgroup_steps(tel_dir),
+        "cgroup_steps": cgroup_steps(tel_dir, steps),
     }
     with open(out_path, "w") as handle:
         json.dump(summary, handle, indent=1, allow_nan=False)

@@ -2037,7 +2037,7 @@ for b in "$EXE_SIM" "$EXE_STAGE"; do echo "== $b"; ldd "$b" 2>&1; done > $TEL/ld
 # stack id. About a second; never stops the job.
 GS_SCRIPTS={repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts
 timeout 300 python3 -I $GS_SCRIPTS/run_manifest.py --out $TEL/run.json --run-id {id} \\
-    --exe sim="$EXE_SIM" ${{EXE_STAGE:+--exe stage="$EXE_STAGE"}} \\
+    --exe sim="$EXE_SIM" {stage_exe}\\
     --script "{results_dir}/{id}_job.sbat" --generator $GS_SCRIPTS/generate_experiments.py \\
     --sampler $GS_SCRIPTS/node_sampler.sh --settings $OUTPUT_DIR/settings.json \\
     $([ -f $OUTPUT_DIR/settings-stage.json ] && echo --settings $OUTPUT_DIR/settings-stage.json) \\
@@ -2110,8 +2110,8 @@ COUNTERS_STOP = """# Each node's perf files from /tmp into one tar ($TEL/counter
 mkdir -p $TEL/counters
 srun --overlap --network=no_vni --mpi=none \\
     --nodes=$SLURM_NNODES --ntasks=$SLURM_NNODES --ntasks-per-node=1 --cpus-per-task=1 --mem=1G \\
-    bash -c "d=/tmp/gs-counters-$SLURM_JOB_ID; [ -d \\$d ] && tar -cf $TEL/counters/\\$(hostname -s).tar -C \\$d .; rm -rf \\$d" \\
-    || echo "counter collection failed (rc $?)"
+    bash -c "d=/tmp/gs-counters-$SLURM_JOB_ID; [ -d \\$d ] || exit 0; tar -cf $TEL/counters/\\$(hostname -s).tar -C \\$d . && rm -rf \\$d" \\
+    || echo "COUNTERS: collection failed on some node (rc $?); its files stay in /tmp/gs-counters-$SLURM_JOB_ID"
 """
 
 # Idle baseline (#254): the nodes' power with only the sampler running, so
@@ -2191,10 +2191,13 @@ if [ -f $TEL/job_id ]; then
                 # One log holds both programs of an MPMD launch: split its
                 # I/O by rank, simulation ranks first (#254).
                 rm -f "$out.by_program.json"
-                "{darshan_prefix}/bin/darshan-parser" "$log" 2>/dev/null \\
+                if (set -o pipefail; "{darshan_prefix}/bin/darshan-parser" "$log" 2>/dev/null \\
                     | python {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/darshan_by_program.py --sim-ranks {sim_ranks} \\
-                    > "$out.by_program.tmp" && mv "$out.by_program.tmp" "$out.by_program.json" \\
-                    || {{ rm -f "$out.by_program.tmp"; echo "Darshan split by program failed for $log"; }}
+                    > "$out.by_program.tmp"); then
+                    mv "$out.by_program.tmp" "$out.by_program.json"
+                else
+                    rm -f "$out.by_program.tmp"; echo "Darshan split by program failed for $log"
+                fi
             else
                 mv "$out.total.tmp" "$out.parse-failed.txt"
                 echo "darshan-parser could not read $log; see $out.parse-failed.txt"
@@ -2899,6 +2902,10 @@ def run_settings(exp, output_dir, copied_files, args, stage_preflight=True):
         config["repeat_of"] = exp["repeat_of"]
         config["repeat"] = exp["repeat"]
         config["repeats"] = exp["repeats"]
+    # The --counters repeat (#254) carries perf and DXT: corpus_index.py
+    # keeps it out of the timed repeats' medians.
+    if exp.get("counters"):
+        config["counters"] = True
 
     if is_init:
         config["output_type"] = "none"
@@ -3895,6 +3902,10 @@ def generate_scripts(args):
                 id=exp["id"],
                 results_dir=args.results_dir,
                 software_root=software_root,
+                # Inline scripts set EXE_STAGE too; only a transit run loads it.
+                stage_exe='--exe stage="$EXE_STAGE" '
+                if exp["type"] == "intransit"
+                else "",
                 manifest_extra=(
                     ""
                     if args.no_darshan

@@ -369,6 +369,12 @@ class GeneratedScripts(unittest.TestCase):
                 manifest = s.index("run_manifest.py --out $TEL/run.json")
                 self.assertLess(manifest, s.index("export LD_PRELOAD="))
                 self.assertIn("--preload ", s[manifest : s.index("export LD_PRELOAD=")])
+                call = s[manifest : s.index('|| echo "run manifest failed')]
+                self.assertEqual(
+                    "--exe stage=" in call,
+                    "transit" in os.path.basename(job),
+                    "only a transit run records the reader as a program",
+                )
                 self.assertLess(
                     s.index("storage_start.json"), s.index("PHASE run_start")
                 )
@@ -859,6 +865,14 @@ class CountersRepeat(unittest.TestCase):
         self.assertIn("    $GS_SCRIPTS/perf_rank_wrap.sh $EXE_SIM \\\n", s)
         self.assertIn("export DXT_ENABLE_IO_TRACE=1\n", s)
         self.assertIn("--extra counters=on", s)
+        with open(os.path.join(self.tmp, "runs", f"{base}_r04", "settings.json")) as f:
+            self.assertTrue(json.load(f)["counters"])
+        with open(os.path.join(self.tmp, "runs", f"{base}_r01", "settings.json")) as f:
+            self.assertNotIn("counters", json.load(f))
+        # the counter files are kept when the tar fails
+        self.assertIn(
+            "tar -cf $TEL/counters/\\$(hostname -s).tar -C \\$d . && rm -rf \\$d", s
+        )
         # collected after the preload is gone, from every node
         self.assertLess(s.index("unset LD_PRELOAD"), s.index("tar -cf $TEL/counters/"))
         self.assertEqual(
