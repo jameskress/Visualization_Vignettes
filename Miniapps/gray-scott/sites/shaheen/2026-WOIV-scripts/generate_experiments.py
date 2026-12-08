@@ -2092,7 +2092,11 @@ export DARSHAN_LOG_DIR_PATH=$TEL/darshan
 export LD_PRELOAD={darshan_prefix}/lib/libdarshan.so${{LD_PRELOAD:+:$LD_PRELOAD}}
 """
 
+# The sampler runs 2 s past the run's end, so every node has a sample after
+# PHASE run_end (the run's energy is read between samples around the markers;
+# killed at once, the last samples came before it, 8 Dec 2026).
 TELEMETRY_STOP = """unset LD_PRELOAD
+sleep 2
 kill $TEL_PID 2>/dev/null
 for i in $(seq 1 10); do kill -0 $TEL_PID 2>/dev/null || break; sleep 1; done
 timeout 300 python3 -I $GS_SCRIPTS/job_storage_probe.py --out $TEL/storage_end.json \\
