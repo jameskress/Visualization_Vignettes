@@ -293,6 +293,11 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   Most of this file exists because someone later will reasonably think "that
   defensive branch is pointless" and delete it.
 * No em dashes in prose.
+* **No private references in this public repository.** Code, docs, records,
+  commits and PR or issue text name no private KVL repositories, issue numbers
+  or internal hostnames: say what changed in plain words instead ("Ibex
+  ParaView 6.2.1 module rebuilt 7 Dec 2026: shared libraries, Viskores
+  enabled"), so a reader of this repository can follow it (James, 8 Dec 2026).
 * **Some pages here are also KSL's pages.** The KSL user docs
   (github.com/kaust-rccl/ksl-docs) include `Where_To_Visualize.md`, the
   ParaView and VisIt READMEs and `In_Situ_Vignettes/In_Situ_At_KAUST.md`
