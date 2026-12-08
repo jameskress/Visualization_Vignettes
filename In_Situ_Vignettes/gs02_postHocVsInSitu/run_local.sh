@@ -55,9 +55,12 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   # Stale only when the owner's process is known to be gone: a sweep of
   # this user on this host. A user always sees their own processes (another
   # user's can be hidden: kill -0 fails with EPERM, ps under hidepid), and
-  # a lock with no user or a PID that is not a number is left alone.
+  # a lock with no user or a PID that is not a number is left alone. Only
+  # ps's "no such process" (exit 1) means gone; ps failing to run does not.
+  ps_status=0
+  [[ "${o_pid:-}" =~ ^[0-9]+$ ]] && { ps -p "$o_pid" >/dev/null 2>&1 || ps_status=$?; }
   if [ "${o_host:-}" = "$(hostname)" ] && [ "${o_user:-}" = "$(id -un)" ] &&
-     [[ "${o_pid:-}" =~ ^[0-9]+$ ]] && ! ps -p "$o_pid" >/dev/null 2>&1; then
+     [[ "${o_pid:-}" =~ ^[0-9]+$ ]] && [ "$ps_status" -eq 1 ]; then
     # Left by a sweep on this host that is no longer running. Break it
     # under a second lock, and only if it is still that sweep's: two sweeps
     # that both found it stale must not both go on, and neither may remove
