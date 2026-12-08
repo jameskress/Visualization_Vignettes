@@ -294,10 +294,10 @@ class Registry(object):
 def find_attempts(runs_dir):
     """(run_id, slot, slot_dir) for every attempt under a runs directory."""
     out = []
-    try:
-        names = sorted(os.listdir(runs_dir))
-    except OSError:
-        return out
+    # An unreadable root or subdirectory stops the build (OSError) rather
+    # than publishing a catalog that silently lacks its attempts: the
+    # previous catalog stays in place (write_db replaces it only at the end).
+    names = sorted(os.listdir(runs_dir))
     for name in names:
         run_dir = os.path.join(runs_dir, name)
         if not os.path.isdir(run_dir) or name.endswith("_darshan"):
@@ -311,10 +311,7 @@ def _slots(run_id, directory, parent, depth=0):
     found = []
     if depth > 3:
         return found
-    try:
-        names = sorted(os.listdir(directory))
-    except OSError:
-        return found
+    names = sorted(os.listdir(directory))
     for name in names:
         path = os.path.join(directory, name)
         if not os.path.isdir(path) or NOT_A_SLOT.search(name):
@@ -423,31 +420,32 @@ def _job_key(job):
     return tuple(int(x) for x in parts) or (-1,), str(job)
 
 
-def _start_time(meta, run_dir, job_ids, offset, job_txt=None):
-    """Aware UTC start time: the simulation's own record, else Slurm's."""
+def _start_time(meta, run_dir, job, offset, job_txt=None):
+    """Aware UTC start time of the attempt's own job: the simulation's
+    record when it belongs to that job, else that job's Slurm StartTime,
+    else its PHASE job_start line. Never another job's (CodeRabbit on
+    #258: a leftover telemetry/<old job>/job.txt must not date the attempt)."""
     text = (meta or {}).get("start_time_utc")
-    if text:
+    if text and str(meta.get("slurm_job_id") or job) == job:
         try:
             return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(
                 tzinfo=datetime.timezone.utc
             )
         except ValueError:
             pass
-    for job in sorted(job_ids, key=_job_key, reverse=True):
-        jt = (job_txt or {}).get(job)
-        if jt is None:
-            jt = _read(os.path.join(run_dir, "telemetry", job, "job.txt")) or ""
-        m = re.search(r"\bStartTime=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)", jt)
-        if m:
-            local = datetime.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S")
-            return (local - offset).replace(tzinfo=datetime.timezone.utc)
-    for job in sorted(job_ids, key=_job_key, reverse=True):
-        out = os.path.join(run_dir, "slurm-%s.out" % job)
-        m = re.search(r"^PHASE job_start (\d+)", _read(out) or "", re.M)
-        if m:
-            return datetime.datetime.fromtimestamp(
-                int(m.group(1)), datetime.timezone.utc
-            )
+    if not job:
+        return None
+    jt = job_txt
+    if jt is None:
+        jt = _read(os.path.join(run_dir, "telemetry", job, "job.txt")) or ""
+    m = re.search(r"\bStartTime=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)", jt)
+    if m:
+        local = datetime.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S")
+        return (local - offset).replace(tzinfo=datetime.timezone.utc)
+    out = os.path.join(run_dir, "slurm-%s.out" % job)
+    m = re.search(r"^PHASE job_start (\d+)", _read(out) or "", re.M)
+    if m:
+        return datetime.datetime.fromtimestamp(int(m.group(1)), datetime.timezone.utc)
     return None
 
 
@@ -468,8 +466,14 @@ def index_attempt(reg, run_id, slot, results_dir, run_dir, topology=None):
     job_ids = set(outputs) | set(tel_jobs)
     if meta.get("slurm_job_id"):
         job_ids.add(str(meta["slurm_job_id"]))
-    # The attempt's job: the one the simulation recorded, else the newest.
-    primary = str(meta.get("slurm_job_id") or row.get("job_id") or "") or (
+    # The attempt's job: the one the simulation recorded, else the job that
+    # took the run directory (run_job.txt, written before the run), else the
+    # newest. Never the telemetry exports' job: a rerun without telemetry
+    # leaves an earlier job's exports beside its results (CodeRabbit on #258).
+    owner = (_read(os.path.join(run_dir, "run_job.txt")) or "").strip()
+    if owner:
+        job_ids.add(owner)
+    primary = str(meta.get("slurm_job_id") or owner or "") or (
         max(job_ids, key=_job_key) if job_ids else ""
     )
     row["job_id"] = primary or None
@@ -495,9 +499,7 @@ def index_attempt(reg, run_id, slot, results_dir, run_dir, topology=None):
         if primary
         else None
     )
-    when = _start_time(
-        meta, run_dir, job_ids, reg.offset, {primary: job_txt} if job_txt else None
-    )
+    when = _start_time(meta, run_dir, primary, reg.offset, job_txt)
     row["start_utc"] = when.strftime("%Y-%m-%dT%H:%M:%SZ") if when else None
 
     settings = _load_json(os.path.join(run_dir, "settings.json")) or {}
@@ -520,7 +522,11 @@ def index_attempt(reg, run_id, slot, results_dir, run_dir, topology=None):
     ):
         if os.path.exists(candidate):
             ldd_path = candidate
-    if ldd_path is None and os.path.exists(prefix + "_tel_ldd.txt"):
+    # The exported captures count only when they are this job's (_tel_job.txt).
+    exports_ours = bool(primary) and (
+        (_read(prefix + "_tel_job.txt") or "").strip() == primary
+    )
+    if ldd_path is None and exports_ours and os.path.exists(prefix + "_tel_ldd.txt"):
         ldd_path = prefix + "_tel_ldd.txt"
     progs = _ldd(ldd_path) if ldd_path else None
     row["stack_source"] = (
@@ -559,7 +565,9 @@ def index_attempt(reg, run_id, slot, results_dir, run_dir, topology=None):
             if re.match(r"^lib(gomp|craymp|omp|iomp5)\.so", n)
         }
     )
-    comp["openmp"] = "+".join(omp) if omp else ("none" if libs else None)
+    # "none" only from ldd, which lists every library: the simulation's
+    # metadata list leaves the OpenMP runtimes out (run_metadata.cpp).
+    comp["openmp"] = "+".join(omp) if omp else ("none" if progs else None)
     if comp["openmp"] is None:
         del comp["openmp"]
     cat_path = stage.get("catalyst_lib_path") or settings.get("catalyst_lib_path")
@@ -575,7 +583,7 @@ def index_attempt(reg, run_id, slot, results_dir, run_dir, topology=None):
         if primary
         else None
     )
-    if modules is None:
+    if modules is None and exports_ours:
         modules = _read(prefix + "_tel_modules.txt")
     if modules:
         mods = sorted(set(re.findall(r"\d+\)\s+(\S+)", modules)))
@@ -820,9 +828,19 @@ def main(argv=None):
         ap.error("cannot read the registry " + args.registry)
     topo = corpus_index._topology(args.topology) if args.topology else None
     rows = []
+    seen = {}
     for runs_dir in args.runs_dirs:
         for run_id, slot, results_dir, run_dir in find_attempts(runs_dir):
-            rows.append(index_attempt(reg, run_id, slot, results_dir, run_dir, topo))
+            row = index_attempt(reg, run_id, slot, results_dir, run_dir, topo)
+            if row["attempt_id"] in seen:
+                # Two roots with the same run would mix their component and
+                # issue rows on attempt_id; stop before the catalog is replaced.
+                ap.error(
+                    "attempt %s is in both %s and %s"
+                    % (row["attempt_id"], seen[row["attempt_id"]], run_dir)
+                )
+            seen[row["attempt_id"]] = run_dir
+            rows.append(row)
     cols = write_db(args.db, rows, reg)
     if args.csv:
         with open(args.csv, "w", newline="") as handle:

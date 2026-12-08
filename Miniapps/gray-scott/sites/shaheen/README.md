@@ -1266,7 +1266,7 @@ python3 run_catalog.py --registry <sweep>/registry.json \
 python3 run_catalog.py --db <sweep>/catalog.sqlite --query stacks
 python3 run_catalog.py --db <sweep>/catalog.sqlite --query valid-current
 python3 run_catalog.py --db <sweep>/catalog.sqlite \
-    --sql "select attempt_id, status, stack_name, issues from attempts where run_id like 'paper2_strong_N1024%'"
+    --sql "select attempt_id, status, stack_name, issues from attempts where id like 'paper2_strong_N1024%'"
 ```
 
 * **Attempt**: one job's results. The current one is `<run>`; a set-aside

@@ -321,6 +321,92 @@ class CatalogTest(unittest.TestCase):
         n = sqlite3.connect(db).execute("select count(*) from attempts").fetchone()[0]
         self.assertEqual(n, 2)
 
+    # ---- CodeRabbit on #258 (each failed before its fix)
+
+    def test_unreadable_root_stops_the_build_and_keeps_the_catalog(self):
+        self.make_two_attempts()
+        con, _ = self.build()
+        con.close()
+        db = os.path.join(self.tmp, "c.sqlite")
+        with self.assertRaises(OSError):
+            rc.main(
+                [
+                    "--registry",
+                    self.reg_path,
+                    "--db",
+                    db,
+                    os.path.join(self.tmp, "gone"),
+                ]
+            )
+        n = sqlite3.connect(db).execute("select count(*) from attempts").fetchone()[0]
+        self.assertEqual(n, 2)
+
+    def test_the_same_attempt_in_two_roots_is_refused(self):
+        self.make_two_attempts()
+        other = os.path.join(self.tmp, "runs2")
+        shutil.copytree(self.runs, other)
+        with self.assertRaises(SystemExit):
+            rc.main(
+                [
+                    "--registry",
+                    self.reg_path,
+                    "--db",
+                    os.path.join(self.tmp, "d.sqlite"),
+                    self.runs,
+                    other,
+                ]
+            )
+
+    def rerun_without_telemetry(self):
+        """Job 100 ran with telemetry and exported its captures; job 200, a
+        rerun without telemetry, took the run directory and left no
+        simulation metadata."""
+        top = os.path.join(self.runs, RUN)
+        os.makedirs(os.path.join(top, "telemetry", "100"))
+        with open(os.path.join(top, "telemetry", "100", "job.txt"), "w") as f:
+            f.write("JobId=100\n   StartTime=2026-11-25T13:00:00\n")
+        with open(os.path.join(top, "slurm-100.out"), "w") as f:
+            f.write("Run exit status: 0\n")
+        with open(os.path.join(top, "slurm-200.out"), "w") as f:
+            f.write("PHASE job_start 1796000000\nRun exit status: 1\n")
+        with open(os.path.join(top, "run_job.txt"), "w") as f:
+            f.write("200\n")
+        with open(os.path.join(self.runs, RUN + "_tel_job.txt"), "w") as f:
+            f.write("100\n")
+        with open(os.path.join(self.runs, RUN + "_tel_ldd.txt"), "w") as f:
+            f.write(ldd(SW + "/adios2-a", SW + "/ascent-link"))
+        with open(os.path.join(self.runs, RUN + "_job.sbat"), "w") as f:
+            f.write(script())
+
+    def test_the_directory_owner_is_the_attempt_not_old_exports(self):
+        self.rerun_without_telemetry()
+        _, rows = self.build()
+        r = rows[RUN]
+        self.assertEqual(r["job_id"], "200")
+        self.assertEqual(r["status"], "failed")
+        self.assertEqual(r["valid"], 0)
+        # dated by job 200's own marker, not job 100's StartTime
+        self.assertEqual(r["start_utc"], "2026-11-30T00:53:20Z")
+        # job 100's ldd capture is not this attempt's software
+        self.assertIsNone(r["c_adios2"])
+
+    def test_openmp_unknown_from_metadata_alone(self):
+        top = os.path.join(self.runs, RUN)
+        os.makedirs(top)
+        with open(os.path.join(top, "slurm-5.out"), "w") as f:
+            f.write("Run exit status: 0\n")
+        with open(os.path.join(self.runs, RUN + "_metadata.json"), "w") as f:
+            json.dump(
+                {
+                    "slurm_job_id": 5,
+                    "libraries": [SW + "/adios2-b/lib64/libadios2_core_mpi.so.2.13"],
+                },
+                f,
+            )
+        _, rows = self.build()
+        self.assertEqual(rows[RUN]["stack_source"], "metadata")
+        self.assertIsNone(rows[RUN]["c_openmp"])
+
 
 if __name__ == "__main__":
     unittest.main()
