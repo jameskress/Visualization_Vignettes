@@ -37,15 +37,14 @@ GS_BIN=/path/to/gray-scott RANKS=2 ./run_local.sh
 On the clusters, from this directory:
 
 ```bash
-GS_BIN=/path/to/gray-scott sbatch gs05_shaheen_runScript.sbat
-GS_BIN=/path/to/gray-scott sbatch gs05_ibex_runScript.sbat
+GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst \
+    sbatch gs05_shaheen_runScript.sbat     # or gs05_ibex_runScript.sbat
 ```
 
-A build with both Ascent and Catalyst needs only `GS_BIN`. Where the two
-are separate builds because they cannot share one process, as with the
-Shaheen builds on the site ParaView module (#182), set `GS_BIN_ASCENT` and
-`GS_BIN_CATALYST` instead ([gs01's README](../gs01_firstInSituImage/README.md)
-says why).
+Both clusters need one build per library, because Ascent and Catalyst
+cannot share one process with the site ParaView module there
+([gs01's README](../gs01_firstInSituImage/README.md) says why). A build
+with both, as on a workstation, needs only `GS_BIN`.
 
 Each run gets its own directory, `output/runs/<library>_np<ranks>/`, and
 each rank count's verdict goes to `output/np<ranks>/` (one results file for

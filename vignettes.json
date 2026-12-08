@@ -832,13 +832,13 @@
     "run": {
       "Ascent": {
         "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
-        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs05_ibex_runScript.sbat",
-        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs05_shaheen_runScript.sbat"
+        "ibex": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs05_ibex_runScript.sbat",
+        "shaheen": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs05_shaheen_runScript.sbat"
       },
       "Catalyst": {
         "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
-        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs05_ibex_runScript.sbat",
-        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs05_shaheen_runScript.sbat"
+        "ibex": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs05_ibex_runScript.sbat",
+        "shaheen": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs05_shaheen_runScript.sbat"
       }
     }
   }
