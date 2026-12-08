@@ -304,6 +304,32 @@ class GeneratedScripts(unittest.TestCase):
             seen.add(inline_catalyst)
         self.assertEqual(seen, {True, False})
 
+    def test_inline_catalyst_logs_stage_timers_on_rank_0_only(self):
+        # #254: inline execute holds the PNG write; the reader's stage timers
+        # (png_write) split it out. One log per simulation rank would be
+        # 32,768+ files, so rank 0 only.
+        seen = 0
+        for job in self.jobs:
+            i = os.path.basename(job)[:-5]
+            if not (
+                i.startswith("paper2_") and "_catalyst_" in i and "transit" not in i
+            ):
+                continue
+            env = dict(
+                re.findall(r"^export (GS_CATALYST_\w+)=(\S+)$", self.read(job), re.M)
+            )
+            seen += 1
+            with self.subTest(job=i):
+                self.assertEqual(env.get("GS_CATALYST_TIMERS"), "1")
+                self.assertEqual(env.get("GS_CATALYST_TIMERS_RANKS"), "0")
+        self.assertGreater(seen, 0)
+        sys.path.insert(0, os.path.join(SHAHEEN, "2026-WOIV-scripts"))
+        import generate_experiments as ge
+
+        prologue = ge.CATALYST_TIMERS_PROLOGUE.replace("{{", "{").replace("}}", "}")
+        compile(prologue, "prologue", "exec")
+        self.assertIn('_gs_only.split(",")', prologue)
+
     def test_telemetry_sampler_loop_forks_only_date(self):
         # Slurm starts the sampler (an --overlap step) on CPUs 0 and 192, the
         # core local rank 0 runs on. Its 1 Hz loop forked about 20 processes
@@ -320,6 +346,48 @@ class GeneratedScripts(unittest.TestCase):
                 self.assertNotIn(cmd, loop)
 
     # --- behaviour, with stubs ---------------------------------------------
+
+    def test_every_job_and_reduction_charges_k01(self):
+        # No account charges the shared allocation (7 Dec 2026: about 975
+        # core-hours by mistake).
+        for path in self.jobs + [self.reduce_path(i) for i in self.ids]:
+            if os.path.exists(path):
+                with self.subTest(path=os.path.basename(path)):
+                    self.assertIn("#SBATCH --account=k01\n", self.read(path))
+
+    def test_telemetry_records_manifest_probes_and_idle_baseline(self):
+        # #254: run.json before the run, without Darshan preloaded (its
+        # ldd must see the programs alone); a storage probe at both ends;
+        # the idle baseline after the sampler starts and before run_start.
+        seen = 0
+        for job in self.jobs:
+            s = self.read(job)
+            if "node_sampler.sh" not in s:
+                continue
+            seen += 1
+            with self.subTest(job=os.path.basename(job)):
+                manifest = s.index("run_manifest.py --out $TEL/run.json")
+                self.assertLess(manifest, s.index("export LD_PRELOAD="))
+                self.assertIn("--preload ", s[manifest : s.index("export LD_PRELOAD=")])
+                self.assertLess(
+                    s.index("storage_start.json"), s.index("PHASE run_start")
+                )
+                self.assertLess(s.index("PHASE run_end"), s.index("storage_end.json"))
+                sampler = s.index("node_sampler.sh $TEL/nodes")
+                self.assertLess(sampler, s.index("PHASE idle_start"))
+                self.assertLess(s.index("PHASE idle_end"), s.index("PHASE run_start"))
+                self.assertIn("sleep 30\n", s)
+        self.assertGreater(seen, 700)
+
+    def test_reduction_saves_phases_manifest_and_probes(self):
+        i = next(i for i in self.ids if i.startswith("paper2_"))
+        r = self.read(self.reduce_path(i))
+        self.assertIn(
+            "grep '^PHASE ' $OUTPUT_DIR/slurm-$RUN_JOB.out > $TEL/phases.txt", r
+        )
+        for f in ("run", "storage_start", "storage_end"):
+            self.assertIn('cp $TEL/$f.json "', r)
+            self.assertIn(f"_{f}.json", r)
 
     def data_run(self):
         return next(

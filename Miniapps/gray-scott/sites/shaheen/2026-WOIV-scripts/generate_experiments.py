@@ -459,6 +459,9 @@ ASCENT_ISOSURFACE_TEMPLATE = """
 # the PARAVIEW_LOG_*_VERBOSITY categories on (CATALYST_READER_ENV and
 # CATALYST_TIMER_ENV), each reader rank writes that log to
 # catalyst_timers/rank_<r>.log, and catalyst_timers.py reduces it.
+# GS_CATALYST_TIMERS_RANKS (comma-separated ranks) limits the logs to those
+# ranks: inline Catalyst runs in every simulation rank, and one log each
+# would be 32,768+ files; rank 0 alone writes the PNG (#254).
 # Prepended to each template, so its braces are doubled for str.format.
 CATALYST_TIMERS_PROLOGUE = """
 import os as _gs_os
@@ -466,6 +469,9 @@ if _gs_os.environ.get("GS_CATALYST_TIMERS") == "1":
     from vtkmodules.vtkCommonCore import vtkLogger as _gs_vtkLogger
     from vtkmodules.vtkParallelCore import vtkMultiProcessController as _gs_mpc
     _gs_rank = _gs_mpc.GetGlobalController().GetLocalProcessId()
+    _gs_only = _gs_os.environ.get("GS_CATALYST_TIMERS_RANKS")
+    _gs_log = not _gs_only or str(_gs_rank) in _gs_only.split(",")
+if _gs_os.environ.get("GS_CATALYST_TIMERS") == "1" and _gs_log:
     _gs_os.makedirs("catalyst_timers", exist_ok=True)
     _gs_vtkLogger.LogToFile(
         f"catalyst_timers/rank_{{_gs_rank:05d}}.log",
@@ -2024,6 +2030,23 @@ module list > $TEL/modules.txt 2>&1
 env | grep -E '^(SLURM_|OMP_|OSPRAY_|GALLIUM_|VTK_|TBB_|MALLOC_|FI_|CM_|MPICH_|Sst_|ADIOS2_|LD_LIBRARY_PATH=)' | sort > $TEL/env.txt
 for b in "$EXE_SIM" "$EXE_STAGE"; do echo "== $b"; ldd "$b" 2>&1; done > $TEL/ldd.txt
 (cat "{repo_path}/SOURCE.txt" 2>/dev/null; git -C "{repo_path}" describe --always --dirty 2>/dev/null) > $TEL/source.txt
+# What ran, by file identity (#253, #254): each program's and library's real
+# path, size, mtime and inode (a swap behind a symlinked install path changes
+# them while ldd's path stays), sha256 of the programs, this script, the
+# generator and the sampler, each install's build-provenance.json, and a
+# stack id. About a second; never stops the job.
+GS_SCRIPTS={repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts
+timeout 300 python3 -I $GS_SCRIPTS/run_manifest.py --out $TEL/run.json --run-id {id} \\
+    --exe sim="$EXE_SIM" ${{EXE_STAGE:+--exe stage="$EXE_STAGE"}} \\
+    --script "{results_dir}/{id}_job.sbat" --generator $GS_SCRIPTS/generate_experiments.py \\
+    --sampler $GS_SCRIPTS/node_sampler.sh --settings $OUTPUT_DIR/settings.json \\
+    $([ -f $OUTPUT_DIR/settings-stage.json ] && echo --settings $OUTPUT_DIR/settings-stage.json) \\
+    {manifest_extra}|| echo "run manifest failed (rc $?); the run goes on"
+# How fast /scratch and the software tree answer now (job_storage_probe.py);
+# again at the end of the job.
+timeout 300 python3 -I $GS_SCRIPTS/job_storage_probe.py --out $TEL/storage_start.json \\
+    --repo {repo_path} --write-dir $OUTPUT_DIR --software {software_root} \\
+    || echo "storage probe failed (rc $?); the run goes on"
 scontrol show job $SLURM_JOB_ID > $TEL/job.txt 2>&1
 # Where the nodes sit on the network (Slurm's tree: leaf switch of 16
 # nodes, then the 256-node dragonfly group); corpus_index.py turns it and
@@ -2055,7 +2078,7 @@ TEL_PID=$!
 # Out of the job table, so the launch's `wait -n` (bash 4.4 cannot name
 # PIDs) never takes the sampler for an application step.
 disown $TEL_PID
-# Cray MPICH's NIC counters for MPI traffic (the simulation's halos and
+{idle_baseline}# Cray MPICH's NIC counters for MPI traffic (the simulation's halos and
 # collectives): a summary over the job's NICs (min, mean, max) printed to
 # the job's output when MPI finalizes; the reduction saves it.
 export MPICH_OFI_CXI_COUNTER_REPORT=2
@@ -2072,6 +2095,18 @@ export LD_PRELOAD={darshan_prefix}/lib/libdarshan.so${{LD_PRELOAD:+:$LD_PRELOAD}
 TELEMETRY_STOP = """unset LD_PRELOAD
 kill $TEL_PID 2>/dev/null
 for i in $(seq 1 10); do kill -0 $TEL_PID 2>/dev/null || break; sleep 1; done
+timeout 300 python3 -I $GS_SCRIPTS/job_storage_probe.py --out $TEL/storage_end.json \\
+    --repo {repo_path} --write-dir $OUTPUT_DIR --software {software_root} \\
+    || echo "storage probe failed (rc $?)"
+"""
+
+# Idle baseline (#254): the nodes' power with only the sampler running, so
+# the run's energy splits into what the nodes draw anyway and what the run
+# adds. The sampler's cumulative pm_counters at these two markers give it
+# (summarize_telemetry.py, "phases"). --idle-baseline-s 0 leaves it out.
+IDLE_BASELINE = """echo "PHASE idle_start $(date +%s.%N)"
+sleep {seconds}
+echo "PHASE idle_end $(date +%s.%N)"
 """
 
 TELEMETRY_REDUCE = """# 5. Telemetry (--telemetry): Slurm's step accounting, once the run's steps
@@ -2096,7 +2131,9 @@ if [ -f $TEL/job_id ]; then
             "{results_dir}/{id}_tel_env.txt" "{results_dir}/{id}_tel_modules.txt" \\
             "{results_dir}/{id}_tel_ldd.txt" "{results_dir}/{id}_tel_source.txt" \\
             "{results_dir}/{id}_tel_topology.txt" "{results_dir}/{id}_tel_platform.txt" \\
-            "{results_dir}/{id}_tel_platform_nodes.txt"
+            "{results_dir}/{id}_tel_platform_nodes.txt" \\
+            "{results_dir}/{id}_run.json" "{results_dir}/{id}_storage_start.json" \\
+            "{results_dir}/{id}_storage_end.json"
         echo "$RUN_JOB" > "$TJ"
     fi
     # Accounting counts only once sacct answers, lists the run's numbered
@@ -2150,8 +2187,10 @@ if [ -f $TEL/job_id ]; then
             && find $TEL/darshan \\( -name '*.darshan' -o -name '*.total.txt' -o -name '*.parse-failed.txt' \\) -exec cp -t "$DX.tmp/" {{}} + \\
             && rm -rf "$DX" && mv "$DX.tmp" "$DX"
     fi
-    # Cray MPICH's NIC counter summary, from the run's job output.
+    # Cray MPICH's NIC counter summary, from the run's job output, and the
+    # job's PHASE markers for the energy per phase (summarize_telemetry.py).
     if [ -f $OUTPUT_DIR/slurm-$RUN_JOB.out ]; then
+        grep '^PHASE ' $OUTPUT_DIR/slurm-$RUN_JOB.out > $TEL/phases.txt
         sed -n '/MPICH Slingshot CXI Counter Summary/,/^PHASE run_end/p' $OUTPUT_DIR/slurm-$RUN_JOB.out \\
             | grep -v '^PHASE' > $TEL/mpich_cxi_summary.txt
         [ -s $TEL/mpich_cxi_summary.txt ] && cp $TEL/mpich_cxi_summary.txt "{results_dir}/{id}_mpich_cxi_summary.txt"
@@ -2165,6 +2204,10 @@ if [ -f $TEL/job_id ]; then
     # the results directory.
     for f in env modules ldd source topology platform platform_nodes; do
         [ -f $TEL/$f.txt ] && cp $TEL/$f.txt "{results_dir}/{id}_tel_$f.txt"
+    done
+    # The run's manifest and the storage probes (#254).
+    for f in run storage_start storage_end; do
+        [ -f $TEL/$f.json ] && cp $TEL/$f.json "{results_dir}/{id}_$f.json"
     done
     SUMMARY="{results_dir}/{id}_telemetry.json"
     if [ -d $TEL/nodes ] && python {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/summarize_telemetry.py $TEL "$SUMMARY.tmp"; then
@@ -2371,9 +2414,13 @@ def inline_viz_env(exp):
     if exp["backend"] != "catalyst":
         return ""
     env = INLINE_CATALYST_ENV.format(cpus=SYSTEM_CONFIG["sim_cpus_per_task"])
+    # The stage timers the in transit reader has (png_write among them), from
+    # rank 0 only (#254): execute holds the PNG write to /scratch otherwise.
+    env += " " + CATALYST_TIMER_ENV + " GS_CATALYST_TIMERS_RANKS=0"
     return (
         "# Inline Catalyst: its threads may use the rank's whole CPU mask\n"
-        "# (INLINE_CATALYST_ENV in the generator).\n"
+        "# (INLINE_CATALYST_ENV in the generator), and rank 0 logs the\n"
+        "# Catalyst stage timers (CATALYST_TIMER_ENV).\n"
         + "".join(f"export {kv}\n" for kv in env.split())
     )
 
@@ -3689,6 +3736,9 @@ def generate_scripts(args):
         if exp["workload"] != "initialization":
             check_settings_unchanged(f"{args.results_dir}/{exp['id']}", exp)
 
+    # The install the storage probe times (job_storage_probe.py): ParaView's,
+    # <install>/lib/catalyst -> <install>, the tree every Catalyst run loads.
+    software_root = os.path.dirname(os.path.dirname(CATALYST_LIB_PATH.rstrip("/")))
     for exp in EXPERIMENTS:
         sim_ranks = exp["sim_nodes"] * SYSTEM_CONFIG["mpi_per_node"]
         total_stage_ranks = (
@@ -3804,13 +3854,26 @@ def generate_scripts(args):
             stage_cleanup=stage_cleanup,
             telemetry_start=TELEMETRY_START.format(
                 repo_path=args.repo_path,
+                id=exp["id"],
+                results_dir=args.results_dir,
+                software_root=software_root,
+                manifest_extra=""
+                if args.no_darshan
+                else f"--preload {args.darshan_prefix}/lib/libdarshan.so ",
+                idle_baseline=IDLE_BASELINE.format(seconds=args.idle_baseline_s)
+                if args.idle_baseline_s > 0
+                else "",
                 darshan_start=""
                 if args.no_darshan
                 else DARSHAN_START.format(darshan_prefix=args.darshan_prefix),
             )
             if args.telemetry
             else "",
-            telemetry_stop=TELEMETRY_STOP if args.telemetry else "",
+            telemetry_stop=TELEMETRY_STOP.format(
+                repo_path=args.repo_path, software_root=software_root
+            )
+            if args.telemetry
+            else "",
             expect_compiler=EXPECTED_COMPILER,
             catalyst_lib_path=CATALYST_LIB_PATH,
             paraview_lib_path=os.path.dirname(CATALYST_LIB_PATH.rstrip("/")),
@@ -3875,6 +3938,13 @@ if __name__ == "__main__":
         help="Sample per-node power, CPU, memory and NIC counters at 1 Hz, record "
         "Slurm step accounting with energy and an environment snapshot "
         "(sites/shaheen/README.md, Telemetry)",
+    )
+    parser.add_argument(
+        "--idle-baseline-s",
+        type=int,
+        default=30,
+        help="With --telemetry: seconds of the sampler alone on the nodes before "
+        "the run, for idle vs run power (#254); 0 leaves it out",
     )
     parser.add_argument(
         "--no-darshan",
@@ -4054,6 +4124,8 @@ if __name__ == "__main__":
     check_bin_path_builds(args.bin_path, args.allow_mixed_builds)
     if args.repeats < 1 or args.repeats > 99:
         parser.error("--repeats must be between 1 and 99")
+    if args.idle_baseline_s < 0:
+        parser.error("--idle-baseline-s must be 0 or more")
     if args.quota_tib is not None and args.quota_tib <= 0:
         parser.error("--quota-tib must be positive")
     if args.quota_files is not None and args.quota_files <= 0:
