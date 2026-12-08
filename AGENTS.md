@@ -261,7 +261,8 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   makes every rank change look like a regression.
 * **Every configuration has a complete entry in `Testing/machines.json`**
   (`Testing/machines.py`, REQUIRED). A new configuration, a new node pin or a
-  move to another node kind updates its entry in the same PR;
+  move to another node kind updates its entry in its own PR, merged before
+  the records that use it (records go in records-only PRs, below);
   `check_submission.py` refuses results without one, and prints a note when a
   new record's CPU count or GPU disagrees with the entry.
 * **The vignette catalogue: every vignette has a complete entry in

@@ -273,6 +273,24 @@ class RecordsOnly(Checks):
             self.assertEqual(cs.main(["--repo", self.repo, "--base", "base"]), 1)
         self.assertIn("records-only pull request", out.getvalue())
 
+    def test_a_renamed_record_counts_with_another_change(self):
+        self.branch()
+        old = os.path.join(VIGNETTE, "performance_metrics_mycluster-cpu.json")
+        git(self.repo, "mv", old, os.path.join(VIGNETTE, "notes.json"))
+        with open(os.path.join(self.repo, "AGENTS.md"), "w") as fh:
+            fh.write("changed\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "rename")
+        found = cs.mixed_change_problems(cs.changed_paths(self.repo, "base"))
+        self.assertEqual(len(found), 1, found)
+
+    def test_an_unknown_base_is_a_problem_not_a_pass(self):
+        self.branch("notes.md")
+        self.assertIsNone(cs.changed_paths(self.repo, "no-such-base"))
+        found = cs.mixed_change_problems(None, "no-such-base")
+        self.assertEqual(len(found), 1)
+        self.assertIn("records-only check did not run", found[0])
+
     def test_code_alone_passes(self):
         self.assertEqual(
             cs.mixed_change_problems(["Testing/dashboard.py", "AGENTS.md"]), []

@@ -314,7 +314,18 @@ def changed_paths(repo, base):
     None when git cannot tell (no repository, or an unknown base)."""
     try:
         out = subprocess.run(
-            ["git", "-C", repo, "diff", "--name-only", "{0}...HEAD".format(base)],
+            # --no-renames: a renamed history file must count at both its
+            # old and its new path, or a rename plus an edit elsewhere
+            # would pass as a change with no records.
+            [
+                "git",
+                "-C",
+                repo,
+                "diff",
+                "--no-renames",
+                "--name-only",
+                "{0}...HEAD".format(base),
+            ],
             check=True,
             capture_output=True,
             text=True,
@@ -324,8 +335,17 @@ def changed_paths(repo, base):
     return [line for line in out.splitlines() if line.strip()]
 
 
-def mixed_change_problems(paths):
-    """Records and anything else in one pull request: refused."""
+def mixed_change_problems(paths, base=None):
+    """Records and anything else in one pull request: refused.
+
+    paths None means git could not compare against `base`: that is a
+    problem in itself, not an empty change (an unknown --base must not
+    let a mixed branch pass)."""
+    if paths is None:
+        return [
+            "cannot list this branch's changes against {0}: the records-only "
+            "check did not run (is the base fetched?)".format(base or "the base")
+        ]
     if not paths:
         return []
     records = [p for p in paths if is_history_file(p)]
@@ -362,7 +382,9 @@ def main(argv=None):
     problems.extend(machine_problems(args.repo, configs))
     problems.extend(catalogue.problems(args.repo))
     if args.base:
-        problems.extend(mixed_change_problems(changed_paths(args.repo, args.base)))
+        problems.extend(
+            mixed_change_problems(changed_paths(args.repo, args.base), args.base)
+        )
     notes = []
     if args.base:
         for path in files:
