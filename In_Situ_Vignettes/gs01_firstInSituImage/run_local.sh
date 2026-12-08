@@ -59,12 +59,28 @@ LOCK="$OUT/.run_local.lock"
 mkdir -p "$OUT"
 if ! mkdir "$LOCK" 2>/dev/null; then
   owner="$(cat "$LOCK/owner" 2>/dev/null || true)"
-  if [ "${owner% *}" = "$(hostname)" ] && ! kill -0 "${owner##* }" 2>/dev/null; then
-    # Left by a sweep on this host that is no longer running.
-    rm -rf "$LOCK" && mkdir "$LOCK"
+  if [ -n "$owner" ] && [ "${owner% *}" = "$(hostname)" ] &&
+     ! kill -0 "${owner##* }" 2>/dev/null; then
+    # Left by a sweep on this host that is no longer running. Break it
+    # under a second lock, and only if it is still that sweep's: two sweeps
+    # that both found it stale must not both go on, and neither may remove
+    # a lock the other has just taken.
+    if mkdir "$LOCK.break" 2>/dev/null; then
+      if [ "$(cat "$LOCK/owner" 2>/dev/null || true)" = "$owner" ]; then
+        rm -rf "$LOCK"
+      fi
+      mkdir "$LOCK" 2>/dev/null
+      took=$?
+      rmdir "$LOCK.break"
+    else
+      took=1
+    fi
   else
+    took=1
+  fi
+  if [ "$took" -ne 0 ]; then
     echo "ERROR: $OUT is in use by another run_local.sh (${owner:-owner unknown});" \
-         "wait, set GS_OUTPUT, or remove $LOCK if that sweep is gone" >&2
+         "wait, set GS_OUTPUT, or remove $LOCK (and $LOCK.break) if that sweep is gone" >&2
     exit 2
   fi
 fi
