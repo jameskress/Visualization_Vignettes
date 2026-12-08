@@ -49,6 +49,10 @@ struct Settings
     // Seconds allowed for closing the output and MPI_Finalize once every
     // output and the performance log are written; then exit 0. 0 disables (#75).
     double teardown_timeout_s;
+    // With a streaming output (ADIOS2 SST), the longest the writer's teardown
+    // guard waits in all for the in transit reader to finish before counting
+    // teardown_timeout_s (reader_done_marker.hpp).
+    double teardown_reader_wait_s;
     bool overwrite_last_step;
 
     Settings();
