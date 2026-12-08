@@ -72,6 +72,24 @@ NOT_A_SLOT = re.compile(
     r"($|\.before)|_darshan$|^core"
 )
 
+# corpus_index columns that come from the telemetry exports of one job.
+TELEMETRY_COLUMNS = (
+    "energy_j",
+    "node_power_mean_w",
+    "nodes_sampled",
+    "nodes_expected",
+    "nic_tx_bytes",
+    "nic_rx_bytes",
+)
+TELEMETRY_PREFIXES = (
+    "darshan_",
+    "placement_",
+    "platform_nodes_",
+    "platform_variants",
+    "platform_nic_fw",
+    "platform_max_load",
+)
+
 # Library file -> component. The first match wins; the variant is then the
 # registry's name for the library's directory at the attempt's time.
 COMPONENT_LIBS = (
@@ -476,6 +494,19 @@ def index_attempt(reg, run_id, slot, results_dir, run_dir, topology=None):
     primary = str(meta.get("slurm_job_id") or owner or "") or (
         max(job_ids, key=_job_key) if job_ids else ""
     )
+    # corpus_index imported the telemetry exports (energy, NIC, Darshan,
+    # platform, placement) of the job its _telemetry.json or _tel_job.txt
+    # names; a rerun without telemetry leaves an earlier job's exports. When
+    # that job is not this attempt's, those figures are left unknown
+    # (CodeRabbit on #258).
+    tel_job = row.get("job_id")
+    row["telemetry_job_id"] = str(tel_job) if tel_job is not None else None
+    if tel_job is not None and primary and str(tel_job) != primary:
+        for key in list(row):
+            if key in TELEMETRY_COLUMNS or key.startswith(TELEMETRY_PREFIXES):
+                row[key] = None
+        row["telemetry_job_id"] = None
+        row["telemetry_not_this_job"] = str(tel_job)
     row["job_id"] = primary or None
     row["jobs"] = " ".join(sorted(job_ids, key=_job_key))
     row["n_jobs"] = len(job_ids)
