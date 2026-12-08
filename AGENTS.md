@@ -302,6 +302,11 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   Most of this file exists because someone later will reasonably think "that
   defensive branch is pointless" and delete it.
 * No em dashes in prose.
+* **No private references in this public repository.** Code, docs, records,
+  commits and PR or issue text name no private KVL repositories, issue numbers
+  or internal hostnames: say what changed in plain words instead ("Ibex
+  ParaView 6.2.1 module rebuilt 7 Dec 2026: shared libraries, Viskores
+  enabled"), so a reader of this repository can follow it (James, 8 Dec 2026).
 * **Some pages here are also KSL's pages.** The KSL user docs
   (github.com/kaust-rccl/ksl-docs) include `Where_To_Visualize.md`, the
   ParaView and VisIt READMEs and `In_Situ_Vignettes/In_Situ_At_KAUST.md`
@@ -415,6 +420,17 @@ ADIOS2 in transit).
   must come from the same ParaView build that Catalyst loads at run time, or
   two VTKs end up in one process; the workstation uses a ParaView 6.2 source
   build (#19; recipe in #52).
+* **One copy of each library per process, ADIOS2 and Viskores too.** A
+  ParaView install can ship its own ADIOS2 and Viskores; Catalyst loads them.
+  A gray-scott linked against a different ADIOS2 runs to the end, then
+  aborts at exit with heap corruption (Shaheen site ParaView ships 2.12.1,
+  #182); CMake now refuses that (`cmake/gs_single_adios2.cmake`). Ascent
+  brings its own Viskores, so Catalyst and Ascent share a binary only when
+  ParaView has Viskores off. Against a ParaView with Viskores on (the
+  Shaheen site module), build one binary per backend
+  (`sites/shaheen/README.md`, "Vignette builds"). Check a new stack with
+  `LD_DEBUG=files` on a real Catalyst run, not `ldd`: the duplicates are
+  loaded at run time.
 * **Backend equivalence is the headline rule.** Every backend (PVTI,
   Catalyst, Ascent, ADIOS2, Kombyne) does roughly the same thing with the
   same data, so results across them can be claimed equivalent. A change to

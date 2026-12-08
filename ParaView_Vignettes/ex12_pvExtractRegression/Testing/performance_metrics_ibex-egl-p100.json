@@ -758,5 +758,374 @@
             ]
         },
         "run_id": "ibex-egl-p100-2026-11-23"
+    },
+    "2026-12-07T22:13:53.804625": {
+        "test_name": "ex12_pvExtractRegression",
+        "metrics_schema": 9,
+        "execution_time": 2.5762591789245604,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 3.97,
+        "cpu_usage_percent": 154.0994024388977,
+        "memory_rss_mb": 463.734,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.57421875,
+        "io_write_mb": 8.421875,
+        "io_rchar_mb": 37.13471031188965,
+        "io_wchar_mb": 4.3458404541015625,
+        "peak_processes": 2,
+        "peak_threads": 25,
+        "cpu_user_seconds": 3.01,
+        "cpu_system_seconds": 0.96,
+        "memory_usage_mb": 338.408,
+        "memory_usage": 354846507.008,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 2.429098,
+        "load_1m_at_start": 9.28,
+        "load_1m_at_end": 9.28,
+        "opengl_window": "vtkEGLRenderWindow",
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 1.9,
+        "storage_probe_read_ms": 6.17,
+        "storage_probe_write_ms": 4.53,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.72,
+        "storage_probe_sw_read_ms": 34.16,
+        "gpu_telemetry": [
+            {
+                "energy_j": 66.0,
+                "index": 0,
+                "memory_peak_mib": 60.0,
+                "power_mean_w": 27.0,
+                "power_peak_w": 31.12,
+                "samples": 3,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "step_hwm_processes": 2,
+        "step_hwm_steps": 0,
+        "step_hwm_samples": 25,
+        "step_hwm_mean_sample_s": 0.00397,
+        "step_pss_samples": 24,
+        "step_pss_mean_sample_s": 0.00225,
+        "tool_tree_pss_peak_mb": 347.556640625,
+        "gpu_memory_peak_mib": 60.0,
+        "gpu_power_peak_w": 31.12,
+        "gpu_energy_joules": 66.0,
+        "harness_rss_mb": 201.37890625,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 3
+            },
+            "numeric": "PASS",
+            "csv": "PASS",
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "paraview",
+            "version": "6.2.1",
+            "launcher": "pvbatch",
+            "ranks": 1,
+            "id": "643e0db83a47",
+            "opengl_window": "vtkEGLRenderWindow"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7c",
+            "image_sources": {
+                "shared": 3
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 1,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "dgpu501-30",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": "6.2.1",
+            "visit_version": null,
+            "logical_cpus": 36,
+            "cpu_model": "Intel(R) Xeon(R) CPU E5-2699 v3 @ 2.30GHz",
+            "memory_total_gb": 251.8,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "cpu_governor": "performance",
+            "cpu_driver": "intel_cpufreq",
+            "cpu_max_mhz": 3600,
+            "cpu_boost": true,
+            "smt_active": false,
+            "numa_nodes": 2,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0x36",
+            "kernel_cmdline_digest": "787d01e3d33a",
+            "gpus": [
+                {
+                    "name": "Tesla P100-PCIE-16GB",
+                    "driver": "570.86.15"
+                }
+            ]
+        },
+        "run_id": "ibex-egl-p100-2026-12-07"
+    },
+    "2026-12-07T22:25:35.197020": {
+        "test_name": "ex12_pvExtractRegression",
+        "metrics_schema": 9,
+        "execution_time": 2.9225623703002928,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 3.82,
+        "cpu_usage_percent": 130.70721907664526,
+        "memory_rss_mb": 460.48,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.0,
+        "io_write_mb": 8.4140625,
+        "io_rchar_mb": 34.484145164489746,
+        "io_wchar_mb": 5.07614803314209,
+        "peak_processes": 2,
+        "peak_threads": 25,
+        "cpu_user_seconds": 2.81,
+        "cpu_system_seconds": 1.01,
+        "memory_usage_mb": 337.231,
+        "memory_usage": 353612333.056,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 2.744143,
+        "load_1m_at_start": 8.66,
+        "load_1m_at_end": 8.66,
+        "opengl_window": "vtkEGLRenderWindow",
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.11,
+        "storage_probe_read_ms": 4.85,
+        "storage_probe_write_ms": 6.05,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.77,
+        "storage_probe_sw_read_ms": 35.03,
+        "gpu_telemetry": [
+            {
+                "energy_j": 74.9,
+                "index": 0,
+                "memory_peak_mib": 27.0,
+                "power_mean_w": 27.0,
+                "power_peak_w": 30.6,
+                "samples": 3,
+                "util_mean_pct": 0.7,
+                "util_peak_pct": 2.0
+            }
+        ],
+        "step_hwm_processes": 2,
+        "step_hwm_steps": 0,
+        "step_hwm_samples": 28,
+        "step_hwm_mean_sample_s": 0.00619,
+        "step_pss_samples": 28,
+        "step_pss_mean_sample_s": 0.00405,
+        "tool_tree_pss_peak_mb": 344.6025390625,
+        "gpu_memory_peak_mib": 27.0,
+        "gpu_power_peak_w": 30.6,
+        "gpu_energy_joules": 74.9,
+        "harness_rss_mb": 222.01171875,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 3
+            },
+            "numeric": "PASS",
+            "csv": "PASS",
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "paraview",
+            "version": "6.2.1",
+            "launcher": "pvbatch",
+            "ranks": 1,
+            "id": "643e0db83a47",
+            "opengl_window": "vtkEGLRenderWindow"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7c",
+            "image_sources": {
+                "shared": 3
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 2,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "dgpu501-30",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": "6.2.1",
+            "visit_version": null,
+            "logical_cpus": 36,
+            "cpu_model": "Intel(R) Xeon(R) CPU E5-2699 v3 @ 2.30GHz",
+            "memory_total_gb": 251.8,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "cpu_governor": "performance",
+            "cpu_driver": "intel_cpufreq",
+            "cpu_max_mhz": 3600,
+            "cpu_boost": true,
+            "smt_active": false,
+            "numa_nodes": 2,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0x36",
+            "kernel_cmdline_digest": "787d01e3d33a",
+            "gpus": [
+                {
+                    "name": "Tesla P100-PCIE-16GB",
+                    "driver": "570.86.15"
+                }
+            ]
+        },
+        "run_id": "ibex-egl-p100-2026-12-07"
+    },
+    "2026-12-07T22:36:56.958149": {
+        "test_name": "ex12_pvExtractRegression",
+        "metrics_schema": 9,
+        "execution_time": 3.016594842147827,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 3.76,
+        "cpu_usage_percent": 124.64385165237721,
+        "memory_rss_mb": 469.816,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.0,
+        "io_write_mb": 8.7265625,
+        "io_rchar_mb": 37.14920139312744,
+        "io_wchar_mb": 4.6473283767700195,
+        "peak_processes": 2,
+        "peak_threads": 25,
+        "cpu_user_seconds": 2.81,
+        "cpu_system_seconds": 0.95,
+        "memory_usage_mb": 346.482,
+        "memory_usage": 363312709.632,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 2.733834,
+        "load_1m_at_start": 9.14,
+        "load_1m_at_end": 8.89,
+        "opengl_window": "vtkEGLRenderWindow",
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.15,
+        "storage_probe_read_ms": 6.67,
+        "storage_probe_write_ms": 1.48,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.74,
+        "storage_probe_sw_read_ms": 34.44,
+        "gpu_telemetry": [
+            {
+                "energy_j": 74.9,
+                "index": 0,
+                "memory_peak_mib": 6.0,
+                "power_mean_w": 26.9,
+                "power_peak_w": 30.62,
+                "samples": 3,
+                "util_mean_pct": 1.0,
+                "util_peak_pct": 3.0
+            }
+        ],
+        "step_hwm_processes": 2,
+        "step_hwm_steps": 0,
+        "step_hwm_samples": 28,
+        "step_hwm_mean_sample_s": 0.00549,
+        "step_pss_samples": 27,
+        "step_pss_mean_sample_s": 0.00314,
+        "tool_tree_pss_peak_mb": 349.107421875,
+        "gpu_memory_peak_mib": 6.0,
+        "gpu_power_peak_w": 30.62,
+        "gpu_energy_joules": 74.9,
+        "harness_rss_mb": 193.07421875,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 3
+            },
+            "numeric": "PASS",
+            "csv": "PASS",
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "paraview",
+            "version": "6.2.1",
+            "launcher": "pvbatch",
+            "ranks": 1,
+            "id": "643e0db83a47",
+            "opengl_window": "vtkEGLRenderWindow"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7c",
+            "image_sources": {
+                "shared": 3
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 3,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "dgpu501-30",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": "6.2.1",
+            "visit_version": null,
+            "logical_cpus": 36,
+            "cpu_model": "Intel(R) Xeon(R) CPU E5-2699 v3 @ 2.30GHz",
+            "memory_total_gb": 251.8,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "cpu_governor": "performance",
+            "cpu_driver": "intel_cpufreq",
+            "cpu_max_mhz": 3600,
+            "cpu_boost": true,
+            "smt_active": false,
+            "numa_nodes": 2,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0x36",
+            "kernel_cmdline_digest": "787d01e3d33a",
+            "gpus": [
+                {
+                    "name": "Tesla P100-PCIE-16GB",
+                    "driver": "570.86.15"
+                }
+            ]
+        },
+        "run_id": "ibex-egl-p100-2026-12-07"
     }
 }

@@ -55,6 +55,10 @@ after this one keep the detailed notes from the local validation work.
 - gs02 PostHocVsInSitu: the same pictures from .pvti files with pvbatch and
   in situ with Catalyst, drawn by one shared pipeline; the verdict checks
   the two match and reports bytes written and time to every picture (#186).
+- gs05 DataReduction: Ascent and Catalyst save one slice every 100 steps
+  instead of the whole grid; the verdict reads the slices back and checks
+  they cover the plane once and match across rank counts and between the
+  two libraries (#187).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on
