@@ -154,6 +154,29 @@ blocked.
 
 ---
 
+## The Gray-Scott in situ vignettes (gsNN)
+
+The isNN vignettes above test the coupling on synthetic data. The gsNN
+vignettes are worked examples on a real simulation: each runs the built
+Gray-Scott miniapp (`Miniapps/gray-scott`) with an in situ backend, so they
+teach what a user does with their own code. They run the miniapp's
+executable and never link it, which keeps rule 1 above. Each has settings
+files, an actions file per backend, a README lesson, `run_local.sh` and the
+site `.sbat` scripts, and a `gsNN_validate.py` that owns the verdict and
+writes the usual results JSON. `common/gs_vignette.py` holds what they
+share. The plan is #170.
+
+| Vignette | Lesson | Status |
+| :--- | :--- | :--- |
+| [`gs01_firstInSituImage`](gs01_firstInSituImage/README.md) | one picture every N steps, with Ascent and with Catalyst | implemented |
+
+```bash
+cd In_Situ_Vignettes/gs01_firstInSituImage
+GS_BIN=/path/to/gray-scott ./run_local.sh
+```
+
+---
+
 ## Adding a vignette
 
 ```cmake

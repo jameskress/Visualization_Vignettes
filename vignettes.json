@@ -789,5 +789,58 @@
         "local": "./run_local.sh --image=is01_np3  # needs a build configured with -DINSITU_ENABLE_ASCENT=ON"
       }
     }
+  },
+  "gs01": {
+    "title": "First in situ image",
+    "summary": "Runs the Gray-Scott simulation with Ascent and with ParaView Catalyst drawing one picture every 100 steps, checks every picture was drawn, and checks that the final picture matches across rank counts and the baseline.",
+    "level": "HPC",
+    "tools": {
+      "Ascent": "In_Situ_Vignettes/gs01_firstInSituImage",
+      "Catalyst": "In_Situ_Vignettes/gs01_firstInSituImage"
+    },
+    "tasks": [
+      "make images while a simulation runs",
+      "write an Ascent actions file",
+      "write a Catalyst script",
+      "measure the cost of in situ rendering"
+    ],
+    "data_types": [
+      "structured grid",
+      "time series",
+      "domain decomposition"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "in situ visualization",
+      "actions file",
+      "Catalyst pipeline",
+      "ghost cells",
+      "output frequency",
+      "OpenMP threads per rank"
+    ],
+    "synonyms": [
+      "in situ",
+      "insitu",
+      "co-processing",
+      "live images",
+      "simulation images",
+      "Catalyst",
+      "Ascent",
+      "Gray-Scott",
+      "reaction diffusion"
+    ],
+    "thumbnail": "In_Situ_Vignettes/gs01_firstInSituImage/Testing/Baseline/gs01_firstInSituImage_catalyst.png",
+    "run": {
+      "Ascent": {
+        "local": "VARIANTS=ascent GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs01_ibex_runScript.sbat",
+        "shaheen": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs01_shaheen_runScript.sbat"
+      },
+      "Catalyst": {
+        "local": "VARIANTS=catalyst GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs01_ibex_runScript.sbat",
+        "shaheen": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs01_shaheen_runScript.sbat"
+      }
+    }
   }
 }

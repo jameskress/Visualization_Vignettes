@@ -1,0 +1,732 @@
+#!/usr/bin/env python3
+#
+# Visualization Vignettes
+#
+# test_gs_vignette.py -- the shared half of the Gray-Scott in situ vignettes
+#
+#   python3 -m unittest -v Testing/test_gs_vignette.py
+#
+# In_Situ_Vignettes/common/gs_vignette.py launches the miniapp and reads its
+# performance log for every gsNN vignette (#170). These tests pin what the
+# verdicts depend on, without a gray-scott build: settings templates are
+# never silently extended, the per-step numbers come from the slowest rank,
+# the first output step is kept apart, a short or reused log is refused, the
+# Catalyst library comes from the build's own CMakeCache, and a missing
+# baseline is a note while a differing one fails.
+#
+# Needs Pillow for the image tests, as the harness does.
+#
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "In_Situ_Vignettes", "common"))
+import gs_vignette  # noqa: E402
+
+try:
+    from PIL import Image
+except ImportError:  # pragma: no cover
+    Image = None
+
+
+def step(rank, number, compute, write=0.0, backend_bytes=0.0):
+    return {
+        "rank": rank,
+        "step": number,
+        "rss_MB": 100.0 + rank,
+        "c": {"backend_bytes": backend_bytes},
+        "t": {"compute_step": compute, "write_step": write},
+    }
+
+
+class clean_env(object):
+    """Unset some environment variables for a block, then restore them."""
+
+    def __init__(self, *names):
+        self.names = names
+
+    def __enter__(self):
+        self.saved = {n: os.environ.pop(n, None) for n in self.names}
+
+    def __exit__(self, *exc):
+        for name, value in self.saved.items():
+            os.environ.pop(name, None)
+            if value is not None:
+                os.environ[name] = value
+
+
+class Temp(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def write_log(self, records, name="node_00000.jsonl"):
+        os.makedirs(os.path.join(self.dir, "steps"), exist_ok=True)
+        with open(os.path.join(self.dir, "steps", name), "a") as handle:
+            for record in records:
+                handle.write(json.dumps(record) + "\n")
+
+
+class StepSummary(Temp):
+    def test_slowest_rank_first_output_apart(self):
+        # Two ranks, four steps, output on steps 0 and 2.
+        self.write_log(
+            [
+                step(0, 0, 0.001, 5.0, 10),
+                step(1, 0, 0.003, 4.0, 10),
+                step(0, 1, 0.001),
+                step(1, 1, 0.002),
+                step(0, 2, 0.001, 0.2, 10),
+                step(1, 2, 0.001, 0.3, 10),
+                step(0, 3, 0.004),
+                step(1, 3, 0.001),
+            ]
+        )
+        stats = gs_vignette.step_summary(self.dir, ranks=2)
+        self.assertEqual(stats["output_steps"], [0, 2])
+        self.assertAlmostEqual(
+            stats["sim_s_per_step"], (0.003 + 0.002 + 0.001 + 0.004) / 4
+        )
+        self.assertAlmostEqual(stats["vis_first_s"], 5.0)
+        self.assertAlmostEqual(stats["vis_s_per_step"], 0.3)
+        # Each step's slowest rank, summed (5.0 + 0.3), not the slowest
+        # rank's own sum (rank 0: 5.0 + 0.2).
+        self.assertAlmostEqual(stats["vis_total_s"], 5.3)
+        self.assertEqual(stats["steps"], 4)
+
+    def test_records_split_across_node_files(self):
+        self.write_log([step(0, 0, 0.001, 1.0, 10)], "node_00000.jsonl")
+        self.write_log([step(1, 0, 0.002, 2.0, 10)], "node_00001.jsonl")
+        stats = gs_vignette.step_summary(self.dir, ranks=2)
+        self.assertAlmostEqual(stats["vis_first_s"], 2.0)
+
+    def test_missing_rank_is_refused(self):
+        self.write_log([step(0, 0, 0.001), step(1, 0, 0.001), step(0, 1, 0.001)])
+        with self.assertRaisesRegex(RuntimeError, "fewer than 2 ranks"):
+            gs_vignette.step_summary(self.dir, ranks=2)
+
+    def test_no_timers_is_explained(self):
+        with self.assertRaisesRegex(RuntimeError, "ENABLE_TIMERS"):
+            gs_vignette.step_summary(self.dir, ranks=1)
+
+
+class OutputSteps(Temp):
+    def test_plain_burn_in_and_restart(self):
+        plain = {"steps": 1000, "plotgap": 100}
+        self.assertEqual(
+            gs_vignette.expected_output_steps(plain), list(range(0, 1000, 100))
+        )
+        burn = dict(plain, burn_in_steps=250)
+        self.assertEqual(gs_vignette.expected_output_steps(burn)[0], 300)
+        restart = dict(plain, restart_step=500)
+        self.assertEqual(
+            gs_vignette.expected_output_steps(restart), [500, 600, 700, 800, 900]
+        )
+
+    def test_one_output_step_has_no_average(self):
+        self.write_log([step(0, 0, 0.001, 2.0, 10), step(0, 1, 0.001)])
+        stats = gs_vignette.step_summary(self.dir, ranks=1)
+        self.assertEqual(stats["vis_first_s"], 2.0)
+        self.assertIsNone(stats["vis_s_per_step"])
+
+
+class Launch(Temp):
+    def args(self, work, **extra):
+        values = dict(
+            vignette_dir=self.vignette,
+            variant="ascent",
+            ranks=1,
+            work=work,
+            launcher="true {ranks}",
+            gs_bin=self.binary,
+            catalyst_lib=None,
+            pvbatch=None,
+            set=None,
+        )
+        values.update(extra)
+        return types.SimpleNamespace(**values)
+
+    def setUp(self):
+        super(Launch, self).setUp()
+        self.vignette = os.path.join(self.dir, "gs99_demo")
+        os.makedirs(self.vignette)
+        with open(os.path.join(self.vignette, "gs99_ascent.json"), "w") as handle:
+            json.dump({"L": 8, "perf_dir": "x", "output_file_name": ""}, handle)
+        open(os.path.join(self.vignette, "gs99_actions.yaml"), "w").close()
+        self.binary = os.path.join(self.dir, "gray-scott")
+        with open(self.binary, "w") as handle:
+            handle.write("#!/bin/sh\n")
+        os.chmod(self.binary, 0o755)
+
+    def test_replaces_its_own_run_directory(self):
+        work = os.path.join(self.dir, "run")
+        self.assertEqual(gs_vignette.prepare_and_run(self.args(work)), 0)
+        open(os.path.join(work, "old.png"), "w").close()
+        self.assertEqual(gs_vignette.prepare_and_run(self.args(work)), 0)
+        self.assertFalse(os.path.exists(os.path.join(work, "old.png")))
+        self.assertTrue(os.path.isfile(os.path.join(work, "ascent_actions.yaml")))
+
+    def test_refuses_to_delete_a_directory_it_did_not_make(self):
+        work = os.path.join(self.dir, "precious")
+        os.makedirs(work)
+        open(os.path.join(work, "data.bin"), "w").close()
+        with self.assertRaises(SystemExit):
+            gs_vignette.prepare_and_run(self.args(work))
+        self.assertTrue(os.path.isfile(os.path.join(work, "data.bin")))
+
+    def test_set_needs_json(self):
+        work = os.path.join(self.dir, "run")
+        with self.assertRaisesRegex(SystemExit, "quote a string"):
+            gs_vignette.prepare_and_run(self.args(work, set=["output_file_name=foo"]))
+        self.assertEqual(
+            gs_vignette.prepare_and_run(
+                self.args(work, set=['output_file_name="foo"'])
+            ),
+            0,
+        )
+
+
+class RunOwnership(Temp):
+    def test_a_live_launch_is_protected(self):
+        work = os.path.join(self.dir, "run")
+        os.makedirs(work)
+        # A process whose command line names the launcher, as a real one does.
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)", "gs_vignette.py"]
+        )
+        try:
+            with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
+                json.dump({"host": socket.gethostname(), "pid": child.pid}, handle)
+            self.assertEqual(gs_vignette.run_owner(work), child.pid)
+        finally:
+            child.kill()
+            child.wait()
+        self.assertIsNone(gs_vignette.run_owner(work))
+
+    def test_a_reused_pid_is_not_an_owner(self):
+        # The recorded PID now belongs to something that is not a launcher.
+        work = os.path.join(self.dir, "run")
+        os.makedirs(work)
+        child = subprocess.Popen(["sleep", "30"])
+        try:
+            with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
+                json.dump({"host": socket.gethostname(), "pid": child.pid}, handle)
+            if os.path.isdir("/proc"):
+                self.assertIsNone(gs_vignette.run_owner(work))
+        finally:
+            child.kill()
+            child.wait()
+
+    def test_another_host_or_old_marker_is_not_an_owner(self):
+        work = os.path.join(self.dir, "run")
+        os.makedirs(work)
+        with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
+            json.dump({"host": "elsewhere", "pid": os.getppid()}, handle)
+        self.assertIsNone(gs_vignette.run_owner(work))
+        with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
+            handle.write("made by an older launcher\n")
+        self.assertIsNone(gs_vignette.run_owner(work))
+
+
+class PostHoc(Temp):
+    """The post hoc step gs02 uses: pvbatch from the build's ParaView, run
+    after the simulation, its status and time in posthoc_launch.json."""
+
+    def setUp(self):
+        super(PostHoc, self).setUp()
+        self.vignette = os.path.join(self.dir, "gs99_demo")
+        os.makedirs(self.vignette)
+        with open(os.path.join(self.vignette, "gs99_pvti.json"), "w") as handle:
+            json.dump({"L": 8, "perf_dir": "x"}, handle)
+        open(os.path.join(self.vignette, "gs99_posthoc.py"), "w").close()
+        # A build whose CMakeCache names a ParaView with a fake pvbatch.
+        self.build = os.path.join(self.dir, "build")
+        install = os.path.join(self.dir, "pv")
+        os.makedirs(os.path.join(install, "bin"))
+        os.makedirs(self.build)
+        with open(os.path.join(self.build, "CMakeCache.txt"), "w") as handle:
+            handle.write(
+                "VTK_DIR:UNINITIALIZED={0}/lib/cmake/paraview-6.2/vtk\n".format(install)
+            )
+        self.binary = self.script(
+            os.path.join(self.build, "gray-scott"), "exit ${SIM_RC:-0}"
+        )
+        self.pvbatch = self.script(
+            os.path.join(install, "bin", "pvbatch"), "exit ${POST_RC:-0}"
+        )
+
+    def script(self, path, body):
+        with open(path, "w") as handle:
+            handle.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(path, 0o755)
+        return path
+
+    def run_variant(self, sim_rc=0, post_rc=0):
+        work = os.path.join(self.dir, "run")
+        args = types.SimpleNamespace(
+            vignette_dir=self.vignette,
+            variant="pvti",
+            ranks=1,
+            work=work,
+            # "env" runs the rest of the command, so the fake programs run.
+            launcher="env SIM_RC={0} POST_RC={1}".format(sim_rc, post_rc),
+            gs_bin=self.binary,
+            catalyst_lib=None,
+            pvbatch=None,
+            set=None,
+        )
+        old = os.environ.pop("GS_PVBATCH", None)
+        try:
+            return gs_vignette.prepare_and_run(args), work
+        finally:
+            if old is not None:
+                os.environ["GS_PVBATCH"] = old
+
+    def test_pvbatch_comes_from_the_build(self):
+        old = os.environ.pop("GS_PVBATCH", None)
+        try:
+            self.assertEqual(gs_vignette.paraview_tool(self.binary), self.pvbatch)
+        finally:
+            if old is not None:
+                os.environ["GS_PVBATCH"] = old
+
+    def test_records_status_and_time(self):
+        status, work = self.run_variant()
+        self.assertEqual(status, 0)
+        launch = gs_vignette.read_json(os.path.join(work, "posthoc_launch.json"))
+        self.assertEqual(launch["status"], 0)
+        self.assertEqual(launch["pvbatch"], self.pvbatch)
+        self.assertGreaterEqual(launch["wall_s"], 0.0)
+
+    def test_launch_record_has_the_exit_status(self):
+        status, work = self.run_variant(sim_rc=4)
+        self.assertEqual(
+            gs_vignette.read_json(os.path.join(work, gs_vignette.LAUNCH_RECORD)),
+            {"status": 4},
+        )
+
+    def test_failed_pvbatch_fails_the_run(self):
+        status, work = self.run_variant(post_rc=3)
+        self.assertEqual(status, 3)
+        self.assertEqual(
+            gs_vignette.read_json(os.path.join(work, "posthoc_launch.json"))["status"],
+            3,
+        )
+
+    def test_no_post_hoc_after_a_failed_simulation(self):
+        status, work = self.run_variant(sim_rc=5)
+        self.assertEqual(status, 5)
+        self.assertFalse(os.path.exists(os.path.join(work, "posthoc_launch.json")))
+
+
+class PerfRecord(Temp):
+    def test_one_record(self):
+        os.makedirs(os.path.join(self.dir, "perf", "a"))
+        open(os.path.join(self.dir, "perf", "a", "metadata.json"), "w").close()
+        self.assertTrue(gs_vignette.perf_record(self.dir).endswith("a"))
+
+    def test_reused_run_directory_is_refused(self):
+        for name in ("a", "b"):
+            os.makedirs(os.path.join(self.dir, "perf", name))
+            open(os.path.join(self.dir, "perf", name, "metadata.json"), "w").close()
+        with self.assertRaisesRegex(RuntimeError, "found 2"):
+            gs_vignette.perf_record(self.dir)
+
+
+class Settings(Temp):
+    def test_overrides_known_keys_only(self):
+        template = os.path.join(self.dir, "t.json")
+        with open(template, "w") as handle:
+            json.dump({"L": 64, "perf_dir": "x"}, handle)
+        out = os.path.join(self.dir, "s.json")
+        gs_vignette.write_settings(template, out, {"perf_dir": "perf"})
+        with open(out) as handle:
+            self.assertEqual(json.load(handle), {"L": 64, "perf_dir": "perf"})
+        with self.assertRaises(SystemExit):
+            gs_vignette.write_settings(template, out, {"no_such_key": 1})
+
+    def test_launcher(self):
+        self.assertEqual(
+            gs_vignette.launcher_command("mpiexec", 4), ["mpiexec", "-n", "4"]
+        )
+        self.assertEqual(gs_vignette.launcher_command("srun", 2), ["srun", "-n", "2"])
+        self.assertEqual(
+            gs_vignette.launcher_command("srun --ntasks={ranks} --cpu-bind=cores", 8),
+            ["srun", "--ntasks=8", "--cpu-bind=cores"],
+        )
+
+
+class CatalystLibrary(Temp):
+    def test_from_the_build_cmake_cache(self):
+        install = os.path.join(self.dir, "pv", "lib")
+        os.makedirs(os.path.join(install, "catalyst"))
+        build = os.path.join(self.dir, "build")
+        os.makedirs(build)
+        with open(os.path.join(build, "CMakeCache.txt"), "w") as handle:
+            handle.write(
+                "catalyst_DIR:UNINITIALIZED={0}/cmake/catalyst-2.0\n".format(install)
+            )
+        with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH"):
+            found = gs_vignette.catalyst_library_dir(os.path.join(build, "gray-scott"))
+        self.assertEqual(found, os.path.join(install, "catalyst"))
+
+    def test_no_library_stops(self):
+        with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH"):
+            with self.assertRaises(SystemExit):
+                gs_vignette.catalyst_library_dir(os.path.join(self.dir, "gray-scott"))
+
+    def test_site_install_variable(self):
+        # A site install has no CMakeCache beside it; its MODULES.sh exports
+        # GS_CATALYST_LIB_PATH, and pvbatch is found beside that ParaView.
+        install = os.path.join(self.dir, "pv")
+        catalyst = os.path.join(install, "lib", "catalyst")
+        os.makedirs(catalyst)
+        os.makedirs(os.path.join(install, "bin"))
+        pvbatch = os.path.join(install, "bin", "pvbatch")
+        with open(pvbatch, "w") as handle:
+            handle.write("#!/bin/sh\n")
+        os.chmod(pvbatch, 0o755)
+        binary = os.path.join(self.dir, "install", "gray-scott")
+        with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH", "GS_PVBATCH"):
+            os.environ["GS_CATALYST_LIB_PATH"] = catalyst
+            self.assertEqual(gs_vignette.catalyst_library_dir(binary), catalyst)
+            self.assertEqual(gs_vignette.paraview_tool(binary), pvbatch)
+            # CATALYST_LIB still wins.
+            other = os.path.join(self.dir, "other")
+            os.makedirs(other)
+            os.environ["CATALYST_LIB"] = other
+            self.assertEqual(gs_vignette.catalyst_library_dir(binary), other)
+
+    def test_no_binary_stops(self):
+        old = os.environ.pop("GS_BIN", None)
+        try:
+            with self.assertRaises(SystemExit):
+                gs_vignette.gs_binary(None)
+        finally:
+            if old is not None:
+                os.environ["GS_BIN"] = old
+
+
+class BinaryLookup(unittest.TestCase):
+    """--gs-bin, then GS_BIN_<VARIANT>, then GS_BIN (one build per backend
+    where two backends cannot share a process, as on Shaheen)."""
+
+    NAMES = ("GS_BIN", "GS_BIN_ASCENT", "GS_BIN_CATALYST", "GS_BIN_PVTI")
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.saved = {name: os.environ.pop(name, None) for name in self.NAMES}
+        self.bins = {}
+        for name in ("flag", "general", "ascent", "catalyst"):
+            path = os.path.join(self.dir, name)
+            with open(path, "w") as handle:
+                handle.write("#!/bin/sh\n")
+            os.chmod(path, 0o755)
+            self.bins[name] = path
+
+    def tearDown(self):
+        for name, value in self.saved.items():
+            os.environ.pop(name, None)
+            if value is not None:
+                os.environ[name] = value
+        shutil.rmtree(self.dir)
+
+    def test_order(self):
+        os.environ["GS_BIN"] = self.bins["general"]
+        os.environ["GS_BIN_ASCENT"] = self.bins["ascent"]
+        os.environ["GS_BIN_CATALYST"] = self.bins["catalyst"]
+        lookup = gs_vignette.gs_binary
+        self.assertEqual(lookup(None, "ascent"), self.bins["ascent"])
+        self.assertEqual(lookup(None, "catalyst"), self.bins["catalyst"])
+        # No GS_BIN_PVTI: the general binary.
+        self.assertEqual(lookup(None, "pvti"), self.bins["general"])
+        self.assertEqual(lookup(None), self.bins["general"])
+        # The flag beats every variable.
+        self.assertEqual(lookup(self.bins["flag"], "ascent"), self.bins["flag"])
+
+    def test_variant_binary_alone(self):
+        # A per-backend site need not set GS_BIN at all.
+        os.environ["GS_BIN_ASCENT"] = self.bins["ascent"]
+        self.assertEqual(gs_vignette.gs_binary(None, "ascent"), self.bins["ascent"])
+        with self.assertRaises(SystemExit) as caught:
+            gs_vignette.gs_binary(None, "catalyst")
+        self.assertIn("GS_BIN_CATALYST or GS_BIN", str(caught.exception))
+
+    def test_bad_variant_binary_names_its_variable(self):
+        os.environ["GS_BIN"] = self.bins["general"]
+        os.environ["GS_BIN_CATALYST"] = os.path.join(self.dir, "missing")
+        # A wrong per-variant path stops; it does not fall back to GS_BIN.
+        with self.assertRaises(SystemExit) as caught:
+            gs_vignette.gs_binary(None, "catalyst")
+        self.assertIn("GS_BIN_CATALYST=", str(caught.exception))
+
+
+class FakeContext(object):
+    name = "gs99_demo_ascent"
+
+    def __init__(self):
+        self.notes, self.metrics, self.assertions = [], {}, []
+
+    def log(self, message):
+        pass
+
+    def add_metric(self, key, value):
+        self.metrics[key] = value
+
+    def assert_true(self, name, condition, detail=""):
+        self.assertions.append((name, bool(condition), detail))
+        return bool(condition)
+
+
+@unittest.skipIf(Image is None, "needs Pillow")
+class Images(Temp):
+    def setUp(self):
+        super(Images, self).setUp()
+        # These tests make their own Testing/Baseline; a VV_BASELINE_DIR in
+        # the caller's environment would point check_baseline elsewhere.
+        self.saved_baseline_dir = os.environ.pop("VV_BASELINE_DIR", None)
+
+    def tearDown(self):
+        if self.saved_baseline_dir is not None:
+            os.environ["VV_BASELINE_DIR"] = self.saved_baseline_dir
+        super(Images, self).tearDown()
+
+    def image(self, path, colour, noisy=False):
+        img = Image.new("RGB", (64, 48), colour)
+        if noisy:
+            for x in range(64):
+                for y in range(48):
+                    img.putpixel((x, y), (x * 4, y * 5, (x + y) % 256))
+        img.save(path)
+        return path
+
+    def test_blank(self):
+        self.assertTrue(
+            gs_vignette.image_is_blank(
+                self.image(os.path.join(self.dir, "b.png"), (0, 0, 0))
+            )
+        )
+        self.assertFalse(
+            gs_vignette.image_is_blank(
+                self.image(os.path.join(self.dir, "n.png"), (0, 0, 0), True)
+            )
+        )
+
+    def test_images_for_the_wrong_steps_fail(self):
+        # Right count, wrong steps: 850 in place of 800.
+        for step_number in (0, 850, 900):
+            self.image(
+                os.path.join(self.dir, "gs99_ascent_{0:06d}.png".format(step_number)),
+                (0, 0, 0),
+                True,
+            )
+        ctx = FakeContext()
+        _, last = gs_vignette.judge_images(
+            ctx, "ascent", self.dir, "gs99_ascent_*.png", [0, 800, 900]
+        )
+        verdicts = {name: (ok, detail) for name, ok, detail in ctx.assertions}
+        self.assertTrue(verdicts["ascent: one image per output step"][0])
+        ok, detail = verdicts["ascent: an image for each output step"]
+        self.assertFalse(ok)
+        self.assertIn("missing steps [800]; unexpected [850]", detail)
+        self.assertTrue(last.endswith("gs99_ascent_000900.png"))
+
+    def test_final_image_is_the_last_step(self):
+        # Ordered by step, not by name: past step 999999 the names widen.
+        for step_number in (999900, 1000000):
+            self.image(
+                os.path.join(self.dir, "gs99_ascent_{0:06d}.png".format(step_number)),
+                (0, 0, 0),
+                True,
+            )
+        ctx = FakeContext()
+        _, last = gs_vignette.judge_images(
+            ctx, "ascent", self.dir, "gs99_ascent_*.png", [999900, 1000000]
+        )
+        self.assertTrue(last.endswith("gs99_ascent_1000000.png"))
+        self.assertTrue(all(ok for _, ok, _ in ctx.assertions))
+
+    def test_reference_final_image_by_step(self):
+        # The reference run's final image is chosen as this run's is: by
+        # step, so 1000000 comes after 999900 in both.
+        for step_number in (999900, 1000000):
+            open(
+                os.path.join(self.dir, "gs99_ascent_{0:06d}.png".format(step_number)),
+                "w",
+            ).close()
+        found = gs_vignette.final_image(
+            gs_vignette.sorted_images(self.dir, "gs99_ascent_*.png")
+        )
+        self.assertTrue(found.endswith("gs99_ascent_1000000.png"))
+
+    def baseline_args(self, machine=""):
+        return types.SimpleNamespace(baseline_machine=machine)
+
+    def test_no_baseline_is_a_note(self):
+        _, verify = gs_vignette.import_harness()
+        ctx = FakeContext()
+        out = self.image(
+            os.path.join(self.dir, "gs99_demo_ascent.png"), (0, 0, 0), True
+        )
+        self.assertIsNone(
+            gs_vignette.check_baseline(
+                ctx, verify, self.dir, self.baseline_args(), out, "ascent"
+            )
+        )
+        self.assertEqual(ctx.assertions, [])
+        self.assertTrue(any("no baseline" in n for n in ctx.notes))
+
+    def test_differing_baseline_fails_and_machine_wins(self):
+        _, verify = gs_vignette.import_harness()
+        base = os.path.join(self.dir, "Testing", "Baseline")
+        os.makedirs(os.path.join(base, "site-a"))
+        os.makedirs(os.path.join(self.dir, "output"))
+        out = self.image(
+            os.path.join(self.dir, "output", "gs99_demo_ascent.png"), (0, 0, 0), True
+        )
+        self.image(os.path.join(base, "gs99_demo_ascent.png"), (255, 255, 255))
+        shutil.copy(out, os.path.join(base, "site-a", "gs99_demo_ascent.png"))
+
+        ctx = FakeContext()
+        self.assertFalse(
+            gs_vignette.check_baseline(
+                ctx, verify, self.dir, self.baseline_args(), out, "ascent"
+            )
+        )
+        ctx = FakeContext()
+        self.assertTrue(
+            gs_vignette.check_baseline(
+                ctx, verify, self.dir, self.baseline_args("site-a"), out, "ascent"
+            )
+        )
+        # A renderer-dependent status is never a metric: metrics are gated.
+        self.assertEqual(ctx.metrics, {})
+        self.assertTrue(ctx.assertions[0][0].startswith("ascent: "))
+
+
+class ValidatorArgs(unittest.TestCase):
+    def test_runs_by_variant(self):
+        args = gs_vignette.validator_args(
+            "gs99_demo",
+            "test",
+            [
+                "--run",
+                "ascent=/a",
+                "--run",
+                "catalyst=/c",
+                "--sim-status",
+                "ascent=0",
+                "--reference-run",
+                "catalyst=/r",
+                "--ranks",
+                "2",
+            ],
+        )
+        self.assertEqual(args.runs, {"ascent": "/a", "catalyst": "/c"})
+        self.assertEqual(args.sim_status, {"ascent": 0})
+        self.assertEqual(args.reference_runs, {"catalyst": "/r"})
+
+    def test_a_variant_given_twice_is_refused(self):
+        with self.assertRaises(SystemExit):
+            gs_vignette.validator_args(
+                "gs99_demo", "test", ["--run", "ascent=/a", "--run", "ascent=/b"]
+            )
+
+    def test_unknown_variant_is_refused(self):
+        with self.assertRaises(SystemExit):
+            gs_vignette.validator_args("gs99_demo", "test", ["--run", "kombyne=/k"])
+
+
+class ExitStatus(Temp):
+    """The verdict needs the simulation's exit status: from --sim-status, or
+    the launcher's launch.json. Unknown is a failure, never a pass."""
+
+    def run_judge(
+        self, sim_status, record, numbers=(0, 1), check="simulation exited cleanly"
+    ):
+        os.makedirs(os.path.join(self.dir, "perf", "r", "steps"))
+        meta = {"mpi": {"ranks": 1}, "problem": {"steps": 2, "plotgap": 1}}
+        with open(os.path.join(self.dir, "perf", "r", "metadata.json"), "w") as h:
+            json.dump(meta, h)
+        with open(os.path.join(self.dir, "perf", "r", "summary.json"), "w") as h:
+            json.dump({"loop_wall_s": 1.0}, h)
+        with open(
+            os.path.join(self.dir, "perf", "r", "steps", "node_00000.jsonl"), "w"
+        ) as h:
+            for number in numbers:
+                h.write(json.dumps(step(0, number, 0.001, 0.1, 10)) + "\n")
+        if record is not None:
+            with open(os.path.join(self.dir, gs_vignette.LAUNCH_RECORD), "w") as h:
+                json.dump({"status": record}, h)
+        args = types.SimpleNamespace(
+            runs={"ascent": self.dir},
+            sim_status={} if sim_status is None else {"ascent": sim_status},
+            ranks=1,
+        )
+        ctx = FakeContext()
+        gs_vignette.judge_run(ctx, args, "ascent")
+        return {name: ok for name, ok, _ in ctx.assertions}["ascent: " + check]
+
+    def test_status_sources(self):
+        self.assertTrue(self.run_judge(0, None))
+        shutil.rmtree(os.path.join(self.dir, "perf"))
+        self.assertFalse(self.run_judge(None, None))  # unknown fails
+        shutil.rmtree(os.path.join(self.dir, "perf"))
+        self.assertFalse(self.run_judge(None, 3))  # from launch.json
+        shutil.rmtree(os.path.join(self.dir, "perf"))
+        os.remove(os.path.join(self.dir, gs_vignette.LAUNCH_RECORD))
+        self.assertTrue(self.run_judge(None, 0))
+
+    def test_truncated_step_log_fails(self):
+        # The settings ask for 2 steps; a log that ends after step 0 on a
+        # record boundary parses, and its timings would cover half the run.
+        check = "every step has a performance record"
+        self.assertFalse(self.run_judge(0, None, numbers=(0,), check=check))
+        shutil.rmtree(os.path.join(self.dir, "perf"))
+        self.assertTrue(self.run_judge(0, None, numbers=(0, 1), check=check))
+
+
+class TimingCsv(unittest.TestCase):
+    def test_columns_and_missing_average(self):
+        run = {
+            "variant": "catalyst",
+            "stats": {
+                "sim_s_per_step": 0.0015,
+                "vis_s_per_step": None,
+                "vis_first_s": 1.9,
+            },
+        }
+        row = gs_vignette.timing_row(run, 4, 123.0)
+        self.assertEqual(tuple(row), gs_vignette.TIMING_COLUMNS)
+        self.assertEqual(row["vis_s_per_step"], "")
+        self.assertEqual(row["bytes_written"], 123)
+
+    def test_incomplete_run_has_no_timings(self):
+        # A run whose step log is cut short: no averages over part of it.
+        run = {
+            "variant": "ascent",
+            "complete": False,
+            "stats": {
+                "sim_s_per_step": 0.0015,
+                "vis_s_per_step": 0.1,
+                "vis_first_s": 1.9,
+            },
+        }
+        row = gs_vignette.timing_row(run, 4, 123.0)
+        for column in ("sim_s_per_step", "vis_s_per_step", "vis_first_step_s"):
+            self.assertEqual(row[column], "")
+        self.assertEqual(row["bytes_written"], 123)
+
+
+if __name__ == "__main__":
+    unittest.main()

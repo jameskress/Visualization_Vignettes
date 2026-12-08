@@ -31,7 +31,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import dashboard  # noqa: E402
 
-TITLE = re.compile(r"# ex\d\d_\w+ +-- ")
+TITLE = re.compile(r"# (ex|gs)\d\d_\w+ +-- ")
 
 
 def vignette_scripts():
@@ -46,6 +46,18 @@ def vignette_scripts():
                 if "make_state" not in os.path.basename(p)
             ]
             out.extend(scripts)
+    # The Gray-Scott in situ vignettes (#170) have no single script: the
+    # lesson is a settings file plus an actions file, and the validator,
+    # which owns the verdict, carries the header.
+    out.extend(
+        sorted(
+            glob.glob(
+                os.path.join(
+                    ROOT, "In_Situ_Vignettes", "gs[0-9][0-9]_*", "gs*_validate.py"
+                )
+            )
+        )
+    )
     return out
 
 
@@ -62,7 +74,7 @@ def header(path):
 
 class VignetteHeaders(unittest.TestCase):
     def test_finds_every_vignette(self):
-        self.assertEqual(len(vignette_scripts()), 32)
+        self.assertEqual(len(vignette_scripts()), 33)
 
     def test_header_opens_with_what_you_will_learn(self):
         for path in vignette_scripts():
