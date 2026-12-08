@@ -1,0 +1,124 @@
+#!/bin/bash
+#
+# Visualization Vignettes -- In Situ Vignettes
+#
+# gs05_dataReduction -- Shaheen III submission script
+#
+# The Gray-Scott simulation saves a slice every 100 steps with Ascent,
+# then with ParaView Catalyst, on each rank count in VV_RANKS_LIST, and
+# gs05_validate.py judges every run.
+#
+# SUBMIT (from this directory)
+#     GS_BIN_ASCENT=... GS_BIN_CATALYST=... sbatch gs05_shaheen_runScript.sbat
+#     (GS_BIN=... alone for a build with both libraries)
+#
+# EDIT
+#     The RUN CONFIGURATION block. GS_BIN_ASCENT and GS_BIN_CATALYST are
+#     the site's Gray-Scott builds, one per library (Miniapps/gray-scott/sites/shaheen/),
+#     with ENABLE_TIMERS=ON. sbatch passes your environment to the job, so
+#     they can be set on the command line.
+#
+#     The verdict needs a Python 3 with Pillow and h5py: set GS_PYTHON to
+#     one if the site modules leave a bare python3.
+#
+# Author: James Kress, <james@jameskress.com>
+#
+#SBATCH --account=k01
+#SBATCH --job-name=vv-insitu-gs05.shaheen
+#SBATCH --output=vv-insitu-gs05.shaheen.%j.out
+#SBATCH --error=vv-insitu-gs05.shaheen.%j.out
+#SBATCH --partition=workq
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=16
+#SBATCH --time=00:20:00
+
+# Not 'set -e': the end of the script reports the verdict, and must run on
+# exactly the failing runs that matter.
+set -o pipefail
+
+# ============================ RUN CONFIGURATION =============================
+VV_NODES=1
+VV_RANKS_LIST="1 4 16"     # the first is the reference for the seam check
+VV_THREADS=1               # OpenMP threads per rank (see run_local.sh)
+VV_MACHINE_BASELINE=""     # e.g. shaheen3-cpu, once that renderer has its own
+VV_EXTRA_ARGS=()           # extra flags for gs05_validate.py (--help lists them)
+# ===========================================================================
+
+cd "${SLURM_SUBMIT_DIR:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")}" || exit 1
+if [ ! -f gs05_validate.py ]; then
+    echo "ERROR: submit from the gs05_dataReduction directory" >&2
+    exit 1
+fi
+# One build with every backend (GS_BIN), or one build per backend
+# (GS_BIN_ASCENT, GS_BIN_CATALYST) where the two cannot share a process: on
+# Shaheen, and on Ibex since its 2026.12 ParaView module, the site
+# ParaView's Viskores and Ascent's own clash. A backend with no build of its
+# own uses GS_BIN.
+#
+# Each build runs in the environment it was made with: the MODULES.sh
+# beside it, or GS_MODULES (GS_MODULES_<VARIANT> for a per-backend build).
+# A binary run under different modules can load a different MPI or compiler
+# runtime than it was built with (AGENTS.md, "check what a build made").
+PER_BACKEND=0
+for variant in ascent catalyst; do
+    bin_var="GS_BIN_${variant^^}"
+    [ -n "${!bin_var:-}" ] && PER_BACKEND=1
+done
+if [ "$PER_BACKEND" = 0 ]; then
+    if [ -z "${GS_BIN:-}" ]; then
+        echo "ERROR: set GS_BIN (or GS_BIN_<VARIANT>) to the gray-scott" \
+             "built with the Shaheen stack" >&2
+        exit 1
+    fi
+    GS_MODULES="${GS_MODULES:-$(dirname "$GS_BIN")/MODULES.sh}"
+    if [ ! -f "$GS_MODULES" ]; then
+        echo "ERROR: no MODULES.sh beside $GS_BIN; set GS_MODULES" >&2
+        exit 1
+    fi
+    # shellcheck disable=SC1090
+    source "$GS_MODULES"
+else
+    # Every backend's build and modules are settled and checked here;
+    # run_local.sh runs each launch in a subshell with its own, and nothing
+    # is loaded into this job, so one build's modules never reach another.
+    for variant in ascent catalyst; do
+        bin_var="GS_BIN_${variant^^}" mod_var="GS_MODULES_${variant^^}"
+        if [ -z "${!bin_var:-}" ]; then
+            if [ -z "${GS_BIN:-}" ]; then
+                echo "ERROR: no build for $variant: set $bin_var or GS_BIN" >&2
+                exit 1
+            fi
+            export "$bin_var=$GS_BIN"
+            if [ -z "${!mod_var:-}" ] && [ -n "${GS_MODULES:-}" ]; then
+                export "$mod_var=$GS_MODULES"
+            fi
+        fi
+        mods="${!mod_var:-$(dirname "${!bin_var}")/MODULES.sh}"
+        if [ ! -f "$mods" ]; then
+            echo "ERROR: no MODULES.sh beside ${!bin_var}; set $mod_var" >&2
+            exit 1
+        fi
+        export "$mod_var=$mods"
+    done
+fi
+
+export OMP_NUM_THREADS="$VV_THREADS"
+export GS_LAUNCHER="srun --kill-on-bad-exit=1 --nodes=$VV_NODES --ntasks={ranks} --cpus-per-task=$VV_THREADS --hint=nomultithread --cpu-bind=cores"
+export RANKS="$VV_RANKS_LIST"
+export VV_BASELINE_MACHINE="$VV_MACHINE_BASELINE"
+if [ "$PER_BACKEND" = 0 ]; then
+    echo "gray-scott      : $GS_BIN"
+    echo "modules         : $GS_MODULES"
+else
+    for variant in ascent catalyst; do
+        bin_var="GS_BIN_${variant^^}" mod_var="GS_MODULES_${variant^^}"
+        echo "gray-scott ($variant): ${!bin_var}"
+        echo "modules ($variant)   : ${!mod_var}"
+    done
+fi
+
+STATUS=0
+time ./run_local.sh --machine shaheen --nodes "$VV_NODES" \
+    ${VV_EXTRA_ARGS[@]+"${VV_EXTRA_ARGS[@]}"} || STATUS=$?
+echo "Vignette exited with status $STATUS"
+exit $STATUS

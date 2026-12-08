@@ -329,6 +329,177 @@ class PostHoc(Temp):
         self.assertFalse(os.path.exists(os.path.join(work, "posthoc_launch.json")))
 
 
+def load_gs05():
+    import importlib.util
+
+    path = os.path.join(
+        ROOT, "In_Situ_Vignettes", "gs05_dataReduction", "gs05_validate.py"
+    )
+    spec = importlib.util.spec_from_file_location("gs05_validate", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+try:
+    import h5py
+except ImportError:  # pragma: no cover
+    h5py = None
+
+
+class Gs05SavedSlices(Temp):
+    """gs05 reads its saved slices back. Ascent writes one domain file per
+    rank beside a .root index, but with one rank it puts the mesh in the
+    .root file itself, and the index's blueprint_index group has the same
+    names as a mesh without the values; both caught the first reader."""
+
+    def setUp(self):
+        super(Gs05SavedSlices, self).setUp()
+        self.gs05 = load_gs05()
+
+    def write_mesh(self, group, points):
+        values = group.create_group("coordsets/coords/values")
+        values["x"] = [p[0] for p in points]
+        values["y"] = [p[1] for p in points]
+        values["z"] = [p[2] for p in points]
+        group["fields/u/values"] = [p[3] for p in points]
+        group["fields/v/values"] = [p[4] for p in points]
+
+    def index(self, handle):
+        # What Ascent's .root holds besides the mesh: names, no values.
+        idx = handle.create_group("blueprint_index/mesh")
+        idx.create_group("coordsets/coords")
+        idx.create_group("fields/u")
+
+    @unittest.skipIf(h5py is None, "needs h5py")
+    def test_ascent_one_rank_mesh_in_root(self):
+        with h5py.File(
+            os.path.join(self.dir, "gs05_slice.cycle_000900.root"), "w"
+        ) as h:
+            self.index(h)
+            self.write_mesh(h.create_group("mesh"), [(0.0, 0.1, 3.150000047, 1.0, 0.5)])
+        steps = self.gs05.saved_steps(self.dir, "ascent")
+        self.assertEqual(list(steps), [900])
+        points, zs, _ = self.gs05.read_slice(steps[900], "ascent")
+        self.assertEqual(points, {(0, 1): {(1.0, 0.5)}})
+        self.assertEqual(zs, {3.15})
+
+    @unittest.skipIf(h5py is None, "needs h5py")
+    def test_ascent_domains_beside_root(self):
+        with h5py.File(
+            os.path.join(self.dir, "gs05_slice.cycle_000100.root"), "w"
+        ) as h:
+            self.index(h)
+        os.makedirs(os.path.join(self.dir, "gs05_slice.cycle_000100"))
+        for rank, x in ((0, 0.0), (1, 0.1)):
+            path = os.path.join(
+                self.dir, "gs05_slice.cycle_000100", "domain_{0:06d}.hdf5".format(rank)
+            )
+            with h5py.File(path, "w") as h:
+                self.write_mesh(h.create_group("mesh"), [(x, 0.0, 3.15, 1.0, 0.2)])
+        steps = self.gs05.saved_steps(self.dir, "ascent")
+        self.assertEqual(len(steps[100]), 3)
+        points, _, _ = self.gs05.read_slice(steps[100], "ascent")
+        self.assertEqual(set(points), {(0, 0), (1, 0)})
+
+    def test_compare_slices(self):
+        ctx = FakeContext()
+        owned = {(0, 0), (1, 0)}
+        a = {(0, 0): {(1.0, 0.5)}, (1, 0): {(1.0, 0.25)}}
+        same = {(0, 0): {(1.0, 0.5 + 1e-15)}, (1, 0): {(1.0, 0.25)}}
+        self.assertTrue(
+            self.gs05.compare_slices(ctx, "same", a, same, owned, "x", 1e-12)
+        )
+        off = {(0, 0): {(1.0, 0.5 + 1e-9)}, (1, 0): {(1.0, 0.25)}}
+        self.assertFalse(
+            self.gs05.compare_slices(ctx, "off", a, off, owned, "x", 1e-12)
+        )
+        part = {(0, 0): {(1.0, 0.5)}}
+        self.assertFalse(
+            self.gs05.compare_slices(ctx, "part", a, part, owned, "y", 1e-12)
+        )
+        self.assertIn("1 of the plane's 2 points missing from y", ctx.assertions[-1][2])
+
+    def test_catalyst_csv_and_disagreeing_copies(self):
+        with open(os.path.join(self.dir, "gs05_slice_001000.csv"), "w") as handle:
+            handle.write('"u","v","xyz:0","xyz:1","xyz:2"\n')
+            handle.write("1.0,0.5,0.2,0.3,3.15\n")
+            handle.write("1.0,0.6,0.2,0.3,3.15\n")  # a second rank's copy, different
+        open(os.path.join(self.dir, "gs05_slice_001000.csv.bak"), "w").close()
+        steps = self.gs05.saved_steps(self.dir, "catalyst")
+        self.assertEqual(list(steps), [1000])
+        points, _, _ = self.gs05.read_slice(steps[1000], "catalyst")
+        self.assertEqual(points[(2, 3)], {(1.0, 0.5), (1.0, 0.6)})
+
+    def test_off_grid_and_nonfinite_points(self):
+        # Rounding to an index would put x = 0.22 on grid point 2, and
+        # max() would skip a NaN: both are reported instead.
+        with open(os.path.join(self.dir, "gs05_slice_000900.csv"), "w") as handle:
+            handle.write('"u","v","xyz:0","xyz:1","xyz:2"\n')
+            handle.write("1.0,0.5,0.2,0.3,3.15\n")
+            handle.write("1.0,0.5,0.22,0.4,3.15\n")
+            handle.write("nan,0.5,0.3,0.3,3.15\n")
+            handle.write("1.0,0.5,0.4,0.3000004,3.15\n")  # within precision
+        steps = self.gs05.saved_steps(self.dir, "catalyst")
+        points, _, problems = self.gs05.read_slice(steps[900], "catalyst")
+        self.assertEqual(sorted(points), [(2, 3), (4, 3)])
+        self.assertEqual(problems["off_grid"], [(0.22, 0.4)])
+        self.assertEqual(problems["nonfinite"], [(0.3, 0.3)])
+
+    def test_ascent_tolerance(self):
+        # Ascent's slice height differs by ~1e-7 between z-blocks (8 ranks):
+        # its values differ by under 1e-9, inside Ascent's tolerance but not
+        # Catalyst's.
+        tol = self.gs05.VALUE_TOLERANCE
+        self.assertLess(tol["catalyst"], 6.8e-10)
+        self.assertGreater(tol["ascent"], 6.8e-10)
+        self.assertAlmostEqual(
+            self.gs05.copy_spread({(1.0, 0.5), (1.0, 0.5 + 3.8e-10)}),
+            3.8e-10,
+            delta=1e-15,
+        )
+
+    def test_empty_slice_does_not_abort(self):
+        # Every saved point invalid: coverage fails, and the verdict goes on
+        # to the image checks instead of raising on an empty range.
+        perf = os.path.join(self.dir, "perf", "r")
+        os.makedirs(os.path.join(perf, "steps"))
+        meta = {"mpi": {"ranks": 1}, "problem": {"steps": 1, "plotgap": 1, "L": 2}}
+        with open(os.path.join(perf, "metadata.json"), "w") as h:
+            json.dump(meta, h)
+        with open(os.path.join(perf, "summary.json"), "w") as h:
+            json.dump({"loop_wall_s": 1.0}, h)
+        with open(os.path.join(perf, "steps", "node_00000.jsonl"), "w") as h:
+            h.write(json.dumps(step(0, 0, 0.001, 0.1, 10)) + "\n")
+        with open(os.path.join(self.dir, "gs05_slice_000000.csv"), "w") as h:
+            h.write('"u","v","xyz:0","xyz:1","xyz:2"\n')
+            h.write("nan,nan,0.0,0.0,3.15\n")
+        out = os.path.join(self.dir, "out")
+        self.gs05.main(
+            [
+                "--ranks",
+                "1",
+                "--run",
+                "catalyst=" + self.dir,
+                "--sim-status",
+                "catalyst=0",
+                "--output-dir",
+                out,
+                "--testing-dir",
+                out,
+                "--no-metrics",
+            ]
+        )
+        with open(os.path.join(out, "gs05_dataReduction_results.json")) as h:
+            text = json.dumps(json.load(h))
+        self.assertIn("catalyst: drew at least one image", text)
+
+    def test_nan_never_matches(self):
+        a = {(0, 0): {(float("nan"), 0.5)}}
+        b = {(0, 0): {(1.0, 0.5)}}
+        self.assertEqual(self.gs05.max_difference(a, b, {(0, 0)}), float("inf"))
+
+
 class PerfRecord(Temp):
     def test_one_record(self):
         os.makedirs(os.path.join(self.dir, "perf", "a"))
