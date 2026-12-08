@@ -9,14 +9,14 @@
 # gs01_validate.py judges every run.
 #
 # SUBMIT (from this directory)
-#     GS_BIN=/path/to/gray-scott sbatch gs01_ibex_runScript.sbat
 #     GS_BIN_ASCENT=... GS_BIN_CATALYST=... sbatch gs01_ibex_runScript.sbat
+#     (GS_BIN=... alone for a build with both libraries)
 #
 # EDIT
-#     The RUN CONFIGURATION block. GS_BIN is the Gray-Scott you built with the
-#     Ibex stack (Miniapps/gray-scott/sites/ibex/): Ascent and Catalyst on,
-#     ENABLE_TIMERS=ON. sbatch passes your environment to the job, so GS_BIN
-#     can be set on the command line.
+#     The RUN CONFIGURATION block. GS_BIN_ASCENT and GS_BIN_CATALYST are
+#     the site's Gray-Scott builds, one per library (Miniapps/gray-scott/sites/ibex/),
+#     with ENABLE_TIMERS=ON. sbatch passes your environment to the job, so
+#     they can be set on the command line.
 #
 #     The verdict needs a Python 3 with Pillow: set GS_PYTHON to one if the
 #     site modules leave a bare python3.
@@ -52,27 +52,26 @@ if [ ! -f gs01_validate.py ]; then
     exit 1
 fi
 # One build with every backend (GS_BIN), or one build per backend
-# (GS_BIN_ASCENT and GS_BIN_CATALYST), where the two cannot share a process.
-# On Shaheen the site ParaView's Viskores and Ascent's own Viskores clash.
-PER_BACKEND=1
+# (GS_BIN_ASCENT, GS_BIN_CATALYST) where the two cannot share a process: on
+# Shaheen, and on Ibex since its 2026.12 ParaView module, the site
+# ParaView's Viskores and Ascent's own clash. A backend with no build of its
+# own uses GS_BIN.
+#
+# Each build runs in the environment it was made with: the MODULES.sh
+# beside it, or GS_MODULES (GS_MODULES_<VARIANT> for a per-backend build).
+# A binary run under different modules can load a different MPI or compiler
+# runtime than it was built with (AGENTS.md, "check what a build made").
+PER_BACKEND=0
 for variant in $VV_VARIANTS; do
     bin_var="GS_BIN_${variant^^}"
-    [ -n "${!bin_var:-}" ] || PER_BACKEND=0
+    [ -n "${!bin_var:-}" ] && PER_BACKEND=1
 done
-if [ "$PER_BACKEND" = 0 ] && [ -z "${GS_BIN:-}" ]; then
-    echo "ERROR: set GS_BIN (or GS_BIN_<VARIANT> for each of $VV_VARIANTS)" \
-         "to the gray-scott built with the Ibex stack" >&2
-    exit 1
-fi
-
-# The environment the build was made with. A build for these vignettes
-# ships a MODULES.sh beside the binary (on Ibex it also puts the site
-# ParaView's Python on PYTHONPATH, which Catalyst scripts need); GS_MODULES
-# names another. A binary run under different modules can load a different
-# MPI or compiler runtime than it was built with (AGENTS.md, "check what a
-# build made"). With one build per backend, run_local.sh runs each launch in
-# its own build's MODULES.sh instead, and nothing is loaded here.
 if [ "$PER_BACKEND" = 0 ]; then
+    if [ -z "${GS_BIN:-}" ]; then
+        echo "ERROR: set GS_BIN (or GS_BIN_<VARIANT>) to the gray-scott" \
+             "built with the Ibex stack" >&2
+        exit 1
+    fi
     GS_MODULES="${GS_MODULES:-$(dirname "$GS_BIN")/MODULES.sh}"
     if [ ! -f "$GS_MODULES" ]; then
         echo "ERROR: no MODULES.sh beside $GS_BIN; set GS_MODULES" >&2
@@ -81,15 +80,27 @@ if [ "$PER_BACKEND" = 0 ]; then
     # shellcheck disable=SC1090
     source "$GS_MODULES"
 else
-    # Each build's own environment must be there, or its launch would run
-    # under whatever this job happens to have.
+    # Every backend's build and modules are settled and checked here;
+    # run_local.sh runs each launch in a subshell with its own, and nothing
+    # is loaded into this job, so one build's modules never reach another.
     for variant in $VV_VARIANTS; do
         bin_var="GS_BIN_${variant^^}" mod_var="GS_MODULES_${variant^^}"
+        if [ -z "${!bin_var:-}" ]; then
+            if [ -z "${GS_BIN:-}" ]; then
+                echo "ERROR: no build for $variant: set $bin_var or GS_BIN" >&2
+                exit 1
+            fi
+            export "$bin_var=$GS_BIN"
+            if [ -z "${!mod_var:-}" ] && [ -n "${GS_MODULES:-}" ]; then
+                export "$mod_var=$GS_MODULES"
+            fi
+        fi
         mods="${!mod_var:-$(dirname "${!bin_var}")/MODULES.sh}"
         if [ ! -f "$mods" ]; then
             echo "ERROR: no MODULES.sh beside ${!bin_var}; set $mod_var" >&2
             exit 1
         fi
+        export "$mod_var=$mods"
     done
 fi
 
@@ -104,8 +115,9 @@ if [ "$PER_BACKEND" = 0 ]; then
     echo "modules         : $GS_MODULES"
 else
     for variant in $VV_VARIANTS; do
-        bin_var="GS_BIN_${variant^^}"
+        bin_var="GS_BIN_${variant^^}" mod_var="GS_MODULES_${variant^^}"
         echo "gray-scott ($variant): ${!bin_var}"
+        echo "modules ($variant)   : ${!mod_var}"
     done
 fi
 
