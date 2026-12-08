@@ -2126,12 +2126,13 @@ srun --overlap --network=no_vni --mpi=none \\
 # starts the samplers asynchronously, and on 8 Dec 2026 their first samples
 # came 0.1-0.4 s after the marker, outside which no energy can be read.
 IDLE_SHORT_ABOVE_NODES = 64
-IDLE_BASELINE = """for i in $(seq 120); do
-    n=0
-    for f in $TEL/nodes/*.csv; do
-        [ -f "$f" ] && [ "$(wc -l < "$f")" -ge 3 ] && n=$((n + 1))
-    done
-    [ "$n" -ge "$SLURM_NNODES" ] && break
+# One awk reads at most 3 lines of each node's file per check (thousands of
+# files at scale), and the wait ends after 60 s of wall time whatever
+# happens; a node still without samples then gets no phase energy.
+IDLE_BASELINE = """IDLE_WAIT_END=$((SECONDS + 60))
+while [ $SECONDS -lt $IDLE_WAIT_END ]; do
+    n=$(awk 'FNR == 3 {{ n++; nextfile }} END {{ print n + 0 }}' $TEL/nodes/*.csv 2>/dev/null)
+    [ "${{n:-0}}" -ge "$SLURM_NNODES" ] && break
     sleep 0.5
 done
 echo "PHASE idle_start $(date +%s.%N)"

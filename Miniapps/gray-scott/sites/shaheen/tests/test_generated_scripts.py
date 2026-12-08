@@ -386,7 +386,10 @@ class GeneratedScripts(unittest.TestCase):
                 self.assertLess(sampler, s.index("PHASE idle_start"))
                 # every node's sampler has samples before the idle span starts
                 # (8 Dec 2026: first samples 0.1-0.4 s after the marker)
-                wait = s.index('[ "$n" -ge "$SLURM_NNODES" ] && break')
+                wait = s.index('[ "${n:-0}" -ge "$SLURM_NNODES" ] && break')
+                self.assertNotIn(
+                    "wc -l", s[sampler:wait]
+                )  # one awk, not a process per node
                 self.assertLess(sampler, wait)
                 self.assertLess(wait, s.index("PHASE idle_start"))
                 self.assertLess(s.index("PHASE idle_end"), s.index("PHASE run_start"))
