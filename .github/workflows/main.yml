@@ -122,7 +122,7 @@ jobs:
           # vignette or image, and its own GitHub-hosted workflows
           # (ksl-docs-check.yml, harness-tests.yml) test it. Pinned by
           # Testing/test_ksl_docs_check.py.
-          docs_re='(\.md$|(^|/)docs/|^LICENSE$|^Testing/(test_)?ksl_docs_check\.py$|^\.github/workflows/ksl-docs-check\.yml$|^vignettes\.json$|^Testing/(test_)?catalogue\.py$)'
+          docs_re='(\.md$|(^|/)docs/|^LICENSE$|^Testing/(test_)?ksl_docs_check\.py$|^\.github/workflows/ksl-docs-check\.yml$|^vignettes\.json$|^Testing/(test_)?catalogue\.py$|^Testing/test_suite_test_lists\.py$)'
           if ! echo "$changed" | grep -Evq "$docs_re"; then
             echo "documentation only: skip the image build and every suite"
             { echo "code=false"; echo "vignettes=false"; echo "arm64=false"; } >> "$GITHUB_OUTPUT"

@@ -33,7 +33,7 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
 
 ### The vignettes
 
-`ex00` to `ex06` show how to do a thing. `ex07` to `ex12` are verification vignettes: they also check what they produce and fail when it changes. `ex13` and `ex14` are first steps on your own data: reading files, then slicing, clipping and probing them. Each VisIt vignette has a ParaView counterpart with the same number.
+`ex00` to `ex06` show how to do a thing. `ex07` to `ex12` are verification vignettes: they also check what they produce and fail when it changes. `ex13` to `ex15` are first steps on your own data: reading files, slicing, clipping and probing them, then computing new fields from them. Each VisIt vignette has a ParaView counterpart with the same number.
 
 | Vignette | What it shows |
 | :--- | :--- |
@@ -52,6 +52,7 @@ Use this section if you want to run the provided example scripts (`ex01`, `ex02`
 | [`ex12_pvExtractRegression`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex12_pvExtractRegression) | Verification: per-timestep numbers in a CSV, compared within a tolerance |
 | [`ex13_pvReadYourData`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex13_pvReadYourData) | Read your own raw binary, NumPy and CSV files, and check what was read |
 | [`ex14_pvSliceClipProbe`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex14_pvSliceClipProbe) | Slice, clip and plot values along a line |
+| [`ex15_pvDerivedFields`](https://github.com/jameskress/Visualization_Vignettes/tree/master/ParaView_Vignettes/ex15_pvDerivedFields) | New fields from old: a calculator, a gradient, vorticity and the Q-criterion |
 
 ### Generic / Local Setup
 *Use this for your local machine or non-KAUST clusters.*
@@ -465,8 +466,24 @@ one is also checked by the suite like the vignettes above.
 
     ![A slice through the noise field at z = 0](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex14_pvSliceClipProbe/Testing/Baseline/ex14_pvSliceClipProbe_slice.png?raw=true) ![The noise field with the x > 0 half clipped away](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex14_pvSliceClipProbe/Testing/Baseline/ex14_pvSliceClipProbe_clip.png?raw=true)
 
+16. **ex15_pvDerivedFields**: Derived quantities on `data/noise.silo`:
+    - the `Calculator` builds a vortex from the point coordinates
+      (`coordsX`, `coordsY`, and the unit vectors `iHat`, `jHat`, `kHat`);
+    - one pass of the `Gradient` filter gives its gradient, vorticity and
+      Q-criterion. Q is positive where rotation outweighs strain, the usual
+      definition of a vortex core;
+    - the Q-criterion isosurface shows the core as a tube;
+    - the vorticity of ex04's `grad` field is checked to be zero, because the
+      curl of a gradient always is.
+
+    The vortex comes from a formula, so its vorticity (2 on the axis) and Q
+    (1 on the axis) are known exactly, and the vignette checks the computed
+    values against them.
+
+    ![A slice coloured by the vortex's vorticity](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex15_pvDerivedFields/Testing/Baseline/ex15_pvDerivedFields_vorticity.png?raw=true) ![The Q-criterion isosurface around the vortex core](https://github.com/jameskress/Visualization_Vignettes/blob/master/ParaView_Vignettes/ex15_pvDerivedFields/Testing/Baseline/ex15_pvDerivedFields_qcriterion.png?raw=true)
+
 Every one of these has a VisIt counterpart of the same number in
-`VisIt_Vignettes/`. The suites are 1:1 across `ex00` through `ex14`, which
+`VisIt_Vignettes/`. The suites are 1:1 across `ex00` through `ex15`, which
 is also what makes `--test_number N` select `exNN` in either suite.
 
 ### Batch scripts and the site launchers

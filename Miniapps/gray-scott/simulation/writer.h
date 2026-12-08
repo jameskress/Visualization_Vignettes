@@ -53,6 +53,9 @@ public:
     // Whether the writer really overwrites the last step: a backend may
     // turn the requested setting off (ADIOS2 does for SST).
     virtual bool overwritesLastStep(const Settings &requested) const { return requested.overwrite_last_step; }
+    // Whether an in transit reader consumes the output while the run goes
+    // (ADIOS2 SST): closing it then waits for the reader.
+    virtual bool streamsToReader() const { return false; }
 
 
 protected:

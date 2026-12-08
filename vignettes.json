@@ -656,6 +656,60 @@
       }
     }
   },
+  "ex15": {
+    "title": "Derived fields",
+    "summary": "Builds a vortex with the calculator, computes its vorticity and Q-criterion, and checks both against their exact values.",
+    "level": "intermediate",
+    "tools": {
+      "ParaView": "ParaView_Vignettes/ex15_pvDerivedFields",
+      "VisIt": "VisIt_Vignettes/ex15_visitDerivedFields"
+    },
+    "tasks": [
+      "compute a derived field",
+      "compute a gradient",
+      "compute vorticity",
+      "find vortex cores"
+    ],
+    "data_types": [
+      "structured grid",
+      "vector field"
+    ],
+    "scale": "laptop",
+    "concepts": [
+      "calculator",
+      "expressions",
+      "gradient",
+      "curl",
+      "Q-criterion",
+      "verification against an exact solution"
+    ],
+    "synonyms": [
+      "vortex",
+      "vortices",
+      "swirl",
+      "rotation",
+      "curl",
+      "derivative",
+      "calculator",
+      "expression",
+      "turbulence",
+      "Q criterion",
+      "lambda2"
+    ],
+    "thumbnail": "ParaView_Vignettes/ex15_pvDerivedFields/Testing/Baseline/ex15_pvDerivedFields_qcriterion.png",
+    "run": {
+      "ParaView": {
+        "local": "pvbatch --force-offscreen-rendering ex15_pvDerivedFields.py",
+        "ibex": "sbatch ex15_ibex_runScript.sbat",
+        "shaheen": "sbatch ex15_shaheen_runScript.sbat"
+      },
+      "VisIt": {
+        "local": "visit -noconfig -cli -nowin -s ex15_visitDerivedFields.py",
+        "ibex": "sbatch ex15_ibex_runScript.sbat",
+        "shaheen": "sbatch ex15_shaheen_runScript.sbat"
+      }
+    }
+  },
   "is00": {
     "title": "Zero-copy adapter",
     "summary": "Hands a simulation's array to Conduit without copying it, and checks pointer identity, aliasing, flat memory over many publishes, and a valid Blueprint mesh.",

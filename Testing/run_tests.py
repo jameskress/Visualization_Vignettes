@@ -1305,6 +1305,17 @@ def _visit_engine_may_be_remote(cmd):
     return index < len(parts) and parts[index] != "local"
 
 
+# Written by test_suite.py next to the vignette's own results JSON
+# (IMAGE_, TEXT_ and CSV_RESULTS_FILENAME there), never by a vignette.
+SUITE_RESULTS_FILES = frozenset(
+    (
+        "image_comparison_results.json",
+        "text_comparison_results.json",
+        "csv_comparison_results.json",
+    )
+)
+
+
 def _fresh_results_document(output_dir, started_at):
     """The results JSON a vignette wrote during THIS run, or None.
 
@@ -1314,7 +1325,11 @@ def _fresh_results_document(output_dir, started_at):
     """
     newest = None
     for name in sorted(os.listdir(output_dir)):
-        if not name.endswith("_results.json"):
+        # The suite writes its own *_comparison_results.json lists into the
+        # same directory after each run; they are never the vignette's
+        # verdict. Two jobs sharing one clone (Ibex, 7 Dec 2026) made one
+        # fresh mid-run, and reading it as the verdict crashed this runner.
+        if not name.endswith("_results.json") or name in SUITE_RESULTS_FILES:
             continue
         path = os.path.join(output_dir, name)
         try:
@@ -1324,7 +1339,8 @@ def _fresh_results_document(output_dir, started_at):
                 document = json.load(handle)
         except (OSError, ValueError):
             continue
-        newest = document
+        if isinstance(document, dict):
+            newest = document
     return newest
 
 
