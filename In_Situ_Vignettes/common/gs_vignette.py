@@ -558,6 +558,7 @@ def step_summary(perf_dir, ranks):
     return {
         "steps": len(ordered),
         "output_steps": output_steps,
+        "recorded_steps": ordered,
         "sim_s_per_step": sum(sim) / len(sim),
         "vis_first_s": vis[0] if vis else None,
         "vis_s_per_step": (sum(vis[1:]) / len(vis[1:])) if len(vis) > 1 else None,
@@ -673,6 +674,23 @@ def judge_run(ctx, args, variant):
         "metadata says {0}, asked for {1}".format(ranks, args.ranks),
     )
     stats = step_summary(perf, ranks)
+    # Every simulated step has a record, so the per-step timings describe
+    # the whole run: a step log cut on a record boundary still parses, and
+    # the run can exit 0 (the logger reports a failed write on stderr).
+    first = meta["problem"].get("restart_step", 0) or 0
+    simulated = list(range(first, meta["problem"]["steps"]))
+    recorded = stats["recorded_steps"]
+    ctx.assert_true(
+        "{0}: every step has a performance record".format(variant),
+        recorded == simulated,
+        "{0} of {1} steps recorded{2}".format(
+            len(recorded),
+            len(simulated),
+            "; first missing {0}".format(min(set(simulated) - set(recorded)))
+            if set(simulated) - set(recorded)
+            else "",
+        ),
+    )
     expected = expected_output_steps(meta["problem"])
     ctx.add_metric("{0}_output_steps".format(variant), len(stats["output_steps"]))
     ctx.assert_true(
@@ -720,7 +738,7 @@ def judge_file_steps(ctx, label, paths, expected):
 def judge_images(ctx, variant, run_dir, pattern, expected):
     """One non-blank image per output step in `expected` (the steps).
     Returns (images, final image)."""
-    images = sorted(glob.glob(os.path.join(run_dir, pattern)), key=_image_order)
+    images = sorted_images(run_dir, pattern)
     ctx.add_metric("{0}_images_written".format(variant), len(images))
     # Checked apart from the count: settings with no output step expect no
     # images, and the count alone would then pass a backend that drew nothing.
@@ -743,7 +761,17 @@ def judge_images(ctx, variant, run_dir, pattern, expected):
         not blank,
         "blank: {0}".format(blank) if blank else "",
     )
-    return images, (images[-1] if images else None)
+    return images, final_image(images)
+
+
+def sorted_images(run_dir, pattern):
+    """A run's images in step order. The same order picks the final image
+    of this run and of the reference run, so the two are the same step."""
+    return sorted(glob.glob(os.path.join(run_dir, pattern)), key=_image_order)
+
+
+def final_image(images):
+    return images[-1] if images else None
 
 
 def _image_order(path):
@@ -764,12 +792,11 @@ def judge_final_image(ctx, verify, vignette_dir, args, variant, last, pattern):
     check_baseline(ctx, verify, vignette_dir, args, image, variant)
     reference_dir = args.reference_runs.get(variant)
     if reference_dir:
-        reference = sorted(glob.glob(os.path.join(reference_dir, pattern)))
         compare_final(
             ctx,
             verify,
             "{0}: final image matches the other rank count".format(variant),
-            reference[-1] if reference else None,
+            final_image(sorted_images(reference_dir, pattern)),
             last,
         )
     return image
