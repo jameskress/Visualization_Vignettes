@@ -47,8 +47,12 @@ LOCK="$OUT/.run_local.lock"
 mkdir -p "$OUT"
 if ! mkdir "$LOCK" 2>/dev/null; then
   owner="$(cat "$LOCK/owner" 2>/dev/null || true)"
+  pid="${owner##* }"
+  # Stale only when the owner's process is known to be gone. ps sees every
+  # user's processes (kill -0 fails with EPERM for another user's live
+  # one, which would read as gone); a PID that is not a number is unknown.
   if [ -n "$owner" ] && [ "${owner% *}" = "$(hostname)" ] &&
-     ! kill -0 "${owner##* }" 2>/dev/null; then
+     [[ "$pid" =~ ^[0-9]+$ ]] && ! ps -p "$pid" >/dev/null 2>&1; then
     # Left by a sweep on this host that is no longer running. Break it
     # under a second lock, and only if it is still that sweep's: two sweeps
     # that both found it stale must not both go on, and neither may remove
