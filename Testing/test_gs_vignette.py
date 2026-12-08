@@ -755,10 +755,19 @@ class Gs02Costs(Temp):
     def test_no_pvbatch_record(self):
         self.assertIsNone(load_gs02().posthoc_costs(self.run_record(), None))
 
+    def test_failed_pvbatch_has_no_costs(self):
+        # pvbatch exited non-zero: some pictures may exist, but not every
+        # one, so there is no "start to every picture".
+        self.assertIsNone(
+            load_gs02().posthoc_costs(self.run_record(), {"status": 1, "wall_s": 4.0})
+        )
+
     def test_costs(self):
         with open(os.path.join(self.dir, "gs-0900.pvti"), "w") as handle:
             handle.write("x" * 10)
-        costs = load_gs02().posthoc_costs(self.run_record(), {"wall_s": 4.0})
+        costs = load_gs02().posthoc_costs(
+            self.run_record(), {"status": 0, "wall_s": 4.0}
+        )
         self.assertEqual(costs["bytes"], 10)
         self.assertEqual(costs["posthoc_s"], 4.0)
         self.assertEqual(costs["picture_s"], 7.0)

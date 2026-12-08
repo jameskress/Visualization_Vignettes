@@ -65,8 +65,9 @@ def data_bytes(run_dir):
 def posthoc_costs(run, launch):
     """Bytes and seconds for a pvti run: what the simulation wrote, how long
     writing took, how long pvbatch took, and the time to every picture.
-    None when pvbatch did not run (its check has already failed)."""
-    if launch is None:
+    None when pvbatch did not run or failed (its check has already failed):
+    the pictures were not all drawn, so there is no time to every picture."""
+    if launch is None or launch.get("status") != 0:
         return None
     summary = run["summary"]
     return {
