@@ -25,6 +25,8 @@
 # RANKS        rank counts (default: "1 2 4")
 # GS_LAUNCHER  mpiexec (default), srun, or a command with {ranks}
 # GS_PYTHON    Python 3 with Pillow for the verdict (default: python3)
+# GS_OUTPUT    where runs and verdicts go (default: output/ here); one sweep
+#              at a time, by one user (a lock in it says whose)
 # Extra arguments go to gs01_validate.py (e.g. --machine, --no-metrics).
 #
 set -uo pipefail
@@ -54,17 +56,20 @@ fi
 # One sweep per output directory at a time. The launcher keeps a run
 # directory only while its own launch is alive, so a second sweep into the
 # same directory could replace a run this sweep has finished but not yet
-# judged. mkdir is atomic on every file system, unlike flock.
+# judged. mkdir is atomic on every file system, unlike flock. The lock is
+# for one user's sweeps: a lock is only ever broken by the user who made
+# it, so a GS_OUTPUT shared between users waits for the owner to clear it.
 LOCK="$OUT/.run_local.lock"
 mkdir -p "$OUT"
 if ! mkdir "$LOCK" 2>/dev/null; then
   owner="$(cat "$LOCK/owner" 2>/dev/null || true)"
-  pid="${owner##* }"
-  # Stale only when the owner's process is known to be gone. ps sees every
-  # user's processes (kill -0 fails with EPERM for another user's live
-  # one, which would read as gone); a PID that is not a number is unknown.
-  if [ -n "$owner" ] && [ "${owner% *}" = "$(hostname)" ] &&
-     [[ "$pid" =~ ^[0-9]+$ ]] && ! ps -p "$pid" >/dev/null 2>&1; then
+  read -r o_host o_pid o_user _ <<< "$owner"
+  # Stale only when the owner's process is known to be gone: a sweep of
+  # this user on this host. A user always sees their own processes (another
+  # user's can be hidden: kill -0 fails with EPERM, ps under hidepid), and
+  # a lock with no user or a PID that is not a number is left alone.
+  if [ "${o_host:-}" = "$(hostname)" ] && [ "${o_user:-}" = "$(id -un)" ] &&
+     [[ "${o_pid:-}" =~ ^[0-9]+$ ]] && ! ps -p "$o_pid" >/dev/null 2>&1; then
     # Left by a sweep on this host that is no longer running. Break it
     # under a second lock, and only if it is still that sweep's: two sweeps
     # that both found it stale must not both go on, and neither may remove
@@ -88,7 +93,7 @@ if ! mkdir "$LOCK" 2>/dev/null; then
     exit 2
   fi
 fi
-echo "$(hostname) $$" > "$LOCK/owner"
+echo "$(hostname) $$ $(id -un)" > "$LOCK/owner"
 trap 'rm -rf "$LOCK"' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
