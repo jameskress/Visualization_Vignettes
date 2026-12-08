@@ -2118,7 +2118,18 @@ srun --overlap --network=no_vni --mpi=none \\
 # the run's energy splits into what the nodes draw anyway and what the run
 # adds. The sampler's cumulative pm_counters at these two markers give it
 # (summarize_telemetry.py, "phases"). --idle-baseline-s 0 leaves it out.
-IDLE_BASELINE = """echo "PHASE idle_start $(date +%s.%N)"
+# The span starts only once every node's sampler has two samples: srun
+# starts the samplers asynchronously, and on 8 Dec 2026 their first samples
+# came 0.1-0.4 s after the marker, outside which no energy can be read.
+IDLE_BASELINE = """for i in $(seq 120); do
+    n=0
+    for f in $TEL/nodes/*.csv; do
+        [ -f "$f" ] && [ "$(wc -l < "$f")" -ge 3 ] && n=$((n + 1))
+    done
+    [ "$n" -ge "$SLURM_NNODES" ] && break
+    sleep 0.5
+done
+echo "PHASE idle_start $(date +%s.%N)"
 sleep {seconds}
 echo "PHASE idle_end $(date +%s.%N)"
 """

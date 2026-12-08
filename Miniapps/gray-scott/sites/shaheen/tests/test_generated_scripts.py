@@ -381,6 +381,11 @@ class GeneratedScripts(unittest.TestCase):
                 self.assertLess(s.index("PHASE run_end"), s.index("storage_end.json"))
                 sampler = s.index("node_sampler.sh $TEL/nodes")
                 self.assertLess(sampler, s.index("PHASE idle_start"))
+                # every node's sampler has samples before the idle span starts
+                # (8 Dec 2026: first samples 0.1-0.4 s after the marker)
+                wait = s.index('[ "$n" -ge "$SLURM_NNODES" ] && break')
+                self.assertLess(sampler, wait)
+                self.assertLess(wait, s.index("PHASE idle_start"))
                 self.assertLess(s.index("PHASE idle_end"), s.index("PHASE run_start"))
                 self.assertIn("sleep 30\n", s)
         self.assertGreater(seen, 700)
