@@ -1,4 +1,7 @@
-# ParaView 6.2 superbuild for the KVL workstation (KW61316), as built on 2026-11-07 (#19).
+# ParaView 6.2 superbuild for the KVL workstation (KW61316), as built on 2026-11-07 (#19);
+# ParaView 6.2.1 since 8 Dec 2026 (#182), built by build-gs-deps.sh with this file,
+# with Viskores and ADIOS2 on like the Shaheen and Ibex site ParaView modules: the
+# Catalyst vignette binary links this ParaView and its ADIOS2 2.12.1.
 #
 # The miniapp links VTK and Catalyst from this build, and Catalyst loads the same
 # ParaView at run time, so there is only one VTK in the process.
@@ -21,7 +24,7 @@
 #   lib/catalyst                 (catalyst_lib_path / CATALYST_IMPLEMENTATION_PATHS)
 
 set(CMAKE_BUILD_TYPE "Release" CACHE STRING "")
-set(paraview_SOURCE_SELECTION "6.2.0" CACHE STRING "")
+set(paraview_SOURCE_SELECTION "6.2.1" CACHE STRING "")   # the dev stack (6.2.0 until 8 Dec 2026)
 set(PARAVIEW_BUILD_EDITION "CANONICAL" CACHE STRING "")
 set(SUPERBUILD_DEFAULT_INSTALL "paraview/TGZ" CACHE STRING "")
 set(BUILD_TESTING OFF CACHE BOOL "")
@@ -38,3 +41,15 @@ set(ENABLE_netcdf ON CACHE BOOL "")
 set(ENABLE_nlohmannjson ON CACHE BOOL "")
 set(ENABLE_openmp ON CACHE BOOL "")
 set(ENABLE_cxx11 ON CACHE BOOL "")
+
+# The site modules' settings (Shaheen, Ibex 2026.12; James, 7-8 Dec 2026): Viskores on
+# with 64-bit IDs and OpenMP, VTK's Viskores overrides off, and ParaView's own ADIOS2.
+set(ENABLE_viskores ON CACHE BOOL "")
+set(ENABLE_adios2 ON CACHE BOOL "")
+set(PARAVIEW_EXTRA_CMAKE_ARGUMENTS
+  "-DVTK_USE_64BIT_IDS:BOOL=ON;-DViskores_USE_64BIT_IDS:BOOL=ON;-DVTK_ENABLE_VISKORES_OVERRIDES:BOOL=OFF;-DVTK_SMP_IMPLEMENTATION_TYPE:STRING=OpenMP"
+  CACHE STRING "")
+# ADIOS2 would find the system libcurl at configure time and then link against the
+# curl this superbuild bundles into install/lib (no CURL_OPENSSL_4 symbols), and its
+# tools fail to link. The vignettes need no remote files: no curl in ADIOS2.
+set(adios2_extra_args "-DADIOS2_USE_CURL:STRING=OFF" CACHE STRING "")
