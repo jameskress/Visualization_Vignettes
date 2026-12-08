@@ -387,6 +387,14 @@ Shared with the other KVL repositories so every agent works the same way.
   line, time); the owning session makes the changes.
 * **Shared machines.** CI runs on the self-hosted runner `z2n-fe`, which has
   no CPU cap yet; tell the KVL Coordinator session before adding CI load.
+* **Self-hosted CI jobs clean up their containers.** Every job on `z2n-fe`
+  shares one workspace folder, and a cancelled job's `docker run` container
+  keeps running and writing into it (two master runs failed this way on
+  8 Dec 2026). So every self-hosted job starts with the "Clean workspace"
+  step (`CI_CLEAN_WORKSPACE`, a copy of `.github/scripts/ci_clean_workspace.sh`),
+  and every `docker run` there has `--name "vv-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-<job>"`
+  with an `if: always()` step that removes it. `Testing/test_ci_workspace.py`
+  checks all three; edit the script and the env copy together.
 * **No secrets** in git, docs, commit messages or chat; print key names or
   masked values only.
 

@@ -20,6 +20,8 @@ on:
       - 'Testing/record_local_run.sh'
       - '.github/scripts/ci_paraview.sh'
       - '.github/scripts/ci_visit.sh'
+      - '.github/scripts/ci_clean_workspace.sh'
+      - '.github/workflows/main.yml'
       - '*_Vignettes/ex*/*.py'
   pull_request:
     branches: [ '**' ]
@@ -34,6 +36,8 @@ on:
       - 'Testing/record_local_run.sh'
       - '.github/scripts/ci_paraview.sh'
       - '.github/scripts/ci_visit.sh'
+      - '.github/scripts/ci_clean_workspace.sh'
+      - '.github/workflows/main.yml'
       - '*_Vignettes/ex*/*.py'
   workflow_dispatch:
 
@@ -59,6 +63,6 @@ jobs:
       # Pillow (the version the Pages workflow pins) so the gallery's real
       # preview path runs; test_previews_are_sized skips without it.
       - name: Install test dependencies
-        run: python -m pip install psutil 'pillow==11.2.1' matplotlib pandas numpy
+        run: python -m pip install psutil 'pillow==11.2.1' matplotlib pandas numpy pyyaml
       - name: Run
-        run: python -m unittest -v Testing/test_io_sampler.py Testing/test_repeats.py Testing/test_dashboard_names.py Testing/test_docs_pins.py Testing/test_check_submission.py Testing/test_site_pages.py Testing/test_dashboard_redesign.py Testing/test_node_telemetry.py Testing/test_speed_index.py Testing/test_vignette_headers.py Testing/test_machines.py Testing/test_windows_port.py Testing/test_storage_probe.py Testing/test_ksl_docs_check.py Testing/test_run_with_display.py Testing/test_catalogue.py Testing/test_suite_test_lists.py Testing/test_results_document.py
+        run: python -m unittest -v Testing/test_io_sampler.py Testing/test_repeats.py Testing/test_dashboard_names.py Testing/test_docs_pins.py Testing/test_check_submission.py Testing/test_site_pages.py Testing/test_dashboard_redesign.py Testing/test_node_telemetry.py Testing/test_speed_index.py Testing/test_vignette_headers.py Testing/test_machines.py Testing/test_windows_port.py Testing/test_storage_probe.py Testing/test_ksl_docs_check.py Testing/test_run_with_display.py Testing/test_catalogue.py Testing/test_suite_test_lists.py Testing/test_results_document.py Testing/test_ci_workspace.py
