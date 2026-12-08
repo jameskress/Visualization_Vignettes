@@ -75,11 +75,13 @@ def sha256(path):
     return h.hexdigest()
 
 
-def file_id(path):
-    """Path as given, real path, size, mtime, inode (and device)."""
+def file_id(path, real=None):
+    """Path as given, real path, size, mtime, inode (and device). `real`,
+    when given, is the path already resolved, so identity and provenance are
+    read from the same file even if a symlink changes in between."""
     out = {"path": path}
     try:
-        real = os.path.realpath(path)
+        real = real or os.path.realpath(path)
         st = os.stat(real)
     except OSError as e:
         out["error"] = e.strerror
@@ -98,12 +100,15 @@ def file_id(path):
 _bp_cache = {}
 
 
-def build_provenance(path):
+def build_provenance(path, real=None):
     """Nearest build-provenance.json at or above the file's real directory,
     and above the directory as given (an install reached through a symlink
     can carry it on either side)."""
     candidates = []
-    for start in (os.path.dirname(os.path.realpath(path)), os.path.dirname(path)):
+    for start in (
+        os.path.dirname(real or os.path.realpath(path)),
+        os.path.dirname(path),
+    ):
         d = start
         while d and d != "/":
             if d in _bp_cache:
@@ -116,10 +121,13 @@ def build_provenance(path):
                 try:
                     with open(p) as f:
                         data = json.load(f)
+                except (OSError, ValueError):
+                    data = None
+                if isinstance(data, dict):
                     found["component"] = data.get("component")
                     found["source"] = data.get("source") or data.get("src")
-                except (OSError, ValueError):
-                    pass
+                else:
+                    found["error"] = "not a JSON object"
                 _bp_cache[d] = found
                 return found
             candidates.append(d)
@@ -139,14 +147,20 @@ def ldd(program):
         )
     except (OSError, subprocess.SubprocessError) as e:
         return None, str(e)
+    return parse_ldd(text), None
+
+
+def parse_ldd(text):
+    """[(soname, resolved path or "not found")] from ldd's output."""
     libs = []
     for line in text.splitlines():
-        m = re.match(r"\s*(\S+)\s+=>\s+(\S+)", line)
+        if "=> not found" in line or line.strip().endswith("not found"):
+            libs.append((line.split()[0], "not found"))
+            continue
+        m = re.match(r"\s*(\S+)\s+=>\s+(/\S+)", line)
         if m:
             libs.append((m.group(1), m.group(2)))
-        elif "not found" in line:
-            libs.append((line.split()[0], "not found"))
-    return libs, None
+    return libs
 
 
 def main(argv=None):
@@ -211,19 +225,28 @@ def _write(args):
             if target == "not found":
                 m["errors"].append("%s: %s not found" % (name, soname))
                 continue
+            # One record per real file: resolved once, so its identity and its
+            # provenance come from the same install; the paths ldd printed
+            # for it are kept as aliases.
             target = os.path.normpath(target)
-            if target not in libraries:
-                lib = file_id(target)
+            real = os.path.realpath(target)
+            if real not in libraries:
+                lib = file_id(target, real)
                 lib["soname"] = soname
+                lib["aliases"] = []
                 if not target.startswith(SYSTEM_PREFIXES):
-                    bp = build_provenance(target)
+                    bp = build_provenance(target, real)
                     if bp:
                         lib["build_provenance"] = bp
-                libraries[target] = lib
+                libraries[real] = lib
+            if target not in libraries[real]["aliases"]:
+                libraries[real]["aliases"].append(target)
         m["programs"][name] = info
     m["libraries"] = sorted(
         libraries.values(), key=lambda d: d.get("realpath") or d["path"]
     )
+    for lib in m["libraries"]:
+        lib["aliases"].sort()
     m["files"] = {}
     for label, path in (
         ("script", args.script),
@@ -280,19 +303,32 @@ def _write(args):
         "jobid": m["slurm"].get("SLURM_JOB_ID"),
     }
     # The fingerprint: what was loaded, not what it was called.
+
+    def total(t):  # None sorts first, everything else as text
+        return tuple((v is not None, str(v)) for v in t)
+
     ident = {
         "programs": {k: v.get("sha256") for k, v in m["programs"].items()},
         "libraries": sorted(
-            (d.get("realpath"), d.get("size"), d.get("mtime"), d.get("inode"))
-            for d in m["libraries"]
-            if not (d.get("realpath") or "").startswith(SYSTEM_PREFIXES)
+            (
+                (d.get("realpath"), d.get("size"), d.get("mtime"), d.get("inode"))
+                for d in m["libraries"]
+                if not (d.get("realpath") or "").startswith(SYSTEM_PREFIXES)
+            ),
+            key=total,
         ),
         "catalyst": sorted(
-            (s["catalyst_lib"].get("realpath"), s.get("catalyst_stage_sha256"))
-            for s in m["settings"]
-            if s.get("catalyst_lib")
+            (
+                (s["catalyst_lib"].get("realpath"), s.get("catalyst_stage_sha256"))
+                for s in m["settings"]
+                if s.get("catalyst_lib")
+            ),
+            key=total,
         ),
-        "preload": sorted(p.get("sha256") for p in m["files"].get("preload", [])),
+        "preload": sorted(
+            (p.get("sha256") for p in m["files"].get("preload", [])),
+            key=lambda v: (v is not None, str(v)),
+        ),
         "modules": m["modules"],
     }
     m["stack"] = {
