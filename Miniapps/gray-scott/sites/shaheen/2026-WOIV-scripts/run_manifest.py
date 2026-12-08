@@ -154,6 +154,9 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--run-id", required=True)
     ap.add_argument("--exe", action="append", default=[], help="name=path")
+    ap.add_argument(
+        "--strict", action="store_true", help=argparse.SUPPRESS
+    )  # tests: let an unexpected error raise
     ap.add_argument("--script")
     ap.add_argument("--generator")
     ap.add_argument("--settings", action="append", default=[])
@@ -166,7 +169,20 @@ def main(argv=None):
         help="key=value recorded under run.extra",
     )
     args = ap.parse_args(argv)
+    for spec in args.exe:
+        name, sep, path = spec.partition("=")
+        if not (sep and name and path):
+            ap.error("--exe wants name=path, got %r" % spec)
+    try:
+        return _write(args)
+    except Exception as e:  # never fatal: the job must not stop for this
+        if args.strict:
+            raise
+        print("run_manifest: failed: %r" % (e,), file=sys.stderr)
+        return 0
 
+
+def _write(args):
     m = {
         "schema": SCHEMA,
         "run_id": args.run_id,
@@ -195,8 +211,9 @@ def main(argv=None):
             if target == "not found":
                 m["errors"].append("%s: %s not found" % (name, soname))
                 continue
+            target = os.path.normpath(target)
             if target not in libraries:
-                lib = file_id(os.path.normpath(target))
+                lib = file_id(target)
                 lib["soname"] = soname
                 if not target.startswith(SYSTEM_PREFIXES):
                     bp = build_provenance(target)
@@ -227,14 +244,16 @@ def main(argv=None):
         try:
             with open(path) as f:
                 s = json.load(f)
+            if not isinstance(s, dict):
+                raise ValueError("not a JSON object")
             cat = s.get("catalyst_lib_path")
             if cat:
                 info["catalyst_lib"] = file_id(cat)
                 bp = build_provenance(os.path.join(cat, "x"))
                 if bp:
                     info["catalyst_lib"]["build_provenance"] = bp
-            stage = s.get("catalyst_stage") or {}
-            if stage.get("sha256"):
+            stage = s.get("catalyst_stage")
+            if isinstance(stage, dict) and stage.get("sha256"):
                 info["catalyst_stage_sha256"] = stage["sha256"]
         except (OSError, ValueError) as e:
             m["errors"].append("settings %s: %s" % (path, e))

@@ -108,6 +108,93 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(m["errors"], [])
         self.assertEqual(len(m["programs"]["sim"]["sha256"]), 64)
 
+    def test_two_spellings_of_one_library_are_one_entry(self):
+        m = self.manifest("a")
+        lib64 = os.path.join(self.link, "lib", "..", "lib")
+        exe2 = os.path.join(self.tmp, "prog2")
+        subprocess.check_call(
+            [
+                "gcc",
+                "-o",
+                exe2,
+                os.path.join(self.tmp, "main.c"),
+                "-L" + lib64,
+                "-lfake",
+                "-Wl,-rpath," + lib64,
+            ]
+        )
+        out = os.path.join(self.tmp, "two.json")
+        subprocess.check_call(
+            [
+                sys.executable,
+                SCRIPT,
+                "--strict",
+                "--out",
+                out,
+                "--run-id",
+                "r",
+                "--exe",
+                "sim=" + self.exe,
+                "--exe",
+                "reader=" + exe2,
+            ],
+            stdout=subprocess.DEVNULL,
+        )
+        with open(out) as f:
+            two = json.load(f)
+        fakes = [lib for lib in two["libraries"] if lib["soname"] == "libfake.so"]
+        self.assertEqual(len(fakes), 1)
+        self.assertEqual(len(m["libraries"]), len(two["libraries"]))
+
+    def test_odd_settings_are_recorded_not_fatal(self):
+        bad = os.path.join(self.tmp, "settings.json")
+        with open(bad, "w") as f:
+            json.dump({"catalyst_stage": "not-a-dict", "catalyst_lib_path": None}, f)
+        lst = os.path.join(self.tmp, "list.json")
+        with open(lst, "w") as f:
+            json.dump([1, 2], f)
+        out = os.path.join(self.tmp, "s.json")
+        subprocess.check_call(
+            [
+                sys.executable,
+                SCRIPT,
+                "--strict",
+                "--out",
+                out,
+                "--run-id",
+                "r",
+                "--exe",
+                "sim=" + self.exe,
+                "--settings",
+                bad,
+                "--settings",
+                lst,
+            ],
+            stdout=subprocess.DEVNULL,
+        )
+        with open(out) as f:
+            m = json.load(f)
+        self.assertEqual(len(m["settings"]), 2)
+        self.assertTrue(any("not a JSON object" in e for e in m["errors"]))
+
+    def test_exe_without_a_name_is_an_argument_error(self):
+        r = subprocess.run(
+            [
+                sys.executable,
+                SCRIPT,
+                "--out",
+                os.path.join(self.tmp, "x.json"),
+                "--run-id",
+                "r",
+                "--exe",
+                self.exe,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        self.assertEqual(r.returncode, 2)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "x.json")))
+
 
 if __name__ == "__main__":
     unittest.main()

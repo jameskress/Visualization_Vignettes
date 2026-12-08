@@ -183,6 +183,13 @@ class Registry(object):
         "until". An unknown time on a timeline is unknown, not the latest."""
         if isinstance(entry, str):
             return entry
+        if not isinstance(entry, list) or not all(
+            isinstance(step, dict) and "variant" in step for step in entry
+        ):
+            raise ValueError(
+                "registry entry must be a string or a list of"
+                ' {"until": ..., "variant": ...}: %r' % (entry,)
+            )
         if when is None:
             return "unknown-time"
         for step in entry:
@@ -245,7 +252,8 @@ class Registry(object):
             elif key.startswith("settings."):
                 have = settings.get(key.split(".", 1)[1])
             elif key == "id":
-                if not re.search(want, row["id"]):
+                wants = want if isinstance(want, list) else [want]
+                if not any(re.search(w, row["id"]) for w in wants):
                     return False
                 continue
             elif key == "slot":
@@ -259,7 +267,8 @@ class Registry(object):
                     return False
                 continue
             elif key == "nodes":
-                if not (set(want) & set(nodes or ())):
+                wants = want if isinstance(want, list) else [want]
+                if not (set(wants) & set(nodes or ())):
                     return False
                 continue
             elif key in ("start_before", "start_after"):
@@ -408,7 +417,13 @@ def _ldd(path):
     return progs
 
 
-def _start_time(meta, run_dir, job_ids, offset):
+def _job_key(job):
+    """Sort key for Slurm job ids, het (123+0) and array (123_4) ones too."""
+    parts = re.findall(r"\d+", str(job))
+    return tuple(int(x) for x in parts) or (-1,), str(job)
+
+
+def _start_time(meta, run_dir, job_ids, offset, job_txt=None):
     """Aware UTC start time: the simulation's own record, else Slurm's."""
     text = (meta or {}).get("start_time_utc")
     if text:
@@ -418,13 +433,15 @@ def _start_time(meta, run_dir, job_ids, offset):
             )
         except ValueError:
             pass
-    for job in sorted(job_ids, key=int, reverse=True):
-        jt = _read(os.path.join(run_dir, "telemetry", job, "job.txt")) or ""
+    for job in sorted(job_ids, key=_job_key, reverse=True):
+        jt = (job_txt or {}).get(job)
+        if jt is None:
+            jt = _read(os.path.join(run_dir, "telemetry", job, "job.txt")) or ""
         m = re.search(r"\bStartTime=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)", jt)
         if m:
             local = datetime.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S")
             return (local - offset).replace(tzinfo=datetime.timezone.utc)
-    for job in sorted(job_ids, key=int, reverse=True):
+    for job in sorted(job_ids, key=_job_key, reverse=True):
         out = os.path.join(run_dir, "slurm-%s.out" % job)
         m = re.search(r"^PHASE job_start (\d+)", _read(out) or "", re.M)
         if m:
@@ -453,10 +470,10 @@ def index_attempt(reg, run_id, slot, results_dir, run_dir, topology=None):
         job_ids.add(str(meta["slurm_job_id"]))
     # The attempt's job: the one the simulation recorded, else the newest.
     primary = str(meta.get("slurm_job_id") or row.get("job_id") or "") or (
-        max(job_ids, key=int) if job_ids else ""
+        max(job_ids, key=_job_key) if job_ids else ""
     )
     row["job_id"] = primary or None
-    row["jobs"] = " ".join(sorted(job_ids, key=int))
+    row["jobs"] = " ".join(sorted(job_ids, key=_job_key))
     row["n_jobs"] = len(job_ids)
     exit_status = outputs.get(primary) if primary else None
     if primary and primary in outputs:
@@ -473,7 +490,14 @@ def index_attempt(reg, run_id, slot, results_dir, run_dir, topology=None):
         row["status"] = "not_run"
     row["exit_status"] = exit_status
 
-    when = _start_time(meta, run_dir, job_ids, reg.offset)
+    job_txt = (
+        _read(os.path.join(run_dir, "telemetry", primary, "job.txt"))
+        if primary
+        else None
+    )
+    when = _start_time(
+        meta, run_dir, job_ids, reg.offset, {primary: job_txt} if job_txt else None
+    )
     row["start_utc"] = when.strftime("%Y-%m-%dT%H:%M:%SZ") if when else None
 
     settings = _load_json(os.path.join(run_dir, "settings.json")) or {}
@@ -580,8 +604,7 @@ def index_attempt(reg, run_id, slot, results_dir, run_dir, topology=None):
         "modules",
     ):
         row["c_" + name.replace("-", "_")] = comp.get(name)
-    stack_comp = {k: v for k, v in comp.items()}
-    row["stack_id"] = _short_hash(stack_comp) if comp.get("gray-scott") else None
+    row["stack_id"] = _short_hash(comp) if comp.get("gray-scott") else None
     row["stack_name"] = reg.stack_name(comp)
     row["_components"] = comp
 
@@ -600,11 +623,6 @@ def index_attempt(reg, run_id, slot, results_dir, run_dir, topology=None):
 
     # ---- validity
     nodes = (meta.get("host") or {}).get("hostnames") or []
-    job_txt = (
-        _read(os.path.join(run_dir, "telemetry", primary, "job.txt"))
-        if primary
-        else None
-    )
     m = re.search(r"^\s*NodeList=(\S+)", job_txt or "", re.M)
     if m and m.group(1) != "(null)":
         nodes = sorted(set(nodes) | set(corpus_index.expand_nodelist(m.group(1))))
@@ -663,6 +681,9 @@ QUERIES = {
 
 
 def write_db(path, rows, reg):
+    """Write the catalog to path.tmp, then move it over path: a failure
+    partway leaves the previous catalog in place."""
+    final, path = path, path + ".tmp"
     if os.path.exists(path):
         os.remove(path)
     db = sqlite3.connect(path)
@@ -753,6 +774,7 @@ def write_db(path, rows, reg):
     db.execute("create index attempts_id on attempts(id)")
     db.commit()
     db.close()
+    os.replace(path, final)
     return cols
 
 

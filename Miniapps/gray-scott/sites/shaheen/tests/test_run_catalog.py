@@ -277,6 +277,50 @@ class CatalogTest(unittest.TestCase):
         for name in rc.QUERIES:
             rc.run_query(db, rc.QUERIES[name])  # every canned query is valid SQL
 
+    # ---- review findings on #253 (each failed before its fix)
+
+    def test_nodes_and_id_accept_a_string_or_a_list(self):
+        reg = rc.Registry(
+            {
+                "issues": [
+                    {"id": "n", "when": {"nodes": "nid00099"}},
+                    {"id": "i", "when": {"id": ["catalyst", "ascent"]}},
+                ]
+            }
+        )
+        row = {"id": RUN, "slot": ""}
+        hits = reg.issues(row, {}, {}, {}, ["nid00099"], None)
+        self.assertEqual([h["id"] for h in hits], ["n", "i"])
+
+    def test_het_and_array_job_ids_sort(self):
+        ids = ["16513219+0", "9", "16513219_4", "100"]
+        self.assertEqual(max(ids, key=rc._job_key), "16513219_4")
+        self.assertEqual(sorted(ids, key=rc._job_key)[0], "9")
+
+    def test_registry_entry_in_the_wrong_form_is_a_clear_error(self):
+        reg = rc.Registry(
+            {"libdirs": {"/x": {"until": "2026-11-29T06:23", "variant": "a"}}}
+        )
+        with self.assertRaisesRegex(ValueError, "registry entry"):
+            reg.lookup("libdirs", "/x/lib", None)
+
+    def test_a_failed_build_keeps_the_previous_catalog(self):
+        self.make_two_attempts()
+        con, _ = self.build()
+        con.close()
+        db = os.path.join(self.tmp, "c.sqlite")
+
+        rows = [
+            rc.index_attempt(
+                rc.Registry(REGISTRY), RUN, "", self.runs, os.path.join(self.runs, RUN)
+            )
+        ]
+        rows[0]["_components"] = {"bad": object()}  # not storable: insert fails
+        with self.assertRaises(Exception):
+            rc.write_db(db, rows, rc.Registry(REGISTRY))
+        n = sqlite3.connect(db).execute("select count(*) from attempts").fetchone()[0]
+        self.assertEqual(n, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
