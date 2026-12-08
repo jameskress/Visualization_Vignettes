@@ -18,7 +18,8 @@
 #
 #   build-gs-deps.sh <deps dir> [--jobs N] [--only paraview|vtk|adios2|ascent]
 #
-# CMake 3.25 or newer is needed (ParaView): put it first on PATH, e.g.
+# CMake 3.26 or newer is needed (the Catalyst in ParaView 6.2.1's superbuild): put it
+# first on PATH, e.g.
 #   PATH=~/packages/cmake-3.31.9-linux-x86_64/bin:$PATH build-gs-deps.sh ~/packages/vv-gs-deps
 set -e -o pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -38,12 +39,15 @@ want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 mkdir -p "$D"
 D=$(cd "$D" && pwd)
 cmake_version=$(cmake --version | awk 'NR==1{print $3}')
-[ "$(printf '%s\n3.25\n' "$cmake_version" | sort -V | head -1)" = 3.25 ] \
-    || { echo "CMake $cmake_version is too old: ParaView needs 3.25 or newer (see the header)" >&2; exit 1; }
+[ "$(printf '%s\n3.26\n' "$cmake_version" | sort -V | head -1)" = 3.26 ] \
+    || { echo "CMake $cmake_version is too old: ParaView 6.2.1's Catalyst needs 3.26 or newer (see the header)" >&2; exit 1; }
 
 if want paraview; then
     PV=$D/paraview-6.2.1
-    if [ -f "$PV/install/lib/cmake/catalyst-2.0/catalyst-config.cmake" ]; then
+    # Reused only when the whole superbuild finished: Catalyst installs its
+    # config before ParaView builds, so that file alone would hide a failed
+    # or interrupted ParaView build from the next run.
+    if [ -f "$PV/.vv-build-complete" ]; then
         echo "== ParaView 6.2.1: reusing $PV/install"
     else
         echo "== ParaView 6.2.1 superbuild"
@@ -53,6 +57,7 @@ if want paraview; then
         cmake -G Ninja -C "$HERE/paraview-6.2.cmake" -Dparaview_SOURCE_SELECTION=6.2.1 \
             "$D/paraview-superbuild"
         ninja -j "$JOBS"
+        date -u +%FT%TZ > "$PV/.vv-build-complete"
     fi
 fi
 

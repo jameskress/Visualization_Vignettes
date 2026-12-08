@@ -6,16 +6,16 @@
 # The miniapp links VTK and Catalyst from this build, and Catalyst loads the same
 # ParaView at run time, so there is only one VTK in the process.
 #
-# Needs CMake 3.25 or newer (the system has 3.22.1): CMake 3.31.9 lives under
-# ~/packages/cmake-3.31.9-linux-x86_64. Use with the v6.2.0 tag of
-# paraview-superbuild (a worktree, submodules initialized):
+# Needs CMake 3.26 or newer (the system has 3.22.1): CMake 3.31.9 lives under
+# ~/packages/cmake-3.31.9-linux-x86_64. build-gs-deps.sh runs it for you; by hand,
+# use the v6.2.1 tag of paraview-superbuild (a worktree, submodules initialized):
 #
-#   git -C ~/packages/paraview-src/paraview-superbuild worktree add ../superbuild-v6.2.0 v6.2.0
-#   git -C ~/packages/paraview-src/superbuild-v6.2.0 submodule update --init
-#   mkdir ~/packages/paraview-src/build_6.2.0 && cd ~/packages/paraview-src/build_6.2.0
+#   git -C ~/packages/paraview-src/paraview-superbuild worktree add ../superbuild-v6.2.1 v6.2.1
+#   git -C ~/packages/paraview-src/superbuild-v6.2.1 submodule update --init
+#   mkdir ~/packages/paraview-src/build_6.2.1 && cd ~/packages/paraview-src/build_6.2.1
 #   ~/packages/cmake-3.31.9-linux-x86_64/bin/cmake -G Ninja \
 #       -C <repo>/Miniapps/gray-scott/sites/kw61316/paraview-6.2.cmake \
-#       ~/packages/paraview-src/superbuild-v6.2.0
+#       ~/packages/paraview-src/superbuild-v6.2.1
 #   ninja -j 48          # about 12 minutes on the workstation
 #
 # Result: ~/packages/paraview-src/build_6.2.0/install (760 MB), with
