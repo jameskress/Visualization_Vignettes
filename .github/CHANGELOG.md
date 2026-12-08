@@ -40,6 +40,9 @@ after this one keep the detailed notes from the local validation work.
 - ex14 SliceClipProbe, in ParaView and VisIt: slice, clip and sample along a
   line, with the samples saved to a CSV the suite compares and to a chart
   (#174).
+- ex15 DerivedFields, in ParaView and VisIt: calculator, gradient,
+  vorticity and Q-criterion on a vortex whose values are known exactly, plus
+  the zero curl of ex04's gradient field (#176).
 - `vignettes.json`, a catalogue of every vignette (level, tasks, data,
   scale, concepts, synonyms, thumbnail, run command per site) for search and
   for AI assistants; `check_submission.py` refuses a vignette without a

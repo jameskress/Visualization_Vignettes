@@ -24,6 +24,7 @@ void WriterADIOS::CreateWriter(const Settings &_settings, const GrayScott &sim, 
     // selection path in SstWriter::PutSyncCommon). effis is SST under another name.
     std::string engine = m_io.EngineType();
     std::transform(engine.begin(), engine.end(), engine.begin(), ::tolower);
+    m_streaming = engine == "sst" || engine == "effis";
     if ((engine == "sst" || engine == "effis") && settings.adios_span)
     {
         if (rank == 0)

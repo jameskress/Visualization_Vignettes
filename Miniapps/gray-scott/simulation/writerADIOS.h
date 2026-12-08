@@ -20,6 +20,7 @@ public:
     std::string backendVersion() const override { return std::string("ADIOS2 ") + ADIOS2_VERSION_STR; }
     std::string backendScript() const override { return settings.adios_config; }
     bool overwritesLastStep(const Settings &) const override { return settings.overwrite_last_step; }
+    bool streamsToReader() const override { return m_streaming; }
 
 private:
     adios2::IO m_io;
@@ -37,6 +38,7 @@ private:
     // EndStep(); returns the seconds spent in the barrier.
     double EndStepTimed(int rank);
     bool m_is_first_step = true;
+    bool m_streaming = false; // SST (or effis): a reader consumes the steps
 };
 
 #endif // __WRITERADIOS_H__
