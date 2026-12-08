@@ -466,6 +466,14 @@ phase makes it true; update the line when that changes)
   CPU, with data moved only when a backend on the other side asks.
   *Today:* no GPU code. *Phase 4* (#31, #34). ParaView-Catalyst stays CPU
   only.
+* **A timeout on one side of a coupled run must not count time spent
+  waiting for the other side.** In an MPMD job the simulation and the
+  reader share one MPI job: when one side exits early, the other dies in
+  its next collective. The simulation's teardown guard (#75) counted its
+  wait for a slow reader as a stuck teardown and killed working readers
+  (#243, `common/reader_done_marker.hpp`). Any new watchdog, timeout or
+  early exit in either program needs a test with a slow partner
+  (`tests/teardown_guard`).
 
 ---
 
