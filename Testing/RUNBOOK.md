@@ -1286,8 +1286,19 @@ site uses for Catalyst has Viskores on and ships its own ADIOS2, so the two
 cannot share one process: every site builds **two binaries**, one per backend, and points the harness
 at each through `GS_BIN_CATALYST` and `GS_BIN_ASCENT` (#182, #247). The
 workstation and Ibex have a `MODULES-catalyst.sh` and a `MODULES-ascent.sh`
-per build; each Shaheen install has one `MODULES.sh`, which sets `GS_BIN` (set
-`GS_BIN_CATALYST` / `GS_BIN_ASCENT` from it). Source it, then run a vignette with its own `run_local.sh`
+per build; source the one for the backend. Shaheen has no per-install file:
+source `sites/shaheen/MODULES.sh` (the build toolchain), load
+`paraview/6.2.1-mesa` for the Catalyst binary only (the Ascent binary must run
+without a ParaView module, which would bring a second ADIOS2 and Viskores), and
+set the two variables to the installs you built:
+
+```bash
+source Miniapps/gray-scott/sites/shaheen/MODULES.sh
+export GS_BIN_CATALYST=<catalyst prefix>/gray-scott   # run with paraview/6.2.1-mesa loaded
+export GS_BIN_ASCENT=<ascent prefix>/gray-scott       # run with no ParaView module
+```
+
+Then run a vignette with its own `run_local.sh`
 (`In_Situ_Vignettes/gs01_firstInSituImage/run_local.sh`, which
 `gs_vignette.py` drives). Running them through the suite (`test_suite.py`)
 is still to come (#184).
