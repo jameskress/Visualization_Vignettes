@@ -62,6 +62,17 @@ def data_bytes(run_dir):
     return total
 
 
+def write_time(run):
+    """The simulation's time in its output calls, or None when the step log
+    is incomplete: then it sums only some of the calls (as timing_row)."""
+    return run["stats"]["vis_total_s"] if run["complete"] else None
+
+
+def seconds(value):
+    """A cost-table cell: '-' for a time that is not known."""
+    return "{0:.2f}".format(value) if value is not None else "-"
+
+
 def posthoc_costs(run, launch):
     """Bytes and seconds for a pvti run: what the simulation wrote, how long
     writing took, how long pvbatch took, and the time to every picture.
@@ -72,7 +83,7 @@ def posthoc_costs(run, launch):
     summary = run["summary"]
     return {
         "bytes": data_bytes(run["run_dir"]),
-        "write_s": run["stats"]["vis_total_s"],
+        "write_s": write_time(run),
         "posthoc_s": launch["wall_s"],
         "picture_s": summary["loop_wall_s"] + launch["wall_s"],
     }
@@ -82,7 +93,7 @@ def insitu_costs(run, images):
     summary = run["summary"]
     return {
         "bytes": gs_vignette.files_bytes(images),
-        "write_s": run["stats"]["vis_total_s"],
+        "write_s": write_time(run),
         "posthoc_s": 0.0,
         "picture_s": summary["loop_wall_s"],
     }
@@ -98,8 +109,10 @@ def report(ctx, posthoc, insitu):
         )
     )
     ctx.log(
-        "{0:<34}{1:>14.2f}{2:>14.2f}".format(
-            "in the simulation's output calls, s", posthoc["write_s"], insitu["write_s"]
+        "{0:<34}{1:>14}{2:>14}".format(
+            "in the simulation's output calls, s",
+            seconds(posthoc["write_s"]),
+            seconds(insitu["write_s"]),
         )
     )
     ctx.log(

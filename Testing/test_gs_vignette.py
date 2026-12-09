@@ -916,12 +916,41 @@ class Gs02Costs(Temp):
     own check fails; the costs must not raise and take the in situ checks
     down with them."""
 
-    def run_record(self):
+    def run_record(self, complete=True):
         return {
             "run_dir": self.dir,
+            "complete": complete,
             "stats": {"vis_total_s": 0.5},
             "summary": {"loop_wall_s": 3.0},
         }
+
+    def test_incomplete_log_has_no_write_time(self):
+        # A step log cut short holds only some output calls: their sum is
+        # not the run's write time, so it is not reported (as timing_row).
+        gs02 = load_gs02()
+        run = self.run_record(complete=False)
+        posthoc = gs02.posthoc_costs(run, {"status": 0, "wall_s": 4.0})
+        insitu = gs02.insitu_costs(run, [])
+        self.assertIsNone(posthoc["write_s"])
+        self.assertIsNone(insitu["write_s"])
+        self.assertEqual(posthoc["posthoc_s"], 4.0)
+
+    def test_report_shows_missing_write_time(self):
+        gs02 = load_gs02()
+        lines = []
+
+        class Ctx:
+            def log(self, text):
+                lines.append(text)
+
+        run = self.run_record(complete=False)
+        gs02.report(
+            Ctx(),
+            gs02.posthoc_costs(run, {"status": 0, "wall_s": 4.0}),
+            gs02.insitu_costs(self.run_record(), []),
+        )
+        row = next(line for line in lines if "output calls" in line)
+        self.assertEqual(row.split()[-2:], ["-", "0.50"])
 
     def test_no_pvbatch_record(self):
         self.assertIsNone(load_gs02().posthoc_costs(self.run_record(), None))

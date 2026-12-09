@@ -62,7 +62,9 @@ if [ ! -f "$GS_MODULES" ]; then
     exit 1
 fi
 # shellcheck disable=SC1090
-source "$GS_MODULES"
+# A MODULES.sh can refuse (the wrong ParaView install): stop before the
+# sweep replaces any run directory.
+source "$GS_MODULES" || exit 1
 
 export OMP_NUM_THREADS="$VV_THREADS"
 export GS_LAUNCHER="srun --kill-on-bad-exit=1 --nodes=$VV_NODES --ntasks={ranks} --cpus-per-task=$VV_THREADS --hint=nomultithread --cpu-bind=cores"

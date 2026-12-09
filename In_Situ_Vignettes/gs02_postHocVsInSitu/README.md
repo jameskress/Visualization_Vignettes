@@ -34,6 +34,9 @@ You need a Gray-Scott build with Catalyst and timers on (`ENABLE_CATALYST=ON`,
 `ENABLE_TIMERS=ON`; see the [miniapp README](../../Miniapps/gray-scott/README.md)).
 `pvbatch` is taken from the ParaView that build used, so both ways run the
 same ParaView.
+The verdict needs Python 3 with Pillow. `run_local.sh` stops before either
+run if `python3` has none; set `GS_PYTHON` to a Python that does, e.g.
+`GS_PYTHON=/path/to/venv/bin/python3 GS_BIN=... ./run_local.sh`.
 
 ```bash
 cd In_Situ_Vignettes/gs02_postHocVsInSitu
