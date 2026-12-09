@@ -32,37 +32,64 @@ WS=${1:?usage: ci_clean_workspace.sh <workspace>}
 DOCKER=${DOCKER:-docker}
 WAIT=${CLEAN_RETRY_WAIT:-5}
 
-# Refuse anything that is not an absolute path at least two levels deep, so
-# an empty or mistyped argument can never become `rm -rf /`.
+# Normalize first (trailing slashes, "." and ".." components, without
+# following links, so the path still matches docker's mount sources), then
+# refuse anything that is not an absolute path at least two levels deep. An
+# empty, mistyped or shallow argument ("/", "/home/", "/a/b/..") can never
+# become `rm -rf` of a system folder.
+case "$WS" in
+  /*) WS=$(realpath -ms -- "$WS") ;;
+  *) WS="" ;;
+esac
 case "$WS" in
   /*/*) ;;
-  *) echo "ci_clean_workspace: refusing to clean '$WS'" >&2; exit 2 ;;
+  *) echo "ci_clean_workspace: refusing to clean '${1}'" >&2; exit 2 ;;
 esac
-WS=${WS%/}
 
 stale=()
 if command -v "$DOCKER" >/dev/null 2>&1; then
   ids=$("$DOCKER" ps -q 2>/dev/null || true)
   if [ -n "$ids" ]; then
-    # One line per container: id, then each mount's source path.
+    # One line per mount: container id, a tab, the mount's full source path
+    # (spaces kept; no word splitting or globbing).
     # shellcheck disable=SC2086
-    while read -r id sources; do
-      [ -n "$id" ] || continue
-      for src in $sources; do
-        src=${src%/}
-        if [ "$src" = "$WS" ] || [ "${src#"$WS"/}" != "$src" ]; then
-          stale+=("$id")
-          break
-        fi
-      done
-    done < <("$DOCKER" inspect --format '{{.Id}} {{range .Mounts}}{{.Source}} {{end}}' $ids 2>/dev/null || true)
+    while IFS=$'\t' read -r id src; do
+      if [ -z "$id" ] || [ -z "$src" ]; then continue; fi
+      src=${src%/}
+      if [ "$src" = "$WS" ] || [ "${src#"$WS"/}" != "$src" ]; then
+        case " ${stale[*]} " in *" $id "*) ;; *) stale+=("$id") ;; esac
+      fi
+    done < <("$DOCKER" inspect --format '{{range .Mounts}}{{$.Id}}{{"\t"}}{{.Source}}{{"\n"}}{{end}}' $ids 2>/dev/null || true)
   fi
 fi
+
+still_running() {
+  local id running=()
+  for id in "$@"; do
+    if [ "$("$DOCKER" inspect --format '{{.State.Running}}' "$id" 2>/dev/null)" = true ]; then
+      running+=("$id")
+    fi
+  done
+  echo "${running[@]}"
+}
 
 if [ "${#stale[@]}" -gt 0 ]; then
   echo "Stopping ${#stale[@]} container(s) left running in this workspace by an earlier job:"
   printf '  %s\n' "${stale[@]}"
-  "$DOCKER" rm -f "${stale[@]}" || true
+  "$DOCKER" rm -f "${stale[@]}" >/dev/null 2>&1 || true
+  stuck=$(still_running "${stale[@]}")
+  if [ -n "$stuck" ]; then
+    echo "Still running; retrying removal in ${WAIT} s"
+    sleep "$WAIT"
+    # shellcheck disable=SC2086
+    "$DOCKER" rm -f $stuck >/dev/null 2>&1 || true
+    # shellcheck disable=SC2086
+    stuck=$(still_running $stuck)
+    if [ -n "$stuck" ]; then
+      echo "ci_clean_workspace: could not stop container(s) $stuck; not deleting $WS" >&2
+      exit 3
+    fi
+  fi
 fi
 
 if ! rm -rf "$WS" 2>/dev/null; then

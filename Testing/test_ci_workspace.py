@@ -89,15 +89,25 @@ class Workflow(unittest.TestCase):
         self.assertGreaterEqual(seen, 3)
 
 
-FAKE_DOCKER = """#!/usr/bin/env bash
-# ps -q lists the containers; inspect prints id and mount sources; rm logs.
+FAKE_DOCKER = r"""#!/usr/bin/env bash
+# ps -q lists the containers; inspect prints one "id<TAB>source" line per
+# mount, or the running state; rm logs and, with STUCK set, leaves that
+# container running.
 case "$1" in
-  ps) printf '%s\\n' a b c d ;;
+  ps) printf '%s\n' a b c d e ;;
   inspect)
-    echo "a $WS "
-    echo "b /tmp/elsewhere $WS/sub/dir "
-    echo "c ${WS}-other /data "
-    echo "d "
+    if [[ "$3" == *State.Running* ]]; then
+      if [ -n "${STUCK:-}" ] && [ "$4" = "$STUCK" ]; then echo true
+      elif grep -qw -- "$4" "$LOG" 2>/dev/null; then echo false
+      else echo true; fi
+      exit 0
+    fi
+    printf 'a\t%s\n' "$WS"
+    printf 'b\t/tmp/elsewhere\n'
+    printf 'b\t%s/sub/dir\n' "$WS"
+    printf 'c\t%s-other\n' "$WS"
+    printf 'c\t/data\n'
+    printf 'e\t%s archive\n' "$WS"
     ;;
   rm) shift; echo "$@" >> "$LOG" ;;
 esac
@@ -122,8 +132,9 @@ class Script(unittest.TestCase):
                 os.chmod(os.path.join(dirpath, d), 0o755)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def run_script(self, ws):
+    def run_script(self, ws, extra=None):
         env = dict(os.environ, DOCKER=self.docker, LOG=self.log, WS=self.ws)
+        env.update(extra or {})
         env["CLEAN_RETRY_WAIT"] = "0"
         return subprocess.run(
             ["bash", SCRIPT, ws], env=env, capture_output=True, text=True
@@ -136,6 +147,8 @@ class Script(unittest.TestCase):
             removed = f.read().split()
         # a mounts the workspace, b a folder inside it; c only shares a
         # prefix ("ws-other") and d mounts nothing.
+        # e mounts "<ws> archive", a sibling folder whose name only starts
+        # with the workspace path and a space.
         self.assertEqual(removed, ["-f", "a", "b"])
         self.assertEqual(os.listdir(self.ws), [])
 
@@ -148,10 +161,31 @@ class Script(unittest.TestCase):
         self.assertEqual(os.listdir(self.ws), [])
 
     def test_refuses_paths_that_are_not_a_workspace(self):
-        for bad in ["", "/", "/home", "relative/path"]:
+        for bad in [
+            "",
+            "/",
+            "/home",
+            "/home/",
+            "/home//",
+            "/home/.",
+            "/home/x/..",
+            "relative/path",
+        ]:
             r = self.run_script(bad)
             self.assertNotEqual(r.returncode, 0, bad)
         self.assertTrue(os.path.isdir(self.ws))
+
+    def test_a_container_that_will_not_stop_blocks_the_delete(self):
+        env_stuck = {"STUCK": "a"}
+        r = self.run_script(self.ws, env_stuck)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("could not stop", r.stderr)
+        self.assertTrue(os.path.exists(os.path.join(self.ws, "paraview", "lib", "f")))
+
+    def test_trailing_slash_and_dots_still_clean_the_workspace(self):
+        r = self.run_script(self.ws + "/./")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(os.listdir(self.ws), [])
 
     @unittest.skipIf(os.geteuid() == 0, "root can delete anything")
     def test_fails_loudly_when_the_folder_cannot_be_deleted(self):
