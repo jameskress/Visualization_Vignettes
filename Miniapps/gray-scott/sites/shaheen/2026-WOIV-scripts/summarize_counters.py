@@ -15,9 +15,11 @@ per rank, named <program>.<node>.<step>.<rank>.csv) and writes, per program:
 * counted_fraction_min: the lowest share of the run an event was counted
   in, over ranks and events (1.0: no multiplexing).
 
-A file perf wrote nothing countable into, or a tar that cannot be read,
-counts in files_bad; with --expect, ranks_missing is how many of the ranks
-the job launched have no file (a node whose collection failed). Each
+Per program, files_unreadable counts rank files perf wrote nothing
+countable into; tars_bad counts node tars that cannot be read at all. With
+--expect, ranks_missing is how many of the ranks the job launched have no
+file (a node whose collection failed, or no counters directory at all),
+and a summary is written even when no file could be read. Each
 derived figure uses only the ranks that report both of its events
 (ipc_ranks, ghz_ranks); a sum over the ranks that report an event comes
 with <event>_ranks.
@@ -67,8 +69,12 @@ def summarize(counters_dir, expect=None):
     job launched; a program with fewer readable rank files says how many
     are missing (a node whose tar failed leaves no file at all)."""
     progs = {}  # program -> [ {event: (value, fraction)} per rank ]
-    bad = 0
-    for name in sorted(os.listdir(counters_dir)):
+    unreadable = {}  # program -> rank files present with nothing countable
+    bad = 0  # tars that cannot be read (their files cannot be named)
+    # No directory at all (every node's collection failed) is every rank
+    # missing, not no summary.
+    names = sorted(os.listdir(counters_dir)) if os.path.isdir(counters_dir) else []
+    for name in names:
         if not name.endswith(".tar"):
             continue
         try:
@@ -81,18 +87,21 @@ def summarize(counters_dir, expect=None):
                         tar.extractfile(member).read().decode("utf-8", "replace")
                     )
                     if not data:
-                        bad += 1
+                        unreadable[prog] = unreadable.get(prog, 0) + 1
                         continue
                     progs.setdefault(prog, []).append(data)
         except (OSError, tarfile.TarError):
             bad += 1
-    out = {"files_bad": bad, "programs": {}}
-    for prog in sorted(set(progs) | set(expect or {})):
+    out = {"tars_bad": bad, "programs": {}}
+    for prog in sorted(set(progs) | set(unreadable) | set(expect or {})):
         ranks = progs.get(prog, [])
-        rec = {"ranks": len(ranks)}
+        rec = {"ranks": len(ranks), "files_unreadable": unreadable.get(prog, 0)}
         if expect and prog in expect:
             rec["ranks_expected"] = expect[prog]
-            rec["ranks_missing"] = max(expect[prog] - len(ranks), 0)
+            # A rank with an unreadable file is not missing: its file is there.
+            rec["ranks_missing"] = max(
+                expect[prog] - len(ranks) - rec["files_unreadable"], 0
+            )
         fracs = [f for r in ranks for (_, f) in r.values()]
         rec["counted_fraction_min"] = round(min(fracs), 4) if fracs else None
         for event in sorted(set(EVENTS.values())):
@@ -136,8 +145,8 @@ def main(argv):
         print(__doc__.strip().splitlines()[2])
         return 2
     out = summarize(args[0], expect)
-    if not any(r["ranks"] for r in out["programs"].values()):
-        print("counters: no readable perf files; no summary written")
+    if not out["programs"]:
+        print("counters: no perf files and no --expect; no summary written")
         return 1
     with open(args[1], "w") as handle:
         json.dump(out, handle, indent=1)

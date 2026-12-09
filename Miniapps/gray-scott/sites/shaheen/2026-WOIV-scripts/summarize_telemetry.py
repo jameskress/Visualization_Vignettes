@@ -283,7 +283,9 @@ def cgroup_steps(tel_dir, steps=None):
         # Totals over a step's nodes only when every node it ran on (sacct's
         # node list) has samples, as for the Slurm steps; the highest single
         # node and task are kept either way.
-        complete = want is None or set(want) <= set(nodes)
+        # Sums only against a known, nonempty node list: without one,
+        # coverage cannot be established (CodeRabbit on #262).
+        complete = bool(want) and set(want) <= set(nodes)
         top = max(nodes.values(), key=lambda n: n["peak"])
         windows = [n["cpu"] for n in nodes.values() if len(n["cpu"]) >= 2]
         cpu = sum(w[-1][1] - w[0][1] for w in windows)

@@ -940,6 +940,8 @@ class CountersRepeat(unittest.TestCase):
         )
         self.assertLess(clear, r.index('darshan-parser" --total'))
         self.assertIn("--expect gray-scott=", r)
+        # summarized even when no node's counters arrived (every rank missing)
+        self.assertIn('[ -d $TEL/counters ] || [ "1" = 1 ]', r)
 
     def test_counters_need_telemetry(self):
         self.assertNotEqual(self.no_tel.returncode, 0)

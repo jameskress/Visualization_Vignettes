@@ -2250,7 +2250,7 @@ if [ -f $TEL/job_id ]; then
         [ -f $TEL/$f.json ] && cp $TEL/$f.json "{results_dir}/{id}_$f.json"
     done
     # The --counters repeat's perf files, per program (summarize_counters.py).
-    if [ -d $TEL/counters ] && python {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/summarize_counters.py $TEL/counters $TEL/counters.json {counters_expect}; then
+    if {{ [ -d $TEL/counters ] || [ "{counters_run}" = 1 ]; }} && python {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/summarize_counters.py $TEL/counters $TEL/counters.json {counters_expect}; then
         cp $TEL/counters.json "{results_dir}/{id}_counters.json"
     fi
     SUMMARY="{results_dir}/{id}_telemetry.json"
@@ -3987,6 +3987,9 @@ def generate_scripts(args):
                 id=exp["id"],
                 darshan_prefix=args.darshan_prefix,
                 sim_ranks=sim_ranks,
+                # a --counters run is summarized even with no counters
+                # directory: every rank is then missing
+                counters_run=1 if exp.get("counters") else 0,
                 # ranks each program must report (summarize_counters.py)
                 counters_expect=f"--expect gray-scott={sim_ranks}"
                 + (

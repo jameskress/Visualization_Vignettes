@@ -1489,7 +1489,7 @@ records, for every run:
   8 Dec 2026 on 8 + 4 and 8 node runs, three repeats each, as the arm's
   median step time divided by the median without it for the same
   configuration (`investigations/perf-provenance-review-2026-12-08.md`,
-  added by #259; PR #262 gives the same measurements):
+  added by #259):
   * The sampler also reads the job's cgroup tree, which Slurm leaves
     readable: per Slurm step, every second, `memory.current`, anon, file and
     shmem bytes, CPU time and task count, in `nodes/cgroup/<host>.steps.csv`;

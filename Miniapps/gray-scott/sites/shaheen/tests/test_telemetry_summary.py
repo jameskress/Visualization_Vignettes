@@ -167,7 +167,13 @@ class CgroupSteps(unittest.TestCase):
                 ["time_s", "step", "task", "memory_peak"],
                 [[1, "0", "0", 120], [1, "0", "1", 180]],
             )
-            out = st.cgroup_steps(tmp)
+            out = st.cgroup_steps(
+                tmp,
+                [
+                    {"step": "9.0", "node_list": "n[1-2]"},
+                    {"step": "9.1", "node_list": "n1"},
+                ],
+            )
             self.assertEqual(out["0"]["nodes_sampled"], 2)
             self.assertEqual(out["0"]["mem_peak_node_max_bytes"], 300)
             self.assertEqual(out["0"]["mem_peak_node_max_anon_bytes"], 200)
@@ -250,7 +256,7 @@ class Counters(unittest.TestCase):
             out = sc.summarize(tmp)
             gs = out["programs"]["gray-scott"]
             self.assertEqual(gs["ranks"], 2)
-            self.assertEqual(out["files_bad"], 2)
+            self.assertEqual(out["programs"]["gray-scott"]["files_unreadable"], 2)
             self.assertEqual(gs["ipc"], 3.868)
             self.assertEqual(gs["ghz"], 1.715)
             self.assertEqual(gs["cpu_s"], 323.262)
@@ -388,6 +394,79 @@ class ReviewFixes262(unittest.TestCase):
             self.assertEqual(out["programs"]["analysis-reader"]["ranks_missing"], 2)
         finally:
             shutil.rmtree(tmp)
+
+
+class ReviewFixes262b(unittest.TestCase):
+    """Second round on #262 (each failed before its fix)."""
+
+    def test_unreadable_file_is_not_a_missing_rank(self):
+        import tarfile
+
+        tmp = tempfile.mkdtemp()
+        try:
+            src = os.path.join(tmp, "n1")
+            os.makedirs(src)
+            with open(os.path.join(src, "gray-scott.n1.3.0.csv"), "w") as f:
+                f.write("100,,cycles:u,1,100.00,,\n200,,instructions:u,1,100.00,,\n")
+            with open(os.path.join(src, "gray-scott.n1.3.1.csv"), "w") as f:
+                f.write("# started\n<not counted>,,cycles:u,0,0.00,,\n")
+            with tarfile.open(os.path.join(tmp, "n1.tar"), "w") as tar:
+                tar.add(src, arcname=".")
+            gs = sc.summarize(tmp, {"gray-scott": 4})["programs"]["gray-scott"]
+            self.assertEqual(gs["ranks"], 1)
+            self.assertEqual(gs["files_unreadable"], 1)
+            self.assertEqual(gs["ranks_missing"], 2)  # 4 launched, 2 files
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_no_files_at_all_still_writes_the_missing_counts(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            out = os.path.join(tmp, "c.json")
+            gone = os.path.join(tmp, "counters")  # never created
+            self.assertEqual(sc.main(["x", gone, out, "--expect", "gray-scott=8"]), 0)
+            with open(out) as f:
+                gs = json.load(f)["programs"]["gray-scott"]
+            self.assertEqual((gs["ranks"], gs["ranks_missing"]), (0, 8))
+        finally:
+            shutil.rmtree(tmp)
+
+    def cgroup_dir(self):
+        tmp = tempfile.mkdtemp()
+        d = os.path.join(tmp, "nodes", "cgroup")
+        head = [
+            "time_s",
+            "step",
+            "mem_current",
+            "anon",
+            "file",
+            "shmem",
+            "cpu_usage_usec",
+            "ntasks",
+        ]
+        write_csv(
+            os.path.join(d, "n1.steps.csv"),
+            head,
+            [[1, "3", 100, 0, 0, 0, 0, 1], [2, "3", 100, 0, 0, 0, 10, 1]],
+        )
+        return tmp
+
+    def test_step_sums_need_a_known_node_list(self):
+        for steps in (
+            None,
+            [],
+            [{"step": "77.3", "node_list": ""}],
+            [{"step": "77.3", "node_list": None}],
+        ):
+            tmp = self.cgroup_dir()
+            try:
+                out = st.cgroup_steps(tmp, steps)["3"]
+                with self.subTest(steps=steps):
+                    self.assertIsNone(out["mem_peak_nodes_sum_bytes"])
+                    self.assertIsNone(out["cpu_s_sampled"])
+                    self.assertEqual(out["mem_peak_node_max_bytes"], 100)
+            finally:
+                shutil.rmtree(tmp)
 
 
 if __name__ == "__main__":
