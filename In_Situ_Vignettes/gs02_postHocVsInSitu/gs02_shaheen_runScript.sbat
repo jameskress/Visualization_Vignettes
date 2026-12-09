@@ -61,9 +61,9 @@ if [ ! -f "$GS_MODULES" ]; then
     echo "ERROR: no MODULES.sh beside $GS_BIN; set GS_MODULES" >&2
     exit 1
 fi
-# shellcheck disable=SC1090
 # A MODULES.sh can refuse (the wrong ParaView install): stop before the
 # sweep replaces any run directory.
+# shellcheck disable=SC1090
 source "$GS_MODULES" || exit 1
 
 export OMP_NUM_THREADS="$VV_THREADS"
