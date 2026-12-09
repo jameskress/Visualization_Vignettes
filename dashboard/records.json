@@ -234315,6 +234315,444 @@
   "vignette_revision": "a4fdc7c (21 Sep 2026)"
  },
  {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {},
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.013,
+  "cpu_system_seconds": 0.334,
+  "cpu_usage_percent": 138.46112998986555,
+  "cpu_user_seconds": 2.678,
+  "disk_read_mb": 5.265424728393555,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.1760619750976553,
+  "gpu_energy_joules": 148.3,
+  "gpu_memory_peak_mib": 17.0,
+  "gpu_power_peak_w": 39.02,
+  "gpu_telemetry": [
+   {
+    "energy_j": 74.0,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 74.3,
+    "index": 1,
+    "memory_peak_mib": 17.0,
+    "power_mean_w": 36.2,
+    "power_peak_w": 39.02,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 89.4609375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.23,
+  "load_1m_at_start": 0.07,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 238.5859375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 337819648.0,
+  "memory_usage_mb": 322.169921875,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 482.4,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 248.6044921875,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 238.5859375,
+  "slurm_steps": [
+   "16526448.0"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 330.24609375,
+  "step_hwm_mean_sample_s": 0.00874,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 21,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00199,
+  "step_pss_peak_mb": 322.169921875,
+  "step_pss_samples": 21,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.21,
+  "storage_probe_read_ms": 38.26,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 5.0,
+  "storage_probe_sw_read_ms": 1.04,
+  "storage_probe_write_ms": 36.04,
+  "subprocess_time": 2.076752,
+  "test_name": "ex00_pvQuery",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:01:17.438224",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 332.1884765625,
+  "verdicts": {
+   "csv": null,
+   "image": null,
+   "image_statuses": {},
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex00_pvQuery",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {},
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 2.9939999999999998,
+  "cpu_system_seconds": 0.188,
+  "cpu_usage_percent": 179.978468038118,
+  "cpu_user_seconds": 2.8049999999999997,
+  "disk_read_mb": 5.265424728393555,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 1.6635323284149162,
+  "gpu_energy_joules": 110.6,
+  "gpu_memory_peak_mib": 0.0,
+  "gpu_power_peak_w": 35.8,
+  "gpu_telemetry": [
+   {
+    "energy_j": 56.1,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 54.5,
+    "index": 1,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 34.8,
+    "power_peak_w": 34.8,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 176.9140625,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.21,
+  "load_1m_at_start": 0.05,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 238.671875,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 331340800.0,
+  "memory_usage_mb": 315.9912109375,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 369.2,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 248.6884765625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 238.671875,
+  "slurm_steps": [
+   "16526448.16"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 322.984375,
+  "step_hwm_mean_sample_s": 0.00844,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 16,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00198,
+  "step_pss_peak_mb": 315.9912109375,
+  "step_pss_samples": 16,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.07,
+  "storage_probe_read_ms": 37.44,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.45,
+  "storage_probe_sw_read_ms": 1.32,
+  "storage_probe_write_ms": 21.18,
+  "subprocess_time": 1.574697,
+  "test_name": "ex00_pvQuery",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:21:16.388469",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 326.0068359375,
+  "verdicts": {
+   "csv": null,
+   "image": null,
+   "image_statuses": {},
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex00_pvQuery",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {},
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 2.968,
+  "cpu_system_seconds": 0.163,
+  "cpu_usage_percent": 140.1557352133783,
+  "cpu_user_seconds": 2.805,
+  "disk_read_mb": 5.265424728393555,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.1176443443298316,
+  "gpu_energy_joules": 113.8,
+  "gpu_memory_peak_mib": 0.0,
+  "gpu_power_peak_w": 35.8,
+  "gpu_telemetry": [
+   {
+    "energy_j": 57.9,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 55.9,
+    "index": 1,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 34.5,
+    "power_peak_w": 34.55,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 214.6796875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.06,
+  "load_1m_at_start": 0.06,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 237.5078125,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 326510592.0,
+  "memory_usage_mb": 311.384765625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 381.4,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 247.529296875,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 237.5078125,
+  "slurm_steps": [
+   "16526448.32"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 318.38671875,
+  "step_hwm_mean_sample_s": 0.00881,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 17,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00215,
+  "step_pss_peak_mb": 311.384765625,
+  "step_pss_samples": 16,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 29.04,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 3.59,
+  "storage_probe_sw_read_ms": 1.45,
+  "storage_probe_write_ms": 5.02,
+  "subprocess_time": 1.625497,
+  "test_name": "ex00_pvQuery",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:41:15.826185",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 321.40625,
+  "verdicts": {
+   "csv": null,
+   "image": null,
+   "image_statuses": {},
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex00_pvQuery",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
   "configuration": "shaheen3-ppn-gpu-L40",
   "cpu_usage_percent": 0.4,
   "execution_time": 4.518813371658325,
@@ -235502,6 +235940,456 @@
   "timestamp": "2026-11-23T13:35:03.976600",
   "tool": "ParaView",
   "tool_tree_pss_peak_mb": 444.080078125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 1
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex01_pvScreenshot",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 1
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.562,
+  "cpu_system_seconds": 0.34900000000000003,
+  "cpu_usage_percent": 167.0103885772142,
+  "cpu_user_seconds": 3.212,
+  "disk_read_mb": 5.265035629272461,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.1328014564514195,
+  "gpu_energy_joules": 152.4,
+  "gpu_memory_peak_mib": 0.0,
+  "gpu_power_peak_w": 53.35,
+  "gpu_telemetry": [
+   {
+    "energy_j": 72.6,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 79.8,
+    "index": 1,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 40.9,
+    "power_peak_w": 53.35,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 140.54296875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.24,
+  "load_1m_at_start": 0.18,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 237.0078125,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 455750656.0,
+  "memory_usage_mb": 434.6376953125,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 474.0,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 247.009765625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 237.0078125,
+  "slurm_steps": [
+   "16526448.1"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 441.75390625,
+  "step_hwm_mean_sample_s": 0.00903,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 21,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00232,
+  "step_pss_peak_mb": 434.6376953125,
+  "step_pss_samples": 20,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.28,
+  "storage_probe_read_ms": 32.82,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 25.31,
+  "storage_probe_sw_read_ms": 2.28,
+  "storage_probe_write_ms": 36.49,
+  "subprocess_time": 2.03969,
+  "test_name": "ex01_pvScreenshot",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:02:15.389112",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 444.638671875,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 1
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex01_pvScreenshot",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 1
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.523,
+  "cpu_system_seconds": 0.303,
+  "cpu_usage_percent": 174.70554844887238,
+  "cpu_user_seconds": 3.219,
+  "disk_read_mb": 5.265035629272461,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.016535840606692,
+  "gpu_energy_joules": 135.4,
+  "gpu_memory_peak_mib": 0.0,
+  "gpu_power_peak_w": 35.8,
+  "gpu_telemetry": [
+   {
+    "energy_j": 68.7,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 66.7,
+    "index": 1,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 34.8,
+    "power_peak_w": 34.8,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 181.30859375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.15,
+  "load_1m_at_start": 0.15,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 239.84765625,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 457606144.0,
+  "memory_usage_mb": 436.4072265625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 447.1,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 249.84765625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 239.84765625,
+  "slurm_steps": [
+   "16526448.17"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 443.5078125,
+  "step_hwm_mean_sample_s": 0.00815,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 20,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00241,
+  "step_pss_peak_mb": 436.4072265625,
+  "step_pss_samples": 19,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 73.35,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.8,
+  "storage_probe_sw_read_ms": 1.39,
+  "storage_probe_write_ms": 347.13,
+  "subprocess_time": 1.926222,
+  "test_name": "ex01_pvScreenshot",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:22:17.879393",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 446.40625,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 1
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex01_pvScreenshot",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 1
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.4869999999999997,
+  "cpu_system_seconds": 0.251,
+  "cpu_usage_percent": 172.60526395209754,
+  "cpu_user_seconds": 3.235,
+  "disk_read_mb": 5.265035629272461,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.020216487121582,
+  "gpu_energy_joules": 135.0,
+  "gpu_memory_peak_mib": 0.0,
+  "gpu_power_peak_w": 35.8,
+  "gpu_telemetry": [
+   {
+    "energy_j": 68.7,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 66.3,
+    "index": 1,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 34.5,
+    "power_peak_w": 34.55,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 214.6796875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.17,
+  "load_1m_at_start": 0.1,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 237.41015625,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 455712768.0,
+  "memory_usage_mb": 434.6015625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 451.4,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 247.4248046875,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 237.41015625,
+  "slurm_steps": [
+   "16526448.33"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 441.67578125,
+  "step_hwm_mean_sample_s": 0.00944,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 20,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00219,
+  "step_pss_peak_mb": 434.6015625,
+  "step_pss_samples": 20,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 63.7,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 5.17,
+  "storage_probe_sw_read_ms": 1.4,
+  "storage_probe_write_ms": 30.3,
+  "subprocess_time": 1.92628,
+  "test_name": "ex01_pvScreenshot",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:42:17.240032",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 444.6162109375,
   "verdicts": {
    "csv": null,
    "image": "PASS",
@@ -236713,6 +237601,459 @@
   "timestamp": "2026-11-23T13:36:09.478498",
   "tool": "ParaView",
   "tool_tree_pss_peak_mb": 472.4306640625,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "NOT BASELINED": 95,
+    "SAME": 5
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex02_pvAnimation",
+  "vignette_revision": "7083589 (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 5
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 48.855,
+  "cpu_system_seconds": 1.24,
+  "cpu_usage_percent": 104.40273386774794,
+  "cpu_user_seconds": 47.614,
+  "disk_read_mb": 6.595452308654785,
+  "disk_write_mb": 102.12654685974121,
+  "execution_time": 46.79475162200927,
+  "gpu_energy_joules": 3508.3,
+  "gpu_memory_peak_mib": 246.0,
+  "gpu_power_peak_w": 77.3,
+  "gpu_telemetry": [
+   {
+    "energy_j": 1671.4,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 47,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 1836.9,
+    "index": 1,
+    "memory_peak_mib": 246.0,
+    "power_mean_w": 39.3,
+    "power_peak_w": 77.3,
+    "samples": 47,
+    "util_mean_pct": 5.7,
+    "util_peak_pct": 27.0
+   }
+  ],
+  "harness_rss_mb": 168.65234375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.61,
+  "load_1m_at_start": 0.18,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 460.01953125,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 484352000.0,
+  "memory_usage_mb": 461.9140625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 10769.7,
+  "rapl_samples": 11,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 470.0283203125,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 460.01953125,
+  "slurm_steps": [
+   "16526448.2"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 469.07421875,
+  "step_hwm_mean_sample_s": 0.00905,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 467,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00346,
+  "step_pss_peak_mb": 461.9140625,
+  "step_pss_samples": 467,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.28,
+  "storage_probe_read_ms": 64.39,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 7.37,
+  "storage_probe_sw_read_ms": 1.39,
+  "storage_probe_write_ms": 4.15,
+  "subprocess_time": 46.702118,
+  "test_name": "ex02_pvAnimation",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:03:18.971612",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 471.921875,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "NOT BASELINED": 95,
+    "SAME": 5
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex02_pvAnimation",
+  "vignette_revision": "7083589 (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 5
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 50.196,
+  "cpu_system_seconds": 1.491,
+  "cpu_usage_percent": 104.58022546733947,
+  "cpu_user_seconds": 48.704,
+  "disk_read_mb": 6.604770660400391,
+  "disk_write_mb": 101.37654685974121,
+  "execution_time": 47.99760162658691,
+  "gpu_energy_joules": 3580.4,
+  "gpu_memory_peak_mib": 246.0,
+  "gpu_power_peak_w": 76.9,
+  "gpu_telemetry": [
+   {
+    "energy_j": 1714.3,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 48,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 1866.1,
+    "index": 1,
+    "memory_peak_mib": 246.0,
+    "power_mean_w": 38.9,
+    "power_peak_w": 76.9,
+    "samples": 48,
+    "util_mean_pct": 3.0,
+    "util_peak_pct": 27.0
+   }
+  ],
+  "harness_rss_mb": 193.11328125,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.53,
+  "load_1m_at_start": 0.13,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 459.22265625,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 486010880.0,
+  "memory_usage_mb": 463.49609375,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 11034.7,
+  "rapl_samples": 11,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 469.2265625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 459.22265625,
+  "slurm_steps": [
+   "16526448.18"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 470.62109375,
+  "step_hwm_mean_sample_s": 0.0096,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 479,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00369,
+  "step_pss_peak_mb": 463.49609375,
+  "step_pss_samples": 478,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 109.93,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.57,
+  "storage_probe_sw_read_ms": 1.41,
+  "storage_probe_write_ms": 40.47,
+  "subprocess_time": 47.905994,
+  "test_name": "ex02_pvAnimation",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:23:17.282019",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 473.4990234375,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "NOT BASELINED": 95,
+    "SAME": 5
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex02_pvAnimation",
+  "vignette_revision": "7083589 (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 5
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 48.854,
+  "cpu_system_seconds": 1.77,
+  "cpu_usage_percent": 104.75971708437531,
+  "cpu_user_seconds": 47.084,
+  "disk_read_mb": 6.610107421875,
+  "disk_write_mb": 102.46939659118652,
+  "execution_time": 46.63433747215271,
+  "gpu_energy_joules": 3504.4,
+  "gpu_memory_peak_mib": 246.0,
+  "gpu_power_peak_w": 77.49,
+  "gpu_telemetry": [
+   {
+    "energy_j": 1665.6,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 47,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 1838.8,
+    "index": 1,
+    "memory_peak_mib": 246.0,
+    "power_mean_w": 39.5,
+    "power_peak_w": 77.49,
+    "samples": 47,
+    "util_mean_pct": 6.1,
+    "util_peak_pct": 28.0
+   }
+  ],
+  "harness_rss_mb": 202.64453125,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 1.2,
+  "load_1m_at_start": 0.14,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 460.71484375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 483673088.0,
+  "memory_usage_mb": 461.2666015625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 10727.7,
+  "rapl_samples": 11,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 470.724609375,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 460.71484375,
+  "slurm_steps": [
+   "16526448.34"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 468.421875,
+  "step_hwm_mean_sample_s": 0.00938,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 465,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00351,
+  "step_pss_peak_mb": 461.2666015625,
+  "step_pss_samples": 465,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 70.71,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.86,
+  "storage_probe_sw_read_ms": 1.36,
+  "storage_probe_write_ms": 25.07,
+  "subprocess_time": 46.542351,
+  "test_name": "ex02_pvAnimation",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:43:20.409117",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 471.275390625,
   "verdicts": {
    "csv": null,
    "image": "PASS",
@@ -237941,6 +239282,459 @@
   "vignette_revision": "fed8ad4 (17 Nov 2026)"
  },
  {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 5
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 20.396,
+  "cpu_system_seconds": 2.645,
+  "cpu_usage_percent": 139.58168890621837,
+  "cpu_user_seconds": 17.75,
+  "disk_read_mb": 33.52927875518799,
+  "disk_write_mb": 20.090057373046875,
+  "execution_time": 14.612231847763061,
+  "gpu_energy_joules": 1222.6,
+  "gpu_memory_peak_mib": 136.0,
+  "gpu_power_peak_w": 76.63,
+  "gpu_telemetry": [
+   {
+    "energy_j": 518.6,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 15,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 704.0,
+    "index": 1,
+    "memory_peak_mib": 136.0,
+    "power_mean_w": 48.1,
+    "power_peak_w": 76.63,
+    "samples": 15,
+    "util_mean_pct": 1.3,
+    "util_peak_pct": 15.0
+   }
+  ],
+  "harness_rss_mb": 178.81640625,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.72,
+  "load_1m_at_start": 0.64,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 494.03125,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 525606912.0,
+  "memory_usage_mb": 501.2578125,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 3367.4,
+  "rapl_samples": 4,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 504.0400390625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 494.03125,
+  "slurm_steps": [
+   "16526448.3"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 508.42578125,
+  "step_hwm_mean_sample_s": 0.00918,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 145,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00351,
+  "step_pss_peak_mb": 501.2578125,
+  "step_pss_samples": 145,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.29,
+  "storage_probe_read_ms": 72.05,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 5.03,
+  "storage_probe_sw_read_ms": 1.49,
+  "storage_probe_write_ms": 4.82,
+  "subprocess_time": 14.500875,
+  "test_name": "ex03_pvIsosurfaceAnimation",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:04:20.526677",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 511.2666015625,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "NOT BASELINED": 30,
+    "SAME": 5
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex03_pvIsosurfaceAnimation",
+  "vignette_revision": "fed8ad4 (17 Nov 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 5
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 20.671000000000003,
+  "cpu_system_seconds": 2.641,
+  "cpu_usage_percent": 142.79267165284074,
+  "cpu_user_seconds": 18.03,
+  "disk_read_mb": 33.53725051879883,
+  "disk_write_mb": 20.139885902404785,
+  "execution_time": 14.476233101272582,
+  "gpu_energy_joules": 1171.6,
+  "gpu_memory_peak_mib": 136.0,
+  "gpu_power_peak_w": 77.21,
+  "gpu_telemetry": [
+   {
+    "energy_j": 515.1,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 15,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 656.5,
+    "index": 1,
+    "memory_peak_mib": 136.0,
+    "power_mean_w": 45.2,
+    "power_peak_w": 77.21,
+    "samples": 15,
+    "util_mean_pct": 1.3,
+    "util_peak_pct": 15.0
+   }
+  ],
+  "harness_rss_mb": 181.5078125,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.66,
+  "load_1m_at_start": 0.57,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 500.86328125,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 527471616.0,
+  "memory_usage_mb": 503.0361328125,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 3340.8,
+  "rapl_samples": 4,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 510.859375,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 500.86328125,
+  "slurm_steps": [
+   "16526448.19"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 510.26171875,
+  "step_hwm_mean_sample_s": 0.00902,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 144,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00351,
+  "step_pss_peak_mb": 503.0361328125,
+  "step_pss_samples": 144,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 49.59,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.46,
+  "storage_probe_sw_read_ms": 1.28,
+  "storage_probe_write_ms": 7.97,
+  "subprocess_time": 14.401132,
+  "test_name": "ex03_pvIsosurfaceAnimation",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:24:18.285983",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 513.03125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "NOT BASELINED": 30,
+    "SAME": 5
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex03_pvIsosurfaceAnimation",
+  "vignette_revision": "fed8ad4 (17 Nov 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 5
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 20.659000000000002,
+  "cpu_system_seconds": 2.714,
+  "cpu_usage_percent": 142.4015549077895,
+  "cpu_user_seconds": 17.945,
+  "disk_read_mb": 33.51276111602783,
+  "disk_write_mb": 20.139885902404785,
+  "execution_time": 14.5075663066864,
+  "gpu_energy_joules": 1195.1,
+  "gpu_memory_peak_mib": 136.0,
+  "gpu_power_peak_w": 77.49,
+  "gpu_telemetry": [
+   {
+    "energy_j": 514.8,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 15,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 680.3,
+    "index": 1,
+    "memory_peak_mib": 136.0,
+    "power_mean_w": 46.8,
+    "power_peak_w": 77.49,
+    "samples": 15,
+    "util_mean_pct": 2.7,
+    "util_peak_pct": 15.0
+   }
+  ],
+  "harness_rss_mb": 197.125,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 1.09,
+  "load_1m_at_start": 1.01,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 502.71484375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 528963584.0,
+  "memory_usage_mb": 504.458984375,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 3341.9,
+  "rapl_samples": 4,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 512.7109375,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 502.71484375,
+  "slurm_steps": [
+   "16526448.35"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 511.59765625,
+  "step_hwm_mean_sample_s": 0.0103,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 144,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00441,
+  "step_pss_peak_mb": 504.458984375,
+  "step_pss_samples": 144,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 34.74,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.92,
+  "storage_probe_sw_read_ms": 1.29,
+  "storage_probe_write_ms": 24.35,
+  "subprocess_time": 14.400816,
+  "test_name": "ex03_pvIsosurfaceAnimation",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:44:16.289515",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 514.455078125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "NOT BASELINED": 30,
+    "SAME": 5
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex03_pvIsosurfaceAnimation",
+  "vignette_revision": "fed8ad4 (17 Nov 2026)"
+ },
+ {
   "configuration": "shaheen3-ppn-gpu-L40",
   "cpu_usage_percent": 1.0,
   "execution_time": 61.17622470855713,
@@ -239137,6 +240931,459 @@
   "timestamp": "2026-11-23T13:39:06.256515",
   "tool": "ParaView",
   "tool_tree_pss_peak_mb": 572.7880859375,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "NOT BASELINED": 120,
+    "SAME": 5
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex04_pvStreamlineAnimation",
+  "vignette_revision": "fed8ad4 (17 Nov 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 5
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 103.971,
+  "cpu_system_seconds": 10.927,
+  "cpu_usage_percent": 190.74770424931427,
+  "cpu_user_seconds": 93.044,
+  "disk_read_mb": 32.28371238708496,
+  "disk_write_mb": 251.61769199371338,
+  "execution_time": 54.50707803230286,
+  "gpu_energy_joules": 4039.8,
+  "gpu_memory_peak_mib": 140.0,
+  "gpu_power_peak_w": 77.1,
+  "gpu_telemetry": [
+   {
+    "energy_j": 1947.4,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 55,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 2092.4,
+    "index": 1,
+    "memory_peak_mib": 140.0,
+    "power_mean_w": 38.4,
+    "power_peak_w": 77.1,
+    "samples": 55,
+    "util_mean_pct": 3.8,
+    "util_peak_pct": 16.0
+   }
+  ],
+  "harness_rss_mb": 160.62109375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.92,
+  "load_1m_at_start": 0.46,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 570.85546875,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 614260736.0,
+  "memory_usage_mb": 585.8046875,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 12636.9,
+  "rapl_samples": 12,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 580.8603515625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 570.85546875,
+  "slurm_steps": [
+   "16526448.4"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 592.95703125,
+  "step_hwm_mean_sample_s": 0.01059,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 544,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00418,
+  "step_pss_peak_mb": 585.8046875,
+  "step_pss_samples": 543,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.29,
+  "storage_probe_read_ms": 269.45,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.69,
+  "storage_probe_sw_read_ms": 1.38,
+  "storage_probe_write_ms": 31.43,
+  "subprocess_time": 54.411169,
+  "test_name": "ex04_pvStreamlineAnimation",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:06:16.834866",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 595.8095703125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "NOT BASELINED": 120,
+    "SAME": 5
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex04_pvStreamlineAnimation",
+  "vignette_revision": "fed8ad4 (17 Nov 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 5
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 105.901,
+  "cpu_system_seconds": 9.241999999999999,
+  "cpu_usage_percent": 187.60018158285393,
+  "cpu_user_seconds": 96.658,
+  "disk_read_mb": 32.290106773376465,
+  "disk_write_mb": 251.74269199371338,
+  "execution_time": 56.450371799468996,
+  "gpu_energy_joules": 4158.8,
+  "gpu_memory_peak_mib": 140.0,
+  "gpu_power_peak_w": 76.7,
+  "gpu_telemetry": [
+   {
+    "energy_j": 2017.1,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 57,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 2141.7,
+    "index": 1,
+    "memory_peak_mib": 140.0,
+    "power_mean_w": 38.0,
+    "power_peak_w": 76.7,
+    "samples": 57,
+    "util_mean_pct": 3.9,
+    "util_peak_pct": 16.0
+   }
+  ],
+  "harness_rss_mb": 173.58203125,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 1.88,
+  "load_1m_at_start": 0.43,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 551.7109375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 589535232.0,
+  "memory_usage_mb": 562.224609375,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 13080.9,
+  "rapl_samples": 13,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 561.7099609375,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 551.7109375,
+  "slurm_steps": [
+   "16526448.20"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 569.39453125,
+  "step_hwm_mean_sample_s": 0.01148,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 563,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00512,
+  "step_pss_peak_mb": 562.224609375,
+  "step_pss_samples": 561,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 34.42,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.65,
+  "storage_probe_sw_read_ms": 1.28,
+  "storage_probe_write_ms": 138.84,
+  "subprocess_time": 56.357373,
+  "test_name": "ex04_pvStreamlineAnimation",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:26:16.108907",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 572.2216796875,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "NOT BASELINED": 120,
+    "SAME": 5
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex04_pvStreamlineAnimation",
+  "vignette_revision": "fed8ad4 (17 Nov 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 5
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 97.98200000000001,
+  "cpu_system_seconds": 10.754,
+  "cpu_usage_percent": 175.2980599706992,
+  "cpu_user_seconds": 87.227,
+  "disk_read_mb": 32.26340866088867,
+  "disk_write_mb": 249.56492137908936,
+  "execution_time": 55.89451475753784,
+  "gpu_energy_joules": 4152.2,
+  "gpu_memory_peak_mib": 140.0,
+  "gpu_power_peak_w": 78.41,
+  "gpu_telemetry": [
+   {
+    "energy_j": 1998.1,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.93,
+    "samples": 56,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 2154.1,
+    "index": 1,
+    "memory_peak_mib": 140.0,
+    "power_mean_w": 38.6,
+    "power_peak_w": 78.41,
+    "samples": 56,
+    "util_mean_pct": 3.3,
+    "util_peak_pct": 16.0
+   }
+  ],
+  "harness_rss_mb": 197.25,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 1.39,
+  "load_1m_at_start": 0.64,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 552.35546875,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 592495616.0,
+  "memory_usage_mb": 565.0478515625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 12960.8,
+  "rapl_samples": 13,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 564.3369140625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 552.35546875,
+  "slurm_steps": [
+   "16526448.36"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 572.10546875,
+  "step_hwm_mean_sample_s": 0.00973,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 558,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00413,
+  "step_pss_peak_mb": 565.0478515625,
+  "step_pss_samples": 558,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 47.23,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.45,
+  "storage_probe_sw_read_ms": 1.4,
+  "storage_probe_write_ms": 25.38,
+  "subprocess_time": 55.819113,
+  "test_name": "ex04_pvStreamlineAnimation",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:46:18.554396",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 577.0224609375,
   "verdicts": {
    "csv": null,
    "image": "PASS",
@@ -240365,6 +242612,459 @@
   "vignette_revision": "f0d42c7 (03 Nov 2026)"
  },
  {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 5
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 5.9639999999999995,
+  "cpu_system_seconds": 1.058,
+  "cpu_usage_percent": 157.3881170266125,
+  "cpu_user_seconds": 4.906,
+  "disk_read_mb": 25.286606788635254,
+  "disk_write_mb": 0.7787857055664062,
+  "execution_time": 3.7893585060119612,
+  "gpu_energy_joules": 326.3,
+  "gpu_memory_peak_mib": 135.0,
+  "gpu_power_peak_w": 76.92,
+  "gpu_telemetry": [
+   {
+    "energy_j": 131.8,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 4,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 194.5,
+    "index": 1,
+    "memory_peak_mib": 135.0,
+    "power_mean_w": 49.7,
+    "power_peak_w": 76.92,
+    "samples": 4,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 152.42578125,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.38,
+  "load_1m_at_start": 0.42,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 425.6640625,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 451816448.0,
+  "memory_usage_mb": 430.8857421875,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 862.4,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 435.677734375,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 425.6640625,
+  "slurm_steps": [
+   "16526448.5"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 438.01953125,
+  "step_hwm_mean_sample_s": 0.008,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 37,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00246,
+  "step_pss_peak_mb": 430.8857421875,
+  "step_pss_samples": 37,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 105.31,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.27,
+  "storage_probe_sw_read_ms": 3.13,
+  "storage_probe_write_ms": 46.67,
+  "subprocess_time": 3.693686,
+  "test_name": "ex05_pvMultiTimeStepFile",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:07:15.392817",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 440.8984375,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "NOT BASELINED": 15,
+    "SAME": 5
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex05_pvMultiTimeStepFile",
+  "vignette_revision": "f0d42c7 (03 Nov 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 5
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 6.135,
+  "cpu_system_seconds": 1.057,
+  "cpu_usage_percent": 196.7489103188438,
+  "cpu_user_seconds": 5.077,
+  "disk_read_mb": 14.238424301147461,
+  "disk_write_mb": 0.2753610610961914,
+  "execution_time": 3.1181875366210936,
+  "gpu_energy_joules": 278.2,
+  "gpu_memory_peak_mib": 135.0,
+  "gpu_power_peak_w": 78.22,
+  "gpu_telemetry": [
+   {
+    "energy_j": 108.1,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 170.1,
+    "index": 1,
+    "memory_peak_mib": 135.0,
+    "power_mean_w": 49.3,
+    "power_peak_w": 78.22,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 183.5078125,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 2.9,
+  "load_1m_at_start": 1.68,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 427.3046875,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 451442688.0,
+  "memory_usage_mb": 430.529296875,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 712.9,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 437.306640625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 427.3046875,
+  "slurm_steps": [
+   "16526448.21"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 437.6796875,
+  "step_hwm_mean_sample_s": 0.00817,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 31,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00268,
+  "step_pss_peak_mb": 430.529296875,
+  "step_pss_samples": 30,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 33.34,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.9,
+  "storage_probe_sw_read_ms": 1.39,
+  "storage_probe_write_ms": 3.67,
+  "subprocess_time": 3.02829,
+  "test_name": "ex05_pvMultiTimeStepFile",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:27:18.132964",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 440.5302734375,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "NOT BASELINED": 15,
+    "SAME": 5
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex05_pvMultiTimeStepFile",
+  "vignette_revision": "f0d42c7 (03 Nov 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 5
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 6.09,
+  "cpu_system_seconds": 1.542,
+  "cpu_usage_percent": 201.7709756856173,
+  "cpu_user_seconds": 4.548,
+  "disk_read_mb": 13.286787033081055,
+  "disk_write_mb": 0.219970703125,
+  "execution_time": 3.0182735546112096,
+  "gpu_energy_joules": 222.5,
+  "gpu_memory_peak_mib": 135.0,
+  "gpu_power_peak_w": 46.86,
+  "gpu_telemetry": [
+   {
+    "energy_j": 104.5,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 118.0,
+    "index": 1,
+    "memory_peak_mib": 135.0,
+    "power_mean_w": 38.7,
+    "power_peak_w": 46.86,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 183.83203125,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.62,
+  "load_1m_at_start": 0.62,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 425.29296875,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 453915648.0,
+  "memory_usage_mb": 432.8876953125,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 685.0,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 437.2841796875,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 425.29296875,
+  "slurm_steps": [
+   "16526448.37"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 439.9296875,
+  "step_hwm_mean_sample_s": 0.00995,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 30,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00312,
+  "step_pss_peak_mb": 432.8876953125,
+  "step_pss_samples": 30,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 48.27,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.95,
+  "storage_probe_sw_read_ms": 1.27,
+  "storage_probe_write_ms": 57.43,
+  "subprocess_time": 2.926431,
+  "test_name": "ex05_pvMultiTimeStepFile",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:47:15.583904",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 444.87890625,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "NOT BASELINED": 15,
+    "SAME": 5
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex05_pvMultiTimeStepFile",
+  "vignette_revision": "f0d42c7 (03 Nov 2026)"
+ },
+ {
   "configuration": "shaheen3-ppn-gpu-L40",
   "cpu_usage_percent": 6.5,
   "execution_time": 199.69927382469177,
@@ -241567,6 +244267,456 @@
   "vignette_revision": "fed8ad4 (17 Nov 2026)"
  },
  {
+  "baseline": {
+   "commit": "5833e22",
+   "image_sources": {
+    "shared": 1
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 1605.024,
+  "cpu_system_seconds": 15.989,
+  "cpu_usage_percent": 773.5285831011768,
+  "cpu_user_seconds": 1589.034,
+  "disk_read_mb": 25906.181567192078,
+  "disk_write_mb": 4.1422882080078125,
+  "execution_time": 207.493819241333,
+  "gpu_energy_joules": 15155.2,
+  "gpu_memory_peak_mib": 4271.0,
+  "gpu_power_peak_w": 180.31,
+  "gpu_telemetry": [
+   {
+    "energy_j": 7424.7,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 208,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 7730.5,
+    "index": 1,
+    "memory_peak_mib": 4271.0,
+    "power_mean_w": 37.4,
+    "power_peak_w": 180.31,
+    "samples": 208,
+    "util_mean_pct": 0.2,
+    "util_peak_pct": 32.0
+   }
+  ],
+  "harness_rss_mb": 211.96484375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 11.96,
+  "load_1m_at_start": 0.23,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 55062.0859375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 57738544128.0,
+  "memory_usage_mb": 55063.7666015625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 50228.2,
+  "rapl_samples": 43,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 55072.0947265625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 55062.0859375,
+  "slurm_steps": [
+   "16526448.6"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 55102.3359375,
+  "step_hwm_mean_sample_s": 0.01159,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 2073,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00626,
+  "step_pss_peak_mb": 55063.7666015625,
+  "step_pss_samples": 2011,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.12,
+  "storage_probe_read_ms": 28.0,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.56,
+  "storage_probe_sw_read_ms": 1.38,
+  "storage_probe_write_ms": 7.02,
+  "subprocess_time": 207.417152,
+  "test_name": "ex06_pvLargeData",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:11:17.692168",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 55073.7744140625,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "ACCEPTABLE": 1
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex06_pvLargeData",
+  "vignette_revision": "fed8ad4 (17 Nov 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "5833e22",
+   "image_sources": {
+    "shared": 1
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 1580.081,
+  "cpu_system_seconds": 15.804,
+  "cpu_usage_percent": 766.9530684555718,
+  "cpu_user_seconds": 1564.276,
+  "disk_read_mb": 25906.17262840271,
+  "disk_write_mb": 0.2751007080078125,
+  "execution_time": 206.02055914344788,
+  "gpu_energy_joules": 15042.2,
+  "gpu_memory_peak_mib": 4271.0,
+  "gpu_power_peak_w": 186.76,
+  "gpu_telemetry": [
+   {
+    "energy_j": 7371.1,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 206,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 7671.1,
+    "index": 1,
+    "memory_peak_mib": 4271.0,
+    "power_mean_w": 37.0,
+    "power_peak_w": 186.76,
+    "samples": 206,
+    "util_mean_pct": 0.5,
+    "util_peak_pct": 78.0
+   }
+  ],
+  "harness_rss_mb": 180.44140625,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 14.0,
+  "load_1m_at_start": 2.06,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 55465.45703125,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 58160154624.0,
+  "memory_usage_mb": 55465.845703125,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 49853.9,
+  "rapl_samples": 43,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 55475.470703125,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 55465.45703125,
+  "slurm_steps": [
+   "16526448.22"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 55473.0546875,
+  "step_hwm_mean_sample_s": 0.01214,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 2058,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00681,
+  "step_pss_peak_mb": 55465.845703125,
+  "step_pss_samples": 1937,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 228.04,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 28.63,
+  "storage_probe_sw_read_ms": 3.95,
+  "storage_probe_write_ms": 25.04,
+  "subprocess_time": 205.927535,
+  "test_name": "ex06_pvLargeData",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:31:18.712970",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 55475.8583984375,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 1
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex06_pvLargeData",
+  "vignette_revision": "fed8ad4 (17 Nov 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "5833e22",
+   "image_sources": {
+    "shared": 1
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 1621.93,
+  "cpu_system_seconds": 15.432,
+  "cpu_usage_percent": 773.714862541714,
+  "cpu_user_seconds": 1606.498,
+  "disk_read_mb": 25906.163501739502,
+  "disk_write_mb": 3.4469757080078125,
+  "execution_time": 209.62890575370787,
+  "gpu_energy_joules": 15276.7,
+  "gpu_memory_peak_mib": 4429.0,
+  "gpu_power_peak_w": 169.22,
+  "gpu_telemetry": [
+   {
+    "energy_j": 7501.4,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 210,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 7775.3,
+    "index": 1,
+    "memory_peak_mib": 4429.0,
+    "power_mean_w": 37.1,
+    "power_peak_w": 169.22,
+    "samples": 210,
+    "util_mean_pct": 0.5,
+    "util_peak_pct": 100.0
+   }
+  ],
+  "harness_rss_mb": 180.765625,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 11.94,
+  "load_1m_at_start": 0.33,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 55382.9375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 58072255488.0,
+  "memory_usage_mb": 55382.0185546875,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 50701.0,
+  "rapl_samples": 43,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 55392.951171875,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 55382.9375,
+  "slurm_steps": [
+   "16526448.38"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 55389.171875,
+  "step_hwm_mean_sample_s": 0.01217,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 2094,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00674,
+  "step_pss_peak_mb": 55382.0185546875,
+  "step_pss_samples": 1855,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 30.16,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.46,
+  "storage_probe_sw_read_ms": 1.21,
+  "storage_probe_write_ms": 18.15,
+  "subprocess_time": 209.548297,
+  "test_name": "ex06_pvLargeData",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:51:14.434917",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 55392.0322265625,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "ACCEPTABLE": 1
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": true
+  },
+  "vignette": "ex06_pvLargeData",
+  "vignette_revision": "fed8ad4 (17 Nov 2026)"
+ },
+ {
   "configuration": "shaheen3-ppn-gpu-L40",
   "cpu_measurement_scope": "child-tree-sampled",
   "cpu_seconds": 0.01,
@@ -242688,6 +245838,456 @@
   "timestamp": "2026-11-23T13:45:05.979853",
   "tool": "ParaView",
   "tool_tree_pss_peak_mb": 439.5830078125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 1
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex07_pvScaling",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 1
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 5.144,
+  "cpu_system_seconds": 0.986,
+  "cpu_usage_percent": 147.92756488390935,
+  "cpu_user_seconds": 4.157,
+  "disk_read_mb": 66.27606964111328,
+  "disk_write_mb": 0.0009927749633789062,
+  "execution_time": 3.4773775962829574,
+  "gpu_energy_joules": 238.3,
+  "gpu_memory_peak_mib": 30.0,
+  "gpu_power_peak_w": 35.8,
+  "gpu_telemetry": [
+   {
+    "energy_j": 120.6,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 4,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 117.7,
+    "index": 1,
+    "memory_peak_mib": 30.0,
+    "power_mean_w": 34.9,
+    "power_peak_w": 34.92,
+    "samples": 4,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 174.578125,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 6.29,
+  "load_1m_at_start": 6.75,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 340.21484375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 404485120.0,
+  "memory_usage_mb": 385.7470703125,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 787.0,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 350.228515625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 340.21484375,
+  "slurm_steps": [
+   "16526448.7"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 435.53515625,
+  "step_hwm_mean_sample_s": 0.00898,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 34,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00244,
+  "step_pss_peak_mb": 385.7470703125,
+  "step_pss_samples": 34,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 69.97,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 5.9,
+  "storage_probe_sw_read_ms": 3.57,
+  "storage_probe_write_ms": 50.23,
+  "subprocess_time": 3.378627,
+  "test_name": "ex07_pvScaling",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:12:15.689966",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 395.7568359375,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 1
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex07_pvScaling",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 1
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 5.0729999999999995,
+  "cpu_system_seconds": 1.03,
+  "cpu_usage_percent": 188.0387959325473,
+  "cpu_user_seconds": 4.043,
+  "disk_read_mb": 60.41989612579346,
+  "disk_write_mb": 0.0009927749633789062,
+  "execution_time": 2.6978475238800033,
+  "gpu_energy_joules": 182.3,
+  "gpu_memory_peak_mib": 0.0,
+  "gpu_power_peak_w": 35.8,
+  "gpu_telemetry": [
+   {
+    "energy_j": 92.8,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 89.5,
+    "index": 1,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 34.5,
+    "power_peak_w": 34.55,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 190.23046875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 8.63,
+  "load_1m_at_start": 8.63,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 256.05859375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 369515520.0,
+  "memory_usage_mb": 352.3974609375,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 605.1,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 268.0556640625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 256.05859375,
+  "slurm_steps": [
+   "16526448.23"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 392.8203125,
+  "step_hwm_mean_sample_s": 0.00933,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 26,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00263,
+  "step_pss_peak_mb": 352.3974609375,
+  "step_pss_samples": 26,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 37.42,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.73,
+  "storage_probe_sw_read_ms": 1.32,
+  "storage_probe_write_ms": 15.9,
+  "subprocess_time": 2.602802,
+  "test_name": "ex07_pvScaling",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:32:15.077397",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 364.3935546875,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 1
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex07_pvScaling",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 1
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 4.95,
+  "cpu_system_seconds": 0.745,
+  "cpu_usage_percent": 149.02174456152247,
+  "cpu_user_seconds": 4.204,
+  "disk_read_mb": 69.33821678161621,
+  "disk_write_mb": 0.0009927749633789062,
+  "execution_time": 3.321662898635864,
+  "gpu_energy_joules": 230.7,
+  "gpu_memory_peak_mib": 17.0,
+  "gpu_power_peak_w": 40.61,
+  "gpu_telemetry": [
+   {
+    "energy_j": 115.3,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 4,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 115.4,
+    "index": 1,
+    "memory_peak_mib": 17.0,
+    "power_mean_w": 36.1,
+    "power_peak_w": 40.61,
+    "samples": 4,
+    "util_mean_pct": 1.0,
+    "util_peak_pct": 4.0
+   }
+  ],
+  "harness_rss_mb": 190.34765625,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 6.81,
+  "load_1m_at_start": 7.32,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 387.15234375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 445220864.0,
+  "memory_usage_mb": 424.595703125,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 750.2,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 397.21484375,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 387.15234375,
+  "slurm_steps": [
+   "16526448.39"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 431.9140625,
+  "step_hwm_mean_sample_s": 0.00891,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 33,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00251,
+  "step_pss_peak_mb": 424.595703125,
+  "step_pss_samples": 32,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 40.47,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 99.06,
+  "storage_probe_sw_read_ms": 20.33,
+  "storage_probe_write_ms": 23.87,
+  "subprocess_time": 3.227265,
+  "test_name": "ex07_pvScaling",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:52:16.907302",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 434.6064453125,
   "verdicts": {
    "csv": null,
    "image": "PASS",
@@ -243839,6 +247439,456 @@
   "vignette_revision": "90b0979 (27 Sep 2026)"
  },
  {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 1
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.4949999999999997,
+  "cpu_system_seconds": 0.262,
+  "cpu_usage_percent": 180.8578938679068,
+  "cpu_user_seconds": 3.233,
+  "disk_read_mb": 5.6012067794799805,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 1.9324564304351808,
+  "gpu_energy_joules": 128.4,
+  "gpu_memory_peak_mib": 0.0,
+  "gpu_power_peak_w": 35.8,
+  "gpu_telemetry": [
+   {
+    "energy_j": 65.1,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 63.3,
+    "index": 1,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 34.8,
+    "power_peak_w": 34.8,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 180.91015625,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 2.59,
+  "load_1m_at_start": 2.59,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 239.97265625,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 363536384.0,
+  "memory_usage_mb": 346.6953125,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 424.2,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 249.9814453125,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 239.97265625,
+  "slurm_steps": [
+   "16526448.8"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 390.83984375,
+  "step_hwm_mean_sample_s": 0.00916,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 19,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00221,
+  "step_pss_peak_mb": 346.6953125,
+  "step_pss_samples": 19,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 63.44,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.6,
+  "storage_probe_sw_read_ms": 1.32,
+  "storage_probe_write_ms": 46.88,
+  "subprocess_time": 1.85378,
+  "test_name": "ex08_pvBackendCheck",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:13:17.769812",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 356.703125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 1
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex08_pvBackendCheck",
+  "vignette_revision": "90b0979 (27 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 1
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.485,
+  "cpu_system_seconds": 0.23,
+  "cpu_usage_percent": 183.45473311099488,
+  "cpu_user_seconds": 3.255,
+  "disk_read_mb": 5.6012067794799805,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 1.8996511787414525,
+  "gpu_energy_joules": 127.9,
+  "gpu_memory_peak_mib": 0.0,
+  "gpu_power_peak_w": 35.8,
+  "gpu_telemetry": [
+   {
+    "energy_j": 65.1,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 62.8,
+    "index": 1,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 34.5,
+    "power_peak_w": 34.55,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 198.7109375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 3.52,
+  "load_1m_at_start": 3.74,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 238.95703125,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 380430336.0,
+  "memory_usage_mb": 362.806640625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 427.9,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 250.962890625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 238.95703125,
+  "slurm_steps": [
+   "16526448.24"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 392.578125,
+  "step_hwm_mean_sample_s": 0.00838,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 19,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00259,
+  "step_pss_peak_mb": 362.806640625,
+  "step_pss_samples": 18,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 73.86,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.5,
+  "storage_probe_sw_read_ms": 1.42,
+  "storage_probe_write_ms": 11.04,
+  "subprocess_time": 1.825285,
+  "test_name": "ex08_pvBackendCheck",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:33:16.127647",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 374.8125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 1
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex08_pvBackendCheck",
+  "vignette_revision": "90b0979 (27 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 1
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.503,
+  "cpu_system_seconds": 0.3,
+  "cpu_usage_percent": 127.70310865669488,
+  "cpu_user_seconds": 3.202,
+  "disk_read_mb": 5.6012067794799805,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.743081227111815,
+  "gpu_energy_joules": 135.0,
+  "gpu_memory_peak_mib": 0.0,
+  "gpu_power_peak_w": 35.8,
+  "gpu_telemetry": [
+   {
+    "energy_j": 68.7,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 66.3,
+    "index": 1,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 34.5,
+    "power_peak_w": 34.55,
+    "samples": 2,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 202.51953125,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 2.58,
+  "load_1m_at_start": 2.72,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 240.265625,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 379199488.0,
+  "memory_usage_mb": 361.6328125,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 446.4,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 250.2783203125,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 240.265625,
+  "slurm_steps": [
+   "16526448.40"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 396.0859375,
+  "step_hwm_mean_sample_s": 0.0093,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 20,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00259,
+  "step_pss_peak_mb": 361.6328125,
+  "step_pss_samples": 19,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 207.99,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 5.1,
+  "storage_probe_sw_read_ms": 1.42,
+  "storage_probe_write_ms": 13.96,
+  "subprocess_time": 2.548491,
+  "test_name": "ex08_pvBackendCheck",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:53:13.936565",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 371.6455078125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 1
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex08_pvBackendCheck",
+  "vignette_revision": "90b0979 (27 Sep 2026)"
+ },
+ {
   "configuration": "shaheen3-ppn-gpu-L40",
   "cpu_measurement_scope": "children-rusage",
   "cpu_seconds": 0.33019900000000035,
@@ -244960,6 +249010,456 @@
   "timestamp": "2026-11-23T13:47:03.381697",
   "tool": "ParaView",
   "tool_tree_pss_peak_mb": 579.5673828125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 4
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex09_pvMeshTopologies",
+  "vignette_revision": "f0d42c7 (03 Nov 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "3f00d4a",
+   "image_sources": {
+    "shared": 4
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 4.779,
+  "cpu_system_seconds": 0.682,
+  "cpu_usage_percent": 162.7587964272993,
+  "cpu_user_seconds": 4.097,
+  "disk_read_mb": 34.22401523590088,
+  "disk_write_mb": 0.2723274230957031,
+  "execution_time": 2.9362468296051034,
+  "gpu_energy_joules": 216.2,
+  "gpu_memory_peak_mib": 79.0,
+  "gpu_power_peak_w": 47.06,
+  "gpu_telemetry": [
+   {
+    "energy_j": 101.5,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 114.7,
+    "index": 1,
+    "memory_peak_mib": 79.0,
+    "power_mean_w": 38.9,
+    "power_peak_w": 47.06,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 196.66796875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.95,
+  "load_1m_at_start": 1.03,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 475.60546875,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 595065856.0,
+  "memory_usage_mb": 567.4990234375,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 661.1,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 485.6103515625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 475.60546875,
+  "slurm_steps": [
+   "16526448.9"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 574.609375,
+  "step_hwm_mean_sample_s": 0.00775,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 29,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00242,
+  "step_pss_peak_mb": 567.4990234375,
+  "step_pss_samples": 28,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 61.64,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.81,
+  "storage_probe_sw_read_ms": 1.3,
+  "storage_probe_write_ms": 10.82,
+  "subprocess_time": 2.842909,
+  "test_name": "ex09_pvMeshTopologies",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:14:15.150229",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 577.5029296875,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 4
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex09_pvMeshTopologies",
+  "vignette_revision": "f0d42c7 (03 Nov 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "3f00d4a",
+   "image_sources": {
+    "shared": 4
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 4.7,
+  "cpu_system_seconds": 0.628,
+  "cpu_usage_percent": 179.2757772836876,
+  "cpu_user_seconds": 4.071,
+  "disk_read_mb": 35.18169689178467,
+  "disk_write_mb": 0.43384552001953125,
+  "execution_time": 2.6216592510223387,
+  "gpu_energy_joules": 220.2,
+  "gpu_memory_peak_mib": 79.0,
+  "gpu_power_peak_w": 77.73,
+  "gpu_telemetry": [
+   {
+    "energy_j": 90.2,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 130.0,
+    "index": 1,
+    "memory_peak_mib": 79.0,
+    "power_mean_w": 48.9,
+    "power_peak_w": 77.73,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 177.96484375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 1.48,
+  "load_1m_at_start": 1.52,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 496.53125,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 598705152.0,
+  "memory_usage_mb": 570.9697265625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 591.5,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 506.541015625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 496.53125,
+  "slurm_steps": [
+   "16526448.25"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 578.1328125,
+  "step_hwm_mean_sample_s": 0.00931,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 26,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00265,
+  "step_pss_peak_mb": 570.9697265625,
+  "step_pss_samples": 25,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 68.59,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.88,
+  "storage_probe_sw_read_ms": 1.27,
+  "storage_probe_write_ms": 119.69,
+  "subprocess_time": 2.526181,
+  "test_name": "ex09_pvMeshTopologies",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:34:18.027372",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 580.9794921875,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 4
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex09_pvMeshTopologies",
+  "vignette_revision": "f0d42c7 (03 Nov 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "3f00d4a",
+   "image_sources": {
+    "shared": 4
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 5.0729999999999995,
+  "cpu_system_seconds": 0.765,
+  "cpu_usage_percent": 194.9510391215081,
+  "cpu_user_seconds": 4.308,
+  "disk_read_mb": 34.222768783569336,
+  "disk_write_mb": 0.2723827362060547,
+  "execution_time": 2.602191823577881,
+  "gpu_energy_joules": 193.1,
+  "gpu_memory_peak_mib": 79.0,
+  "gpu_power_peak_w": 50.51,
+  "gpu_telemetry": [
+   {
+    "energy_j": 90.2,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 102.9,
+    "index": 1,
+    "memory_peak_mib": 79.0,
+    "power_mean_w": 39.9,
+    "power_peak_w": 50.51,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 180.765625,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 1.11,
+  "load_1m_at_start": 1.11,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 493.37890625,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 597146624.0,
+  "memory_usage_mb": 569.4833984375,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 592.5,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 503.388671875,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 493.37890625,
+  "slurm_steps": [
+   "16526448.41"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 576.62890625,
+  "step_hwm_mean_sample_s": 0.00801,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 26,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00249,
+  "step_pss_peak_mb": 569.4833984375,
+  "step_pss_samples": 26,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 89.26,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.54,
+  "storage_probe_sw_read_ms": 1.24,
+  "storage_probe_write_ms": 3.32,
+  "subprocess_time": 2.52701,
+  "test_name": "ex09_pvMeshTopologies",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:54:16.043149",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 579.4921875,
   "verdicts": {
    "csv": null,
    "image": "PASS",
@@ -246111,6 +250611,456 @@
   "vignette_revision": "a4fdc7c (21 Sep 2026)"
  },
  {
+  "baseline": {
+   "commit": "8312afd",
+   "image_sources": {
+    "shared": 4
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.937,
+  "cpu_system_seconds": 0.568,
+  "cpu_usage_percent": 165.38820737951096,
+  "cpu_user_seconds": 3.368,
+  "disk_read_mb": 5.603030204772949,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.3804599266052224,
+  "gpu_energy_joules": 161.1,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 54.27,
+  "gpu_telemetry": [
+   {
+    "energy_j": 75.8,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 85.3,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 41.3,
+    "power_peak_w": 54.27,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 196.66796875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.38,
+  "load_1m_at_start": 0.41,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 241.85546875,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 449930240.0,
+  "memory_usage_mb": 429.0869140625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 497.7,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 251.859375,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 241.85546875,
+  "slurm_steps": [
+   "16526448.10"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 442.46875,
+  "step_hwm_mean_sample_s": 0.00814,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 22,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00246,
+  "step_pss_peak_mb": 429.0869140625,
+  "step_pss_samples": 21,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.11,
+  "storage_probe_read_ms": 40.3,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.54,
+  "storage_probe_sw_read_ms": 3.37,
+  "storage_probe_write_ms": 27.23,
+  "subprocess_time": 2.126763,
+  "test_name": "ex10_pvColormapFidelity",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:15:17.087732",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 439.0908203125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 4
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex10_pvColormapFidelity",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "8312afd",
+   "image_sources": {
+    "shared": 4
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.94,
+  "cpu_system_seconds": 0.294,
+  "cpu_usage_percent": 177.61349736602637,
+  "cpu_user_seconds": 3.6449999999999996,
+  "disk_read_mb": 5.603030204772949,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.2182998805999734,
+  "gpu_energy_joules": 170.9,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 71.66,
+  "gpu_telemetry": [
+   {
+    "energy_j": 75.6,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.7,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 95.3,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 46.9,
+    "power_peak_w": 71.66,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 193.26953125,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.62,
+  "load_1m_at_start": 0.62,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 243.15234375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 449996800.0,
+  "memory_usage_mb": 429.150390625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 494.3,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 253.1572265625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 243.15234375,
+  "slurm_steps": [
+   "16526448.26"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 441.32421875,
+  "step_hwm_mean_sample_s": 0.00845,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 22,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00223,
+  "step_pss_peak_mb": 429.150390625,
+  "step_pss_samples": 21,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 22.43,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.52,
+  "storage_probe_sw_read_ms": 1.27,
+  "storage_probe_write_ms": 41.91,
+  "subprocess_time": 2.125551,
+  "test_name": "ex10_pvColormapFidelity",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:35:14.218182",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 439.154296875,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 4
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex10_pvColormapFidelity",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "8312afd",
+   "image_sources": {
+    "shared": 4
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.9419999999999997,
+  "cpu_system_seconds": 0.392,
+  "cpu_usage_percent": 177.49259157646944,
+  "cpu_user_seconds": 3.55,
+  "disk_read_mb": 5.603030204772949,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.2209377670288064,
+  "gpu_energy_joules": 155.4,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 44.66,
+  "gpu_telemetry": [
+   {
+    "energy_j": 75.8,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 79.6,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 38.1,
+    "power_peak_w": 44.66,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 200.7734375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.53,
+  "load_1m_at_start": 0.49,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 239.16796875,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 449299456.0,
+  "memory_usage_mb": 428.4853515625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 499.7,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 249.171875,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 239.16796875,
+  "slurm_steps": [
+   "16526448.42"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 443.45703125,
+  "step_hwm_mean_sample_s": 0.00944,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 22,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00267,
+  "step_pss_peak_mb": 428.4853515625,
+  "step_pss_samples": 21,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 38.62,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.63,
+  "storage_probe_sw_read_ms": 1.23,
+  "storage_probe_write_ms": 34.03,
+  "subprocess_time": 2.129984,
+  "test_name": "ex10_pvColormapFidelity",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:55:17.449297",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 438.48828125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 4
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex10_pvColormapFidelity",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
   "configuration": "shaheen3-ppn-gpu-L40",
   "cpu_measurement_scope": "child-tree-sampled",
   "cpu_seconds": 0.02,
@@ -247232,6 +252182,456 @@
   "timestamp": "2026-11-23T13:49:05.032163",
   "tool": "ParaView",
   "tool_tree_pss_peak_mb": 429.9345703125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "ACCEPTABLE": 3
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex11_pvStateVerification",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 3
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.8459999999999996,
+  "cpu_system_seconds": 0.425,
+  "cpu_usage_percent": 177.0150440429733,
+  "cpu_user_seconds": 3.421,
+  "disk_read_mb": 5.596064567565918,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.172696688461304,
+  "gpu_energy_joules": 154.7,
+  "gpu_memory_peak_mib": 0.0,
+  "gpu_power_peak_w": 50.86,
+  "gpu_telemetry": [
+   {
+    "energy_j": 74.0,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 80.7,
+    "index": 1,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 40.2,
+    "power_peak_w": 50.86,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 196.66796875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.22,
+  "load_1m_at_start": 0.22,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 242.65234375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 437385216.0,
+  "memory_usage_mb": 417.123046875,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 483.2,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 252.662109375,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 242.65234375,
+  "slurm_steps": [
+   "16526448.11"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 424.234375,
+  "step_hwm_mean_sample_s": 0.00931,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 21,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00232,
+  "step_pss_peak_mb": 417.123046875,
+  "step_pss_samples": 21,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 59.93,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.82,
+  "storage_probe_sw_read_ms": 1.24,
+  "storage_probe_write_ms": 39.83,
+  "subprocess_time": 2.080394,
+  "test_name": "ex11_pvStateVerification",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:16:13.785415",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 427.1328125,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "ACCEPTABLE": 3
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex11_pvStateVerification",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 3
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.876,
+  "cpu_system_seconds": 0.424,
+  "cpu_usage_percent": 183.78120086237857,
+  "cpu_user_seconds": 3.452,
+  "disk_read_mb": 5.596064567565918,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.1090296405792213,
+  "gpu_energy_joules": 153.4,
+  "gpu_memory_peak_mib": 0.0,
+  "gpu_power_peak_w": 56.2,
+  "gpu_telemetry": [
+   {
+    "energy_j": 72.5,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 80.9,
+    "index": 1,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 41.8,
+    "power_peak_w": 56.2,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 202.85546875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.33,
+  "load_1m_at_start": 0.33,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 243.25390625,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 435086336.0,
+  "memory_usage_mb": 414.9306640625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 472.5,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 253.2548828125,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 243.25390625,
+  "slurm_steps": [
+   "16526448.27"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 422.046875,
+  "step_hwm_mean_sample_s": 0.00956,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 21,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00277,
+  "step_pss_peak_mb": 414.9306640625,
+  "step_pss_samples": 20,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 32.92,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.47,
+  "storage_probe_sw_read_ms": 1.37,
+  "storage_probe_write_ms": 7.47,
+  "subprocess_time": 2.033853,
+  "test_name": "ex11_pvStateVerification",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:36:15.260158",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 424.931640625,
+  "verdicts": {
+   "csv": null,
+   "image": "PASS",
+   "image_statuses": {
+    "ACCEPTABLE": 3
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex11_pvStateVerification",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 3
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 3.885,
+  "cpu_system_seconds": 0.42,
+  "cpu_usage_percent": 158.83811322502473,
+  "cpu_user_seconds": 3.465,
+  "disk_read_mb": 5.596064567565918,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.4458865200042705,
+  "gpu_energy_joules": 158.0,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 49.15,
+  "gpu_telemetry": [
+   {
+    "energy_j": 75.8,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 82.2,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 39.6,
+    "power_peak_w": 49.15,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 200.7734375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.27,
+  "load_1m_at_start": 0.21,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 239.89453125,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 441010176.0,
+  "memory_usage_mb": 420.580078125,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 493.2,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 249.9091796875,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 239.89453125,
+  "slurm_steps": [
+   "16526448.43"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 427.6640625,
+  "step_hwm_mean_sample_s": 0.00937,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 22,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00271,
+  "step_pss_peak_mb": 420.580078125,
+  "step_pss_samples": 21,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 74.1,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.73,
+  "storage_probe_sw_read_ms": 1.26,
+  "storage_probe_write_ms": 17.69,
+  "subprocess_time": 2.355672,
+  "test_name": "ex11_pvStateVerification",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:56:14.155065",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 430.5927734375,
   "verdicts": {
    "csv": null,
    "image": "PASS",
@@ -248381,6 +253781,1806 @@
   },
   "vignette": "ex12_pvExtractRegression",
   "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 3
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 4.59,
+  "cpu_system_seconds": 0.812,
+  "cpu_usage_percent": 124.35038832913634,
+  "cpu_user_seconds": 3.778,
+  "disk_read_mb": 15.550300598144531,
+  "disk_write_mb": 0.9741830825805664,
+  "execution_time": 3.6911826828002954,
+  "gpu_energy_joules": 296.4,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 77.21,
+  "gpu_telemetry": [
+   {
+    "energy_j": 127.8,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 4,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 168.6,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 45.4,
+    "power_peak_w": 77.21,
+    "samples": 4,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 196.671875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.23,
+  "load_1m_at_start": 0.17,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 425.00390625,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 451530752.0,
+  "memory_usage_mb": 430.61328125,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 828.6,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 435.0087890625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 425.00390625,
+  "slurm_steps": [
+   "16526448.12"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 437.6875,
+  "step_hwm_mean_sample_s": 0.00855,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 36,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00242,
+  "step_pss_peak_mb": 430.61328125,
+  "step_pss_samples": 36,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.04,
+  "storage_probe_read_ms": 208.38,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.55,
+  "storage_probe_sw_read_ms": 10.75,
+  "storage_probe_write_ms": 88.89,
+  "subprocess_time": 3.577704,
+  "test_name": "ex12_pvExtractRegression",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:17:16.658863",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 440.6171875,
+  "verdicts": {
+   "csv": "PASS",
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 3
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex12_pvExtractRegression",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 3
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 4.638,
+  "cpu_system_seconds": 0.987,
+  "cpu_usage_percent": 209.24100340294777,
+  "cpu_user_seconds": 3.651,
+  "disk_read_mb": 5.625519752502441,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.2165827560424805,
+  "gpu_energy_joules": 160.0,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 52.47,
+  "gpu_telemetry": [
+   {
+    "energy_j": 75.8,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 84.2,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 40.7,
+    "power_peak_w": 52.47,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 206.24609375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.26,
+  "load_1m_at_start": 0.2,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 244.828125,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 455871488.0,
+  "memory_usage_mb": 434.7529296875,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 499.6,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 254.845703125,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 244.828125,
+  "slurm_steps": [
+   "16526448.28"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 441.79296875,
+  "step_hwm_mean_sample_s": 0.00837,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 22,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00267,
+  "step_pss_peak_mb": 434.7529296875,
+  "step_pss_samples": 21,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 61.37,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 5.14,
+  "storage_probe_sw_read_ms": 1.31,
+  "storage_probe_write_ms": 4.98,
+  "subprocess_time": 2.125426,
+  "test_name": "ex12_pvExtractRegression",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:37:16.092842",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 444.76953125,
+  "verdicts": {
+   "csv": "PASS",
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 3
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex12_pvExtractRegression",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "a4fdc7c",
+   "image_sources": {
+    "shared": 3
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 4.668,
+  "cpu_system_seconds": 0.901,
+  "cpu_usage_percent": 189.74506472022566,
+  "cpu_user_seconds": 3.7659999999999996,
+  "disk_read_mb": 5.625519752502441,
+  "disk_write_mb": 7.05718994140625e-05,
+  "execution_time": 2.460143038177488,
+  "gpu_energy_joules": 162.0,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 55.85,
+  "gpu_telemetry": [
+   {
+    "energy_j": 75.8,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 86.2,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 41.8,
+    "power_peak_w": 55.85,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 201.4921875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.19,
+  "load_1m_at_start": 0.19,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 243.27734375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 452192256.0,
+  "memory_usage_mb": 431.244140625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 495.7,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 255.2744140625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 243.27734375,
+  "slurm_steps": [
+   "16526448.44"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 438.328125,
+  "step_hwm_mean_sample_s": 0.0084,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 22,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00273,
+  "step_pss_peak_mb": 431.244140625,
+  "step_pss_samples": 21,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 36.61,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.6,
+  "storage_probe_sw_read_ms": 1.89,
+  "storage_probe_write_ms": 9.98,
+  "subprocess_time": 2.125084,
+  "test_name": "ex12_pvExtractRegression",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:57:15.153144",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 443.2412109375,
+  "verdicts": {
+   "csv": "PASS",
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 3
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex12_pvExtractRegression",
+  "vignette_revision": "a4fdc7c (21 Sep 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "d046b88",
+   "image_sources": {
+    "shared": 3
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 4.282,
+  "cpu_system_seconds": 0.543,
+  "cpu_usage_percent": 157.4212465324434,
+  "cpu_user_seconds": 3.738,
+  "disk_read_mb": 7.420485496520996,
+  "disk_write_mb": 0.36320018768310547,
+  "execution_time": 2.720090263748172,
+  "gpu_energy_joules": 200.4,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 49.04,
+  "gpu_telemetry": [
+   {
+    "energy_j": 93.7,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 106.7,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 39.5,
+    "power_peak_w": 49.04,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 201.90625,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.16,
+  "load_1m_at_start": 0.16,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 458.6484375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 535053312.0,
+  "memory_usage_mb": 510.2666015625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 612.4,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 468.6611328125,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 458.6484375,
+  "slurm_steps": [
+   "16526448.13"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 519.68359375,
+  "step_hwm_mean_sample_s": 0.00769,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 27,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00238,
+  "step_pss_peak_mb": 510.2666015625,
+  "step_pss_samples": 26,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.04,
+  "storage_probe_read_ms": 37.29,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.16,
+  "storage_probe_sw_read_ms": 1.14,
+  "storage_probe_write_ms": 4.37,
+  "subprocess_time": 2.626345,
+  "test_name": "ex13_pvReadYourData",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:18:13.857583",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 520.27734375,
+  "verdicts": {
+   "csv": "PASS",
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 3
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex13_pvReadYourData",
+  "vignette_revision": "3343fd5 (07 Dec 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "d046b88",
+   "image_sources": {
+    "shared": 3
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 4.293,
+  "cpu_system_seconds": 0.426,
+  "cpu_usage_percent": 173.74207702575669,
+  "cpu_user_seconds": 3.867,
+  "disk_read_mb": 9.867012023925781,
+  "disk_write_mb": 0.36320018768310547,
+  "execution_time": 2.4709040397644015,
+  "gpu_energy_joules": 202.9,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 77.42,
+  "gpu_telemetry": [
+   {
+    "energy_j": 84.8,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 118.1,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 48.8,
+    "power_peak_w": 77.42,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 206.24609375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.26,
+  "load_1m_at_start": 0.1,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 460.47265625,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 513772544.0,
+  "memory_usage_mb": 489.9716796875,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 558.2,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 470.490234375,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 460.47265625,
+  "slurm_steps": [
+   "16526448.29"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 499.37890625,
+  "step_hwm_mean_sample_s": 0.00875,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 24,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00232,
+  "step_pss_peak_mb": 489.9716796875,
+  "step_pss_samples": 24,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 62.06,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 5.13,
+  "storage_probe_sw_read_ms": 1.27,
+  "storage_probe_write_ms": 34.3,
+  "subprocess_time": 2.376595,
+  "test_name": "ex13_pvReadYourData",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:38:17.760031",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 499.9853515625,
+  "verdicts": {
+   "csv": "PASS",
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 3
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex13_pvReadYourData",
+  "vignette_revision": "3343fd5 (07 Dec 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "d046b88",
+   "image_sources": {
+    "shared": 3
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 4.162999999999999,
+  "cpu_system_seconds": 0.422,
+  "cpu_usage_percent": 168.52394378627326,
+  "cpu_user_seconds": 3.7399999999999998,
+  "disk_read_mb": 9.506454467773438,
+  "disk_write_mb": 0.36320018768310547,
+  "execution_time": 2.470272120666504,
+  "gpu_energy_joules": 198.6,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 72.26,
+  "gpu_telemetry": [
+   {
+    "energy_j": 84.8,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 113.8,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 47.1,
+    "power_peak_w": 72.26,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 201.4921875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.15,
+  "load_1m_at_start": 0.15,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 458.09765625,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 513227776.0,
+  "memory_usage_mb": 489.4521484375,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 558.9,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 468.09375,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 458.09765625,
+  "slurm_steps": [
+   "16526448.45"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 498.87109375,
+  "step_hwm_mean_sample_s": 0.00801,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 24,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00246,
+  "step_pss_peak_mb": 489.4521484375,
+  "step_pss_samples": 24,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 63.78,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.75,
+  "storage_probe_sw_read_ms": 1.27,
+  "storage_probe_write_ms": 7.37,
+  "subprocess_time": 2.376477,
+  "test_name": "ex13_pvReadYourData",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:58:16.769922",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 499.4462890625,
+  "verdicts": {
+   "csv": "PASS",
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 3
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex13_pvReadYourData",
+  "vignette_revision": "3343fd5 (07 Dec 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "915117a",
+   "image_sources": {
+    "shared": 2
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 4.257,
+  "cpu_system_seconds": 0.653,
+  "cpu_usage_percent": 188.87052474164264,
+  "cpu_user_seconds": 3.6029999999999998,
+  "disk_read_mb": 28.390296936035156,
+  "disk_write_mb": 0.2214984893798828,
+  "execution_time": 2.253925013351438,
+  "gpu_energy_joules": 166.1,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 55.01,
+  "gpu_telemetry": [
+   {
+    "energy_j": 77.6,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 88.5,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 41.5,
+    "power_peak_w": 55.01,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 201.90625,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.14,
+  "load_1m_at_start": 0.14,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 502.078125,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 527777792.0,
+  "memory_usage_mb": 503.328125,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 506.6,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 512.0859375,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 502.078125,
+  "slurm_steps": [
+   "16526448.14"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 510.46875,
+  "step_hwm_mean_sample_s": 0.00848,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 22,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00209,
+  "step_pss_peak_mb": 503.328125,
+  "step_pss_samples": 22,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.04,
+  "storage_probe_read_ms": 39.39,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.42,
+  "storage_probe_sw_read_ms": 3.2,
+  "storage_probe_write_ms": 123.97,
+  "subprocess_time": 2.175642,
+  "test_name": "ex14_pvSliceClipProbe",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:19:13.909833",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 513.3349609375,
+  "verdicts": {
+   "csv": "PASS",
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 2
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex14_pvSliceClipProbe",
+  "vignette_revision": "efc66eb (07 Dec 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "915117a",
+   "image_sources": {
+    "shared": 2
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 4.3629999999999995,
+  "cpu_system_seconds": 0.741,
+  "cpu_usage_percent": 187.71669726775687,
+  "cpu_user_seconds": 3.621,
+  "disk_read_mb": 28.12507438659668,
+  "disk_write_mb": 0.10518264770507812,
+  "execution_time": 2.324247157287595,
+  "gpu_energy_joules": 168.4,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 52.38,
+  "gpu_telemetry": [
+   {
+    "energy_j": 79.4,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 89.0,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 40.5,
+    "power_peak_w": 52.38,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 206.24609375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.17,
+  "load_1m_at_start": 0.1,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 485.53515625,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 508035072.0,
+  "memory_usage_mb": 484.5,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 521.6,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 495.556640625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 485.53515625,
+  "slurm_steps": [
+   "16526448.30"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 514.3984375,
+  "step_hwm_mean_sample_s": 0.0095,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 23,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00275,
+  "step_pss_peak_mb": 484.5,
+  "step_pss_samples": 23,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 32.38,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.77,
+  "storage_probe_sw_read_ms": 1.26,
+  "storage_probe_write_ms": 26.93,
+  "subprocess_time": 2.229377,
+  "test_name": "ex14_pvSliceClipProbe",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:39:17.796876",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 494.5205078125,
+  "verdicts": {
+   "csv": "PASS",
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 2
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex14_pvSliceClipProbe",
+  "vignette_revision": "efc66eb (07 Dec 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "915117a",
+   "image_sources": {
+    "shared": 2
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 4.306,
+  "cpu_system_seconds": 0.76,
+  "cpu_usage_percent": 174.7671244865345,
+  "cpu_user_seconds": 3.545,
+  "disk_read_mb": 28.317779541015625,
+  "disk_write_mb": 0.2214984893798828,
+  "execution_time": 2.4638501163482665,
+  "gpu_energy_joules": 166.5,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 56.24,
+  "gpu_telemetry": [
+   {
+    "energy_j": 77.6,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 88.9,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 41.8,
+    "power_peak_w": 56.24,
+    "samples": 3,
+    "util_mean_pct": 0.3,
+    "util_peak_pct": 1.0
+   }
+  ],
+  "harness_rss_mb": 201.4921875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.13,
+  "load_1m_at_start": 0.13,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 500.43359375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 531504128.0,
+  "memory_usage_mb": 506.8818359375,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 510.7,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 510.4404296875,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 500.43359375,
+  "slurm_steps": [
+   "16526448.46"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 514.05859375,
+  "step_hwm_mean_sample_s": 0.00889,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 22,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.0023,
+  "step_pss_peak_mb": 506.8818359375,
+  "step_pss_samples": 22,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 32.72,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.67,
+  "storage_probe_sw_read_ms": 1.43,
+  "storage_probe_write_ms": 46.83,
+  "subprocess_time": 2.176301,
+  "test_name": "ex14_pvSliceClipProbe",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:59:16.903198",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 516.888671875,
+  "verdicts": {
+   "csv": "PASS",
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 2
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex14_pvSliceClipProbe",
+  "vignette_revision": "efc66eb (07 Dec 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "d2dadec",
+   "image_sources": {
+    "shared": 2
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 5.43,
+  "cpu_system_seconds": 0.812,
+  "cpu_usage_percent": 226.5742781188756,
+  "cpu_user_seconds": 4.617,
+  "disk_read_mb": 31.051197052001953,
+  "disk_write_mb": 0.08487319946289062,
+  "execution_time": 2.3965650669097878,
+  "gpu_energy_joules": 175.3,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 52.48,
+  "gpu_telemetry": [
+   {
+    "energy_j": 82.0,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 93.3,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 40.7,
+    "power_peak_w": 52.48,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 159.62109375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.13,
+  "load_1m_at_start": 0.13,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 494.60546875,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 486974464.0,
+  "memory_usage_mb": 464.4150390625,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 538.2,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 1,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 504.6162109375,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 494.60546875,
+  "slurm_steps": [
+   "16526448.15"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 517.56640625,
+  "step_hwm_mean_sample_s": 0.00813,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 23,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.0024,
+  "step_pss_peak_mb": 464.4150390625,
+  "step_pss_samples": 23,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.1,
+  "storage_probe_read_ms": 63.14,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 4.3,
+  "storage_probe_sw_read_ms": 1.64,
+  "storage_probe_write_ms": 30.18,
+  "subprocess_time": 2.302696,
+  "test_name": "ex15_pvDerivedFields",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:20:13.841700",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 474.4248046875,
+  "verdicts": {
+   "csv": "PASS",
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 2
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex15_pvDerivedFields",
+  "vignette_revision": "d2dadec (07 Dec 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "d2dadec",
+   "image_sources": {
+    "shared": 2
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 5.577,
+  "cpu_system_seconds": 0.456,
+  "cpu_usage_percent": 225.73989390006184,
+  "cpu_user_seconds": 5.1209999999999996,
+  "disk_read_mb": 31.04216957092285,
+  "disk_write_mb": 0.08487319946289062,
+  "execution_time": 2.470542491912845,
+  "gpu_energy_joules": 169.5,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 53.87,
+  "gpu_telemetry": [
+   {
+    "energy_j": 79.4,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 90.1,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 41.0,
+    "power_peak_w": 53.87,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 214.6796875,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.14,
+  "load_1m_at_start": 0.07,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 498.26953125,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 530082816.0,
+  "memory_usage_mb": 505.5263671875,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 521.7,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 2,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 508.2744140625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 498.26953125,
+  "slurm_steps": [
+   "16526448.31"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 533.58203125,
+  "step_hwm_mean_sample_s": 0.0094,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 23,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.0025,
+  "step_pss_peak_mb": 505.5263671875,
+  "step_pss_samples": 22,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 126.48,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.46,
+  "storage_probe_sw_read_ms": 1.28,
+  "storage_probe_write_ms": 8.26,
+  "subprocess_time": 2.396219,
+  "test_name": "ex15_pvDerivedFields",
+  "timed_out": false,
+  "timestamp": "2026-12-08T22:40:17.921246",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 515.53125,
+  "verdicts": {
+   "csv": "PASS",
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 2
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex15_pvDerivedFields",
+  "vignette_revision": "d2dadec (07 Dec 2026)"
+ },
+ {
+  "baseline": {
+   "commit": "d2dadec",
+   "image_sources": {
+    "shared": 2
+   },
+   "ref": null
+  },
+  "build": {
+   "id": "a6ce8012af70",
+   "launcher": "srun",
+   "opengl_window": "vtkEGLRenderWindow",
+   "ranks": 1,
+   "tool": "paraview",
+   "version": "6.2.1"
+  },
+  "configuration": "shaheen3-ppn-gpu-L40",
+  "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+  "cpu_seconds": 5.531,
+  "cpu_system_seconds": 0.696,
+  "cpu_usage_percent": 245.46555119283474,
+  "cpu_user_seconds": 4.835,
+  "disk_read_mb": 31.057093620300293,
+  "disk_write_mb": 0.08487319946289062,
+  "execution_time": 2.2532693378448507,
+  "gpu_energy_joules": 163.2,
+  "gpu_memory_peak_mib": 75.0,
+  "gpu_power_peak_w": 50.63,
+  "gpu_telemetry": [
+   {
+    "energy_j": 77.6,
+    "index": 0,
+    "memory_peak_mib": 0.0,
+    "power_mean_w": 35.8,
+    "power_peak_w": 35.8,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   },
+   {
+    "energy_j": 85.6,
+    "index": 1,
+    "memory_peak_mib": 75.0,
+    "power_mean_w": 40.1,
+    "power_peak_w": 50.63,
+    "samples": 3,
+    "util_mean_pct": 0.0,
+    "util_peak_pct": 0.0
+   }
+  ],
+  "harness_rss_mb": 206.49609375,
+  "job_owns_its_nodes": true,
+  "load_1m_at_end": 0.09,
+  "load_1m_at_start": 0.09,
+  "machine_info": {
+   "cpu_boost": true,
+   "cpu_driver": "acpi-cpufreq",
+   "cpu_governor": "performance",
+   "cpu_max_mhz": 2450,
+   "cpu_microcode": "0xa10113e",
+   "cpu_model": "AMD EPYC 9534 64-Core Processor",
+   "gpus": [
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    },
+    {
+     "driver": "580.65.06",
+     "name": "NVIDIA L40"
+    }
+   ],
+   "hugepages_2m": 1,
+   "kernel_cmdline_digest": "c6fec3d1c68a",
+   "logical_cpus": 224,
+   "machine": "x86_64",
+   "memory_total_gb": 754.5,
+   "numa_nodes": 8,
+   "os_release": "SUSE Linux Enterprise Server 15 SP7",
+   "paraview_version": "6.2.1",
+   "processor": "x86_64",
+   "release": "6.4.0-150700.53.90-default",
+   "smt_active": true,
+   "system": "Linux",
+   "thp": "always",
+   "version": "#1 SMP PREEMPT_DYNAMIC Fri Oct 30 07:53:08 UTC 2026 (3be78c2)",
+   "visit_version": null
+  },
+  "memory_max_task_mb": 525.96484375,
+  "memory_measurement_scope": "srun-step-pss-single-node",
+  "memory_usage": 538053632.0,
+  "memory_usage_mb": 513.1279296875,
+  "metrics_schema": 9,
+  "opengl_window": "vtkEGLRenderWindow",
+  "rapl_package_joules": 513.9,
+  "rapl_samples": 2,
+  "rapl_source": "amd_energy",
+  "repeat": {
+   "index": 3,
+   "of": 3
+  },
+  "repo": {
+   "commit": "66acaf30ddd5",
+   "dirty": false
+  },
+  "returncode": 0,
+  "run_id": "shaheen3-ppn-gpu-L40-2026-12-08",
+  "run_succeeded": true,
+  "site": "Shaheen",
+  "slurm_memory_mb": 537.9462890625,
+  "slurm_memory_scope": "slurm-steps-plus-local-tree",
+  "slurm_step_memory_mb": 525.96484375,
+  "slurm_steps": [
+   "16526448.47"
+  ],
+  "srun_steps_expected": 1,
+  "step_hwm_mb": 520.1015625,
+  "step_hwm_mean_sample_s": 0.00954,
+  "step_hwm_processes": 3,
+  "step_hwm_samples": 22,
+  "step_hwm_steps": 1,
+  "step_pss_mean_sample_s": 0.00278,
+  "step_pss_peak_mb": 513.1279296875,
+  "step_pss_samples": 22,
+  "step_pss_steps": 1,
+  "storage_probe_meta_ms": 0.09,
+  "storage_probe_read_ms": 33.12,
+  "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+  "storage_probe_sw_meta_ms": 0.69,
+  "storage_probe_sw_read_ms": 1.35,
+  "storage_probe_write_ms": 4.68,
+  "subprocess_time": 2.179126,
+  "test_name": "ex15_pvDerivedFields",
+  "timed_out": false,
+  "timestamp": "2026-12-08T23:00:16.621285",
+  "tool": "ParaView",
+  "tool_tree_pss_peak_mb": 525.109375,
+  "verdicts": {
+   "csv": "PASS",
+   "image": "PASS",
+   "image_statuses": {
+    "SAME": 2
+   },
+   "numeric": "PASS",
+   "passed": true,
+   "run": true,
+   "text": null
+  },
+  "vignette": "ex15_pvDerivedFields",
+  "vignette_revision": "d2dadec (07 Dec 2026)"
  },
  {
   "configuration": "workstation",
