@@ -899,5 +899,102 @@ class TimingCsv(unittest.TestCase):
         self.assertEqual(row["bytes_written"], 123)
 
 
+def load_gs02():
+    import importlib.util
+
+    path = os.path.join(
+        ROOT, "In_Situ_Vignettes", "gs02_postHocVsInSitu", "gs02_validate.py"
+    )
+    spec = importlib.util.spec_from_file_location("gs02_validate", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Gs02Costs(Temp):
+    """gs02's cost table needs pvbatch's record. When pvbatch never ran, its
+    own check fails; the costs must not raise and take the in situ checks
+    down with them."""
+
+    def run_record(self, complete=True):
+        return {
+            "run_dir": self.dir,
+            "complete": complete,
+            "stats": {"vis_total_s": 0.5},
+            "summary": {"loop_wall_s": 3.0},
+        }
+
+    def test_incomplete_log_has_no_write_time(self):
+        # A step log cut short holds only some output calls: their sum is
+        # not the run's write time, so it is not reported (as timing_row).
+        gs02 = load_gs02()
+        run = self.run_record(complete=False)
+        posthoc = gs02.posthoc_costs(run, {"status": 0, "wall_s": 4.0})
+        insitu = gs02.insitu_costs(run, [])
+        self.assertIsNone(posthoc["write_s"])
+        self.assertIsNone(insitu["write_s"])
+        self.assertEqual(posthoc["posthoc_s"], 4.0)
+
+    def test_report_shows_missing_write_time(self):
+        gs02 = load_gs02()
+        lines = []
+
+        class Ctx:
+            def log(self, text):
+                lines.append(text)
+
+        run = self.run_record(complete=False)
+        gs02.report(
+            Ctx(),
+            gs02.posthoc_costs(run, {"status": 0, "wall_s": 4.0}),
+            gs02.insitu_costs(self.run_record(), []),
+        )
+        row = next(line for line in lines if "output calls" in line)
+        self.assertEqual(row.split()[-2:], ["-", "0.50"])
+
+    def test_no_pvbatch_record(self):
+        self.assertIsNone(load_gs02().posthoc_costs(self.run_record(), None))
+
+    def test_failed_pvbatch_has_no_costs(self):
+        # pvbatch exited non-zero: some pictures may exist, but not every
+        # one, so there is no "start to every picture".
+        self.assertIsNone(
+            load_gs02().posthoc_costs(self.run_record(), {"status": 1, "wall_s": 4.0})
+        )
+
+    def test_costs(self):
+        with open(os.path.join(self.dir, "gs-0900.pvti"), "w") as handle:
+            handle.write("x" * 10)
+        costs = load_gs02().posthoc_costs(
+            self.run_record(), {"status": 0, "wall_s": 4.0}
+        )
+        self.assertEqual(costs["bytes"], 10)
+        self.assertEqual(costs["posthoc_s"], 4.0)
+        self.assertEqual(costs["picture_s"], 7.0)
+        self.assertEqual(costs["write_s"], 0.5)
+
+    def test_one_way_alone_is_refused(self):
+        # The verdict is the comparison: a pvti run alone must not pass.
+        out = os.path.join(self.dir, "out")
+        status = load_gs02().main(
+            [
+                "--ranks",
+                "1",
+                "--run",
+                "pvti=" + self.dir,
+                "--sim-status",
+                "pvti=0",
+                "--output-dir",
+                out,
+                "--testing-dir",
+                out,
+                "--no-metrics",
+            ]
+        )
+        self.assertNotEqual(status, 0)
+        with open(os.path.join(out, "gs02_postHocVsInSitu_results.json")) as handle:
+            self.assertIn("catalyst", json.dumps(json.load(handle)))
+
+
 if __name__ == "__main__":
     unittest.main()

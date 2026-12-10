@@ -52,6 +52,9 @@ after this one keep the detailed notes from the local validation work.
   Catalyst; the verdict checks the steps drawn, blank images, the final
   picture across rank counts and against the baseline, and reports
   simulation and picture cost from the miniapp's performance log (#185).
+- gs02 PostHocVsInSitu: the same pictures from .pvti files with pvbatch and
+  in situ with Catalyst, drawn by one shared pipeline; the verdict checks
+  the two match and reports bytes written and time to every picture (#186).
 - gs05 DataReduction: Ascent and Catalyst save one slice every 100 steps
   instead of the whole grid; the verdict reads the slices back and checks
   they cover the plane once and match across rank counts and between the
