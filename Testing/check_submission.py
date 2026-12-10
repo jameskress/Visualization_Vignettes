@@ -27,6 +27,10 @@
 #
 # Per-site baseline directories must carry public names as well.
 #
+# With --base, a pull request that adds history files adds nothing else
+# (James, 8 Dec 2026): records go in a records-only pull request, which needs
+# no code review; code and docs go in their own, small enough for CodeRabbit.
+#
 # Every configuration with results has a complete entry in
 # Testing/machines.json (Testing/machines.py, REQUIRED): what the machine is
 # is a mandatory part of a submission. A new record whose machine_info
@@ -294,6 +298,70 @@ def baseline_problems(repo):
     return problems
 
 
+def is_history_file(path):
+    """A <suite>/<vignette>/Testing/performance_metrics_<config>.json path."""
+    parts = path.replace("\\", "/").split("/")
+    return (
+        len(parts) >= 3
+        and parts[-2] == "Testing"
+        and parts[-1].startswith(PREFIX)
+        and parts[-1].endswith(".json")
+    )
+
+
+def changed_paths(repo, base):
+    """The paths this branch changes against `base` (its merge base), or
+    None when git cannot tell (no repository, or an unknown base)."""
+    try:
+        out = subprocess.run(
+            # --no-renames: a renamed history file must count at both its
+            # old and its new path, or a rename plus an edit elsewhere
+            # would pass as a change with no records.
+            [
+                "git",
+                "-C",
+                repo,
+                "diff",
+                "--no-renames",
+                "--name-only",
+                "{0}...HEAD".format(base),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return [line for line in out.splitlines() if line.strip()]
+
+
+def mixed_change_problems(paths, base=None):
+    """Records and anything else in one pull request: refused.
+
+    paths None means git could not compare against `base`: that is a
+    problem in itself, not an empty change (an unknown --base must not
+    let a mixed branch pass)."""
+    if paths is None:
+        return [
+            "cannot list this branch's changes against {0}: the records-only "
+            "check did not run (is the base fetched?)".format(base or "the base")
+        ]
+    if not paths:
+        return []
+    records = [p for p in paths if is_history_file(p)]
+    others = [p for p in paths if not is_history_file(p)]
+    if not records or not others:
+        return []
+    shown = ", ".join(others[:5]) + (" ..." if len(others) > 5 else "")
+    return [
+        "this pull request changes {0} history file(s) and {1} other file(s) "
+        "({2}): records go in a records-only pull request, everything else in "
+        "its own (AGENTS.md, Records-only pull requests)".format(
+            len(records), len(others), shown
+        )
+    ]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Check the history files and baselines a pull request adds."
@@ -313,6 +381,10 @@ def main(argv=None):
     configs = {os.path.basename(p)[len(PREFIX) : -len(".json")] for p in files}
     problems.extend(machine_problems(args.repo, configs))
     problems.extend(catalogue.problems(args.repo))
+    if args.base:
+        problems.extend(
+            mixed_change_problems(changed_paths(args.repo, args.base), args.base)
+        )
     notes = []
     if args.base:
         for path in files:
