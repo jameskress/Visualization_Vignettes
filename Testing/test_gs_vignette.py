@@ -140,7 +140,28 @@ class OutputSteps(Temp):
         self.assertIsNone(stats["vis_s_per_step"])
 
 
-class Launch(Temp):
+# A stand-in gray-scott answers --build-info like the real one.
+FAKE_BUILD_INFO = (
+    '[ "$1" = --build-info ] && echo \'{"commit": "abc1234", "describe": "x", '
+    '"dirty": false, "is_checkout": true}\' && exit 0\n'
+)
+
+
+class AcceptBuild(object):
+    """Skip the build's age check (tested in BuildCheck): a stand-in binary
+    has no commit in this checkout."""
+
+    def setUp(self):
+        super(AcceptBuild, self).setUp()
+        self._check_build = gs_vignette.check_build
+        gs_vignette.check_build = lambda info, checkout=None: None
+
+    def tearDown(self):
+        gs_vignette.check_build = self._check_build
+        super(AcceptBuild, self).tearDown()
+
+
+class Launch(AcceptBuild, Temp):
     def args(self, work, **extra):
         values = dict(
             vignette_dir=self.vignette,
@@ -165,8 +186,23 @@ class Launch(Temp):
         open(os.path.join(self.vignette, "gs99_actions.yaml"), "w").close()
         self.binary = os.path.join(self.dir, "gray-scott")
         with open(self.binary, "w") as handle:
-            handle.write("#!/bin/sh\n")
+            handle.write("#!/bin/sh\n" + FAKE_BUILD_INFO)
         os.chmod(self.binary, 0o755)
+
+    def test_records_the_build(self):
+        work = os.path.join(self.dir, "run")
+        self.assertEqual(gs_vignette.prepare_and_run(self.args(work)), 0)
+        facts = gs_vignette.read_json(os.path.join(work, gs_vignette.BUILD_INFO_FILE))
+        self.assertEqual(facts["commit"], "abc1234")
+        self.assertEqual(facts["install"], self.dir)
+        self.assertIsNone(facts["provenance"])
+
+    def test_refused_build_touches_nothing(self):
+        gs_vignette.check_build = lambda info, checkout=None: "too old"
+        work = os.path.join(self.dir, "run")
+        with self.assertRaisesRegex(SystemExit, "too old"):
+            gs_vignette.prepare_and_run(self.args(work))
+        self.assertFalse(os.path.exists(work))
 
     def test_replaces_its_own_run_directory(self):
         work = os.path.join(self.dir, "run")
@@ -238,7 +274,7 @@ class RunOwnership(Temp):
         self.assertIsNone(gs_vignette.run_owner(work))
 
 
-class PostHoc(Temp):
+class PostHoc(AcceptBuild, Temp):
     """The post hoc step gs02 uses: pvbatch from the build's ParaView, run
     after the simulation, its status and time in posthoc_launch.json."""
 
@@ -259,7 +295,8 @@ class PostHoc(Temp):
                 "VTK_DIR:UNINITIALIZED={0}/lib/cmake/paraview-6.2/vtk\n".format(install)
             )
         self.binary = self.script(
-            os.path.join(self.build, "gray-scott"), "exit ${SIM_RC:-0}"
+            os.path.join(self.build, "gray-scott"),
+            FAKE_BUILD_INFO + "exit ${SIM_RC:-0}",
         )
         self.pvbatch = self.script(
             os.path.join(install, "bin", "pvbatch"), "exit ${POST_RC:-0}"
@@ -998,3 +1035,133 @@ class Gs02Costs(Temp):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BuildCheck(Temp):
+    """The harness refuses a gray-scott build whose sources differ from the
+    checkout's, and records the build's facts per run (#182)."""
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", "-C", self.repo, *args],
+            capture_output=True,
+            text=True,
+            check=True,
+            env=dict(
+                os.environ,
+                GIT_AUTHOR_NAME="t",
+                GIT_AUTHOR_EMAIL="t@t",
+                GIT_COMMITTER_NAME="t",
+                GIT_COMMITTER_EMAIL="t@t",
+            ),
+        ).stdout.strip()
+
+    def commit(self, path, text):
+        full = os.path.join(self.repo, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as handle:
+            handle.write(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", path)
+        return self.git("rev-parse", "HEAD")
+
+    def setUp(self):
+        super().setUp()
+        self.repo = os.path.join(self.dir, "repo")
+        os.makedirs(self.repo)
+        self.git("init", "-q")
+        self.old = self.commit("Miniapps/gray-scott/simulation/main.cpp", "1")
+        self.new = self.commit("Miniapps/gray-scott/simulation/main.cpp", "2")
+
+    def info(self, commit, dirty=False):
+        return {
+            "commit": commit,
+            "describe": "x",
+            "dirty": dirty,
+            "is_checkout": True,
+        }
+
+    def test_current_build_passes(self):
+        self.assertIsNone(gs_vignette.check_build(self.info(self.new), self.repo))
+
+    def test_build_older_than_the_sources_is_refused(self):
+        error = gs_vignette.check_build(self.info(self.old), self.repo)
+        self.assertIsNotNone(error)
+        self.assertIn(self.old[:12], error)
+        self.assertIn(self.new[:12], error)
+        self.assertIn("Miniapps/gray-scott/sites/", error)
+
+    def test_docs_and_site_scripts_after_the_build_do_not_matter(self):
+        self.commit("Miniapps/gray-scott/README.md", "docs")
+        self.commit("Miniapps/gray-scott/sites/ibex/build.sh", "x")
+        self.assertIsNone(gs_vignette.check_build(self.info(self.new), self.repo))
+
+    def test_uncommitted_source_change_is_refused(self):
+        with open(
+            os.path.join(self.repo, "Miniapps/gray-scott/simulation/main.cpp"), "w"
+        ) as handle:
+            handle.write("new")
+        self.assertIsNotNone(gs_vignette.check_build(self.info(self.new), self.repo))
+
+    def test_unknown_commit_is_refused(self):
+        for commit in ("unknown", "0" * 40):
+            with self.subTest(commit=commit):
+                self.assertIsNotNone(
+                    gs_vignette.check_build(self.info(commit), self.repo)
+                )
+
+    def test_dirty_build_of_the_checkout_commit_passes(self):
+        # A developer's build of their own edits: its commit is the
+        # checkout's, and the edits cannot be compared.
+        with open(
+            os.path.join(self.repo, "Miniapps/gray-scott/simulation/main.cpp"), "w"
+        ) as handle:
+            handle.write("edit")
+        self.assertIsNone(
+            gs_vignette.check_build(self.info(self.new, dirty=True), self.repo)
+        )
+
+    def fake_binary(self, info):
+        prefix = os.path.join(self.dir, "install")
+        os.makedirs(os.path.join(prefix, "bin"))
+        path = os.path.join(prefix, "bin", "gray-scott")
+        with open(path, "w") as handle:
+            handle.write(
+                "#!/bin/sh\n[ \"$1\" = --build-info ] && echo '{0}'\n".format(
+                    json.dumps(info)
+                )
+            )
+        os.chmod(path, 0o755)
+        return prefix, path
+
+    def test_build_info_runs_the_binary(self):
+        _, path = self.fake_binary(self.info(self.new))
+        self.assertEqual(gs_vignette.build_info(path), self.info(self.new))
+
+    def test_build_facts_from_provenance(self):
+        prefix, path = self.fake_binary(self.info(self.new))
+        with open(os.path.join(prefix, "build-provenance.json"), "w") as handle:
+            json.dump(
+                {
+                    "schema": 2,
+                    "source": {"commit": self.new},
+                    "modules": ["gcc/13", "cray-mpich"],
+                    "spec_hash": "abc",
+                },
+                handle,
+            )
+        facts = gs_vignette.build_facts(path, self.info(self.new))
+        self.assertEqual(facts["commit"], self.new)
+        self.assertEqual(facts["install"], os.path.dirname(os.path.realpath(path)))
+        self.assertEqual(
+            facts["provenance"], os.path.join(prefix, "build-provenance.json")
+        )
+        self.assertEqual(facts["modules"], ["gcc/13", "cray-mpich"])
+        self.assertEqual(facts["spec_hash"], "abc")
+
+    def test_build_facts_without_provenance(self):
+        _, path = self.fake_binary(self.info(self.new))
+        facts = gs_vignette.build_facts(path, self.info(self.new))
+        self.assertIsNone(facts["provenance"])
+        self.assertIsNone(facts["modules"])
+        self.assertIsNone(facts["spec_hash"])

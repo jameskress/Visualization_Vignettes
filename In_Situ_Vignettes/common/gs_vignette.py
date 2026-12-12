@@ -129,6 +129,119 @@ def gs_binary(explicit=None, variant=None):
     return path
 
 
+# What a gray-scott binary is compiled from: a change here after the build
+# means the build no longer matches the checkout (#182). Docs, site scripts
+# and tests are not in it.
+BUILD_SOURCES = [
+    "Miniapps/gray-scott/" + p
+    for p in ("simulation", "common", "analysis", "cmake", "CMakeLists.txt")
+]
+BUILD_INFO_FILE = "gs_build.json"
+
+
+def build_info(gs_bin):
+    """The build's git block, from `gray-scott --build-info` (no MPI): the
+    commit compiled into the binary, as its metadata.json records it."""
+    try:
+        proc = subprocess.run(
+            [gs_bin, "--build-info"], capture_output=True, text=True, timeout=60
+        )
+        info = json.loads(proc.stdout) if proc.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        info = None
+    if not isinstance(info, dict):
+        raise SystemExit(
+            "error: {0} --build-info gave no build information. It needs a "
+            "gray-scott from Miniapps/gray-scott at #182 or later: rebuild it "
+            "with your site's build script (Miniapps/gray-scott/sites/<site>/).".format(
+                gs_bin
+            )
+        )
+    return info
+
+
+def _git(checkout, *args):
+    return subprocess.run(
+        ["git", "-C", checkout, *args], capture_output=True, text=True
+    )
+
+
+def check_build(info, checkout=REPO_ROOT):
+    """None when the build was compiled from the checkout's miniapp sources,
+    else why not, naming both commits. A dirty build of the checkout's own
+    commit passes: its edits cannot be compared, and that is a developer
+    testing them."""
+    commit = str(info.get("commit") or "")
+    head = _git(checkout, "rev-parse", "HEAD").stdout.strip()
+    rebuild = (
+        " Rebuild gray-scott from this checkout with your site's build script "
+        "(Miniapps/gray-scott/sites/<site>/) and run again."
+    )
+    if not head:
+        return "cannot read the checkout's commit in {0}.".format(checkout) + rebuild
+    if not re.fullmatch(r"[0-9a-f]{7,40}", commit) or (
+        _git(checkout, "cat-file", "-e", commit + "^{commit}").returncode != 0
+    ):
+        return (
+            "the gray-scott build's commit {0!r} is not in this checkout "
+            "(at {1}), so it cannot be compared.".format(commit, head[:12]) + rebuild
+        )
+    if info.get("dirty") and _git(checkout, "rev-parse", commit).stdout.strip() == head:
+        return None
+    diff = _git(checkout, "diff", "--name-only", commit, "--", *BUILD_SOURCES)
+    changed = diff.stdout.split()
+    if diff.returncode != 0 or changed:
+        return (
+            "the gray-scott build is older than this checkout: built from "
+            "{0}, checkout at {1}, and the miniapp's sources differ ({2}).".format(
+                commit[:12],
+                head[:12],
+                ", ".join(changed[:5]) + (" ..." if len(changed) > 5 else ""),
+            )
+            + rebuild
+        )
+    return None
+
+
+def _nearest_provenance(directory):
+    """The nearest build-provenance.json at or above a directory."""
+    d = directory
+    while d and d != os.path.dirname(d):
+        path = os.path.join(d, "build-provenance.json")
+        if os.path.isfile(path):
+            return path
+        d = os.path.dirname(d)
+    return None
+
+
+def build_facts(gs_bin, info):
+    """What a run record says about its build (gs_build.json): the commit
+    compiled in, and from the build's build-provenance.json (the Shaheen,
+    Ibex and workstation build scripts write one) its module set and
+    spec_hash, read as they are there. Null where the build has no such
+    file (made before its site's script wrote one)."""
+    install = os.path.dirname(os.path.realpath(gs_bin))
+    provenance = _nearest_provenance(install)
+    data = {}
+    if provenance:
+        try:
+            with open(provenance) as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+    return {
+        "commit": info.get("commit"),
+        "describe": info.get("describe"),
+        "dirty": info.get("dirty"),
+        "install": install,
+        "provenance": provenance,
+        "modules": data.get("modules") if provenance else None,
+        "spec_hash": data.get("spec_hash") if provenance else None,
+    }
+
+
 def _cmake_cache_value(build_dir, key):
     """One value from the CMakeCache.txt beside the binary, or None."""
     cache = os.path.join(build_dir, "CMakeCache.txt")
@@ -248,6 +361,12 @@ def prepare_and_run(args):
     name = os.path.basename(vignette_dir)
     prefix = name.split("_")[0]
     gs_bin = gs_binary(args.gs_bin, args.variant)
+    # Before anything is touched: a build that does not match the checkout
+    # would be judged against baselines it was not made for (#182).
+    info = build_info(gs_bin)
+    problem = check_build(info)
+    if problem:
+        raise SystemExit("error: " + problem)
 
     work = os.path.abspath(args.work)
     if os.path.exists(work):
@@ -282,6 +401,10 @@ def prepare_and_run(args):
             },
             marker,
         )
+    # The build's facts for the record: the verdict notes them, and the
+    # regression suite copies them into its own record (#184).
+    with open(os.path.join(work, BUILD_INFO_FILE), "w") as handle:
+        json.dump(build_facts(gs_bin, info), handle, indent=1)
 
     template = os.path.join(vignette_dir, "{0}_{1}.json".format(prefix, args.variant))
     overrides = {"perf_dir": "perf"}
@@ -667,6 +790,18 @@ def judge_run(ctx, args, variant):
     perf = perf_record(run_dir)
     meta = read_json(os.path.join(perf, "metadata.json"))
     record_run_facts(ctx, meta, perf, variant)
+    build = os.path.join(run_dir, BUILD_INFO_FILE)
+    if os.path.isfile(build):
+        facts = read_json(build)
+        ctx.notes.append(
+            "{0}: build: {1}; provenance {2}".format(
+                variant,
+                facts.get("install"),
+                facts.get("provenance")
+                or "none (build made before its site's "
+                "script wrote build-provenance.json)",
+            )
+        )
     ranks = meta["mpi"]["ranks"]
     ctx.assert_true(
         "{0}: ran on the requested rank count".format(variant),
