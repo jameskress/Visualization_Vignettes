@@ -14,8 +14,9 @@ by the base arm's median for the same configuration and the same metric
 
 1. **Adopt the extended sampler** (per Slurm step and per rank cgroup memory
    and CPU, NIC pause and link-retry counters) on all final runs. Cost
-   measured: none on any step time (simulation step 0.999x base, in transit
-   reader step 1.005x base).
+   measured on the steps tested: none (simulation non-output step 0.999x
+   base, in transit reader step 1.005x base); output steps and inline
+   Catalyst were not measured with it here (#262's A/B covers inline).
 2. **Adopt `perf stat` per rank** (5 hardware counters + 4 software ones) on
    all final runs, or only on a subset. Cost: none on simulation or in transit reader steps (0.997x and 1.011x base); inline Catalyst execute 1.05x base, inside the spread of the base repeats. Proposal: a separate labelled repeat, files to node-local /tmp.
 3. **Darshan DXT**: subset only (one repeat per configuration) or not at all.
@@ -66,8 +67,11 @@ does not: a storage probe before each vignette (metadata, read, fsync write
 latency of the data and the software tree), a PSS step peak (smaps_rollup
 at up to 10 Hz), VmHWM sums, RAPL/GPU energy, `build.id` (hash of the
 resolved executable). The sweep should borrow the storage probe idea and a
-build id; PSS polling is too costly at 64 ranks per node and the cgroup files
-below give the same answer for free.
+build id. PSS polling is too costly at 64 ranks per node; the cgroup files
+below are free but measure something else: memory charged to the step,
+page cache and kernel memory included, where PSS counts the pages mapped
+into the processes. A run that writes cached output can show a higher
+cgroup peak than PSS peak, so the two are not interchangeable.
 
 ## 2. Gaps
 
@@ -176,7 +180,9 @@ Spread of the base repeats: T sim step 40.45-40.70 ms, T reader step
 
 Reading:
 
-* **Extended sampler (smpx): no measurable cost on any step time.** The
+* **Extended sampler (smpx): no measurable cost on the steps measured**
+  (simulation non-output steps and in transit reader steps, configuration
+  T; output steps and inline Catalyst had no sampler arm here). The
   sampler's own CPU rises from 47 CPU-s (base) to 85 CPU-s per 14-minute job
   on 12 nodes: 38 CPU-s more over 12 nodes x 840 s, about 0.4% of one core
   per node, on the core the sampler already uses.
@@ -228,7 +234,7 @@ fields or files only; vignette scripts and the timers stay as they are.
 
 | Addition | Rate | Measured cost | What it closes |
 | :--- | :--- | :--- | :--- |
-| Extended node sampler (`node_sampler_x.sh`): per Slurm step cgroup memory.current / anon / file / shmem and cpu.stat usage; per task memory.peak; NIC `hni_pause_*`, `hni_llr_*` | 1 Hz (task peaks every 5 s) | none on step times; the sampler used 38 CPU-s more per job than base's (85 vs 47), about 0.4% of one core per node | per-process memory over time (exact, per program, per rank peak); reader CPU and memory that sacct misses in MPMD steps; congestion and link-retry signals |
+| Extended node sampler (`node_sampler_x.sh`): per Slurm step cgroup memory.current / anon / file / shmem and cpu.stat usage; per task memory.peak; NIC `hni_pause_*`, `hni_llr_*` | 1 Hz (task peaks every 5 s) | none on the steps measured (simulation non-output, in transit reader); the sampler used 38 CPU-s more per job than base's (85 vs 47), about 0.4% of one core per node | per-process memory over time (exact, per program, per rank peak); reader CPU and memory that sacct misses in MPMD steps; congestion and link-retry signals |
 | `run.json` (`run_manifest.py`) | once, before the run | 0.9 s, measured on a login node (to measure on a compute node) | file identity (real path, inode, sha256), build provenance, generator and script hashes; the stack id |
 | Storage probe (borrow `Testing/storage_probe.py`: stat/open, 4 MiB uncached read, fsync write; /scratch and the software tree) | start and end of the job | ms (regression suite) | slow file system periods (8 Dec: 4-5 min start-up, 350 s first render) |
 | Phase timestamps: MPI_Init done, restart read done, first step done, first output done, per program | once | nil (log lines) | start-up attribution |
@@ -269,8 +275,9 @@ Not needed for Paper 2; listed for a later study.
 ### Not proposed
 
 LIKWID and uncore memory bandwidth (need root or paranoid 0); PSI (not in
-the kernel); per-rank PSS polling (the cgroup files give the same answer
-for free); Lustre client stats (debugfs, root only); XALT (not installed).
+the kernel); per-rank PSS polling (too costly at 64 ranks per node; the
+cgroup files give a different but free figure: charged memory, page cache
+included); Lustre client stats (debugfs, root only); XALT (not installed).
 
 ### Methodology (from the literature review)
 
@@ -410,12 +417,14 @@ Layout of the completed attempts:
 | 3 CPUs per rank | `--cpus-per-task=3 --hint=nomultithread` (layout A) | forking | 349 |
 
 Of the 606 completed current attempts:
-- **500 are valid** (no invalid issue);
-- **172 are clean** (no issue at all);
-- **61 carry a "biased" issue** (mostly runs above 2048 nodes waiting for
-  the KSL window: pre-S6, forking sampler, 8d7270164 reader wait);
-- the rest have notes only (pre-#245 teardown guard, node later found
-  faulty).
+- **106 are invalid**: CCE-built Ascent 70, layout A 49, diagnostic build 2
+  (some carry two of these);
+- **500 are valid** (no invalid issue). Of these 500:
+  - **172 are clean** (no issue at all);
+  - **61 carry a "biased" issue** (mostly runs above 2048 nodes waiting for
+    the KSL window: pre-S6, forking sampler, 8d7270164 reader wait);
+  - **267 have notes only** (pre-#245 teardown guard, node later found
+    faulty).
 
 Issue counts (all attempts / current):
 
@@ -445,10 +454,11 @@ carry it, all above 2048 nodes.
 
 Useful queries:
 
-    run_catalog.py --db catalog.sqlite --query by-stack | stacks | issues | status | valid-current
+    run_catalog.py --db catalog.sqlite --query by-stack
     run_catalog.py --db catalog.sqlite --sql "select id, slot, stack_name, issues, writer_total_step_s from attempts where id like 'paper2_strong_N1024_catalyst_render%' order by start_utc"
 
-The second query gives every attempt of one run across the software states:
+The other canned queries are `stacks`, `issues`, `status` and
+`valid-current`, one per `--query`. The `--sql` query gives every attempt of one run across the software states:
 the view of the development records for analysis practice and for
 training data.
 

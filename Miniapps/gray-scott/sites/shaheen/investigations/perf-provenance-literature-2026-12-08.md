@@ -26,9 +26,14 @@ Provenance and run tracking:
    common fields. **The catalog exports a Thicket-style frame** (one row per
    attempt).
 3. **Name catalog relations after W3C PROV:**
-   - attempt = Activity;
-   - install, binary, output = Entity;
-   - a superseded attempt `wasInvalidatedBy` a finding (registry issue id);
+   - attempt = Activity; install, binary and an attempt's results = Entity;
+   - an attempt's results `wasGeneratedBy` the attempt and the attempt
+     `used` its installs;
+   - results with an "invalid" registry issue `wasInvalidatedBy` a review
+     Activity (the finding that issue id records). In PROV-O the subject is
+     the Entity and the object the Activity;
+   - supersession is not invalidation: a rerun's results `wasRevisionOf`
+     the set-aside attempt's results, which can still be valid;
    - an install swapped in place `wasRevisionOf` its predecessor.
 
    A PROV-JSON export is then a short off-node script. It lines up with
@@ -140,7 +145,7 @@ No existing tool covers our whole design: a per-run manifest, a stack fingerprin
 
 ### W3C PROV-O / PROV-DM
 - **Reference:** Lebo, Sahoo, McGuinness (eds.). "PROV-O: The PROV Ontology." W3C Recommendation, 30 Apr 2013. https://www.w3.org/TR/prov-o/
-- **Relations we need:** `wasRevisionOf` (an install rebuilt in place), `wasInvalidatedBy` (a result invalidated by a finding), `used`, `wasGeneratedBy`.
+- **Relations we need:** `wasRevisionOf` (an install rebuilt in place), `wasInvalidatedBy` (a result Entity invalidated by a review Activity; supersession is `wasRevisionOf`, not invalidation), `used`, `wasGeneratedBy`.
 - **Verdict: BORROW the vocabulary.** Map attempt = Activity and install/binary/output = Entity, so a PROV-JSON export (Python `prov` package, run off-node) is mechanical and lines up with hpc-campaign.
 
 ### ProvONE
