@@ -224,13 +224,6 @@ def submit_cluster_test(test_dir, cluster_script):
 VIGNETTE_DIR_RE = re.compile(r"^ex(\d+)_")
 
 
-def is_vignette_dir(name, parent):
-    """True when `name` is a vignette directory rather than a stray folder."""
-    return bool(VIGNETTE_DIR_RE.match(name)) and os.path.isdir(
-        os.path.join(parent, name)
-    )
-
-
 # The in situ suite (#184): gray-scott vignettes are gsNN_<name>. The C++
 # adapter tests beside them (is00_, is01_) run under ctest, not this suite.
 INSITU_DIR_RE = re.compile(r"^gs(\d+)_")
