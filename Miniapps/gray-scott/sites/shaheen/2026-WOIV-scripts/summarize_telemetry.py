@@ -271,6 +271,9 @@ def cgroup_steps(tel_dir, steps=None):
         with open(path, newline="") as handle:
             for row in csv.DictReader(handle):
                 st, pk = row.get("step"), _int(row.get("memory_peak"))
+                # Ranks only: older exports also carry Slurm's task_special.
+                if not str(row.get("task") or "").isdigit():
+                    continue
                 st = het.get(st, {}).get(node, st)
                 if st in per and pk is not None:
                     cur = per[st]["task_peak"]

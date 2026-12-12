@@ -512,5 +512,72 @@ class ReviewFixes262c(unittest.TestCase):
             shutil.rmtree(tmp)
 
 
+class ReviewFixes262d(unittest.TestCase):
+    """Fourth round on #262 (failed before its fix)."""
+
+    def test_task_special_is_not_a_task(self):
+        # Slurm's user/task_special cgroup holds the step's non-task
+        # processes; it must not count as a rank or give a task peak.
+        tmp = tempfile.mkdtemp()
+        try:
+            cg = os.path.join(tmp, "cg")
+            user = os.path.join(cg, "step_0", "user")
+            for name, text in (
+                ("memory.current", "1\n"),
+                ("memory.stat", "anon 1\n"),
+                ("cpu.stat", "usage_usec 1\n"),
+            ):
+                os.makedirs(os.path.join(cg, "step_0"), exist_ok=True)
+                with open(os.path.join(cg, "step_0", name), "w") as f:
+                    f.write(text)
+            for task, peak in (("task_0", "100\n"), ("task_special", "9999\n")):
+                os.makedirs(os.path.join(user, task))
+                with open(os.path.join(user, task, "memory.peak"), "w") as f:
+                    f.write(peak)
+            env = dict(
+                os.environ,
+                GS_SAMPLER_PM=os.path.join(tmp, "pm"),
+                GS_SAMPLER_NIC=os.path.join(tmp, "nic"),
+                GS_SAMPLER_JOBCG=cg,
+            )
+            out = os.path.join(tmp, "nodes")
+            subprocess.run(
+                ["timeout", "0.6", "bash", SAMPLER, out, "0.2"],
+                env=env,
+                stderr=subprocess.DEVNULL,
+            )
+            host = socket.gethostname().split(".")[0]
+            with open(os.path.join(out, "cgroup", host + ".taskpeak.csv")) as f:
+                rows = list(csv.DictReader(f))
+            self.assertTrue(rows)
+            self.assertEqual({r["task"] for r in rows}, {"0"})
+            with open(os.path.join(out, "cgroup", host + ".steps.csv")) as f:
+                steps = list(csv.DictReader(f))
+            self.assertTrue(steps)
+            self.assertEqual({r["ntasks"] for r in steps}, {"1"})
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_summary_ignores_task_special_rows(self):
+        # Exports written before the sampler fix carry task_special rows;
+        # the summary must not take its peak as a task's.
+        tmp = tempfile.mkdtemp()
+        try:
+            d = os.path.join(tmp, "nodes", "cgroup")
+            os.makedirs(d)
+            with open(os.path.join(d, "n1.steps.csv"), "w") as f:
+                f.write(
+                    "time_s,step,mem_current,anon,file,shmem,cpu_usage_usec,ntasks\n"
+                )
+                f.write("1,0,50,1,1,1,1,1\n")
+            with open(os.path.join(d, "n1.taskpeak.csv"), "w") as f:
+                f.write("time_s,step,task,memory_peak\n")
+                f.write("1,0,0,100\n1,0,special,9999\n")
+            out = st.cgroup_steps(tmp, None)
+            self.assertEqual(out["0"]["task_memory_peak_max_bytes"], 100)
+        finally:
+            shutil.rmtree(tmp)
+
+
 if __name__ == "__main__":
     unittest.main()

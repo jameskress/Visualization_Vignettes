@@ -1493,7 +1493,8 @@ records, for every run:
   * The sampler also reads the job's cgroup tree, which Slurm leaves
     readable: per Slurm step, every second, `memory.current`, anon, file and
     shmem bytes, CPU time and task count, in `nodes/cgroup/<host>.steps.csv`;
-    every 5 s, each task's (rank's) `memory.peak` in
+    every 5 s, each rank's `memory.peak` (Slurm's `task_special` cgroup is
+    skipped) in
     `nodes/cgroup/<host>.taskpeak.csv`. Unlike sacct this covers the in
     transit reader. They sit in a subdirectory so `nodes/*.csv` is still
     one file per node. The NIC columns add the pause and link-level retry

@@ -11,7 +11,8 @@
 #       (memory.current and memory.stat anon, file, shmem, bytes), CPU time
 #       (cpu.stat usage_usec) and number of tasks on this node
 #   <out_dir>/cgroup/<hostname>.taskpeak.csv  every 5th tick: each task's
-#       memory.peak (bytes), the high-water mark of that rank or process
+#       memory.peak (bytes), the high-water mark of that rank (task_special,
+#       Slurm's cgroup for the step's non-task processes, is skipped)
 # They sit in a subdirectory so readers of <out_dir>/*.csv see only the
 # per-node files. Without a readable cgroup tree they hold the header only.
 out=${1:?usage: node_sampler.sh <out_dir> [interval_s]}
@@ -89,11 +90,13 @@ while :; do
     while read -r key val; do
       [ "$key" = usage_usec ] && { cu=$val; break; }
     done < "$sd/cpu.stat"
+    # Ranks only: task_[0-9]* skips Slurm's user/task_special cgroup,
+    # which holds the step's non-task processes.
     nt=0
-    for td in "$sd"/user/task_*; do [ -d "$td" ] && ((nt++)); done
+    for td in "$sd"/user/task_[0-9]*; do [ -d "$td" ] && ((nt++)); done
     echo "$t0,$st,$mc,$an,$fl,$sh,$cu,$nt" >> "$fs"
     if ((tick % 5 == 0)); then
-      for td in "$sd"/user/task_*; do
+      for td in "$sd"/user/task_[0-9]*; do
         [ ! -r "$td/memory.peak" ] && continue
         # Only a value this read returned: a task that exits between the
         # check and the read must not get the previous task's peak.
