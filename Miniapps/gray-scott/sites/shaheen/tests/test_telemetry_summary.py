@@ -30,6 +30,7 @@ import summarize_counters as sc  # noqa: E402
 import summarize_telemetry as st  # noqa: E402
 
 SAMPLER = os.path.join(SCRIPTS, "node_sampler.sh")
+WRAP = os.path.join(SCRIPTS, "perf_rank_wrap.sh")
 
 
 def write_csv(path, header, rows):
@@ -577,6 +578,100 @@ class ReviewFixes262d(unittest.TestCase):
             self.assertEqual(out["0"]["task_memory_peak_max_bytes"], 100)
         finally:
             shutil.rmtree(tmp)
+
+
+class ReviewFixes262e(unittest.TestCase):
+    """Fifth round on #262 (failed before its fix)."""
+
+    def test_three_digit_repeat_suffix_is_a_repeat(self):
+        # --repeats 99 --counters makes _r100; a run without the settings
+        # keys falls back to the suffix, which must read three digits too.
+        tmp = tempfile.mkdtemp()
+        try:
+            run_id = "paper2_strong_N0256_adios_data_r100"
+            os.makedirs(os.path.join(tmp, run_id))
+            row = corpus_index.index_run(tmp, run_id)
+            self.assertEqual(row["repeat_of"], "paper2_strong_N0256_adios_data")
+            self.assertEqual(row["repeat"], 100)
+        finally:
+            shutil.rmtree(tmp)
+
+    def _wrap(self, tmp, job, env_extra=None):
+        # A fake perf that records its -o path and LC_NUMERIC, then runs
+        # the program.
+        bindir = os.path.join(tmp, "bin")
+        os.makedirs(bindir, exist_ok=True)
+        log = os.path.join(tmp, "perf.log")
+        with open(os.path.join(bindir, "perf"), "w") as f:
+            f.write(
+                "#!/bin/bash\n"
+                f'echo "LC_NUMERIC=$LC_NUMERIC LC_ALL=$LC_ALL $*" >> {log}\n'
+                'while [ "$1" != -- ]; do shift; done; shift; exec "$@"\n'
+            )
+        os.chmod(os.path.join(bindir, "perf"), 0o755)
+        env = dict(
+            os.environ,
+            PATH=bindir + os.pathsep + os.environ["PATH"],
+            SLURM_JOB_ID=job,
+            LC_NUMERIC="de_DE.UTF-8",
+            **(env_extra or {}),
+        )
+        r = subprocess.run(
+            ["bash", WRAP, "true"], env=env, capture_output=True, text=True
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return open(log).read() if os.path.exists(log) else ""
+
+    def test_perf_numbers_use_the_c_locale(self):
+        # perf stat -x, prints numbers in LC_NUMERIC: a comma decimal splits
+        # the value column.
+        tmp = tempfile.mkdtemp()
+        job = f"t262e{os.getpid()}a"
+        try:
+            log = self._wrap(tmp, job)
+            self.assertTrue(log.startswith("LC_NUMERIC=C LC_ALL= "), log)
+        finally:
+            shutil.rmtree(tmp)
+            shutil.rmtree(f"/tmp/gs-counters-{job}", ignore_errors=True)
+
+    def test_perf_numbers_use_the_c_locale_under_lc_all(self):
+        tmp = tempfile.mkdtemp()
+        job = f"t262e{os.getpid()}d"
+        try:
+            log = self._wrap(tmp, job, {"LC_ALL": "de_DE.UTF-8"})
+            self.assertTrue(log.startswith("LC_NUMERIC=C LC_ALL= "), log)
+        finally:
+            shutil.rmtree(tmp)
+            shutil.rmtree(f"/tmp/gs-counters-{job}", ignore_errors=True)
+
+    def test_counters_dir_must_be_ours_and_not_a_link(self):
+        # A /tmp/gs-counters-<job> made in advance as a symlink must not be
+        # written through; the program still runs, without counters.
+        tmp = tempfile.mkdtemp()
+        job = f"t262e{os.getpid()}b"
+        link = f"/tmp/gs-counters-{job}"
+        try:
+            target = os.path.join(tmp, "elsewhere")
+            os.makedirs(target)
+            os.symlink(target, link)
+            log = self._wrap(tmp, job)
+            self.assertEqual(log, "")
+            self.assertEqual(os.listdir(target), [])
+        finally:
+            shutil.rmtree(tmp)
+            if os.path.islink(link):
+                os.unlink(link)
+
+    def test_counters_dir_is_private(self):
+        tmp = tempfile.mkdtemp()
+        job = f"t262e{os.getpid()}c"
+        d = f"/tmp/gs-counters-{job}"
+        try:
+            self._wrap(tmp, job)
+            self.assertEqual(os.stat(d).st_mode & 0o777, 0o700)
+        finally:
+            shutil.rmtree(tmp)
+            shutil.rmtree(d, ignore_errors=True)
 
 
 if __name__ == "__main__":

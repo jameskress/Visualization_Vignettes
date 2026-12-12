@@ -483,6 +483,12 @@ phase makes it true; update the line when that changes)
   Each step's `user/` tree also holds `task_special` (the step's non-task
   processes); `task_*` counts it as a rank and can take its memory peak as
   a rank's (#262 review, `test_task_special_is_not_a_task`).
+* **A job's node-local `/tmp` directory is made private and checked.**
+  Another job on the node may have made the path first: create it with
+  `mkdir -m 700` and use or archive an existing one only if it is a
+  directory, not a symlink, owned by the job user (`[ -d ] && [ ! -L ] &&
+  [ -O ]`); otherwise skip that output (#262 review,
+  `test_counters_dir_must_be_ours_and_not_a_link`).
 * **A timeout on one side of a coupled run must not count time spent
   waiting for the other side.** In an MPMD job the simulation and the
   reader share one MPI job: when one side exits early, the other dies in

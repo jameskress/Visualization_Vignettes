@@ -280,7 +280,7 @@ def index_run(results_dir, run_id, fallback_topology=None, run_dir=None):
     stage = _load_json(os.path.join(run_dir, "settings-stage.json")) or {}
     # Repeats (generate_experiments.py --repeats): from the settings, or the
     # _rNN suffix for a run whose settings predate the keys.
-    rmatch = re.search(r"_r(\d{2})$", run_id)
+    rmatch = re.search(r"_r(\d{2,})$", run_id)
     row["repeat_of"] = settings.get("repeat_of") or (
         run_id[: rmatch.start()] if rmatch else run_id
     )

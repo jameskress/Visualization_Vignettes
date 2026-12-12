@@ -1537,7 +1537,9 @@ records, for every run:
   * `--counters` adds one more repeat per run (`_r04` with `--repeats 3`)
     with `perf stat` around every rank (`perf_rank_wrap.sh`: user-mode
     cycles, instructions, DRAM fills, FP operations, L2 misses and CPU
-    time; files on node-local /tmp, one tar per node in `counters/`,
+    time; files in a private directory on node-local /tmp, used only if
+    it is the job user's own and not a symlink, one tar per node in
+    `counters/`,
     summed per program in `<id>_counters.json`) and Darshan's DXT trace.
     Off by default and never on the timed repeats: with perf the simulation
     step was 0.997x and the reader step 1.011x those without, inline

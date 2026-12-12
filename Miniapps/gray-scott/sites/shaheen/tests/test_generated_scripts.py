@@ -891,6 +891,30 @@ class CountersRepeat(unittest.TestCase):
             subprocess.run(["bash", "-n"], input=s, text=True).returncode, 0
         )
 
+    def test_collection_skips_a_counters_dir_that_is_not_ours(self):
+        # A /tmp/gs-counters-<job> symlink made by someone else must not be
+        # archived into the run's telemetry (CodeRabbit on #262).
+        s = self.job("paper2_strong_N0256_catalyst_render_r04")
+        cmd = re.search(r'(bash -c "d=/tmp/gs-counters-.*?") \\\n', s).group(1)
+        job = f"t262col{os.getpid()}"
+        link = f"/tmp/gs-counters-{job}"
+        tel = os.path.join(self.tmp, "tel-col")
+        target = os.path.join(self.tmp, "planted")
+        os.makedirs(os.path.join(tel, "counters"), exist_ok=True)
+        os.makedirs(target, exist_ok=True)
+        with open(os.path.join(target, "x.csv"), "w") as f:
+            f.write("planted\n")
+        try:
+            os.symlink(target, link)
+            env = dict(os.environ, TEL=tel, SLURM_JOB_ID=job)
+            r = subprocess.run(["bash", "-c", cmd], env=env)
+            self.assertEqual(r.returncode, 0)
+            self.assertEqual(os.listdir(os.path.join(tel, "counters")), [])
+            self.assertTrue(os.path.exists(os.path.join(target, "x.csv")))
+        finally:
+            if os.path.islink(link):
+                os.unlink(link)
+
     def test_in_transit_reader_is_wrapped_too(self):
         ids = [
             os.path.basename(p)[:-5]

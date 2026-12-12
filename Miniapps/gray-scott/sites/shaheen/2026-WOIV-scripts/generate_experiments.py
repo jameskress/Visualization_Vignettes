@@ -1742,7 +1742,8 @@ def remove_unfit_scripts(experiments, sizes, wanted, args):
     writes = set(sizes) if wanted is None else set(wanted)
     total_steps = {e["id"]: e["total_steps"] for e in experiments}
     for name in sorted(os.listdir(args.output_dir)):
-        match = re.fullmatch(r"(.+?)(_r\d\d)?\.sbat", name)
+        # _rNN, or _rNNN: --repeats 99 --counters makes _r100.
+        match = re.fullmatch(r"(.+?)(_r\d{2,})?\.sbat", name)
         if not match or match.group(1) not in configs:
             continue
         run_id = name[: -len(".sbat")]
@@ -2111,10 +2112,11 @@ COUNTERS_START = """# --counters repeat: per rank hardware counters and the DXT 
 export DXT_ENABLE_IO_TRACE=1
 """
 COUNTERS_STOP = """# Each node's perf files from /tmp into one tar ($TEL/counters/<node>.tar).
+# Only this user's own directory, not a symlink (perf_rank_wrap.sh's check).
 mkdir -p $TEL/counters
 srun --overlap --network=no_vni --mpi=none \\
     --nodes=$SLURM_NNODES --ntasks=$SLURM_NNODES --ntasks-per-node=1 --cpus-per-task=1 --mem=1G \\
-    bash -c "d=/tmp/gs-counters-$SLURM_JOB_ID; [ -d \\$d ] || exit 0; tar -cf $TEL/counters/\\$(hostname -s).tar -C \\$d . && rm -rf \\$d" \\
+    bash -c "d=/tmp/gs-counters-$SLURM_JOB_ID; [ -d \\$d ] && [ ! -L \\$d ] && [ -O \\$d ] || exit 0; tar -cf $TEL/counters/\\$(hostname -s).tar -C \\$d . && rm -rf \\$d" \\
     || echo "COUNTERS: collection failed on some node (rc $?); its files stay in /tmp/gs-counters-$SLURM_JOB_ID"
 """
 
