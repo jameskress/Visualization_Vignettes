@@ -42,7 +42,11 @@ for r in $RANKS; do
  "install": "/sw/gs/$v/bin", "provenance": "/sw/gs/build-provenance.json",
  "modules": ["PrgEnv-gnu", "paraview/6.2.1"], "spec_hash": "h$v"}
 JSON
-    cat > "$run/metadata.json" <<JSON
+    perf="$run/perf/20261212-120000_${v}_np$r"
+    mkdir -p "$perf"
+    echo '{"startup_after_loop": {"clock": "unix_s", "first_step_done": 4.0, "first_output_done": null}}' \
+      > "$perf/summary.json"
+    cat > "$perf/metadata.json" <<JSON
 {"git": {"commit": "abc123", "describe": "v1-2-gabc123", "dirty": false,
  "is_checkout": true},
  "backend": {"output_type": "$v", "version": "9.9"},
@@ -115,6 +119,7 @@ class Runner(unittest.TestCase):
         self.assertEqual(ascent["backend_version"], "9.9")
         self.assertEqual(ascent["git_commit"], "abc123")
         self.assertEqual(ascent["startup"]["loop_start"], {"min": 3.0, "max": 3.25})
+        self.assertEqual(ascent["startup_after_loop"]["first_step_done"], 4.0)
         # An incomplete step log leaves the seconds blank: null, not 0.
         self.assertIsNone(by_variant["catalyst"]["vis_s_per_step"])
 

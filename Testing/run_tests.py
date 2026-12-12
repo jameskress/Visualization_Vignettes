@@ -1633,6 +1633,21 @@ def _number(text):
     return int(value) if value.is_integer() and "." not in str(text) else value
 
 
+def _perf_dir(run_dir):
+    """The run's gray-scott performance directory: the newest
+    perf/<stamp>_<variant>_np<R>/, where metadata.json and summary.json are."""
+    perf = os.path.join(run_dir, "perf")
+    try:
+        stamps = sorted(
+            name
+            for name in os.listdir(perf)
+            if os.path.isfile(os.path.join(perf, name, "metadata.json"))
+        )
+    except OSError:
+        return None
+    return os.path.join(perf, stamps[-1]) if stamps else None
+
+
 def _variant_verdicts(document):
     """Per variant: every assertion named "<variant>: ..." passed."""
     verdicts = {}
@@ -1662,7 +1677,11 @@ def insitu_entries(output_root, ranks, document):
         variant = row.get("variant")
         run_dir = os.path.join(output_root, "runs", "{0}_np{1}".format(variant, ranks))
         build = _read_json(os.path.join(run_dir, GS_BUILD_FILE)) or {}
-        meta = _read_json(os.path.join(run_dir, "metadata.json")) or {}
+        perf = _perf_dir(run_dir)
+        meta = (_read_json(os.path.join(perf, "metadata.json")) if perf else None) or {}
+        summary = (
+            _read_json(os.path.join(perf, "summary.json")) if perf else None
+        ) or {}
         git = meta.get("git") or {}
         backend = meta.get("backend") or {}
         entries.append(
@@ -1684,6 +1703,7 @@ def insitu_entries(output_root, ranks, document):
                 "build_modules": build.get("modules"),
                 "build_tree": build.get("install"),
                 "startup": meta.get("startup"),
+                "startup_after_loop": summary.get("startup_after_loop"),
             }
         )
     return entries
