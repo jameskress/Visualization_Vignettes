@@ -1103,6 +1103,30 @@ class BuildCheck(Temp):
             handle.write("new")
         self.assertIsNotNone(gs_vignette.check_build(self.info(self.new), self.repo))
 
+    def test_untracked_source_file_is_refused(self):
+        with open(
+            os.path.join(self.repo, "Miniapps/gray-scott/simulation/new.cpp"), "w"
+        ) as handle:
+            handle.write("new")
+        error = gs_vignette.check_build(self.info(self.new), self.repo)
+        self.assertIsNotNone(error)
+        self.assertIn("new.cpp", error)
+
+    def test_no_git_checkout_says_so(self):
+        plain = os.path.join(self.dir, "archive")
+        os.makedirs(plain)
+        error = gs_vignette.check_build(self.info(self.new), plain)
+        self.assertIn("git checkout", error)
+
+    def test_no_git_program_says_so(self):
+        old = os.environ["PATH"]
+        os.environ["PATH"] = self.dir
+        try:
+            error = gs_vignette.check_build(self.info(self.new), self.repo)
+        finally:
+            os.environ["PATH"] = old
+        self.assertIn("git", error)
+
     def test_unknown_commit_is_refused(self):
         for commit in ("unknown", "0" * 40):
             with self.subTest(commit=commit):

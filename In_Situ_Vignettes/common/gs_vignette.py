@@ -161,9 +161,14 @@ def build_info(gs_bin):
 
 
 def _git(checkout, *args):
-    return subprocess.run(
-        ["git", "-C", checkout, *args], capture_output=True, text=True
-    )
+    """git in the checkout; a failed result (returncode 127) when there is
+    no git program."""
+    try:
+        return subprocess.run(
+            ["git", "-C", checkout, *args], capture_output=True, text=True
+        )
+    except OSError as exc:
+        return subprocess.CompletedProcess(args, 127, "", str(exc))
 
 
 def check_build(info, checkout=REPO_ROOT):
@@ -178,7 +183,11 @@ def check_build(info, checkout=REPO_ROOT):
         "(Miniapps/gray-scott/sites/<site>/) and run again."
     )
     if not head:
-        return "cannot read the checkout's commit in {0}.".format(checkout) + rebuild
+        return (
+            "cannot read the commit of {0}: the build check needs git and a git "
+            "checkout of the repository (a release archive cannot be checked). "
+            "Run from a git clone.".format(checkout)
+        )
     if not re.fullmatch(r"[0-9a-f]{7,40}", commit) or (
         _git(checkout, "cat-file", "-e", commit + "^{commit}").returncode != 0
     ):
@@ -189,8 +198,12 @@ def check_build(info, checkout=REPO_ROOT):
     if info.get("dirty") and _git(checkout, "rev-parse", commit).stdout.strip() == head:
         return None
     diff = _git(checkout, "diff", "--name-only", commit, "--", *BUILD_SOURCES)
-    changed = diff.stdout.split()
-    if diff.returncode != 0 or changed:
+    # New files not yet added to git are sources the build may not have.
+    untracked = _git(
+        checkout, "ls-files", "--others", "--exclude-standard", "--", *BUILD_SOURCES
+    )
+    changed = diff.stdout.split() + untracked.stdout.split()
+    if diff.returncode != 0 or untracked.returncode != 0 or changed:
         return (
             "the gray-scott build is older than this checkout: built from "
             "{0}, checkout at {1}, and the miniapp's sources differ ({2}).".format(
@@ -798,8 +811,7 @@ def judge_run(ctx, args, variant):
                 variant,
                 facts.get("install"),
                 facts.get("provenance")
-                or "none (build made before its site's "
-                "script wrote build-provenance.json)",
+                or "none (no build-provenance.json at or above the install)",
             )
         )
     ranks = meta["mpi"]["ranks"]
