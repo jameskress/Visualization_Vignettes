@@ -224,16 +224,38 @@ def submit_cluster_test(test_dir, cluster_script):
 VIGNETTE_DIR_RE = re.compile(r"^ex(\d+)_")
 
 
-def is_vignette_dir(name, parent):
-    """True when `name` is a vignette directory rather than a stray folder."""
-    return bool(VIGNETTE_DIR_RE.match(name)) and os.path.isdir(
-        os.path.join(parent, name)
-    )
+# The in situ suite (#184): gray-scott vignettes are gsNN_<name>. The C++
+# adapter tests beside them (is00_, is01_) run under ctest, not this suite.
+INSITU_DIR_RE = re.compile(r"^gs(\d+)_")
+INSITU_TEST_TYPES = ("insitu", "in_situ")
+
+
+def is_insitu(test_type):
+    """True for the in situ suite, however --test_type spells it."""
+    return str(test_type or "").lower() in INSITU_TEST_TYPES
+
+
+def suite_directory_name(test_type):
+    """The directory a suite's vignettes live in."""
+    if is_insitu(test_type):
+        return "In_Situ_Vignettes"
+    return test_type + "_Vignettes"
+
+
+def discover_vignettes(suite_dir, test_type):
+    """The suite's vignette directories, in number order."""
+    pattern = INSITU_DIR_RE if is_insitu(test_type) else VIGNETTE_DIR_RE
+    names = [
+        name
+        for name in os.listdir(suite_dir)
+        if pattern.match(name) and os.path.isdir(os.path.join(suite_dir, name))
+    ]
+    return sorted(names, key=extract_example_number)
 
 
 def extract_example_number(dir_name):
     """Numeric part of a vignette directory name, for correct ordering."""
-    match = VIGNETTE_DIR_RE.match(dir_name)
+    match = VIGNETTE_DIR_RE.match(dir_name) or INSITU_DIR_RE.match(dir_name)
     if match:
         return int(match.group(1))
     return float("inf")
@@ -667,13 +689,15 @@ def build_identity(run_result, args):
         None,
     )
     # The suite being run names the tool; a version flag is optional.
-    tool = (
-        "visit"
-        if str(getattr(args, "test_type", "")).lower() == "visit"
-        else "paraview"
-    )
+    test_type = str(getattr(args, "test_type", "")).lower()
+    if is_insitu(test_type):
+        tool = "insitu"
+    else:
+        tool = "visit" if test_type == "visit" else "paraview"
     build = {
         "tool": tool,
+        # The in situ suite's backend versions are per variant, in its
+        # insitu block; the ParaView version is the build it links against.
         "version": args.visit_version if tool == "visit" else args.paraview_version,
         "launcher": os.path.basename(str(command[0])) if command else None,
         "ranks": getattr(args, "ranks", None),
@@ -1475,10 +1499,7 @@ def create_summary_report(
     machine_name = args_machine_name if args_machine_name else platform.uname().node
     print("\nCreating test summary report for: {0}".format(machine_name))
 
-    subdirectories = sorted(
-        [d for d in os.listdir(test_directory) if is_vignette_dir(d, test_directory)],
-        key=extract_example_number,
-    )
+    subdirectories = discover_vignettes(test_directory, test_type)
 
     for subdir in subdirectories:
         subdir_path = os.path.join(test_directory, subdir)
@@ -1925,6 +1946,9 @@ def run_test(test_dir, dir_name, args):
         metrics = gather_metrics(
             dir_name, start_time, end_time, run_result=run_result, before=rusage_before
         )
+        if isinstance(run_result, dict) and run_result.get("insitu") is not None:
+            # One entry per variant (run_tests.insitu_entries, #184).
+            metrics["insitu"] = run_result["insitu"]
         if isinstance(run_result, dict) and run_result.get("skipped"):
             # The vignette stopped before doing any work, so its wall time and
             # peak memory describe the check that found the input missing.
@@ -1986,7 +2010,12 @@ def run_test(test_dir, dir_name, args):
         )
     machine_name = resolve_baseline_machine(args)
     machine_dir = machine_baseline_dir(test_dir, machine_name)
-    if os.path.isdir(machine_dir) or getattr(args, "machine_baselines", False):
+    if is_insitu(args.test_type):
+        # The validator has already judged every variant's final image against
+        # Testing/Baseline/ (its assertions, and so the run's verdict); the
+        # images live per rank count under output/np<R>/, not in output/.
+        comparison_results = []
+    elif os.path.isdir(machine_dir) or getattr(args, "machine_baselines", False):
         print("  image baselines: {0} first, shared for the rest".format(machine_dir))
         comparison_results = compare_images_per_machine(
             baseline_dir, machine_dir, machine_name, test_dir, tolerance
@@ -1999,13 +2028,18 @@ def run_test(test_dir, dir_name, args):
         json.dump({"baseline_ref": BASELINE_REF_NAME}, handle, indent=4)
 
     # -- numeric comparison ------------------------------------------------
-    numeric = compare_numeric_results(test_dir, args)
+    # An in situ vignette's validator writes its results JSON and extracts per
+    # rank count under output/np<R>/ and has judged them already; reading
+    # Testing/ here would take the suite's own *_comparison_results.json
+    # lists for the vignette's results.
+    insitu = is_insitu(args.test_type)
+    numeric = None if insitu else compare_numeric_results(test_dir, args)
     if numeric is not None:
         with open(os.path.join(testing_dir, NUMERIC_RESULTS_FILENAME), "w") as handle:
             json.dump(numeric, handle, indent=4)
 
     # -- declared CSV extracts ---------------------------------------------
-    csv_results = compare_csv_extracts(test_dir, args)
+    csv_results = None if insitu else compare_csv_extracts(test_dir, args)
     if csv_results:
         with open(os.path.join(testing_dir, CSV_RESULTS_FILENAME), "w") as handle:
             json.dump(csv_results, handle, indent=4)
@@ -2313,6 +2347,11 @@ def preflight(args, example_dirs=None):
     --skip-preflight exists for the case where the probe cannot find the tool
     but the run is fine anyway; it is an escape hatch, not a default.
     """
+    if is_insitu(args.test_type):
+        # The gray-scott vignettes read no generated fixtures; each launch
+        # checks its own build against the checkout instead (gs_vignette).
+        print("Preflight: not needed for the in situ suite.")
+        return True
     try:
         import prepare_machine
     except ImportError as exc:  # pragma: no cover - only if the file is gone
@@ -2378,15 +2417,14 @@ def main(argv=None):
         # (-1 is ex12) while the preflight checked a different selection.
         parser.error("--test_number takes vignette numbers 0 and up")
 
-    test_directory = os.path.join(args.root_directory, args.test_type + "_Vignettes")
+    test_directory = os.path.join(
+        args.root_directory, suite_directory_name(args.test_type)
+    )
     if not os.path.isdir(test_directory):
         print("Error: {0} does not exist.".format(test_directory))
         return 2
 
-    example_dirs = [
-        d for d in os.listdir(test_directory) if is_vignette_dir(d, test_directory)
-    ]
-    example_dirs.sort(key=extract_example_number)
+    example_dirs = discover_vignettes(test_directory, args.test_type)
 
     if args.clean:
         clean_tests(test_directory, example_dirs, args)

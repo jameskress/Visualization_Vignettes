@@ -40,6 +40,7 @@
 # Author: James Kress, <james@jameskress.com>
 #
 import argparse
+import csv
 import json
 import math
 import os
@@ -1585,6 +1586,193 @@ def run_local_paraview(script_path, vignette_args, output_dir, args):
 
 
 # ---------------------------------------------------------------------------
+# In situ (#184)
+# ---------------------------------------------------------------------------
+# An in situ vignette runs through its own run_local.sh: it launches each
+# variant with that backend's own modules (GS_BIN_* / GS_MODULES_* from the
+# site's MODULES files) and validates them together. Re-implementing that loop
+# here would be a second copy to keep in step. Its validator writes one
+# results JSON per rank count in output/np<R>/, which is the verdict, as for
+# VisIt; the record gains an "insitu" list built from what each run left.
+INSITU_RUNNER = "run_local.sh"
+GS_BUILD_FILE = "gs_build.json"  # gs_vignette.BUILD_INFO_FILE
+INSITU_LAUNCHERS = ("mpiexec", "mpirun", "srun")
+
+
+def build_insitu_command(test_dir, args):
+    """run_local.sh for this rank count, and the environment it reads."""
+    env = os.environ.copy()
+    env["RANKS"] = str(args.ranks)
+    env["GS_OUTPUT"] = os.path.join(test_dir, "output")
+    env.setdefault("OMP_NUM_THREADS", str(args.threads or 1))
+    if args.launcher in INSITU_LAUNCHERS:
+        env["GS_LAUNCHER"] = args.launcher
+    env.setdefault("GS_PYTHON", sys.executable)
+    if not args.write_metrics:
+        env["VV_NO_METRICS"] = "1"
+    return ["bash", os.path.join(test_dir, INSITU_RUNNER)], env
+
+
+def _read_json(path):
+    try:
+        with open(path, "r") as handle:
+            document = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _number(text):
+    """A timing CSV cell: blank (incomplete step log) is None, never 0."""
+    if text is None or str(text).strip() == "":
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return int(value) if value.is_integer() and "." not in str(text) else value
+
+
+def _perf_dir(run_dir):
+    """The run's gray-scott performance directory: the newest
+    perf/<stamp>_<variant>_np<R>/, where metadata.json and summary.json are."""
+    perf = os.path.join(run_dir, "perf")
+    try:
+        stamps = sorted(
+            name
+            for name in os.listdir(perf)
+            if os.path.isfile(os.path.join(perf, name, "metadata.json"))
+        )
+    except OSError:
+        return None
+    return os.path.join(perf, stamps[-1]) if stamps else None
+
+
+def _variant_verdicts(document):
+    """Per variant: every assertion named "<variant>: ..." passed."""
+    verdicts = {}
+    for assertion in (document or {}).get("assertions") or []:
+        name = str(assertion.get("name", ""))
+        variant, sep, _ = name.partition(": ")
+        if not sep:
+            continue
+        verdicts[variant] = verdicts.get(variant, True) and bool(
+            assertion.get("passed")
+        )
+    return verdicts
+
+
+def insitu_entries(output_root, ranks, document):
+    """The record's insitu list for one rank count: one entry per variant."""
+    np_dir = os.path.join(output_root, "np{0}".format(ranks))
+    rows = []
+    for name in sorted(os.listdir(np_dir)) if os.path.isdir(np_dir) else []:
+        if name.endswith("_insitu_timing.csv"):
+            with open(os.path.join(np_dir, name), newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            break
+    verdicts = _variant_verdicts(document)
+    entries = []
+    for row in rows:
+        variant = row.get("variant")
+        run_dir = os.path.join(output_root, "runs", "{0}_np{1}".format(variant, ranks))
+        build = _read_json(os.path.join(run_dir, GS_BUILD_FILE)) or {}
+        perf = _perf_dir(run_dir)
+        meta = (_read_json(os.path.join(perf, "metadata.json")) if perf else None) or {}
+        summary = (
+            _read_json(os.path.join(perf, "summary.json")) if perf else None
+        ) or {}
+        git = meta.get("git") or {}
+        backend = meta.get("backend") or {}
+        entries.append(
+            {
+                "variant": variant,
+                "ranks": _number(row.get("ranks")),
+                "sim_s_per_step": _number(row.get("sim_s_per_step")),
+                "vis_s_per_step": _number(row.get("vis_s_per_step")),
+                "vis_first_step_s": _number(row.get("vis_first_step_s")),
+                "bytes_written": _number(row.get("bytes_written")),
+                "image_verdict": verdicts.get(variant),
+                "backend": backend.get("output_type"),
+                "backend_version": backend.get("version"),
+                "git_commit": git.get("commit"),
+                "git_describe": git.get("describe"),
+                "git_dirty": git.get("dirty"),
+                # Null until the launcher writes gs_build.json (#266).
+                "build_commit": build.get("commit"),
+                "build_modules": build.get("modules"),
+                "build_tree": build.get("install"),
+                "startup": meta.get("startup"),
+                "startup_after_loop": summary.get("startup_after_loop"),
+            }
+        )
+    return entries
+
+
+def _apply_insitu_verdict(payload, output_root, ranks, started_at):
+    """The validator's results JSON is the verdict; run_local.sh's exit
+    status must agree (it fails when a launch or the validator failed)."""
+    if payload.get("timed_out"):
+        payload["verdict_source"] = "timeout"
+        payload["succeeded"] = False
+        return payload
+    np_dir = os.path.join(output_root, "np{0}".format(ranks))
+    document = (
+        _fresh_results_document(np_dir, started_at) if os.path.isdir(np_dir) else None
+    )
+    if document is None:
+        payload["succeeded"] = False
+        payload["verdict_source"] = "missing results JSON"
+        payload[
+            "error"
+        ] = "{0} wrote no results JSON to {1} during this run. See {2}.".format(
+            INSITU_RUNNER, np_dir, payload.get("stderr_log")
+        )
+        return payload
+    status = document.get("status", "unknown")
+    payload["verdict_source"] = "results JSON status={0}".format(status)
+    payload["vignette_status"] = status
+    payload["insitu"] = insitu_entries(output_root, ranks, document)
+    payload["succeeded"] = status in ("ok", "skipped") and not payload.get("returncode")
+    if status == "skipped":
+        payload["skipped"] = True
+        payload["skip_reason"] = document.get("message") or "no reason given"
+    elif status not in ("ok", "skipped"):
+        payload["error"] = document.get("message") or "vignette reported {0}".format(
+            status
+        )
+    elif payload.get("returncode"):
+        payload["error"] = "{0} exited {1} although the results JSON says ok".format(
+            INSITU_RUNNER, payload["returncode"]
+        )
+    return payload
+
+
+def run_local_insitu(test_dir, output_dir, args):
+    """Run an in situ vignette's run_local.sh for this rank count."""
+    if not os.path.isfile(os.path.join(test_dir, INSITU_RUNNER)):
+        return _launch_failure(
+            output_dir, "{0} has no {1}".format(test_dir, INSITU_RUNNER)
+        )
+    cmd, env = build_insitu_command(test_dir, args)
+    started_at = time.time()
+    payload = _execute(cmd, output_dir, env, args.timeout, announce_verdict=False)
+    payload = _apply_insitu_verdict(payload, env["GS_OUTPUT"], args.ranks, started_at)
+    write_run_result(output_dir, payload)
+    if payload.get("skipped"):
+        print("Vignette SKIPPED: {0}".format(payload["skip_reason"]))
+    elif payload["succeeded"]:
+        print("Vignette passed ({0}).".format(payload["verdict_source"]))
+    else:
+        print(
+            "Vignette FAILED ({0}): {1}".format(
+                payload["verdict_source"], payload.get("error")
+            )
+        )
+    return payload
+
+
+# ---------------------------------------------------------------------------
 # Discovery
 # ---------------------------------------------------------------------------
 def ensure_testing_directory(test_dir):
@@ -1643,6 +1831,8 @@ def detect_tool(script_path, test_dir):
         return "VisIt"
     if "ParaView_Vignettes" in absolute.split(os.sep):
         return "ParaView"
+    if "In_Situ_Vignettes" in absolute.split(os.sep):
+        return "insitu"
 
     name = os.path.basename(script_path).lower()
     if "visit" in name:
@@ -1700,7 +1890,7 @@ def build_parser():
     parser.add_argument("test_dir", type=str, help="The vignette directory to run.")
     parser.add_argument(
         "--tool",
-        choices=("auto", "ParaView", "VisIt"),
+        choices=("auto", "ParaView", "VisIt", "insitu"),
         default="auto",
         help="Which application drives the vignette.",
     )
@@ -1797,13 +1987,24 @@ def main(argv=None):
 
     output_dir = ensure_testing_directory(test_dir)
 
+    tool = args.tool
+    if tool == "auto" and "In_Situ_Vignettes" in test_dir.split(os.sep):
+        tool = "insitu"
+    if tool == "insitu":
+        if not args.write_metrics:
+            print("--no-metrics: this run will not be recorded in the history.")
+        payload = run_local_insitu(test_dir, output_dir, args)
+        if not args.write_metrics:
+            payload["metrics_suppressed"] = True
+            write_run_result(output_dir, payload)
+        return 0 if payload.get("succeeded") else 1
+
     try:
         script_path = find_test_script(test_dir)
     except FileNotFoundError as exc:
         _launch_failure(output_dir, str(exc))
         return 2
 
-    tool = args.tool
     if tool == "auto":
         try:
             tool = detect_tool(script_path, test_dir)
