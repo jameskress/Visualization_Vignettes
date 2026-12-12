@@ -231,9 +231,38 @@ def is_vignette_dir(name, parent):
     )
 
 
+# The in situ suite (#184): gray-scott vignettes are gsNN_<name>. The C++
+# adapter tests beside them (is00_, is01_) run under ctest, not this suite.
+INSITU_DIR_RE = re.compile(r"^gs(\d+)_")
+INSITU_TEST_TYPES = ("insitu", "in_situ")
+
+
+def is_insitu(test_type):
+    """True for the in situ suite, however --test_type spells it."""
+    return str(test_type or "").lower() in INSITU_TEST_TYPES
+
+
+def suite_directory_name(test_type):
+    """The directory a suite's vignettes live in."""
+    if is_insitu(test_type):
+        return "In_Situ_Vignettes"
+    return test_type + "_Vignettes"
+
+
+def discover_vignettes(suite_dir, test_type):
+    """The suite's vignette directories, in number order."""
+    pattern = INSITU_DIR_RE if is_insitu(test_type) else VIGNETTE_DIR_RE
+    names = [
+        name
+        for name in os.listdir(suite_dir)
+        if pattern.match(name) and os.path.isdir(os.path.join(suite_dir, name))
+    ]
+    return sorted(names, key=extract_example_number)
+
+
 def extract_example_number(dir_name):
     """Numeric part of a vignette directory name, for correct ordering."""
-    match = VIGNETTE_DIR_RE.match(dir_name)
+    match = VIGNETTE_DIR_RE.match(dir_name) or INSITU_DIR_RE.match(dir_name)
     if match:
         return int(match.group(1))
     return float("inf")
@@ -667,13 +696,15 @@ def build_identity(run_result, args):
         None,
     )
     # The suite being run names the tool; a version flag is optional.
-    tool = (
-        "visit"
-        if str(getattr(args, "test_type", "")).lower() == "visit"
-        else "paraview"
-    )
+    test_type = str(getattr(args, "test_type", "")).lower()
+    if is_insitu(test_type):
+        tool = "insitu"
+    else:
+        tool = "visit" if test_type == "visit" else "paraview"
     build = {
         "tool": tool,
+        # The in situ suite's backend versions are per variant, in its
+        # insitu block; the ParaView version is the build it links against.
         "version": args.visit_version if tool == "visit" else args.paraview_version,
         "launcher": os.path.basename(str(command[0])) if command else None,
         "ranks": getattr(args, "ranks", None),
@@ -2313,6 +2344,11 @@ def preflight(args, example_dirs=None):
     --skip-preflight exists for the case where the probe cannot find the tool
     but the run is fine anyway; it is an escape hatch, not a default.
     """
+    if is_insitu(args.test_type):
+        # The gray-scott vignettes read no generated fixtures; each launch
+        # checks its own build against the checkout instead (gs_vignette).
+        print("Preflight: not needed for the in situ suite.")
+        return True
     try:
         import prepare_machine
     except ImportError as exc:  # pragma: no cover - only if the file is gone
@@ -2378,15 +2414,14 @@ def main(argv=None):
         # (-1 is ex12) while the preflight checked a different selection.
         parser.error("--test_number takes vignette numbers 0 and up")
 
-    test_directory = os.path.join(args.root_directory, args.test_type + "_Vignettes")
+    test_directory = os.path.join(
+        args.root_directory, suite_directory_name(args.test_type)
+    )
     if not os.path.isdir(test_directory):
         print("Error: {0} does not exist.".format(test_directory))
         return 2
 
-    example_dirs = [
-        d for d in os.listdir(test_directory) if is_vignette_dir(d, test_directory)
-    ]
-    example_dirs.sort(key=extract_example_number)
+    example_dirs = discover_vignettes(test_directory, args.test_type)
 
     if args.clean:
         clean_tests(test_directory, example_dirs, args)
