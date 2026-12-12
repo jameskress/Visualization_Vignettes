@@ -1492,5 +1492,401 @@
             ]
         },
         "run_id": "KW61316-2026-11-30"
+    },
+    "2026-12-08T00:52:42.256095": {
+        "test_name": "ex02_pvAnimation",
+        "metrics_schema": 9,
+        "execution_time": 55.30040546531677,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 80.54,
+        "cpu_usage_percent": 145.6408851296994,
+        "memory_rss_mb": 1586.789,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.9140625,
+        "io_write_mb": 111.78125,
+        "io_rchar_mb": 130.63846015930176,
+        "io_wchar_mb": 111.63216876983643,
+        "peak_processes": 3,
+        "peak_threads": 288,
+        "cpu_user_seconds": 68.44,
+        "cpu_system_seconds": 12.1,
+        "memory_usage_mb": 1532.491,
+        "memory_usage": 1606933282.816,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 55.180563,
+        "load_1m_at_start": 4.52,
+        "load_1m_at_end": 3.15,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.06,
+        "storage_probe_read_ms": 5.33,
+        "storage_probe_write_ms": 0.73,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.51,
+        "storage_probe_sw_read_ms": 4.73,
+        "gpu_telemetry": [
+            {
+                "energy_j": 1688.5,
+                "index": 0,
+                "memory_peak_mib": 3121.0,
+                "power_mean_w": 30.5,
+                "power_peak_w": 65.98,
+                "samples": 56,
+                "util_mean_pct": 15.3,
+                "util_peak_pct": 100.0
+            },
+            {
+                "energy_j": 1041.4,
+                "index": 1,
+                "memory_peak_mib": 19.0,
+                "power_mean_w": 18.9,
+                "power_peak_w": 22.15,
+                "samples": 56,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "rapl_package_joules": 5122.6,
+        "rapl_samples": 13,
+        "rapl_source": "powercap",
+        "gpu_memory_peak_mib": 3121.0,
+        "gpu_power_peak_w": 65.98,
+        "gpu_energy_joules": 2729.9,
+        "harness_rss_mb": 182.30859375,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 5,
+                "NOT BASELINED": 95
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": true,
+            "passed": true
+        },
+        "build": {
+            "tool": "paraview",
+            "version": "6.2.1",
+            "launcher": "pvbatch",
+            "ranks": 1,
+            "id": "a4541ef57b92"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7cb",
+            "image_sources": {
+                "shared": 5
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 1,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "KW61316.kaust.edu.sa",
+            "release": "5.15.0-190-generic",
+            "version": "#200-Ubuntu SMP Fri Aug 7 15:06:04 UTC 2026",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": "6.2.1",
+            "visit_version": null,
+            "logical_cpus": 64,
+            "cpu_model": "AMD Ryzen Threadripper PRO 3975WX 32-Cores",
+            "memory_total_gb": 251.5,
+            "os_release": "Ubuntu 22.04.5 LTS",
+            "cpu_governor": "schedutil",
+            "cpu_driver": "acpi-cpufreq",
+            "cpu_max_mhz": 4369,
+            "cpu_boost": true,
+            "smt_active": true,
+            "numa_nodes": 1,
+            "thp": "madvise",
+            "hugepages_2m": 0,
+            "cpu_microcode": "0x830107c",
+            "kernel_cmdline_digest": "236f3bcbf4d6",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                },
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                }
+            ]
+        },
+        "run_id": "KW61316.kaust.edu.sa-2026-12-07"
+    },
+    "2026-12-08T01:00:53.908578": {
+        "test_name": "ex02_pvAnimation",
+        "metrics_schema": 9,
+        "execution_time": 55.945210791015626,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 81.43,
+        "cpu_usage_percent": 145.5531203630339,
+        "memory_rss_mb": 1592.793,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.328125,
+        "io_write_mb": 112.2890625,
+        "io_rchar_mb": 130.63930130004883,
+        "io_wchar_mb": 112.13226222991943,
+        "peak_processes": 3,
+        "peak_threads": 288,
+        "cpu_user_seconds": 71.74,
+        "cpu_system_seconds": 9.69,
+        "memory_usage_mb": 1529.929,
+        "memory_usage": 1604246831.104,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 55.824919,
+        "load_1m_at_start": 7.73,
+        "load_1m_at_end": 5.3,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.05,
+        "storage_probe_read_ms": 5.44,
+        "storage_probe_write_ms": 1.47,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.51,
+        "storage_probe_sw_read_ms": 4.77,
+        "gpu_telemetry": [
+            {
+                "energy_j": 1672.3,
+                "index": 0,
+                "memory_peak_mib": 3124.0,
+                "power_mean_w": 30.0,
+                "power_peak_w": 67.25,
+                "samples": 56,
+                "util_mean_pct": 20.7,
+                "util_peak_pct": 100.0
+            },
+            {
+                "energy_j": 1053.5,
+                "index": 1,
+                "memory_peak_mib": 19.0,
+                "power_mean_w": 18.9,
+                "power_peak_w": 22.25,
+                "samples": 56,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "rapl_package_joules": 5132.5,
+        "rapl_samples": 13,
+        "rapl_source": "powercap",
+        "gpu_memory_peak_mib": 3124.0,
+        "gpu_power_peak_w": 67.25,
+        "gpu_energy_joules": 2725.8,
+        "harness_rss_mb": 188.1328125,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 5,
+                "NOT BASELINED": 95
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": true,
+            "passed": true
+        },
+        "build": {
+            "tool": "paraview",
+            "version": "6.2.1",
+            "launcher": "pvbatch",
+            "ranks": 1,
+            "id": "a4541ef57b92"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7cb",
+            "image_sources": {
+                "shared": 5
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 2,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "KW61316.kaust.edu.sa",
+            "release": "5.15.0-190-generic",
+            "version": "#200-Ubuntu SMP Fri Aug 7 15:06:04 UTC 2026",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": "6.2.1",
+            "visit_version": null,
+            "logical_cpus": 64,
+            "cpu_model": "AMD Ryzen Threadripper PRO 3975WX 32-Cores",
+            "memory_total_gb": 251.5,
+            "os_release": "Ubuntu 22.04.5 LTS",
+            "cpu_governor": "schedutil",
+            "cpu_driver": "acpi-cpufreq",
+            "cpu_max_mhz": 4369,
+            "cpu_boost": true,
+            "smt_active": true,
+            "numa_nodes": 1,
+            "thp": "madvise",
+            "hugepages_2m": 0,
+            "cpu_microcode": "0x830107c",
+            "kernel_cmdline_digest": "236f3bcbf4d6",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                },
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                }
+            ]
+        },
+        "run_id": "KW61316.kaust.edu.sa-2026-12-07"
+    },
+    "2026-12-08T01:08:57.116505": {
+        "test_name": "ex02_pvAnimation",
+        "metrics_schema": 9,
+        "execution_time": 55.43295692710876,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 81.49,
+        "cpu_usage_percent": 147.00641011655716,
+        "memory_rss_mb": 1580.98,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.0,
+        "io_write_mb": 112.73828125,
+        "io_rchar_mb": 130.63930130004883,
+        "io_wchar_mb": 112.59120082855225,
+        "peak_processes": 3,
+        "peak_threads": 288,
+        "cpu_user_seconds": 70.84,
+        "cpu_system_seconds": 10.65,
+        "memory_usage_mb": 1528.146,
+        "memory_usage": 1602377220.096,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 55.308483,
+        "load_1m_at_start": 6.56,
+        "load_1m_at_end": 3.39,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.07,
+        "storage_probe_read_ms": 5.19,
+        "storage_probe_write_ms": 1.68,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.53,
+        "storage_probe_sw_read_ms": 4.73,
+        "gpu_telemetry": [
+            {
+                "energy_j": 1912.6,
+                "index": 0,
+                "memory_peak_mib": 3144.0,
+                "power_mean_w": 34.5,
+                "power_peak_w": 67.64,
+                "samples": 56,
+                "util_mean_pct": 2.8,
+                "util_peak_pct": 76.0
+            },
+            {
+                "energy_j": 1031.5,
+                "index": 1,
+                "memory_peak_mib": 19.0,
+                "power_mean_w": 18.6,
+                "power_peak_w": 21.96,
+                "samples": 56,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "rapl_package_joules": 5086.9,
+        "rapl_samples": 13,
+        "rapl_source": "powercap",
+        "gpu_memory_peak_mib": 3144.0,
+        "gpu_power_peak_w": 67.64,
+        "gpu_energy_joules": 2944.1,
+        "harness_rss_mb": 183.55859375,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 5,
+                "NOT BASELINED": 95
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": true,
+            "passed": true
+        },
+        "build": {
+            "tool": "paraview",
+            "version": "6.2.1",
+            "launcher": "pvbatch",
+            "ranks": 1,
+            "id": "a4541ef57b92"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7cb",
+            "image_sources": {
+                "shared": 5
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 3,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "KW61316.kaust.edu.sa",
+            "release": "5.15.0-190-generic",
+            "version": "#200-Ubuntu SMP Fri Aug 7 15:06:04 UTC 2026",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": "6.2.1",
+            "visit_version": null,
+            "logical_cpus": 64,
+            "cpu_model": "AMD Ryzen Threadripper PRO 3975WX 32-Cores",
+            "memory_total_gb": 251.5,
+            "os_release": "Ubuntu 22.04.5 LTS",
+            "cpu_governor": "schedutil",
+            "cpu_driver": "acpi-cpufreq",
+            "cpu_max_mhz": 4369,
+            "cpu_boost": true,
+            "smt_active": true,
+            "numa_nodes": 1,
+            "thp": "madvise",
+            "hugepages_2m": 0,
+            "cpu_microcode": "0x830107c",
+            "kernel_cmdline_digest": "236f3bcbf4d6",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                },
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                }
+            ]
+        },
+        "run_id": "KW61316.kaust.edu.sa-2026-12-07"
     }
 }

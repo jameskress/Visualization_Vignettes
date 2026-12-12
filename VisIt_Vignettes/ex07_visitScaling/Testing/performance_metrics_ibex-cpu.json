@@ -665,5 +665,308 @@
             "kernel_cmdline_digest": "ea3e433f4e9d"
         },
         "run_id": "ibex-cpu-2026-11-23"
+    },
+    "2026-12-07T22:28:59.463185": {
+        "test_name": "ex07_visitScaling",
+        "metrics_schema": 9,
+        "execution_time": 5.3052008396148675,
+        "memory_measurement_scope": "srun-step-pss-single-node",
+        "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+        "cpu_seconds": 27.374000000000002,
+        "cpu_usage_percent": 515.9842356125998,
+        "cpu_user_seconds": 17.057,
+        "cpu_system_seconds": 10.315999999999999,
+        "memory_max_task_mb": 119.02734375,
+        "disk_read_mb": 238.60784912109375,
+        "disk_write_mb": 0.02133941650390625,
+        "slurm_steps": [
+            "57466258.7"
+        ],
+        "slurm_memory_mb": 1025.91015625,
+        "slurm_memory_scope": "slurm-steps-plus-local-tree",
+        "slurm_step_memory_mb": 832.98046875,
+        "memory_usage_mb": 820.13671875,
+        "memory_usage": 859975680.0,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 5.173077,
+        "load_1m_at_start": 76.68,
+        "load_1m_at_end": 75.35,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.1,
+        "storage_probe_read_ms": 2.82,
+        "storage_probe_write_ms": 1.17,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 8.1,
+        "storage_probe_sw_read_ms": 36.0,
+        "step_hwm_processes": 16,
+        "step_hwm_steps": 1,
+        "step_hwm_samples": 52,
+        "step_hwm_mean_sample_s": 0.01282,
+        "step_pss_samples": 51,
+        "step_pss_steps": 1,
+        "step_pss_mean_sample_s": 0.00635,
+        "srun_steps_expected": 1,
+        "step_pss_peak_mb": 820.13671875,
+        "step_hwm_mb": 1420.00390625,
+        "tool_tree_pss_peak_mb": 1021.80078125,
+        "harness_rss_mb": 169.15234375,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 1
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.5.0",
+            "launcher": "visit",
+            "ranks": 8,
+            "id": "e6351a500560"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "shared": 1
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 1,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "cn504-21",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": "3.5.0",
+            "logical_cpus": 192,
+            "cpu_model": "AMD EPYC 9655 96-Core Processor",
+            "memory_total_gb": 755.5,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "smt_active": false,
+            "numa_nodes": 8,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0xb002162",
+            "kernel_cmdline_digest": "29b097de01ba"
+        },
+        "run_id": "ibex-cpu-2026-12-07"
+    },
+    "2026-12-07T22:33:39.281537": {
+        "test_name": "ex07_visitScaling",
+        "metrics_schema": 9,
+        "execution_time": 5.449906385421753,
+        "memory_measurement_scope": "srun-step-pss-single-node",
+        "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+        "cpu_seconds": 27.99,
+        "cpu_usage_percent": 513.5868035251386,
+        "cpu_user_seconds": 17.571,
+        "cpu_system_seconds": 10.419,
+        "memory_max_task_mb": 118.96484375,
+        "disk_read_mb": 276.7038917541504,
+        "disk_write_mb": 0.021511077880859375,
+        "slurm_steps": [
+            "57466258.21"
+        ],
+        "slurm_memory_mb": 1025.60546875,
+        "slurm_memory_scope": "slurm-steps-plus-local-tree",
+        "slurm_step_memory_mb": 832.87109375,
+        "memory_usage_mb": 820.09375,
+        "memory_usage": 859930624.0,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 5.298753,
+        "load_1m_at_start": 81.09,
+        "load_1m_at_end": 80.77,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.12,
+        "storage_probe_read_ms": 2.75,
+        "storage_probe_write_ms": 2.77,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 8.09,
+        "storage_probe_sw_read_ms": 35.99,
+        "step_hwm_processes": 16,
+        "step_hwm_steps": 1,
+        "step_hwm_samples": 53,
+        "step_hwm_mean_sample_s": 0.0131,
+        "step_pss_samples": 50,
+        "step_pss_steps": 1,
+        "step_pss_mean_sample_s": 0.00666,
+        "srun_steps_expected": 1,
+        "step_pss_peak_mb": 820.09375,
+        "step_hwm_mb": 1417.1875,
+        "tool_tree_pss_peak_mb": 1021.853515625,
+        "harness_rss_mb": 159.015625,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 1
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.5.0",
+            "launcher": "visit",
+            "ranks": 8,
+            "id": "e6351a500560"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "shared": 1
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 2,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "cn504-21",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": "3.5.0",
+            "logical_cpus": 192,
+            "cpu_model": "AMD EPYC 9655 96-Core Processor",
+            "memory_total_gb": 755.5,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "smt_active": false,
+            "numa_nodes": 8,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0xb002162",
+            "kernel_cmdline_digest": "29b097de01ba"
+        },
+        "run_id": "ibex-cpu-2026-12-07"
+    },
+    "2026-12-07T22:38:22.438303": {
+        "test_name": "ex07_visitScaling",
+        "metrics_schema": 9,
+        "execution_time": 5.517406997680665,
+        "memory_measurement_scope": "srun-step-pss-single-node",
+        "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+        "cpu_seconds": 28.504,
+        "cpu_usage_percent": 516.6194919458025,
+        "cpu_user_seconds": 17.863,
+        "cpu_system_seconds": 10.641,
+        "memory_max_task_mb": 118.81640625,
+        "disk_read_mb": 276.73697090148926,
+        "disk_write_mb": 0.021523475646972656,
+        "slurm_steps": [
+            "57466258.35"
+        ],
+        "slurm_memory_mb": 1027.84765625,
+        "slurm_memory_scope": "slurm-steps-plus-local-tree",
+        "slurm_step_memory_mb": 833.26171875,
+        "memory_usage_mb": 824.1474609375,
+        "memory_usage": 864181248.0,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 5.374516,
+        "load_1m_at_start": 77.09,
+        "load_1m_at_end": 77.56,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 1.7,
+        "storage_probe_read_ms": 4.27,
+        "storage_probe_write_ms": 1.5,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 8.2,
+        "storage_probe_sw_read_ms": 36.04,
+        "step_hwm_processes": 19,
+        "step_hwm_steps": 1,
+        "step_hwm_samples": 54,
+        "step_hwm_mean_sample_s": 0.01219,
+        "step_pss_samples": 38,
+        "step_pss_steps": 1,
+        "step_pss_mean_sample_s": 0.00666,
+        "srun_steps_expected": 1,
+        "step_pss_peak_mb": 824.1474609375,
+        "step_hwm_mb": 1406.4375,
+        "tool_tree_pss_peak_mb": 1018.1806640625,
+        "harness_rss_mb": 206.08984375,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 1
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.5.0",
+            "launcher": "visit",
+            "ranks": 8,
+            "id": "e6351a500560"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "shared": 1
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 3,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "cn504-21",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": "3.5.0",
+            "logical_cpus": 192,
+            "cpu_model": "AMD EPYC 9655 96-Core Processor",
+            "memory_total_gb": 755.5,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "smt_active": false,
+            "numa_nodes": 8,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0xb002162",
+            "kernel_cmdline_digest": "29b097de01ba"
+        },
+        "run_id": "ibex-cpu-2026-12-07"
     }
 }

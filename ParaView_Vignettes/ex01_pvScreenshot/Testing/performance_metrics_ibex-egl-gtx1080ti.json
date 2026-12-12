@@ -809,5 +809,374 @@
             ]
         },
         "run_id": "ibex-egl-gtx1080ti-2026-11-23"
+    },
+    "2026-12-07T22:02:00.799327": {
+        "test_name": "ex01_pvScreenshot",
+        "metrics_schema": 9,
+        "execution_time": 3.1708678325653077,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 2.73,
+        "cpu_usage_percent": 86.09630372992761,
+        "memory_rss_mb": 454.961,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 18.11328125,
+        "io_write_mb": 8.1484375,
+        "io_rchar_mb": 31.851428031921387,
+        "io_wchar_mb": 4.105987548828125,
+        "peak_processes": 2,
+        "peak_threads": 25,
+        "cpu_user_seconds": 2.28,
+        "cpu_system_seconds": 0.45,
+        "memory_usage_mb": 328.173,
+        "memory_usage": 344114331.648,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 2.846119,
+        "load_1m_at_start": 7.77,
+        "load_1m_at_end": 7.77,
+        "opengl_window": "vtkEGLRenderWindow",
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.3,
+        "storage_probe_read_ms": 9.01,
+        "storage_probe_write_ms": 2.36,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 6.73,
+        "storage_probe_sw_read_ms": 34.25,
+        "gpu_telemetry": [
+            {
+                "energy_j": 91.6,
+                "index": 0,
+                "memory_peak_mib": 7.0,
+                "power_mean_w": 27.0,
+                "power_peak_w": 58.53,
+                "samples": 3,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "step_hwm_processes": 2,
+        "step_hwm_steps": 0,
+        "step_hwm_samples": 29,
+        "step_hwm_mean_sample_s": 0.00467,
+        "step_pss_samples": 28,
+        "step_pss_mean_sample_s": 0.00235,
+        "tool_tree_pss_peak_mb": 328.1728515625,
+        "gpu_memory_peak_mib": 7.0,
+        "gpu_power_peak_w": 58.53,
+        "gpu_energy_joules": 91.6,
+        "harness_rss_mb": 143.94921875,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 1
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": true,
+            "passed": true
+        },
+        "build": {
+            "tool": "paraview",
+            "version": "6.2.1",
+            "launcher": "pvbatch",
+            "ranks": 1,
+            "id": "643e0db83a47",
+            "opengl_window": "vtkEGLRenderWindow"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7c",
+            "image_sources": {
+                "shared": 1
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 1,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "dgpu501-22",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": "6.2.1",
+            "visit_version": null,
+            "logical_cpus": 36,
+            "cpu_model": "Intel(R) Xeon(R) CPU E5-2699 v3 @ 2.30GHz",
+            "memory_total_gb": 251.8,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "cpu_governor": "performance",
+            "cpu_driver": "intel_cpufreq",
+            "cpu_max_mhz": 3600,
+            "cpu_boost": true,
+            "smt_active": false,
+            "numa_nodes": 2,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0x36",
+            "kernel_cmdline_digest": "690afe2b6824",
+            "gpus": [
+                {
+                    "name": "NVIDIA GeForce GTX 1080 Ti",
+                    "driver": "570.86.15"
+                }
+            ]
+        },
+        "run_id": "ibex-egl-gtx1080ti-2026-12-07"
+    },
+    "2026-12-07T22:15:45.200605": {
+        "test_name": "ex01_pvScreenshot",
+        "metrics_schema": 9,
+        "execution_time": 2.6607826065063476,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 2.29,
+        "cpu_usage_percent": 86.06490415264736,
+        "memory_rss_mb": 456.023,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.0,
+        "io_write_mb": 8.16015625,
+        "io_rchar_mb": 31.84477424621582,
+        "io_wchar_mb": 4.121612548828125,
+        "peak_processes": 2,
+        "peak_threads": 25,
+        "cpu_user_seconds": 1.94,
+        "cpu_system_seconds": 0.35,
+        "memory_usage_mb": 329.013,
+        "memory_usage": 344995135.488,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 2.481434,
+        "load_1m_at_start": 10.4,
+        "load_1m_at_end": 10.4,
+        "opengl_window": "vtkEGLRenderWindow",
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.19,
+        "storage_probe_read_ms": 4.9,
+        "storage_probe_write_ms": 1.28,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.85,
+        "storage_probe_sw_read_ms": 34.34,
+        "gpu_telemetry": [
+            {
+                "energy_j": 75.8,
+                "index": 0,
+                "memory_peak_mib": 7.0,
+                "power_mean_w": 28.7,
+                "power_peak_w": 59.7,
+                "samples": 3,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "step_hwm_processes": 2,
+        "step_hwm_steps": 0,
+        "step_hwm_samples": 25,
+        "step_hwm_mean_sample_s": 0.00398,
+        "step_pss_samples": 25,
+        "step_pss_mean_sample_s": 0.0021,
+        "tool_tree_pss_peak_mb": 329.0126953125,
+        "gpu_memory_peak_mib": 7.0,
+        "gpu_power_peak_w": 59.7,
+        "gpu_energy_joules": 75.8,
+        "harness_rss_mb": 199.9609375,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 1
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": true,
+            "passed": true
+        },
+        "build": {
+            "tool": "paraview",
+            "version": "6.2.1",
+            "launcher": "pvbatch",
+            "ranks": 1,
+            "id": "643e0db83a47",
+            "opengl_window": "vtkEGLRenderWindow"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7c",
+            "image_sources": {
+                "shared": 1
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 2,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "dgpu501-22",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": "6.2.1",
+            "visit_version": null,
+            "logical_cpus": 36,
+            "cpu_model": "Intel(R) Xeon(R) CPU E5-2699 v3 @ 2.30GHz",
+            "memory_total_gb": 251.8,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "cpu_governor": "performance",
+            "cpu_driver": "intel_cpufreq",
+            "cpu_max_mhz": 3600,
+            "cpu_boost": true,
+            "smt_active": false,
+            "numa_nodes": 2,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0x36",
+            "kernel_cmdline_digest": "690afe2b6824",
+            "gpus": [
+                {
+                    "name": "NVIDIA GeForce GTX 1080 Ti",
+                    "driver": "570.86.15"
+                }
+            ]
+        },
+        "run_id": "ibex-egl-gtx1080ti-2026-12-07"
+    },
+    "2026-12-07T22:28:40.740760": {
+        "test_name": "ex01_pvScreenshot",
+        "metrics_schema": 9,
+        "execution_time": 2.7069924850463867,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 2.32,
+        "cpu_usage_percent": 85.70396899200274,
+        "memory_rss_mb": 455.934,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.0,
+        "io_write_mb": 8.15234375,
+        "io_rchar_mb": 31.847712516784668,
+        "io_wchar_mb": 4.113800048828125,
+        "peak_processes": 2,
+        "peak_threads": 25,
+        "cpu_user_seconds": 1.93,
+        "cpu_system_seconds": 0.39,
+        "memory_usage_mb": 329.558,
+        "memory_usage": 345566609.408,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 2.530214,
+        "load_1m_at_start": 10.67,
+        "load_1m_at_end": 10.67,
+        "opengl_window": "vtkEGLRenderWindow",
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.16,
+        "storage_probe_read_ms": 5.18,
+        "storage_probe_write_ms": 1.36,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.78,
+        "storage_probe_sw_read_ms": 34.29,
+        "gpu_telemetry": [
+            {
+                "energy_j": 77.6,
+                "index": 0,
+                "memory_peak_mib": 28.0,
+                "power_mean_w": 28.2,
+                "power_peak_w": 59.24,
+                "samples": 3,
+                "util_mean_pct": 0.3,
+                "util_peak_pct": 1.0
+            }
+        ],
+        "step_hwm_processes": 2,
+        "step_hwm_steps": 0,
+        "step_hwm_samples": 26,
+        "step_hwm_mean_sample_s": 0.00463,
+        "step_pss_samples": 26,
+        "step_pss_mean_sample_s": 0.00263,
+        "tool_tree_pss_peak_mb": 329.5576171875,
+        "gpu_memory_peak_mib": 28.0,
+        "gpu_power_peak_w": 59.24,
+        "gpu_energy_joules": 77.6,
+        "harness_rss_mb": 226.60546875,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 1
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": true,
+            "passed": true
+        },
+        "build": {
+            "tool": "paraview",
+            "version": "6.2.1",
+            "launcher": "pvbatch",
+            "ranks": 1,
+            "id": "643e0db83a47",
+            "opengl_window": "vtkEGLRenderWindow"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7c",
+            "image_sources": {
+                "shared": 1
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 3,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "dgpu501-22",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": "6.2.1",
+            "visit_version": null,
+            "logical_cpus": 36,
+            "cpu_model": "Intel(R) Xeon(R) CPU E5-2699 v3 @ 2.30GHz",
+            "memory_total_gb": 251.8,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "cpu_governor": "performance",
+            "cpu_driver": "intel_cpufreq",
+            "cpu_max_mhz": 3600,
+            "cpu_boost": true,
+            "smt_active": false,
+            "numa_nodes": 2,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0x36",
+            "kernel_cmdline_digest": "690afe2b6824",
+            "gpus": [
+                {
+                    "name": "NVIDIA GeForce GTX 1080 Ti",
+                    "driver": "570.86.15"
+                }
+            ]
+        },
+        "run_id": "ibex-egl-gtx1080ti-2026-12-07"
     }
 }

@@ -55,5 +55,293 @@
             "visit_version": "3.5.0"
         },
         "run_id": "ibex-cpu-2026-11-14"
+    },
+    "2026-12-07T22:39:31.960380": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 2.137665245437622,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 0.88,
+        "cpu_usage_percent": 41.16640815853498,
+        "memory_rss_mb": 438.32,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 12.54296875,
+        "io_write_mb": 0.07421875,
+        "io_rchar_mb": 18.430679321289062,
+        "io_wchar_mb": 0.10794639587402344,
+        "peak_processes": 8,
+        "peak_threads": 45,
+        "cpu_user_seconds": 0.82,
+        "cpu_system_seconds": 0.06,
+        "memory_usage_mb": 335.484,
+        "memory_usage": 351780470.784,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 2.044235,
+        "load_1m_at_start": 73.59,
+        "load_1m_at_end": 73.14,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.09,
+        "storage_probe_read_ms": 3.66,
+        "storage_probe_write_ms": 2.54,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.6,
+        "storage_probe_sw_read_ms": 36.02,
+        "step_hwm_processes": 8,
+        "step_hwm_steps": 0,
+        "step_hwm_samples": 21,
+        "step_hwm_mean_sample_s": 0.00677,
+        "step_pss_samples": 20,
+        "step_pss_mean_sample_s": 0.00176,
+        "tool_tree_pss_peak_mb": 355.7998046875,
+        "harness_rss_mb": 100.5,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 3
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.5.0",
+            "launcher": "visit",
+            "ranks": 8,
+            "id": "e6351a500560"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "ibex-cpu": 3
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 1,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "cn504-21",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": "3.5.0",
+            "logical_cpus": 192,
+            "cpu_model": "AMD EPYC 9655 96-Core Processor",
+            "memory_total_gb": 755.5,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "smt_active": false,
+            "numa_nodes": 8,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0xb002162",
+            "kernel_cmdline_digest": "29b097de01ba"
+        },
+        "run_id": "ibex-cpu-2026-12-07"
+    },
+    "2026-12-07T22:39:35.897079": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 1.9617623989105224,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 1.06,
+        "cpu_usage_percent": 54.03304704936122,
+        "memory_rss_mb": 438.426,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.0,
+        "io_write_mb": 0.2109375,
+        "io_rchar_mb": 17.23623752593994,
+        "io_wchar_mb": 0.2384052276611328,
+        "peak_processes": 8,
+        "peak_threads": 45,
+        "cpu_user_seconds": 0.98,
+        "cpu_system_seconds": 0.08,
+        "memory_usage_mb": 341.202,
+        "memory_usage": 357776228.352,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 1.869976,
+        "load_1m_at_start": 73.14,
+        "load_1m_at_end": 72.65,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.13,
+        "storage_probe_read_ms": 5.44,
+        "storage_probe_write_ms": 1.27,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.61,
+        "storage_probe_sw_read_ms": 36.02,
+        "step_hwm_processes": 9,
+        "step_hwm_steps": 0,
+        "step_hwm_samples": 19,
+        "step_hwm_mean_sample_s": 0.01036,
+        "step_pss_samples": 19,
+        "step_pss_mean_sample_s": 0.00303,
+        "tool_tree_pss_peak_mb": 349.9404296875,
+        "harness_rss_mb": 138.8828125,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 3
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.5.0",
+            "launcher": "visit",
+            "ranks": 8,
+            "id": "e6351a500560"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "ibex-cpu": 3
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 2,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "cn504-21",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": "3.5.0",
+            "logical_cpus": 192,
+            "cpu_model": "AMD EPYC 9655 96-Core Processor",
+            "memory_total_gb": 755.5,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "smt_active": false,
+            "numa_nodes": 8,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0xb002162",
+            "kernel_cmdline_digest": "29b097de01ba"
+        },
+        "run_id": "ibex-cpu-2026-12-07"
+    },
+    "2026-12-07T22:39:39.491197": {
+        "test_name": "ex11_visitStateVerification",
+        "metrics_schema": 9,
+        "execution_time": 1.9105850120544434,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 0.85,
+        "cpu_usage_percent": 44.48899131088644,
+        "memory_rss_mb": 432.605,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 0.0,
+        "io_write_mb": 0.07421875,
+        "io_rchar_mb": 17.23623752593994,
+        "io_wchar_mb": 0.10770511627197266,
+        "peak_processes": 8,
+        "peak_threads": 45,
+        "cpu_user_seconds": 0.79,
+        "cpu_system_seconds": 0.06,
+        "memory_usage_mb": 339.082,
+        "memory_usage": 355553247.232,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 1.818101,
+        "load_1m_at_start": 72.65,
+        "load_1m_at_end": 72.65,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.15,
+        "storage_probe_read_ms": 2.69,
+        "storage_probe_write_ms": 1.18,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 0.6,
+        "storage_probe_sw_read_ms": 35.95,
+        "step_hwm_processes": 8,
+        "step_hwm_steps": 0,
+        "step_hwm_samples": 19,
+        "step_hwm_mean_sample_s": 0.00988,
+        "step_pss_samples": 19,
+        "step_pss_mean_sample_s": 0.00244,
+        "tool_tree_pss_peak_mb": 347.9140625,
+        "harness_rss_mb": 144.9765625,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 3
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "visit",
+            "version": "3.5.0",
+            "launcher": "visit",
+            "ranks": 8,
+            "id": "e6351a500560"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "8312afd",
+            "image_sources": {
+                "ibex-cpu": 3
+            }
+        },
+        "repo": {
+            "commit": "b33ee2b9204a",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 3,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "cn504-21",
+            "release": "5.14.0-427.20.1.el9_4.0.1.x86_64",
+            "version": "#1 SMP PREEMPT_DYNAMIC Tue Jun 18 17:27:46 UTC 2024",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": "3.5.0",
+            "logical_cpus": 192,
+            "cpu_model": "AMD EPYC 9655 96-Core Processor",
+            "memory_total_gb": 755.5,
+            "os_release": "Rocky Linux 9.4 (Blue Onyx)",
+            "smt_active": false,
+            "numa_nodes": 8,
+            "thp": "always",
+            "hugepages_2m": 1412,
+            "cpu_microcode": "0xb002162",
+            "kernel_cmdline_digest": "29b097de01ba"
+        },
+        "run_id": "ibex-cpu-2026-12-07"
     }
 }
