@@ -40,7 +40,15 @@ echo "python=$(which python) visit=$(which visit) module=$VV_VISIT_MODULE versio
 python Testing/prepare_machine.py --tool VisIt --skip-data-checks || { echo "prepare_machine failed"; exit 1; }
 cd Testing
 RANKS=${RANKS:-8}
-COMMON="../ --test_type VisIt --visit_version $VISIT_VERSION --machine_name shaheen3-ppn --machine shaheen --launcher srun --nodes 1 --ranks $RANKS --image-tolerance 0.0075 ${EXTRA:---no-metrics} --timeout 1800"
+# Vignette output and the runner's logs go to node-local /tmp while each
+# vignette is timed and are moved back afterwards (test_suite.py --stage-dir):
+# /scratch write speed must never enter a timing (James, 9 Dec 2026).
+# Only the per-job default is removed on exit: a VV_STAGE_DIR you set is yours.
+STAGE=${VV_STAGE_DIR:-${TMPDIR:-/tmp}/vv-stage-${SLURM_JOB_ID:-$$}}
+STAGE_OWNED=${VV_STAGE_DIR:+}
+[ -z "${VV_STAGE_DIR:-}" ] && STAGE_OWNED=$STAGE
+trap '[ -n "$STAGE_OWNED" ] && rm -rf "$STAGE_OWNED"' EXIT
+COMMON="../ --stage-dir $STAGE --test_type VisIt --visit_version $VISIT_VERSION --machine_name shaheen3-ppn --machine shaheen --launcher srun --nodes 1 --ranks $RANKS --image-tolerance 0.0075 ${EXTRA:---no-metrics} --timeout 1800"
 if [ -n "${TESTS:-}" ]; then
     python test_suite.py $COMMON --test_number $TESTS
     echo "suite exit=$? end=$(date)"
