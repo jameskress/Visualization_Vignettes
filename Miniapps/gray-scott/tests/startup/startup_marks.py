@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Start-up marks in the performance record (#255, schema 5).
+
+Runs gray-scott on two ranks with output_type "none" and checks
+metadata.json "startup" (six marks, each the min and max over the ranks of a
+Unix time) and summary.json "startup_after_loop" (rank 0's first step and
+first output). A second run with every step a burn-in step has no output,
+so first_output_done must be null.
+
+With --reader (builds with ADIOS2), the simulation also writes a small BP5
+file that the analysis reader reads on two ranks with its readonly backend;
+its reader_timers/metadata.json must hold the same six marks.
+
+It also checks `gray-scott --build-info` (#182): run without a launcher, it
+prints the build's git block as JSON and exits, and that block is the one
+the run's metadata.json records. The vignette harness reads it to refuse a
+build older than the checkout.
+
+    startup_marks.py <gray-scott> <settings-none.json> <mpiexec>
+        [--reader=<analysis-reader>]
+        [--mpiexec-numproc-flag=FLAG] [--mpiexec-preflag=ITEM ...]
+        [--mpiexec-preflags=STRING]
+
+As in the other Python MPI checks (#139): each --mpiexec-preflag is one
+FindMPI MPIEXEC_PREFLAGS item kept whole, --mpiexec-preflags is
+GS_TEST_MPIEXEC_PREFLAGS split like a shell would.
+"""
+import json
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+MARKS = [
+    "process_start",
+    "mpi_init_done",
+    "comm_split_done",
+    "restart_read_done",
+    "writer_open_done",
+    "loop_start",
+]
+# Keys summary.json had before schema 5: still there, unchanged in kind.
+SUMMARY_KEYS = [
+    "schema_version",
+    "ranks",
+    "timers_enabled",
+    "steps_run",
+    "loop_wall_s",
+    "loop_wall_per_step_ms",
+    "rss_high_water_MB",
+]
+
+failures = []
+
+
+def check(cond, msg):
+    if not cond:
+        failures.append(msg)
+    return cond
+
+
+def run(exe, template, launch, tmp, name, **settings):
+    s = json.loads(Path(template).read_text())
+    s.update(L=16, steps=20, plotgap=5, perf_dir=str(tmp / name))
+    s.update(settings)
+    path = tmp / f"{name}.json"
+    path.write_text(json.dumps(s))
+    t0 = time.time()
+    p = subprocess.run(
+        [*launch, exe, f"--settings-file={path}"],
+        cwd=tmp,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    t1 = time.time()
+    if p.returncode != 0:
+        sys.exit(
+            f"FAIL: {name}: gray-scott exited {p.returncode}\n{p.stdout}{p.stderr}"
+        )
+    dirs = sorted((tmp / name).iterdir())
+    if len(dirs) != 1:
+        sys.exit(f"FAIL: {name}: expected one run directory, found {dirs}")
+    meta = json.loads((dirs[0] / "metadata.json").read_text())
+    summary = json.loads((dirs[0] / "summary.json").read_text())
+    return meta, summary, t0, t1
+
+
+ADIOS2_XML = """<?xml version="1.0"?>
+<adios-config>
+  <io name="SimulationOutput"><engine type="BP5"/></io>
+</adios-config>
+"""
+
+
+def run_reader(exe, reader, template, launch, tmp):
+    """The simulation writes in.bp; the reader reads it. Returns the
+    reader's metadata and the times around its launch."""
+    (tmp / "adios2.xml").write_text(ADIOS2_XML)
+    s = json.loads(Path(template).read_text())
+    s.update(
+        L=16,
+        steps=20,
+        plotgap=10,
+        output_type="adios",
+        output_file_name="in.bp",
+        adios_config="adios2.xml",
+        perf_dir=str(tmp / "reader_sim"),
+    )
+    (tmp / "reader_sim.json").write_text(json.dumps(s))
+    p = subprocess.run(
+        [*launch, exe, "--settings-file=reader_sim.json"],
+        cwd=tmp,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if p.returncode != 0:
+        sys.exit(
+            f"FAIL: reader input: gray-scott exited {p.returncode}\n{p.stdout}{p.stderr}"
+        )
+    t0 = time.time()
+    p = subprocess.run(
+        [*launch, reader, "--file", "in.bp", "--settings", "reader_sim.json"]
+        + ["--output-type", "readonly"],
+        cwd=tmp,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    t1 = time.time()
+    if p.returncode != 0:
+        sys.exit(f"FAIL: analysis-reader exited {p.returncode}\n{p.stdout}{p.stderr}")
+    return json.loads((tmp / "reader_timers" / "metadata.json").read_text()), t0, t1
+
+
+def check_build_info(exe, meta):
+    try:
+        p = subprocess.run(
+            [exe, "--build-info"], capture_output=True, text=True, timeout=30
+        )
+    except subprocess.TimeoutExpired:
+        check(False, "--build-info did not exit within 30 s")
+        return
+    if not check(p.returncode == 0, f"--build-info exited {p.returncode}: {p.stderr}"):
+        return
+    try:
+        info = json.loads(p.stdout)
+    except ValueError:
+        check(False, f"--build-info printed no JSON: {p.stdout!r}")
+        return
+    check(
+        info == meta.get("git"),
+        f"--build-info {info} differs from metadata.json git {meta.get('git')}",
+    )
+
+
+def check_startup(name, meta, t0, t1, schema=True):
+    if schema:
+        check(
+            meta.get("schema_version") == 5, f"{name}: metadata schema_version is not 5"
+        )
+    st = meta.get("startup")
+    if not check(
+        isinstance(st, dict), f"{name}: metadata.json has no 'startup' object"
+    ):
+        return None
+    check(st.get("clock") == "unix_s", f"{name}: startup.clock is not 'unix_s'")
+    prev = None
+    for m in MARKS:
+        v = st.get(m)
+        if not check(
+            isinstance(v, dict)
+            and isinstance(v.get("min"), (int, float))
+            and isinstance(v.get("max"), (int, float)),
+            f"{name}: startup.{m} is not {{min, max}} numbers: {v!r}",
+        ):
+            return None
+        check(v["min"] <= v["max"], f"{name}: startup.{m} min > max")
+        # Whole seconds of slack: the launcher's clock reading and ours
+        # are on the same host, but process start precedes main() a little.
+        check(
+            t0 - 1.0 <= v["min"] and v["max"] <= t1 + 1.0,
+            f"{name}: startup.{m} {v} is outside the run ({t0:.3f} to {t1:.3f})",
+        )
+        if prev is not None:
+            # Each rank takes the marks in order, so both min and max do.
+            check(
+                prev[1]["min"] <= v["min"] and prev[1]["max"] <= v["max"],
+                f"{name}: startup.{m} comes before {prev[0]}",
+            )
+        prev = (m, v)
+    # No restart: the restart mark is the comm split mark, on every rank.
+    check(
+        st["restart_read_done"] == st["comm_split_done"],
+        f"{name}: without a restart, restart_read_done should equal comm_split_done",
+    )
+    return st
+
+
+def check_after_loop(name, summary, st, expect_output):
+    for k in SUMMARY_KEYS:
+        check(k in summary, f"{name}: summary.json lost '{k}'")
+    check(
+        summary.get("schema_version") == 5, f"{name}: summary schema_version is not 5"
+    )
+    a = summary.get("startup_after_loop")
+    if not check(
+        isinstance(a, dict), f"{name}: summary.json has no 'startup_after_loop'"
+    ):
+        return
+    check(
+        a.get("clock") == "unix_s", f"{name}: startup_after_loop.clock is not 'unix_s'"
+    )
+    first_step = a.get("first_step_done")
+    first_out = a.get("first_output_done")
+    check(
+        isinstance(first_step, (int, float)),
+        f"{name}: first_step_done is not a number: {first_step!r}",
+    )
+    if st and isinstance(first_step, (int, float)):
+        check(
+            first_step >= st["loop_start"]["min"],
+            f"{name}: first_step_done is before loop_start",
+        )
+    if expect_output:
+        if (
+            check(
+                isinstance(first_out, (int, float)),
+                f"{name}: first_output_done is not a number: {first_out!r}",
+            )
+            and st
+        ):
+            check(
+                first_out >= st["loop_start"]["min"],
+                f"{name}: first_output_done is before loop_start",
+            )
+    else:
+        check(
+            "first_output_done" in a and first_out is None,
+            f"{name}: first_output_done should be null with no output: {first_out!r}",
+        )
+
+
+def main():
+    exe, template, mpiexec = sys.argv[1:4]
+    numproc = "-np"
+    preflags = []
+    reader = None
+    for a in sys.argv[4:]:
+        if a.startswith("--reader="):
+            reader = a.split("=", 1)[1]
+        elif a.startswith("--mpiexec-numproc-flag="):
+            numproc = a.split("=", 1)[1]
+        elif a.startswith("--mpiexec-preflag="):
+            preflags.append(a.split("=", 1)[1])
+        elif a.startswith("--mpiexec-preflags="):
+            preflags += shlex.split(a.split("=", 1)[1])
+        else:
+            sys.exit(f"unknown argument: {a}")
+    launch = [mpiexec, numproc, "2", *preflags]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        meta, summary, t0, t1 = run(exe, template, launch, tmp, "output")
+        check_build_info(exe, meta)
+        st = check_startup("output", meta, t0, t1)
+        check_after_loop("output", summary, st, expect_output=True)
+        # Every step a burn-in step: the loop runs, nothing is written.
+        meta, summary, t0, t1 = run(
+            exe, template, launch, tmp, "no_output", burn_in_steps=20
+        )
+        st = check_startup("no_output", meta, t0, t1)
+        check_after_loop("no_output", summary, st, expect_output=False)
+        if reader:
+            # The reader's record has no schema_version of its own.
+            meta, t0, t1 = run_reader(exe, reader, template, launch, tmp)
+            check_startup("reader", meta, t0, t1, schema=False)
+    if failures:
+        sys.exit("FAIL:\n  " + "\n  ".join(failures))
+    print(
+        "ok: start-up marks in metadata.json and summary.json"
+        + (", and in the reader's metadata.json" if reader else "")
+    )
+
+
+if __name__ == "__main__":
+    main()

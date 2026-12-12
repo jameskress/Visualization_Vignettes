@@ -11,3 +11,8 @@
 
 // Collective over comm (gathers hostnames). The result is complete on rank 0.
 nlohmann::json collect_run_metadata(MPI_Comm comm);
+
+// The build's git block, as metadata.json records it ("git": commit,
+// describe, dirty, is_checkout), compiled in at build time. Needs no MPI:
+// `gray-scott --build-info` prints it before MPI_Init (#182).
+nlohmann::json build_git_info();

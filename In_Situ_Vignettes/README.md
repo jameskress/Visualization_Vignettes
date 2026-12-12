@@ -177,6 +177,16 @@ cd In_Situ_Vignettes/gs01_firstInSituImage
 GS_BIN=/path/to/gray-scott ./run_local.sh
 ```
 
+The build must match the checkout. Before each run, the launcher asks the
+binary for the commit it was compiled from (`gray-scott --build-info`). It
+refuses the build when the miniapp's sources (`simulation`, `common`,
+`analysis`, `cmake`, `CMakeLists.txt`) differ between that commit and this
+checkout, and the message names both commits. Rebuild with your site's
+script in `Miniapps/gray-scott/sites/` and run again. Each run directory
+gets `gs_build.json`: the commit, the install directory, and the module
+set and `spec_hash` from the build's `build-provenance.json`, or null where
+the build has none.
+
 ---
 
 ## Adding a vignette
