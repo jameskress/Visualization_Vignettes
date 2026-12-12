@@ -60,22 +60,39 @@ if command -v "$DOCKER" >/dev/null 2>&1; then
   fi
   if [ -n "$ids" ]; then
     # One line per mount: container id, a tab, the mount's full source path
-    # (spaces kept; no word splitting or globbing).
-    # shellcheck disable=SC2086
+    # (spaces kept; no word splitting or globbing). A container that exits
+    # between `ps` and `inspect` makes inspect fail, so on failure list and
+    # inspect once more; a second failure means we cannot tell what is
+    # mounted here, so stop rather than delete under a running container.
+    inspect_mounts() {
+      # shellcheck disable=SC2086
+      "$DOCKER" inspect --format '{{range .Mounts}}{{$.Id}}{{"\t"}}{{.Source}}{{"\n"}}{{end}}' $1 2>/dev/null
+    }
+    if ! mounts=$(inspect_mounts "$ids"); then
+      if ! ids=$("$DOCKER" ps -q 2>/dev/null) || { [ -n "$ids" ] && ! mounts=$(inspect_mounts "$ids"); }; then
+        echo "ci_clean_workspace: docker cannot inspect the running containers; not deleting $WS" >&2
+        exit 4
+      fi
+    fi
     while IFS=$'\t' read -r id src; do
       if [ -z "$id" ] || [ -z "$src" ]; then continue; fi
       src=${src%/}
       if [ "$src" = "$WS" ] || [ "${src#"$WS"/}" != "$src" ]; then
         case " ${stale[*]} " in *" $id "*) ;; *) stale+=("$id") ;; esac
       fi
-    done < <("$DOCKER" inspect --format '{{range .Mounts}}{{$.Id}}{{"\t"}}{{.Source}}{{"\n"}}{{end}}' $ids 2>/dev/null || true)
+    done <<< "$mounts"
   fi
 fi
 
 still_running() {
-  local id running=()
+  # A container counts as stopped only if docker says so, or no longer lists
+  # it. If its state cannot be read while it is still listed (or docker
+  # cannot list at all), it counts as running.
+  local id state listed running=()
   for id in "$@"; do
-    if [ "$("$DOCKER" inspect --format '{{.State.Running}}' "$id" 2>/dev/null)" = true ]; then
+    if state=$("$DOCKER" inspect --format '{{.State.Running}}' "$id" 2>/dev/null); then
+      [ "$state" = false ] || running+=("$id")
+    elif ! listed=$("$DOCKER" ps -q --no-trunc 2>/dev/null) || grep -q "^${id}" <<< "$listed"; then
       running+=("$id")
     fi
   done

@@ -120,14 +120,19 @@ FAKE_DOCKER = r"""#!/usr/bin/env bash
 # container running.
 case "$1" in
   ps) [ -n "${PS_FAIL:-}" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
-      printf '%s\n' a b c d e ;;
+      for i in a b c d e; do
+        if [ -n "${GONE_AFTER_RM:-}" ] && [ "$i" = "$GONE_AFTER_RM" ] && grep -qw -- "$i" "$LOG" 2>/dev/null; then continue; fi
+        echo "$i"
+      done ;;
   inspect)
     if [[ "$3" == *State.Running* ]]; then
+      [ -n "${STATE_FAIL:-}" ] && [ "$4" = "$STATE_FAIL" ] && { echo "inspect failed" >&2; exit 1; }
       if [ -n "${STUCK:-}" ] && [ "$4" = "$STUCK" ]; then echo true
       elif grep -qw -- "$4" "$LOG" 2>/dev/null; then echo false
       else echo true; fi
       exit 0
     fi
+    [ -n "${INSPECT_FAIL:-}" ] && { echo "inspect failed" >&2; exit 1; }
     printf 'a\t%s\n' "$WS"
     printf 'b\t/tmp/elsewhere\n'
     printf 'b\t%s/sub/dir\n' "$WS"
@@ -213,6 +218,25 @@ class Script(unittest.TestCase):
         self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
         self.assertIn("cannot list", r.stderr)
         self.assertTrue(os.path.exists(os.path.join(self.ws, "paraview", "lib", "f")))
+
+    def test_a_failed_mount_inspection_blocks_the_delete(self):
+        r = self.run_script(self.ws, {"INSPECT_FAIL": "1"})
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertIn("cannot inspect", r.stderr)
+        self.assertTrue(os.path.exists(os.path.join(self.ws, "paraview", "lib", "f")))
+
+    def test_an_unknown_running_state_counts_as_running(self):
+        # rm -f "succeeds" but a's state cannot be read while docker still
+        # lists it: that is not proof it stopped.
+        r = self.run_script(self.ws, {"STATE_FAIL": "a"})
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertTrue(os.path.exists(os.path.join(self.ws, "paraview", "lib", "f")))
+
+    def test_a_container_that_is_gone_does_not_block(self):
+        # a's state cannot be read because docker no longer lists it at all.
+        r = self.run_script(self.ws, {"STATE_FAIL": "a", "GONE_AFTER_RM": "a"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(os.listdir(self.ws), [])
 
     def test_trailing_slash_and_dots_still_clean_the_workspace(self):
         r = self.run_script(self.ws + "/./")
