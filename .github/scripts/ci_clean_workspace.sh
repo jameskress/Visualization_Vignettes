@@ -24,7 +24,7 @@
 # Then delete, and retry once after a short wait in case a process was still
 # exiting.
 #
-# Exit status: 0 clean; 1 delete failed; 2 refused path; 3 a container would
+# Exit status: 0 clean; 1 delete or recreate failed; 2 refused path; 3 a container would
 # not stop; 4 docker is installed but cannot list containers. In cases 2-4
 # the workspace is left untouched.
 #
@@ -123,5 +123,5 @@ if ! rm -rf "$WS" 2>/dev/null; then
   sleep "$WAIT"
   rm -rf "$WS" || { echo "ci_clean_workspace: could not delete $WS" >&2; exit 1; }
 fi
-mkdir -p "$WS"
+mkdir -p "$WS" || { echo "ci_clean_workspace: could not recreate $WS" >&2; exit 1; }
 echo "Workspace clean: $WS"

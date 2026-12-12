@@ -251,6 +251,20 @@ class Script(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("could not delete", r.stderr)
 
+    def test_fails_loudly_when_the_folder_cannot_be_recreated(self):
+        bin_dir = os.path.join(self.tmp, "bin")
+        os.makedirs(bin_dir)
+        fake = os.path.join(bin_dir, "mkdir")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\necho 'mkdir: Permission denied' >&2\nexit 1\n")
+        os.chmod(fake, 0o755)
+        r = self.run_script(
+            self.ws, {"PATH": bin_dir + os.pathsep + os.environ["PATH"]}
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("could not recreate", r.stderr)
+        self.assertNotIn("Workspace clean", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
