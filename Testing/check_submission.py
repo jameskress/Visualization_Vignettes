@@ -324,15 +324,21 @@ def changed_paths(repo, base):
                 "diff",
                 "--no-renames",
                 "--name-only",
+                # -z: NUL-separated and never quoted. Without it git writes a
+                # non-ASCII path as "caf\303\251.md", which is no path.
+                "-z",
                 "{0}...HEAD".format(base),
             ],
             check=True,
             capture_output=True,
-            text=True,
         ).stdout
     except (OSError, subprocess.CalledProcessError):
         return None
-    return [line for line in out.splitlines() if line.strip()]
+    return [
+        path
+        for path in out.decode("utf-8", errors="surrogateescape").split("\0")
+        if path
+    ]
 
 
 def mixed_change_problems(paths, base=None):

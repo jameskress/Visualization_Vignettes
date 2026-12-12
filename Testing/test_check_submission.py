@@ -291,6 +291,14 @@ class RecordsOnly(Checks):
         self.assertEqual(len(found), 1)
         self.assertIn("records-only check did not run", found[0])
 
+    def test_a_non_ascii_path_is_read_as_is(self):
+        # git quotes such paths in --name-only output ("caf\303\251.md")
+        # unless -z is given; the quoted text is no path at all.
+        paths = self.branch("café.md")
+        self.assertIn("café.md", paths)
+        found = cs.mixed_change_problems(paths)
+        self.assertIn("(café.md)", found[0])
+
     def test_code_alone_passes(self):
         self.assertEqual(
             cs.mixed_change_problems(["Testing/dashboard.py", "AGENTS.md"]), []
