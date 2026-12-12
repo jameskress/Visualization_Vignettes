@@ -61,6 +61,9 @@ if [ "${VARIANT:-cpu}" = "gpu" ]; then
 else
     MACHINE=ibex-cpu; HW=""; TOL="--image-tolerance 0.0075"
 fi
+# The ex11 call below merges into this run's summary report (--merge-summary);
+# a report written before this time is an older run's and is replaced.
+export VV_RUN_STARTED=${VV_RUN_STARTED:-$(date +%s)}
 COMMON="../ --test_type VisIt --visit_version $VISIT_VERSION --machine_name $MACHINE --machine ibex --launcher mpirun --nodes 1 --ranks $RANKS $TOL $HW ${EXTRA:---no-metrics} --timeout 1800"
 if [ -n "${TESTS:-}" ]; then
     python test_suite.py $COMMON --test_number $TESTS
@@ -69,7 +72,7 @@ else
     python test_suite.py $COMMON --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15
     echo "suite exit=$? end=$(date)"
     if command -v Xvfb >/dev/null; then
-        XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh python test_suite.py $COMMON --test_number 11
+        XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh python test_suite.py --merge-summary $COMMON --test_number 11
         echo "ex11 exit=$? (under Xvfb) end=$(date)"
     else
         echo "ex11 skipped: no Xvfb on $(hostname)"

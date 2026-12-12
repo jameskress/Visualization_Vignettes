@@ -1424,12 +1424,79 @@ def _report_not_run(summary_report, test_status, subdir, reason):
     summary_report["test_results"][subdir] = test_status
 
 
+# --merge-summary. The VisIt suite scripts and the workstation recorder run
+# ex11 in a second test_suite.py call (it needs a virtual display). That call
+# rewrote the summary report from scratch, so the run's report described ex11
+# alone: every other vignette read as not run and slow_storage was empty
+# although the job log printed SLOW STORAGE (Shaheen jobs 16526447 and
+# 16526450, 8 Dec 2026). With --merge-summary a later call keeps an earlier
+# call's entries for the vignettes it did not run itself.
+def _entry_name(entry):
+    """The vignette a summary list entry is about: {name: ...} or name."""
+    if isinstance(entry, dict) and len(entry) == 1:
+        return next(iter(entry))
+    return entry if isinstance(entry, str) else None
+
+
+def merge_summary(earlier, later, ran):
+    """`later`, with `earlier`'s entries for every vignette not in `ran`."""
+    merged = dict(later)
+    results = {
+        name: status
+        for name, status in earlier.get("test_results", {}).items()
+        if name not in ran
+    }
+    results.update(
+        {
+            name: status
+            for name, status in later.get("test_results", {}).items()
+            if name in ran or name not in results
+        }
+    )
+    merged["test_results"] = dict(sorted(results.items()))
+    for key, value in later.items():
+        if not isinstance(value, list) or key == "baseline_refs":
+            continue
+        kept = [e for e in earlier.get(key, []) if _entry_name(e) not in ran]
+        merged[key] = kept + [e for e in value if e not in kept]
+    merged["baseline_refs"] = list(earlier.get("baseline_refs", []))
+    for ref in later.get("baseline_refs", []):
+        if ref not in merged["baseline_refs"]:
+            merged["baseline_refs"].append(ref)
+    merged["any_tests_failed"] = bool(later.get("any_tests_failed")) or any(
+        merged.get(key)
+        for key in (
+            "failed_image_comparisons",
+            "failed_text_comparisons",
+            "failed_numeric_comparisons",
+            "failed_csv_comparisons",
+            "failed_runs",
+            "significant_performance_changes",
+        )
+    )
+    return merged
+
+
+def report_is_fresh(mtime, started):
+    """An earlier report is this job's only if written after it started
+    (VV_RUN_STARTED, seconds since the epoch); with no start, trust it."""
+    return started is None or mtime >= started
+
+
+def run_started():
+    try:
+        return float(os.environ["VV_RUN_STARTED"])
+    except (KeyError, ValueError):
+        return None
+
+
 def create_summary_report(
     test_directory,
     test_type,
     args_machine_name,
     args_non_gpu_machine,
     check_performance=True,
+    merge=False,
 ):
     """Aggregate every vignette's verdict into one report.
 
@@ -1777,6 +1844,15 @@ def create_summary_report(
 
     report_name = test_type + "_" + machine_name + "_summary_report.json"
     summary_report_path = os.path.join(os.path.dirname(__file__), report_name)
+    if merge and os.path.isfile(summary_report_path):
+        if report_is_fresh(os.path.getmtime(summary_report_path), run_started()):
+            with open(summary_report_path) as handle:
+                earlier = json.load(handle)
+            ran = {os.path.basename(os.path.dirname(t)) for t in SELECTED_THIS_RUN}
+            summary_report = merge_summary(earlier, summary_report, ran)
+            print("  merged into the earlier report of this run")
+        else:
+            print("  the existing report predates VV_RUN_STARTED: not merged")
     with open(summary_report_path, "w") as handle:
         json.dump(summary_report, handle, indent=4)
 
@@ -2119,6 +2195,14 @@ def build_parser():
         action="store_true",
         default=False,
         help="Tests are running on a non-GPU machine.",
+    )
+
+    parser.add_argument(
+        "--merge-summary",
+        action="store_true",
+        help="Merge this call's results into the summary report an earlier "
+        "call of the same run wrote (e.g. the separate ex11 call), instead "
+        "of replacing it. A report older than $VV_RUN_STARTED is replaced.",
     )
 
     history_group = parser.add_argument_group("performance history")
@@ -2492,6 +2576,7 @@ def main(argv=None):
         args.machine_name,
         args.non_gpu_machine,
         check_performance=args.write_metrics,
+        merge=args.merge_summary,
     )
 
     if args.submit:
