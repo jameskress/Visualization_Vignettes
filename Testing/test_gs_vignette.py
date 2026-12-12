@@ -998,3 +998,55 @@ class Gs02Costs(Temp):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SiteScriptModules(Temp):
+    """A site script must stop when its build's MODULES.sh refuses (the
+    Ibex one returns 1 for the wrong ParaView install), before run_local.sh
+    can replace any run directory (CodeRabbit on #250)."""
+
+    def test_refusing_modules_stops_every_site_script(self):
+        vignettes = os.path.join(ROOT, "In_Situ_Vignettes")
+        scripts = sorted(
+            os.path.join(root, name)
+            for root, _, names in os.walk(vignettes)
+            for name in names
+            if name.startswith("gs") and name.endswith("_runScript.sbat")
+        )
+        self.assertGreaterEqual(len(scripts), 6)
+        build = os.path.join(self.dir, "build")
+        os.makedirs(build)
+        gs_bin = os.path.join(build, "gray-scott")
+        open(gs_bin, "w").close()
+        with open(os.path.join(build, "MODULES.sh"), "w") as handle:
+            handle.write("return 1\n")
+        for script in scripts:
+            with self.subTest(script=os.path.relpath(script, vignettes)):
+                work = tempfile.mkdtemp(dir=self.dir)
+                prefix = os.path.basename(script).split("_")[0]
+                # Just what the script checks for, and a run_local.sh that
+                # leaves a mark if the sweep starts.
+                open(os.path.join(work, prefix + "_validate.py"), "w").close()
+                marker = os.path.join(work, "sweep_started")
+                with open(os.path.join(work, "run_local.sh"), "w") as handle:
+                    handle.write("#!/bin/bash\ntouch {0}\n".format(marker))
+                os.chmod(os.path.join(work, "run_local.sh"), 0o755)
+                env = {
+                    k: v
+                    for k, v in os.environ.items()
+                    if not k.startswith(("GS_", "VV_"))
+                }
+                env.update(GS_BIN=gs_bin, SLURM_SUBMIT_DIR=work)
+                proc = subprocess.run(
+                    ["bash", script],
+                    cwd=work,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertFalse(
+                    os.path.exists(marker),
+                    "the sweep started with a refused MODULES.sh",
+                )
