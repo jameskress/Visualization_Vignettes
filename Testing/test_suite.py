@@ -1506,10 +1506,7 @@ def create_summary_report(
     machine_name = args_machine_name if args_machine_name else platform.uname().node
     print("\nCreating test summary report for: {0}".format(machine_name))
 
-    subdirectories = sorted(
-        [d for d in os.listdir(test_directory) if is_vignette_dir(d, test_directory)],
-        key=extract_example_number,
-    )
+    subdirectories = discover_vignettes(test_directory, test_type)
 
     for subdir in subdirectories:
         subdir_path = os.path.join(test_directory, subdir)
@@ -1956,6 +1953,9 @@ def run_test(test_dir, dir_name, args):
         metrics = gather_metrics(
             dir_name, start_time, end_time, run_result=run_result, before=rusage_before
         )
+        if isinstance(run_result, dict) and run_result.get("insitu") is not None:
+            # One entry per variant (run_tests.insitu_entries, #184).
+            metrics["insitu"] = run_result["insitu"]
         if isinstance(run_result, dict) and run_result.get("skipped"):
             # The vignette stopped before doing any work, so its wall time and
             # peak memory describe the check that found the input missing.
@@ -2017,7 +2017,12 @@ def run_test(test_dir, dir_name, args):
         )
     machine_name = resolve_baseline_machine(args)
     machine_dir = machine_baseline_dir(test_dir, machine_name)
-    if os.path.isdir(machine_dir) or getattr(args, "machine_baselines", False):
+    if is_insitu(args.test_type):
+        # The validator has already judged every variant's final image against
+        # Testing/Baseline/ (its assertions, and so the run's verdict); the
+        # images live per rank count under output/np<R>/, not in output/.
+        comparison_results = []
+    elif os.path.isdir(machine_dir) or getattr(args, "machine_baselines", False):
         print("  image baselines: {0} first, shared for the rest".format(machine_dir))
         comparison_results = compare_images_per_machine(
             baseline_dir, machine_dir, machine_name, test_dir, tolerance
@@ -2030,13 +2035,18 @@ def run_test(test_dir, dir_name, args):
         json.dump({"baseline_ref": BASELINE_REF_NAME}, handle, indent=4)
 
     # -- numeric comparison ------------------------------------------------
-    numeric = compare_numeric_results(test_dir, args)
+    # An in situ vignette's validator writes its results JSON and extracts per
+    # rank count under output/np<R>/ and has judged them already; reading
+    # Testing/ here would take the suite's own *_comparison_results.json
+    # lists for the vignette's results.
+    insitu = is_insitu(args.test_type)
+    numeric = None if insitu else compare_numeric_results(test_dir, args)
     if numeric is not None:
         with open(os.path.join(testing_dir, NUMERIC_RESULTS_FILENAME), "w") as handle:
             json.dump(numeric, handle, indent=4)
 
     # -- declared CSV extracts ---------------------------------------------
-    csv_results = compare_csv_extracts(test_dir, args)
+    csv_results = None if insitu else compare_csv_extracts(test_dir, args)
     if csv_results:
         with open(os.path.join(testing_dir, CSV_RESULTS_FILENAME), "w") as handle:
             json.dump(csv_results, handle, indent=4)

@@ -11,6 +11,7 @@
 #
 # Author: James Kress, <james@jameskress.com>
 
+import json
 import os
 import shutil
 import sys
@@ -86,6 +87,87 @@ class Preflight(unittest.TestCase):
         with mock.patch.object(test_suite.subprocess, "run") as run:
             self.assertTrue(test_suite.preflight(args, []))
         run.assert_not_called()
+
+
+class EndToEnd(unittest.TestCase):
+    """test_suite --test_type insitu on a fake gs99 vignette, recorded."""
+
+    MACHINE = "vv-test-insitu-e2e"
+
+    def setUp(self):
+        import stat
+
+        from test_insitu_runner import FAKE_RUN_LOCAL
+
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        self.vignette = os.path.join(self.root, "In_Situ_Vignettes", "gs99_demo")
+        os.makedirs(os.path.join(self.vignette, "Testing", "Baseline"))
+        script = os.path.join(self.vignette, "run_local.sh")
+        with open(script, "w") as fh:
+            fh.write(FAKE_RUN_LOCAL)
+        os.chmod(script, os.stat(script).st_mode | stat.S_IEXEC)
+        report = os.path.join(
+            HERE, "insitu_{0}_summary_report.json".format(self.MACHINE)
+        )
+        self.addCleanup(lambda: os.path.exists(report) and os.remove(report))
+        self.report = report
+        # test_suite.main fills module-level run state; leave none behind
+        # for the summary tests that run after this one.
+        for name in (
+            "APPENDED_HISTORIES",
+            "FAILED_PASSES",
+            "SELECTED_THIS_RUN",
+            "SLOW_STORAGE_SEEN",
+            "UNPROBED_SEEN",
+        ):
+            patcher = mock.patch.object(
+                test_suite, name, type(getattr(test_suite, name))()
+            )
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name in (
+            "LOCAL_RUN",
+            "BASELINE_REF_ROOT",
+            "BASELINE_REF_NAME",
+            "BASELINE_REF_COMMIT",
+        ):
+            patcher = mock.patch.object(test_suite, name, getattr(test_suite, name))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_recorded_in_situ_run(self):
+        code = test_suite.main(
+            [
+                self.root,
+                "--test_type",
+                "insitu",
+                "--machine_name",
+                self.MACHINE,
+                "--ranks",
+                "2",
+                "--launcher",
+                "mpiexec",
+            ]
+        )
+        history = os.path.join(
+            self.vignette,
+            "Testing",
+            "performance_metrics_{0}.json".format(self.MACHINE),
+        )
+        with open(history) as fh:
+            records = json.load(fh)
+        # The history is keyed by each record's timestamp.
+        record = records[max(records)]
+        self.assertEqual(record["build"]["tool"], "insitu")
+        self.assertEqual(
+            sorted(e["variant"] for e in record["insitu"]), ["ascent", "catalyst"]
+        )
+        with open(self.report) as fh:
+            summary = json.load(fh)
+        self.assertFalse(summary["any_tests_failed"], summary)
+        self.assertIn("gs99_demo", summary["test_results"])
+        self.assertEqual(code, 0)
 
 
 if __name__ == "__main__":
