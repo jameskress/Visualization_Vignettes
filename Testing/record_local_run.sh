@@ -32,12 +32,15 @@ cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" || exit 1
 echo "machine=$MACHINE run_id=$RUN_ID repeat=$REPEAT paraview=$PV_VERSION visit=$VISIT_VERSION load=$(cut -d' ' -f1-3 /proc/loadavg)"
 python3 manage_metrics.py --remove-run "$RUN_ID" -y >/dev/null 2>&1 && echo "removed an earlier record with this id"
 echo "=== ParaView $(date)"
+# The ex11 call below merges into this run's summary report (--merge-summary);
+# a report written before this time is an older run's and is replaced.
+export VV_RUN_STARTED=${VV_RUN_STARTED:-$(date +%s)}
 python3 test_suite.py ../ --test_type ParaView --paraview_version "$PV_VERSION" --machine_name "$MACHINE" --run-id "$RUN_ID" --repeat "$REPEAT" --timeout 1800 > "record_${RUN_ID}_paraview.log" 2>&1
 echo "ParaView exit=$?"
 echo "=== VisIt $(date)"
 python3 test_suite.py ../ --test_type VisIt --visit_version "$VISIT_VERSION" --machine_name "$MACHINE" --run-id "$RUN_ID" --repeat "$REPEAT" --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800 > "record_${RUN_ID}_visit.log" 2>&1
 echo "VisIt exit=$?"
-XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh python3 test_suite.py ../ --test_type VisIt --visit_version "$VISIT_VERSION" --machine_name "$MACHINE" --run-id "$RUN_ID" --repeat "$REPEAT" --test_number 11 --timeout 1800 > "record_${RUN_ID}_visit_ex11.log" 2>&1
+XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh python3 test_suite.py --merge-summary ../ --test_type VisIt --visit_version "$VISIT_VERSION" --machine_name "$MACHINE" --run-id "$RUN_ID" --repeat "$REPEAT" --test_number 11 --timeout 1800 > "record_${RUN_ID}_visit_ex11.log" 2>&1
 echo "VisIt ex11 exit=$?"
 for t in ParaView VisIt; do
     python3 - "$t" "$MACHINE" <<'PY'
