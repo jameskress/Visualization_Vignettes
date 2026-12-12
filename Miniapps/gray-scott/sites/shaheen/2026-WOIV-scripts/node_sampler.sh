@@ -63,13 +63,14 @@ while :; do
   for k in $pm_keys; do
     v=""; [ -r "$pm/$k" ] && read -r v _ < "$pm/$k"; line+=",$v"
   done
+  u=""; n=""; s=""; i=""; w=""; q=""; sq=""
   read -r _ u n s i w q sq _ < /proc/stat
   line+=",$u,$n,$s,$i,$w,$q,$sq"
   t=""; a=""
   while read -r key val _; do
     case $key in MemTotal:) t=$val ;; MemAvailable:) a=$val; break ;; esac
   done < /proc/meminfo
-  read -r l1 _ < /proc/loadavg
+  l1=""; read -r l1 _ < /proc/loadavg
   line+=",$t,$a,$l1"
   for k in $nic_keys; do
     v=""; [ -r "$nic/$k" ] && read -r v < "$nic/$k"; line+=",${v%%@*}"
@@ -94,8 +95,13 @@ while :; do
     if ((tick % 5 == 0)); then
       for td in "$sd"/user/task_*; do
         [ ! -r "$td/memory.peak" ] && continue
-        read -r pk < "$td/memory.peak"
-        echo "$t0,$st,${td##*/task_},$pk" >> "$ft"
+        # Only a value this read returned: a task that exits between the
+        # check and the read must not get the previous task's peak.
+        # (stderr first, so a failing redirection is silenced too; a value
+        # without a trailing newline still counts.)
+        pk=""
+        read -r pk 2>/dev/null < "$td/memory.peak"
+        [ -n "$pk" ] && echo "$t0,$st,${td##*/task_},$pk" >> "$ft"
       done
     fi
   done

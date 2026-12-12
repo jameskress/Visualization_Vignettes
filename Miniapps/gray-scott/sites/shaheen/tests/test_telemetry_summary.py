@@ -469,5 +469,48 @@ class ReviewFixes262b(unittest.TestCase):
                 shutil.rmtree(tmp)
 
 
+class ReviewFixes262c(unittest.TestCase):
+    """Third round on #262 (failed before its fix)."""
+
+    def test_unreadable_task_peak_does_not_reuse_the_previous_one(self):
+        # A task whose memory.peak cannot be read (the task exited between
+        # the check and the read) must give no row, not the previous task's.
+        tmp = tempfile.mkdtemp()
+        try:
+            cg = os.path.join(tmp, "cg")
+            t0 = os.path.join(cg, "step_0", "user", "task_0")
+            t1 = os.path.join(cg, "step_0", "user", "task_1")
+            os.makedirs(t0)
+            os.makedirs(os.path.join(t1, "memory.peak"))  # readable dir, read fails
+            for name, text in (
+                ("memory.current", "1\n"),
+                ("memory.stat", "anon 1\n"),
+                ("cpu.stat", "usage_usec 1\n"),
+            ):
+                with open(os.path.join(cg, "step_0", name), "w") as f:
+                    f.write(text)
+            with open(os.path.join(t0, "memory.peak"), "w") as f:
+                f.write("9999\n")
+            env = dict(
+                os.environ,
+                GS_SAMPLER_PM=os.path.join(tmp, "pm"),
+                GS_SAMPLER_NIC=os.path.join(tmp, "nic"),
+                GS_SAMPLER_JOBCG=cg,
+            )
+            out = os.path.join(tmp, "nodes")
+            subprocess.run(
+                ["timeout", "0.6", "bash", SAMPLER, out, "0.2"],
+                env=env,
+                stderr=subprocess.DEVNULL,
+            )
+            host = socket.gethostname().split(".")[0]
+            with open(os.path.join(out, "cgroup", host + ".taskpeak.csv")) as f:
+                rows = list(csv.DictReader(f))
+            self.assertTrue(rows)
+            self.assertEqual({r["task"] for r in rows}, {"0"})
+        finally:
+            shutil.rmtree(tmp)
+
+
 if __name__ == "__main__":
     unittest.main()

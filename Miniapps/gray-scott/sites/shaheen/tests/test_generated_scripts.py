@@ -943,6 +943,38 @@ class CountersRepeat(unittest.TestCase):
         # summarized even when no node's counters arrived (every rank missing)
         self.assertIn('[ -d $TEL/counters ] || [ "1" = 1 ]', r)
 
+    def test_no_idle_baseline_still_waits_for_the_samplers(self):
+        # --idle-baseline-s 0 drops the idle span, not the wait: without it
+        # the samplers can start after PHASE run_start and the run has no
+        # phase energy (CodeRabbit on #262).
+        out = os.path.join(self.tmp, "scripts-noidle")
+        r = subprocess.run(
+            [
+                sys.executable,
+                GENERATOR,
+                "--repo-path",
+                REPO,
+                "--bin-path",
+                os.path.join(self.tmp, "bin"),
+                "--results-dir",
+                os.path.join(self.tmp, "runs-noidle"),
+                "--output-dir",
+                out,
+                "--telemetry",
+                "--idle-baseline-s",
+                "0",
+                "--repeats-always-suffix",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        s = open(os.path.join(out, "paper2_weak_N0008_catalyst_render_r01.sbat")).read()
+        wait = s.index('[ "${n:-0}" -ge "$SLURM_NNODES" ] && break')
+        self.assertLess(s.index("node_sampler.sh $TEL/nodes"), wait)
+        self.assertLess(wait, s.index("PHASE run_start"))
+        self.assertNotIn("PHASE idle_start", s)
+
     def test_counters_need_telemetry(self):
         self.assertNotEqual(self.no_tel.returncode, 0)
         self.assertIn("--counters needs --telemetry", self.no_tel.stderr)
