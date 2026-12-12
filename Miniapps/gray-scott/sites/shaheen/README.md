@@ -1551,6 +1551,63 @@ records, for every run:
   (`MPICH_OFI_CXI_COUNTER_REPORT=2`): minimum, mean and maximum over the
   job's NICs of traffic, pauses, NACKs and cache behaviour, printed when MPI
   finalizes and saved by the reduction.
+* Added for the final Paper 2 rerun (#254). The costs were measured on
+  8 Dec 2026 on 8 + 4 and 8 node runs, three repeats each, as the arm's
+  median step time divided by the median without it for the same
+  configuration (`investigations/perf-provenance-review-2026-12-08.md`,
+  added by #259):
+  * The sampler also reads the job's cgroup tree, which Slurm leaves
+    readable: per Slurm step, every second, `memory.current`, anon, file and
+    shmem bytes, CPU time and task count, in `nodes/cgroup/<host>.steps.csv`;
+    every 5 s, each task's (rank's) `memory.peak` in
+    `nodes/cgroup/<host>.taskpeak.csv`. Unlike sacct this covers the in
+    transit reader. They sit in a subdirectory so `nodes/*.csv` is still
+    one file per node. The NIC columns add the pause and link-level retry
+    counters (`hni_pause_*`, `hni_llr_*`). Step times with it were 0.999x
+    (simulation) and 1.005x (reader) those without; the sampler's own CPU
+    went from 47 to 85 CPU-s per 14-minute, 12-node job, about 0.4% of one
+    core per node.
+  * `run.json` (`run_manifest.py`, #253) before the run, without Darshan
+    preloaded: each program's and library's real path, size, mtime and
+    inode, sha256 of the programs, the job script, the generator and the
+    sampler, each install's `build-provenance.json`, and a stack id.
+  * A storage probe (`job_storage_probe.py`, the regression suite's
+    `Testing/storage_probe.py`) at the start and the end of the job:
+    metadata, an uncached 4 MiB read and a 64 KiB fsync'd write on /scratch,
+    and a listing and read in the ParaView install, in milliseconds
+    (`storage_start.json`, `storage_end.json`).
+  * An idle baseline: `--idle-baseline-s` seconds of the sampler alone
+    before the run (default 30 up to 64 nodes and 10 above; 0 leaves it
+    out), between `PHASE idle_start` and `PHASE idle_end`. Every
+    `--telemetry` job, with or without the idle span, waits (at most 60 s)
+    until each node's sampler has samples before it goes on, and the
+    sampler runs on 2 s past `PHASE run_end`, so the run phase lies inside
+    every node's samples. Over 12 nodes on 8 Dec 2026 the first 10 s
+    gave 0.989x and 1.005x the 30 s mean node power (two runs); at 4096
+    nodes 30 s costs 34 node-hours a job, 10 s 11. `<id>_telemetry.json` then has `phases`: the
+    energy of `idle` and of `run` (`run_start` to `run_end`), from each
+    node's cumulative pm_counters interpolated at the marker times and
+    summed over nodes, with the mean power per node; and `cgroup_steps`,
+    the per step memory peaks and the CPU seconds between each node's first
+    and last sample (`cpu_s_sampled`), summed only when every node sacct
+    lists for the step has samples.
+  * Inline Catalyst runs log ParaView's stage timers on rank 0
+    (`GS_CATALYST_TIMERS_RANKS=0`), as the in transit reader already did on
+    every rank, so `<id>_catalyst.csv` has `png_write` apart from the render.
+  * The reduction splits a Darshan log by program
+    (`darshan_by_program.py`, `<log>.by_program.json`): an MPMD launch is
+    one MPI job and one log for both programs (nprocs = simulation + reader
+    ranks), and ranks below the simulation's count are the simulation.
+    Records Darshan reduced over all ranks stay under `shared`.
+  * `--counters` adds one more repeat per run (`_r04` with `--repeats 3`)
+    with `perf stat` around every rank (`perf_rank_wrap.sh`: user-mode
+    cycles, instructions, DRAM fills, FP operations, L2 misses and CPU
+    time; files on node-local /tmp, one tar per node in `counters/`,
+    summed per program in `<id>_counters.json`) and Darshan's DXT trace.
+    Off by default and never on the timed repeats: with perf the simulation
+    step was 0.997x and the reader step 1.011x those without, inline
+    Catalyst execute 1.05x (inside the spread of the runs without), and DXT
+    made the reader step 3.7% longer than without it.
 
 The run's job passes its ID to the reduction job (`RUN_JOB_ID`; to rerun a
 reduction by hand, `sbatch --export=ALL,RUN_JOB_ID=<run job> reduce.sbat`),

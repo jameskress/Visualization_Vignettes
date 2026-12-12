@@ -304,6 +304,32 @@ class GeneratedScripts(unittest.TestCase):
             seen.add(inline_catalyst)
         self.assertEqual(seen, {True, False})
 
+    def test_inline_catalyst_logs_stage_timers_on_rank_0_only(self):
+        # #254: inline execute holds the PNG write; the reader's stage timers
+        # (png_write) split it out. One log per simulation rank would be
+        # 32,768+ files, so rank 0 only.
+        seen = 0
+        for job in self.jobs:
+            i = os.path.basename(job)[:-5]
+            if not (
+                i.startswith("paper2_") and "_catalyst_" in i and "transit" not in i
+            ):
+                continue
+            env = dict(
+                re.findall(r"^export (GS_CATALYST_\w+)=(\S+)$", self.read(job), re.M)
+            )
+            seen += 1
+            with self.subTest(job=i):
+                self.assertEqual(env.get("GS_CATALYST_TIMERS"), "1")
+                self.assertEqual(env.get("GS_CATALYST_TIMERS_RANKS"), "0")
+        self.assertGreater(seen, 0)
+        sys.path.insert(0, os.path.join(SHAHEEN, "2026-WOIV-scripts"))
+        import generate_experiments as ge
+
+        prologue = ge.CATALYST_TIMERS_PROLOGUE.replace("{{", "{").replace("}}", "}")
+        compile(prologue, "prologue", "exec")
+        self.assertIn('_gs_only.split(",")', prologue)
+
     def test_telemetry_sampler_loop_forks_only_date(self):
         # Slurm starts the sampler (an --overlap step) on CPUs 0 and 192, the
         # core local rank 0 runs on. Its 1 Hz loop forked about 20 processes
@@ -320,6 +346,68 @@ class GeneratedScripts(unittest.TestCase):
                 self.assertNotIn(cmd, loop)
 
     # --- behaviour, with stubs ---------------------------------------------
+
+    def test_every_job_and_reduction_charges_k01(self):
+        # No account charges the shared allocation (7 Dec 2026: about 975
+        # core-hours by mistake).
+        for path in self.jobs + [self.reduce_path(i) for i in self.ids]:
+            if os.path.exists(path):
+                with self.subTest(path=os.path.basename(path)):
+                    self.assertIn("#SBATCH --account=k01\n", self.read(path))
+
+    def test_telemetry_records_manifest_probes_and_idle_baseline(self):
+        # #254: run.json before the run, without Darshan preloaded (its
+        # ldd must see the programs alone); a storage probe at both ends;
+        # the idle baseline after the sampler starts and before run_start.
+        seen = 0
+        for job in self.jobs:
+            s = self.read(job)
+            if "node_sampler.sh" not in s:
+                continue
+            seen += 1
+            with self.subTest(job=os.path.basename(job)):
+                manifest = s.index("run_manifest.py --out $TEL/run.json")
+                self.assertLess(manifest, s.index("export LD_PRELOAD="))
+                self.assertIn("--preload ", s[manifest : s.index("export LD_PRELOAD=")])
+                call = s[manifest : s.index('|| echo "run manifest failed')]
+                self.assertEqual(
+                    "--exe stage=" in call,
+                    "transit" in os.path.basename(job),
+                    "only a transit run records the reader as a program",
+                )
+                self.assertLess(
+                    s.index("storage_start.json"), s.index("PHASE run_start")
+                )
+                self.assertLess(s.index("PHASE run_end"), s.index("storage_end.json"))
+                # a sample after run_end on every node before the sampler stops
+                end = s.index("PHASE run_end")
+                self.assertLess(end, s.index("sleep 2\nkill $TEL_PID"))
+                sampler = s.index("node_sampler.sh $TEL/nodes")
+                self.assertLess(sampler, s.index("PHASE idle_start"))
+                # every node's sampler has samples before the idle span starts
+                # (8 Dec 2026: first samples 0.1-0.4 s after the marker)
+                wait = s.index('[ "${n:-0}" -ge "$SLURM_NNODES" ] && break')
+                self.assertNotIn(
+                    "wc -l", s[sampler:wait]
+                )  # one awk, not a process per node
+                self.assertLess(sampler, wait)
+                self.assertLess(wait, s.index("PHASE idle_start"))
+                self.assertLess(s.index("PHASE idle_end"), s.index("PHASE run_start"))
+                nodes = int(re.search(r"^#SBATCH --nodes=(\d+)", s, re.M).group(1))
+                self.assertIn("sleep %d\n" % (30 if nodes <= 64 else 10), s)
+        self.assertGreater(seen, 700)
+
+    def test_reduction_saves_phases_manifest_and_probes(self):
+        i = next(i for i in self.ids if i.startswith("paper2_"))
+        r = self.read(self.reduce_path(i))
+        self.assertIn(
+            "grep '^PHASE ' $OUTPUT_DIR/slurm-$RUN_JOB.out > $TEL/phases.txt", r
+        )
+        self.assertIn("darshan_by_program.py --sim-ranks ", r)
+        self.assertNotIn("{sim_ranks}", r)
+        for f in ("run", "storage_start", "storage_end"):
+            self.assertIn('cp $TEL/$f.json "', r)
+            self.assertIn(f"_{f}.json", r)
 
     def data_run(self):
         return next(
@@ -734,6 +822,162 @@ class AuditRuns(unittest.TestCase):
             with contextlib.redirect_stdout(buf):
                 audit_runs.audit_runs(t)
             self.assertIn("SUMMARY: 1 Successful", buf.getvalue())
+
+
+class CountersRepeat(unittest.TestCase):
+    """--counters (#254): one more repeat with perf and DXT; the timed
+    repeats are unchanged."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="vv-gen-cnt-")
+        bin_dir = os.path.join(cls.tmp, "bin")
+        os.makedirs(bin_dir)
+        for b in ("gray-scott", "analysis-reader"):
+            write_stub(os.path.join(bin_dir, b), "exit 0")
+        cls.scripts = os.path.join(cls.tmp, "scripts")
+        args = [
+            sys.executable,
+            GENERATOR,
+            "--repo-path",
+            REPO,
+            "--bin-path",
+            bin_dir,
+            "--results-dir",
+            os.path.join(cls.tmp, "runs"),
+            "--output-dir",
+            cls.scripts,
+            "--telemetry",
+            "--repeats",
+            "3",
+            "--counters",
+        ]
+        r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"generator failed:\n{r.stdout}\n{r.stderr}")
+        cls.no_tel = subprocess.run(
+            [a for a in args if a != "--telemetry"], capture_output=True, text=True
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def job(self, run_id):
+        with open(os.path.join(self.scripts, run_id + ".sbat")) as f:
+            return f.read()
+
+    def test_only_the_extra_repeat_carries_counters(self):
+        base = "paper2_strong_N0256_catalyst_render"
+        for k in (1, 2, 3):
+            s = self.job(f"{base}_r{k:02d}")
+            self.assertNotIn("perf_rank_wrap.sh", s)
+            self.assertNotIn("DXT_ENABLE_IO_TRACE", s)
+        s = self.job(f"{base}_r04")
+        self.assertIn("    $GS_SCRIPTS/perf_rank_wrap.sh $EXE_SIM \\\n", s)
+        self.assertIn("export DXT_ENABLE_IO_TRACE=1\n", s)
+        self.assertIn("--extra counters=on", s)
+        with open(os.path.join(self.tmp, "runs", f"{base}_r04", "settings.json")) as f:
+            self.assertTrue(json.load(f)["counters"])
+        with open(os.path.join(self.tmp, "runs", f"{base}_r01", "settings.json")) as f:
+            self.assertNotIn("counters", json.load(f))
+        # the counter files are kept when the tar fails
+        self.assertIn(
+            "tar -cf $TEL/counters/\\$(hostname -s).tar -C \\$d . && rm -rf \\$d", s
+        )
+        # collected after the preload is gone, from every node
+        self.assertLess(s.index("unset LD_PRELOAD"), s.index("tar -cf $TEL/counters/"))
+        self.assertEqual(
+            subprocess.run(["bash", "-n"], input=s, text=True).returncode, 0
+        )
+
+    def test_in_transit_reader_is_wrapped_too(self):
+        ids = [
+            os.path.basename(p)[:-5]
+            for p in glob.glob(os.path.join(self.scripts, "*_r04.sbat"))
+        ]
+        transit = [i for i in ids if "transit" in i]
+        self.assertTrue(transit)
+        for i in transit[:5]:
+            self.assertIn("$GS_SCRIPTS/perf_rank_wrap.sh $EXE_STAGE", self.job(i))
+
+    def test_inline_timers_only_with_telemetry(self):
+        sys.path.insert(0, os.path.join(SHAHEEN, "2026-WOIV-scripts"))
+        import generate_experiments as ge
+
+        exp = {"paper": "paper2", "type": "inline", "backend": "catalyst"}
+        self.assertNotIn("GS_CATALYST_TIMERS", ge.inline_viz_env(exp))
+        self.assertIn("GS_CATALYST_TIMERS_RANKS=0", ge.inline_viz_env(exp, True))
+
+    def test_a_counters_repeat_is_not_regenerated_as_timed(self):
+        # r04 holds perf and DXT measurements; a generation with --repeats 4
+        # and no --counters must not turn it into a timed repeat.
+        args = [
+            sys.executable,
+            GENERATOR,
+            "--repo-path",
+            REPO,
+            "--bin-path",
+            os.path.join(self.tmp, "bin"),
+            "--results-dir",
+            os.path.join(self.tmp, "runs"),
+            "--output-dir",
+            os.path.join(self.tmp, "scripts2"),
+            "--telemetry",
+            "--repeats",
+            "4",
+        ]
+        r = subprocess.run(args, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("counters", r.stdout + r.stderr)
+
+    def test_reduction_clears_the_old_split_before_parsing(self):
+        r = open(
+            glob.glob(os.path.join(self.tmp, "runs", "*_r04", "reduce.sbat"))[0]
+        ).read()
+        clear = r.index(
+            'rm -f "$out.total.txt" "$out.parse-failed.txt" "$out.by_program.json"'
+        )
+        self.assertLess(clear, r.index('darshan-parser" --total'))
+        self.assertIn("--expect gray-scott=", r)
+        # summarized even when no node's counters arrived (every rank missing)
+        self.assertIn('[ -d $TEL/counters ] || [ "1" = 1 ]', r)
+
+    def test_no_idle_baseline_still_waits_for_the_samplers(self):
+        # --idle-baseline-s 0 drops the idle span, not the wait: without it
+        # the samplers can start after PHASE run_start and the run has no
+        # phase energy (CodeRabbit on #262).
+        out = os.path.join(self.tmp, "scripts-noidle")
+        r = subprocess.run(
+            [
+                sys.executable,
+                GENERATOR,
+                "--repo-path",
+                REPO,
+                "--bin-path",
+                os.path.join(self.tmp, "bin"),
+                "--results-dir",
+                os.path.join(self.tmp, "runs-noidle"),
+                "--output-dir",
+                out,
+                "--telemetry",
+                "--idle-baseline-s",
+                "0",
+                "--repeats-always-suffix",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        s = open(os.path.join(out, "paper2_weak_N0008_catalyst_render_r01.sbat")).read()
+        wait = s.index('[ "${n:-0}" -ge "$SLURM_NNODES" ] && break')
+        self.assertLess(s.index("node_sampler.sh $TEL/nodes"), wait)
+        self.assertLess(wait, s.index("PHASE run_start"))
+        self.assertNotIn("PHASE idle_start", s)
+
+    def test_counters_need_telemetry(self):
+        self.assertNotEqual(self.no_tel.returncode, 0)
+        self.assertIn("--counters needs --telemetry", self.no_tel.stderr)
 
 
 if __name__ == "__main__":

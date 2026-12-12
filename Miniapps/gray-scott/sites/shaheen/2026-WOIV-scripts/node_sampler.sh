@@ -4,15 +4,45 @@
 # Writes <out_dir>/<hostname>.csv until killed. Reads only world-readable
 # files: Cray pm_counters (power, energy), /proc (CPU, memory, load) and the
 # Slingshot NIC's telemetry counters. A missing source gives empty columns.
+#
+# Also, per Slurm step of this job (#254), from the job's cgroup v2 tree,
+# which Slurm leaves readable to the job's user:
+#   <out_dir>/cgroup/<hostname>.steps.csv     every tick: each step's memory
+#       (memory.current and memory.stat anon, file, shmem, bytes), CPU time
+#       (cpu.stat usage_usec) and number of tasks on this node
+#   <out_dir>/cgroup/<hostname>.taskpeak.csv  every 5th tick: each task's
+#       memory.peak (bytes), the high-water mark of that rank or process
+# They sit in a subdirectory so readers of <out_dir>/*.csv see only the
+# per-node files. Without a readable cgroup tree they hold the header only.
 out=${1:?usage: node_sampler.sh <out_dir> [interval_s]}
 dt=${2:-1}
 mkdir -p "$out" || exit 1
 host=$(hostname -s)
 f="$out/$host.csv"
-pm=/sys/cray/pm_counters
-nic=/sys/class/cxi/cxi0/device/telemetry
+# The GS_SAMPLER_* overrides are for the tests only.
+pm=${GS_SAMPLER_PM:-/sys/cray/pm_counters}
+nic=${GS_SAMPLER_NIC:-/sys/class/cxi/cxi0/device/telemetry}
 pm_keys="power energy cpu_power cpu_energy memory_power memory_energy cpu0_temp cpu1_temp"
-nic_keys="hni_sts_tx_ok_octets hni_sts_rx_ok_octets pct_no_tct_nacks pct_no_mst_nacks pct_no_trs_nacks pct_bad_seq_nacks pct_retry_srb_requests pct_req_blocked_retry pct_retry_mst_get pct_retry_trs_put"
+# Pause (flow control) and link-level retry counters show congestion and a
+# bad link (#254); added at the end so earlier columns keep their places.
+nic_keys="hni_sts_tx_ok_octets hni_sts_rx_ok_octets pct_no_tct_nacks pct_no_mst_nacks pct_no_trs_nacks pct_bad_seq_nacks pct_retry_srb_requests pct_req_blocked_retry pct_retry_mst_get pct_retry_trs_put hni_pause_sent hni_pause_recv_0 hni_pause_xoff_sent_0 hni_llr_rx_replay_event hni_llr_tx_discard hni_llr_rx_bad_lossless"
+# The job's cgroup: /proc/self/cgroup is "0::/system.slice/.../<job>/step_N/..."
+# for this step; its job directory holds every step of the job.
+# cgroup v2 is the "0::" line (a hybrid node lists v1 controllers too).
+cg=""
+while read -r line; do
+  case $line in 0::*) cg=${line#0::} ;; esac
+done < /proc/self/cgroup
+jobcg=""
+case $cg in */step_*) jobcg=/sys/fs/cgroup${cg%%/step_*} ;; esac
+jobcg=${GS_SAMPLER_JOBCG:-$jobcg}
+[ -n "$jobcg" ] || echo "node_sampler: no cgroup v2 step path in /proc/self/cgroup; no per-step files" >&2
+mkdir -p "$out/cgroup"
+fs="$out/cgroup/$host.steps.csv"
+ft="$out/cgroup/$host.taskpeak.csv"
+echo "time_s,step,mem_current,anon,file,shmem,cpu_usage_usec,ntasks" > "$fs"
+echo "time_s,step,task,memory_peak" > "$ft"
+tick=0
 {
   printf "time_s"
   for k in $pm_keys; do printf ",pm_%s" "$k"; done
@@ -33,17 +63,48 @@ while :; do
   for k in $pm_keys; do
     v=""; [ -r "$pm/$k" ] && read -r v _ < "$pm/$k"; line+=",$v"
   done
+  u=""; n=""; s=""; i=""; w=""; q=""; sq=""
   read -r _ u n s i w q sq _ < /proc/stat
   line+=",$u,$n,$s,$i,$w,$q,$sq"
   t=""; a=""
   while read -r key val _; do
     case $key in MemTotal:) t=$val ;; MemAvailable:) a=$val; break ;; esac
   done < /proc/meminfo
-  read -r l1 _ < /proc/loadavg
+  l1=""; read -r l1 _ < /proc/loadavg
   line+=",$t,$a,$l1"
   for k in $nic_keys; do
     v=""; [ -r "$nic/$k" ] && read -r v < "$nic/$k"; line+=",${v%%@*}"
   done
   echo "$line" >> "$f"
+  t0=${line%%,*}
+  for sd in ${jobcg:+"$jobcg"/step_*}; do
+    [ ! -r "$sd/memory.current" ] && continue
+    st=${sd##*/step_}
+    mc=""; read -r mc < "$sd/memory.current"
+    an=""; fl=""; sh=""
+    while read -r key val; do
+      case $key in anon) an=$val ;; file) fl=$val ;; shmem) sh=$val; break ;; esac
+    done < "$sd/memory.stat"
+    cu=""
+    while read -r key val; do
+      [ "$key" = usage_usec ] && { cu=$val; break; }
+    done < "$sd/cpu.stat"
+    nt=0
+    for td in "$sd"/user/task_*; do [ -d "$td" ] && ((nt++)); done
+    echo "$t0,$st,$mc,$an,$fl,$sh,$cu,$nt" >> "$fs"
+    if ((tick % 5 == 0)); then
+      for td in "$sd"/user/task_*; do
+        [ ! -r "$td/memory.peak" ] && continue
+        # Only a value this read returned: a task that exits between the
+        # check and the read must not get the previous task's peak.
+        # (stderr first, so a failing redirection is silenced too; a value
+        # without a trailing newline still counts.)
+        pk=""
+        read -r pk 2>/dev/null < "$td/memory.peak"
+        [ -n "$pk" ] && echo "$t0,$st,${td##*/task_},$pk" >> "$ft"
+      done
+    fi
+  done
+  ((tick++))
   read -r -t "$dt" -u 9 _
 done

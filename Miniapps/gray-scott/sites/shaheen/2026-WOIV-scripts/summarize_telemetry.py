@@ -25,6 +25,22 @@ sacct.txt), and writes per-run totals:
   accounting reports no CPU or energy for the reader component (measured
   15 Nov 2026), so its nodes' sampled figures are the only ones.
 
+* Phases (#254): energy between the job's PHASE markers (phases.txt, the
+  "PHASE <name> <unix time>" lines of the job output), from each node's
+  cumulative pm_counters interpolated at the two marker times, summed over
+  nodes: "idle" (idle_start to idle_end, the sampler alone before the run)
+  and "run" (run_start to run_end). Only when every allocated node has
+  samples covering both times; mean node power = energy / (time x nodes).
+* Slurm step memory and CPU from the job's cgroup tree (#254;
+  nodes/cgroup/<node>.steps.csv and .taskpeak.csv): per step, the highest
+  memory.current of any node and the sum of each node's highest, anon /
+  file / shmem at those peaks, the CPU seconds the step used between each
+  node's first and last sample (cpu_s_sampled, with cpu_sampled_from/to:
+  not the step's lifetime total), and the highest memory.peak of any one
+  task (rank). Sums only when every node sacct lists for the step has
+  samples (nodes_expected). Unlike sacct these cover the in transit reader.
+  A phase whose counter goes down on a node (a reset) has no energy.
+
 Counters that go backwards (a reset) are treated as missing for that node.
 Only the standard library is used, so it runs in any Python 3.
 """
@@ -76,9 +92,11 @@ def _increase(rows, key):
     return values[-1] - values[0]
 
 
-def summarize_node(path):
+def summarize_node(path, keep=None):
     with open(path, newline="") as handle:
         rows = list(csv.DictReader(handle))
+    if keep is not None:
+        keep[os.path.splitext(os.path.basename(path))[0]] = rows
     node = {"node": os.path.splitext(os.path.basename(path))[0], "samples": len(rows)}
     if len(rows) < 2:
         return node
@@ -102,6 +120,207 @@ def summarize_node(path):
         if key.startswith(NIC_PREFIX):
             node[key] = _increase(rows, key)
     return node
+
+
+def _at(rows, key, when):
+    """A cumulative counter linearly interpolated at time `when`, or None
+    when `when` is outside the node's samples or a neighbour is missing."""
+    prev = None
+    for row in rows:
+        t, v = _num(row.get("time_s")), _num(row.get(key))
+        if t is None:
+            continue
+        if t >= when:
+            if v is None:
+                return None
+            if t == when:
+                return v
+            if prev is None:
+                return None
+            (t0, v0) = prev
+            return v0 + (v - v0) * (when - t0) / (t - t0)
+        prev = (t, v) if v is not None else None
+    return None
+
+
+def read_phases(path):
+    """{name: unix time} from 'PHASE <name> <time>' lines (later ones win)."""
+    phases = {}
+    if not os.path.exists(path):
+        return phases
+    with open(path, errors="replace") as handle:
+        for line in handle:
+            parts = line.split()
+            if len(parts) >= 3 and parts[0] == "PHASE":
+                value = _num(parts[2])
+                if value is not None:
+                    phases[parts[1]] = value
+    return phases
+
+
+PHASE_SPANS = (("idle", "idle_start", "idle_end"), ("run", "run_start", "run_end"))
+
+
+def _monotonic_around(rows, key, t0, t1):
+    """True when the counter never goes down from the last sample at or
+    before t0 to the first at or after t1 (a reset inside a phase makes the
+    difference of its two ends meaningless)."""
+    span = []
+    for row in rows:
+        t, v = _num(row.get("time_s")), _num(row.get(key))
+        if t is None:
+            continue
+        if t <= t0:
+            span = [v]
+        elif t < t1:
+            span.append(v)
+        else:
+            span.append(v)
+            break
+    values = [v for v in span if v is not None]
+    return all(b >= a for a, b in zip(values, values[1:]))
+
+
+def phase_energy(node_rows, phases, covered):
+    """Energy per phase, summed over nodes (see the module notes)."""
+    out = {}
+    for name, start, end in PHASE_SPANS:
+        t0, t1 = phases.get(start), phases.get(end)
+        if t0 is None or t1 is None or t1 <= t0:
+            continue
+        span = {"start": t0, "end": t1, "seconds": round(t1 - t0, 3)}
+        for key in ENERGY_KEYS:
+            per_node = []
+            for rows in node_rows.values():
+                a, b = _at(rows, key, t0), _at(rows, key, t1)
+                ok_node = (
+                    a is not None
+                    and b is not None
+                    and _monotonic_around(rows, key, t0, t1)
+                )
+                per_node.append(b - a if ok_node else None)
+            ok = (
+                covered and per_node and all(v is not None and v >= 0 for v in per_node)
+            )
+            span[key.replace("pm_", "") + "_j"] = (
+                round(sum(per_node), 1) if ok else None
+            )
+        e = span["energy_j"]
+        span["node_power_mean_w"] = (
+            round(e / ((t1 - t0) * len(node_rows)), 1) if e is not None else None
+        )
+        out[name] = span
+    return out
+
+
+def _int(text):
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _het_components(steps):
+    """{"3": {node: "3+0", ...}} from sacct's het step components: the
+    simulation and the reader of an MPMD launch share one step number (and
+    one cgroup step directory name) on different nodes."""
+    out = {}
+    for step in steps or ():
+        suffix = step["step"].split(".", 1)[1] if "." in step["step"] else ""
+        m = re.fullmatch(r"(\d+)\+\d+", suffix)
+        if m:
+            for node in expand_nodelist(step.get("node_list")):
+                out.setdefault(m.group(1), {})[node] = suffix
+    return out
+
+
+def cgroup_steps(tel_dir, steps=None):
+    """Per Slurm step memory and CPU from the cgroup files (module notes).
+    A het step is reported per component ("3+0", "3+1") by its nodes."""
+    het = _het_components(steps)
+    per = {}  # step -> {"nodes": {node: {...}}, "task_peak": int}
+    for path in sorted(
+        glob.glob(os.path.join(tel_dir, "nodes", "cgroup", "*.steps.csv"))
+    ):
+        node = os.path.basename(path)[: -len(".steps.csv")]
+        with open(path, newline="") as handle:
+            for row in csv.DictReader(handle):
+                st = row.get("step")
+                mem = _int(row.get("mem_current"))
+                if not st or mem is None:
+                    continue
+                st = het.get(st, {}).get(node, st)
+                n = per.setdefault(st, {"nodes": {}, "task_peak": None})[
+                    "nodes"
+                ].setdefault(node, {"peak": -1, "cpu": []})
+                if mem > n["peak"]:
+                    n.update(
+                        peak=mem,
+                        anon=_int(row.get("anon")),
+                        file=_int(row.get("file")),
+                        shmem=_int(row.get("shmem")),
+                    )
+                cpu = _int(row.get("cpu_usage_usec"))
+                t = _num(row.get("time_s"))
+                if cpu is not None and t is not None:
+                    n["cpu"].append((t, cpu))
+    for path in sorted(
+        glob.glob(os.path.join(tel_dir, "nodes", "cgroup", "*.taskpeak.csv"))
+    ):
+        node = os.path.basename(path)[: -len(".taskpeak.csv")]
+        with open(path, newline="") as handle:
+            for row in csv.DictReader(handle):
+                st, pk = row.get("step"), _int(row.get("memory_peak"))
+                st = het.get(st, {}).get(node, st)
+                if st in per and pk is not None:
+                    cur = per[st]["task_peak"]
+                    per[st]["task_peak"] = pk if cur is None else max(cur, pk)
+    expected = _step_nodes(steps)
+    out = {}
+    for st, d in sorted(per.items()):
+        nodes = d["nodes"]
+        want = expected.get(st)
+        # Totals over a step's nodes only when every node it ran on (sacct's
+        # node list) has samples, as for the Slurm steps; the highest single
+        # node and task are kept either way.
+        # Sums only against a known, nonempty node list: without one,
+        # coverage cannot be established (CodeRabbit on #262).
+        complete = bool(want) and set(want) <= set(nodes)
+        top = max(nodes.values(), key=lambda n: n["peak"])
+        windows = [n["cpu"] for n in nodes.values() if len(n["cpu"]) >= 2]
+        cpu = sum(w[-1][1] - w[0][1] for w in windows)
+        out[st] = {
+            "nodes_sampled": len(nodes),
+            "nodes_expected": len(want) if want is not None else None,
+            "mem_peak_node_max_bytes": top["peak"],
+            "mem_peak_node_max_anon_bytes": top.get("anon"),
+            "mem_peak_node_max_file_bytes": top.get("file"),
+            "mem_peak_node_max_shmem_bytes": top.get("shmem"),
+            "mem_peak_nodes_sum_bytes": sum(n["peak"] for n in nodes.values())
+            if complete
+            else None,
+            # CPU time used between each node's first and last sample of the
+            # step, not the step's lifetime total: what ran before the first
+            # sample or after the last is not in it.
+            "cpu_s_sampled": round(cpu / 1e6, 3)
+            if complete and len(windows) == len(nodes)
+            else None,
+            "cpu_sampled_from": min(w[0][0] for w in windows) if windows else None,
+            "cpu_sampled_to": max(w[-1][0] for w in windows) if windows else None,
+            "task_memory_peak_max_bytes": d["task_peak"],
+        }
+    return out
+
+
+def _step_nodes(steps):
+    """{cgroup step key: [nodes]} from sacct: "3" for step 3, "3+1" for a
+    het component."""
+    out = {}
+    for step in steps or ():
+        suffix = step["step"].split(".", 1)[1] if "." in step["step"] else ""
+        if re.fullmatch(r"\d+(\+\d+)?", suffix):
+            out[suffix] = expand_nodelist(step.get("node_list"))
+    return out
 
 
 def expand_nodelist(text):
@@ -175,8 +394,9 @@ def main(argv):
         print(__doc__.strip().splitlines()[2])
         return 2
     tel_dir, out_path = argv[1], argv[2]
+    node_rows = {}
     nodes = [
-        summarize_node(p)
+        summarize_node(p, node_rows)
         for p in sorted(glob.glob(os.path.join(tel_dir, "nodes", "*.csv")))
     ]
     # A node with fewer than two samples has no differences to report, and
@@ -241,11 +461,18 @@ def main(argv):
             round(sum(busy) / len(busy), 4) if busy else None
         )
     job_file = os.path.join(tel_dir, "job_id")
+    usable = {n["node"] for n in nodes}
     summary = {
         "job_id": open(job_file).read().strip() if os.path.exists(job_file) else None,
         "totals": totals,
         "slurm_steps": steps,
         "nodes": nodes,
+        "phases": phase_energy(
+            {k: v for k, v in node_rows.items() if k in usable},
+            read_phases(os.path.join(tel_dir, "phases.txt")),
+            covered,
+        ),
+        "cgroup_steps": cgroup_steps(tel_dir, steps),
     }
     with open(out_path, "w") as handle:
         json.dump(summary, handle, indent=1, allow_nan=False)
