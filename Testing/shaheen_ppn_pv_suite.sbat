@@ -55,7 +55,14 @@ PV_VERSION=$(printf '%s\n' "$PV_OUT" | grep -o "paraview version [0-9]\+\.[0-9]\
 # each build in its own clone (Testing/RUNBOOK.md, section 12).
 PVBIN="$IOPS/sw/pvbin.${SLURM_JOB_ID:-$$}"
 mkdir -p "$PVBIN" || exit 1
-trap 'rm -rf "$PVBIN"' EXIT
+# Vignette output and the runner's logs go to node-local /tmp while each
+# vignette is timed and are moved back afterwards (test_suite.py --stage-dir):
+# /scratch write speed must never enter a timing (James, 9 Dec 2026).
+# Only the per-job default is removed on exit: a VV_STAGE_DIR you set is yours.
+STAGE=${VV_STAGE_DIR:-${TMPDIR:-/tmp}/vv-stage-${SLURM_JOB_ID:-$$}}
+STAGE_OWNED=
+[ -z "${VV_STAGE_DIR:-}" ] && STAGE_OWNED=$STAGE
+trap 'rm -rf "$PVBIN" ${STAGE_OWNED:+"$STAGE_OWNED"}' EXIT
 for tool in pvbatch pvpython; do
     cat > "$PVBIN/$tool" <<WRAP
 #!/bin/bash
@@ -75,6 +82,7 @@ cd Testing || exit 1
 # fixtures from another major.minor are stale), as the Ibex suite does.
 python prepare_machine.py --tool ParaView || { echo "prepare_machine failed"; exit 1; }
 python test_suite.py ../ --test_type ParaView --paraview_version "$PV_VERSION" \
+  --stage-dir "$STAGE" \
   --machine_name "$MACHINE" --machine shaheen --launcher srun \
   $TOL ${EXTRA:---no-metrics} --ranks ${RANKS:-1} \
   --test_number ${TESTS:-0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15} --timeout 1800

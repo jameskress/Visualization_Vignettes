@@ -53,6 +53,7 @@ import datetime
 import glob
 import hashlib
 import io
+import contextlib
 import json
 import os
 import platform
@@ -1787,6 +1788,96 @@ def create_summary_report(
 # ---------------------------------------------------------------------------
 # Cleanup
 # ---------------------------------------------------------------------------
+# Node-local staging (--stage-dir). Shaheen's /scratch was slow to write on
+# 7-8 Dec 2026 and most records were held; James chose (9 Dec) to write a
+# vignette's output and the runner's logs to node-local storage while the
+# vignette is timed, and move them back afterwards, so file system speed never
+# enters a timing. Several vignettes (ex02-ex06) write through a fixed
+# "<script dir>/output" path and are frozen, so output/ itself becomes a
+# symlink into the stage rather than a --output-dir argument.
+STAGED_LOGS = ("output.log", "error.log")
+
+
+def stage_location(test_dir, stage_root):
+    """This vignette's directory in the stage: <stage>/<suite>/<vignette>."""
+    test_dir = os.path.abspath(test_dir)
+    return os.path.join(
+        stage_root,
+        os.path.basename(os.path.dirname(test_dir)),
+        os.path.basename(test_dir),
+    )
+
+
+def stage_begin(test_dir, stage_root):
+    """Point output/ and the runner's logs at node-local storage; return the
+    vignette's stage directory. output/ must already be empty."""
+    staged = stage_location(test_dir, stage_root)
+    shutil.rmtree(staged, ignore_errors=True)
+    os.makedirs(os.path.join(staged, "output"))
+    output_dir = os.path.join(test_dir, "output")
+    if os.path.islink(output_dir):
+        os.remove(output_dir)
+    elif os.path.isdir(output_dir):
+        shutil.rmtree(output_dir)
+    os.symlink(os.path.join(staged, "output"), output_dir)
+    testing = os.path.join(test_dir, "Testing")
+    os.makedirs(testing, exist_ok=True)
+    for name in STAGED_LOGS:
+        path = os.path.join(testing, name)
+        if os.path.lexists(path):
+            os.remove(path)
+        os.symlink(os.path.join(staged, name), path)
+    return staged
+
+
+def _unstage(link, is_dir):
+    """Replace one staging symlink with the real file or directory."""
+    if not os.path.islink(link):
+        return  # replaced by a real file during the run: keep it
+    target = os.readlink(link)
+    os.remove(link)
+    if is_dir:
+        os.makedirs(link)
+        if os.path.isdir(target):
+            for name in os.listdir(target):
+                shutil.move(os.path.join(target, name), os.path.join(link, name))
+    elif os.path.exists(target):
+        shutil.move(target, link)
+
+
+def stage_end(test_dir, stage_root):
+    """Move everything back from the stage, outside the timed run."""
+    _unstage(os.path.join(test_dir, "output"), True)
+    for name in STAGED_LOGS:
+        _unstage(os.path.join(test_dir, "Testing", name), False)
+    staged = stage_location(test_dir, stage_root)
+    shutil.rmtree(staged, ignore_errors=True)
+    # Drop the empty <stage>/<suite> and <stage> directories this made.
+    for path in (os.path.dirname(staged), stage_root):
+        try:
+            os.rmdir(path)
+        except OSError:
+            pass
+
+
+@contextlib.contextmanager
+def staged_output(test_dir, args):
+    """output/ and the logs on --stage-dir, if given, for the block's length.
+
+    The caller starts and stops its clock inside the block: setting up and
+    moving back both touch the shared file system and are not the vignette's.
+    """
+    stage_root = getattr(args, "stage_dir", None)
+    if not stage_root:
+        yield
+        return
+    stage_begin(test_dir, stage_root)
+    try:
+        yield
+    finally:
+        stage_end(test_dir, stage_root)
+
+
 def clear_output_directory(test_dir):
     """Empty a vignette's output/ so a run starts from nothing.
 
@@ -1906,25 +1997,29 @@ def run_test(test_dir, dir_name, args):
         clear_output_directory(test_dir)
         print("Running {0} locally.".format(dir_name))
         repo_before = repo_state()
-        rusage_before = child_rusage_snapshot()
-        start_time = time.time()
-        run_result = run_local_test(test_dir, args)
-        if (
-            run_result
-            and not run_result.get("skipped")
-            and not storage_probe.measured(run_result)
-        ):
-            UNPROBED_SEEN.add(os.path.realpath(testing_dir))
-        if run_result and run_result.get("storage_probe_slow"):
-            seen = SLOW_STORAGE_SEEN.setdefault(os.path.realpath(testing_dir), {})
-            for key in storage_probe.ALL_SLOW_MS:
-                if run_result.get(key) is not None:
-                    seen[key] = max(seen.get(key, 0.0), run_result[key])
-        end_time = time.time()
+        with staged_output(test_dir, args):
+            rusage_before = child_rusage_snapshot()
+            start_time = time.time()
+            run_result = run_local_test(test_dir, args)
+            if (
+                run_result
+                and not run_result.get("skipped")
+                and not storage_probe.measured(run_result)
+            ):
+                UNPROBED_SEEN.add(os.path.realpath(testing_dir))
+            if run_result and run_result.get("storage_probe_slow"):
+                seen = SLOW_STORAGE_SEEN.setdefault(os.path.realpath(testing_dir), {})
+                for key in storage_probe.ALL_SLOW_MS:
+                    if run_result.get(key) is not None:
+                        seen[key] = max(seen.get(key, 0.0), run_result[key])
+            end_time = time.time()
 
         metrics = gather_metrics(
             dir_name, start_time, end_time, run_result=run_result, before=rusage_before
         )
+        if getattr(args, "stage_dir", None):
+            # Output and logs went to node-local storage during this run.
+            metrics["output_staged"] = True
         if isinstance(run_result, dict) and run_result.get("skipped"):
             # The vignette stopped before doing any work, so its wall time and
             # peak memory describe the check that found the input missing.
@@ -2119,6 +2214,16 @@ def build_parser():
         action="store_true",
         default=False,
         help="Tests are running on a non-GPU machine.",
+    )
+
+    parser.add_argument(
+        "--stage-dir",
+        default=None,
+        help="Node-local directory (e.g. /tmp/vv-$SLURM_JOB_ID) for each "
+        "vignette's output/ and the runner's logs while the vignette is "
+        "timed; they are moved back to the vignette directory afterwards, so "
+        "the shared file system's write speed never enters a timing. Off by "
+        "default.",
     )
 
     history_group = parser.add_argument_group("performance history")
