@@ -78,7 +78,7 @@ class Staging(unittest.TestCase):
         test_suite.stage_end(self.vignette, self.stage)
         self.assertEqual(open(log).read(), "written directly")
 
-    def test_run_staged_restores_even_when_the_run_raises(self):
+    def test_staged_output_restores_even_when_the_run_raises(self):
         args = mock.Mock(stage_dir=self.stage)
 
         def boom(test_dir, run_args):
@@ -86,9 +86,9 @@ class Staging(unittest.TestCase):
                 fh.write("x")
             raise RuntimeError("runner crashed")
 
-        with mock.patch.object(test_suite, "run_local_test", boom):
-            with self.assertRaises(RuntimeError):
-                test_suite.run_staged(self.vignette, args)
+        with self.assertRaises(RuntimeError):
+            with test_suite.staged_output(self.vignette, args):
+                boom(self.vignette, args)
         self.assertFalse(os.path.islink(self.output()))
         self.assertTrue(os.path.isfile(self.output("partial.png")))
 
@@ -100,10 +100,8 @@ class Staging(unittest.TestCase):
             seen["link"] = os.path.islink(self.output())
             return {"succeeded": True}
 
-        with mock.patch.object(test_suite, "run_local_test", run):
-            self.assertEqual(
-                test_suite.run_staged(self.vignette, args), {"succeeded": True}
-            )
+        with test_suite.staged_output(self.vignette, args):
+            run(self.vignette, args)
         self.assertFalse(seen["link"])
 
     def test_the_option_exists(self):

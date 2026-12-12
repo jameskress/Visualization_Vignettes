@@ -41,7 +41,7 @@ mkdir -p "$PVBIN" || exit 1
 # /scratch write speed must never enter a timing (James, 9 Dec 2026).
 # Only the per-job default is removed on exit: a VV_STAGE_DIR you set is yours.
 STAGE=${VV_STAGE_DIR:-${TMPDIR:-/tmp}/vv-stage-${SLURM_JOB_ID:-$$}}
-STAGE_OWNED=${VV_STAGE_DIR:+}
+STAGE_OWNED=
 [ -z "${VV_STAGE_DIR:-}" ] && STAGE_OWNED=$STAGE
 trap 'rm -rf "$PVBIN" ${STAGE_OWNED:+"$STAGE_OWNED"}' EXIT
 for tool in pvbatch pvpython; do

@@ -53,6 +53,7 @@ import datetime
 import glob
 import hashlib
 import io
+import contextlib
 import json
 import os
 import platform
@@ -1859,14 +1860,20 @@ def stage_end(test_dir, stage_root):
             pass
 
 
-def run_staged(test_dir, args):
-    """run_local_test, with output/ and the logs on --stage-dir if given."""
+@contextlib.contextmanager
+def staged_output(test_dir, args):
+    """output/ and the logs on --stage-dir, if given, for the block's length.
+
+    The caller starts and stops its clock inside the block: setting up and
+    moving back both touch the shared file system and are not the vignette's.
+    """
     stage_root = getattr(args, "stage_dir", None)
     if not stage_root:
-        return run_local_test(test_dir, args)
+        yield
+        return
     stage_begin(test_dir, stage_root)
     try:
-        return run_local_test(test_dir, args)
+        yield
     finally:
         stage_end(test_dir, stage_root)
 
@@ -1990,21 +1997,22 @@ def run_test(test_dir, dir_name, args):
         clear_output_directory(test_dir)
         print("Running {0} locally.".format(dir_name))
         repo_before = repo_state()
-        rusage_before = child_rusage_snapshot()
-        start_time = time.time()
-        run_result = run_staged(test_dir, args)
-        if (
-            run_result
-            and not run_result.get("skipped")
-            and not storage_probe.measured(run_result)
-        ):
-            UNPROBED_SEEN.add(os.path.realpath(testing_dir))
-        if run_result and run_result.get("storage_probe_slow"):
-            seen = SLOW_STORAGE_SEEN.setdefault(os.path.realpath(testing_dir), {})
-            for key in storage_probe.ALL_SLOW_MS:
-                if run_result.get(key) is not None:
-                    seen[key] = max(seen.get(key, 0.0), run_result[key])
-        end_time = time.time()
+        with staged_output(test_dir, args):
+            rusage_before = child_rusage_snapshot()
+            start_time = time.time()
+            run_result = run_local_test(test_dir, args)
+            if (
+                run_result
+                and not run_result.get("skipped")
+                and not storage_probe.measured(run_result)
+            ):
+                UNPROBED_SEEN.add(os.path.realpath(testing_dir))
+            if run_result and run_result.get("storage_probe_slow"):
+                seen = SLOW_STORAGE_SEEN.setdefault(os.path.realpath(testing_dir), {})
+                for key in storage_probe.ALL_SLOW_MS:
+                    if run_result.get(key) is not None:
+                        seen[key] = max(seen.get(key, 0.0), run_result[key])
+            end_time = time.time()
 
         metrics = gather_metrics(
             dir_name, start_time, end_time, run_result=run_result, before=rusage_before
