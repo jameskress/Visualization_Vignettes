@@ -44,10 +44,35 @@ def load_workflow():
         return yaml.safe_load(f)
 
 
+def runner_labels(runs_on):
+    """The labels of a job's runs-on: a string, a list, or a group mapping."""
+    if isinstance(runs_on, str):
+        return [runs_on]
+    if isinstance(runs_on, dict):
+        return runner_labels(runs_on.get("labels", []))
+    return list(runs_on or [])
+
+
 def self_hosted_jobs(doc):
     for name, job in doc["jobs"].items():
-        if job.get("runs-on") == "self-hosted":
+        if "self-hosted" in runner_labels(job.get("runs-on")):
             yield name, job
+
+
+class SelfHostedJobs(unittest.TestCase):
+    def test_label_lists_and_groups_count_as_self_hosted(self):
+        doc = {
+            "jobs": {
+                "plain": {"runs-on": "self-hosted"},
+                "labels": {"runs-on": ["self-hosted", "linux"]},
+                "group": {"runs-on": {"group": "g", "labels": ["self-hosted"]}},
+                "hosted": {"runs-on": "ubuntu-latest"},
+                "hosted_list": {"runs-on": ["ubuntu-latest"]},
+            }
+        }
+        self.assertEqual(
+            sorted(n for n, _ in self_hosted_jobs(doc)), ["group", "labels", "plain"]
+        )
 
 
 class Workflow(unittest.TestCase):
@@ -94,7 +119,8 @@ FAKE_DOCKER = r"""#!/usr/bin/env bash
 # mount, or the running state; rm logs and, with STUCK set, leaves that
 # container running.
 case "$1" in
-  ps) printf '%s\n' a b c d e ;;
+  ps) [ -n "${PS_FAIL:-}" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+      printf '%s\n' a b c d e ;;
   inspect)
     if [[ "$3" == *State.Running* ]]; then
       if [ -n "${STUCK:-}" ] && [ "$4" = "$STUCK" ]; then echo true
@@ -180,6 +206,12 @@ class Script(unittest.TestCase):
         r = self.run_script(self.ws, env_stuck)
         self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
         self.assertIn("could not stop", r.stderr)
+        self.assertTrue(os.path.exists(os.path.join(self.ws, "paraview", "lib", "f")))
+
+    def test_docker_that_cannot_list_containers_blocks_the_delete(self):
+        r = self.run_script(self.ws, {"PS_FAIL": "1"})
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertIn("cannot list", r.stderr)
         self.assertTrue(os.path.exists(os.path.join(self.ws, "paraview", "lib", "f")))
 
     def test_trailing_slash_and_dots_still_clean_the_workspace(self):

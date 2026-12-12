@@ -69,6 +69,10 @@ env:
       # Then delete, and retry once after a short wait in case a process was still
       # exiting.
       #
+      # Exit status: 0 clean; 1 delete failed; 2 refused path; 3 a container would
+      # not stop; 4 docker is installed but cannot list containers. In cases 2-4
+      # the workspace is left untouched.
+      #
       # DOCKER (default: docker) and CLEAN_RETRY_WAIT (default: 5 s) may be set
       # for tests.
       set -u
@@ -93,7 +97,12 @@ env:
 
       stale=()
       if command -v "$DOCKER" >/dev/null 2>&1; then
-        ids=$("$DOCKER" ps -q 2>/dev/null || true)
+        # If docker is installed but cannot list containers, a cancelled job's
+        # container may still be writing here: stop rather than delete under it.
+        if ! ids=$("$DOCKER" ps -q 2>/dev/null); then
+          echo "ci_clean_workspace: docker cannot list containers; not deleting $WS" >&2
+          exit 4
+        fi
         if [ -n "$ids" ]; then
           # One line per mount: container id, a tab, the mount's full source path
           # (spaces kept; no word splitting or globbing).
