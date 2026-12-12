@@ -44,6 +44,7 @@ void printUsage(int argc, char **argv, int rank, int numTasks)
                 "\t\t\t--settings-file=<path+file>\n"
                 "\t\tAdditional Arguments:\n"
                 "\t\t\t--logging-level=<string> (default INFO [OFF, ERROR, WARNING, INFO, TRACE, INVALID])\n"
+                "\t\t\t--build-info (print the build's git commit as JSON and exit; no MPI)\n"
                 "\t\t\t--help || --h || -h\n\n",
                 argv[0]);
         printf("\n\t--Ran with :: Number of tasks=%d--\n\n", numTasks);
@@ -275,6 +276,14 @@ int main(int argc, char **argv)
     // from the job's launch to here is srun plus loading the libraries.
     gs::StartupMarks startup;
     startup.set(gs::StartupMarks::kProcessStart);
+    // The build's git block and nothing else, before MPI starts, so a
+    // harness can check the build without a launcher (#182).
+    for (int i = 1; i < argc; i++)
+        if (std::string(argv[i]) == "--build-info")
+        {
+            std::cout << build_git_info().dump() << std::endl;
+            return 0;
+        }
     int provided; // This will store the level of thread support MPI actually gave us
     MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided);
     startup.set(gs::StartupMarks::kMpiInitDone);

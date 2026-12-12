@@ -11,6 +11,11 @@ With --reader (builds with ADIOS2), the simulation also writes a small BP5
 file that the analysis reader reads on two ranks with its readonly backend;
 its reader_timers/metadata.json must hold the same six marks.
 
+It also checks `gray-scott --build-info` (#182): run without a launcher, it
+prints the build's git block as JSON and exits, and that block is the one
+the run's metadata.json records. The vignette harness reads it to refuse a
+build older than the checkout.
+
     startup_marks.py <gray-scott> <settings-none.json> <mpiexec>
         [--reader=<analysis-reader>]
         [--mpiexec-numproc-flag=FLAG] [--mpiexec-preflag=ITEM ...]
@@ -131,6 +136,27 @@ def run_reader(exe, reader, template, launch, tmp):
     return json.loads((tmp / "reader_timers" / "metadata.json").read_text()), t0, t1
 
 
+def check_build_info(exe, meta):
+    try:
+        p = subprocess.run(
+            [exe, "--build-info"], capture_output=True, text=True, timeout=30
+        )
+    except subprocess.TimeoutExpired:
+        check(False, "--build-info did not exit within 30 s")
+        return
+    if not check(p.returncode == 0, f"--build-info exited {p.returncode}: {p.stderr}"):
+        return
+    try:
+        info = json.loads(p.stdout)
+    except ValueError:
+        check(False, f"--build-info printed no JSON: {p.stdout!r}")
+        return
+    check(
+        info == meta.get("git"),
+        f"--build-info {info} differs from metadata.json git {meta.get('git')}",
+    )
+
+
 def check_startup(name, meta, t0, t1, schema=True):
     if schema:
         check(
@@ -238,6 +264,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         meta, summary, t0, t1 = run(exe, template, launch, tmp, "output")
+        check_build_info(exe, meta)
         st = check_startup("output", meta, t0, t1)
         check_after_loop("output", summary, st, expect_output=True)
         # Every step a burn-in step: the loop runs, nothing is written.

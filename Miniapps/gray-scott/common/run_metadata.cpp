@@ -234,6 +234,14 @@ std::string mpi_library_version()
 }
 } // namespace
 
+nlohmann::json build_git_info()
+{
+    return {{"commit", GS_GIT_COMMIT},
+            {"describe", GS_GIT_DESCRIBE},
+            {"dirty", GS_GIT_DIRTY == 1},
+            {"is_checkout", GS_GIT_DIRTY >= 0}};
+}
+
 nlohmann::json collect_run_metadata(MPI_Comm comm)
 {
     int rank = 0, procs = 1;
@@ -264,10 +272,7 @@ nlohmann::json collect_run_metadata(MPI_Comm comm)
     // The batch job, so a record can be matched to the job that made it.
     const char *job = std::getenv("SLURM_JOB_ID");
     m["slurm_job_id"] = job ? std::string(job) : std::string();
-    m["git"] = {{"commit", GS_GIT_COMMIT},
-                {"describe", GS_GIT_DESCRIBE},
-                {"dirty", GS_GIT_DIRTY == 1},
-                {"is_checkout", GS_GIT_DIRTY >= 0}};
+    m["git"] = build_git_info();
     m["build"] = {{"compiler", GS_CXX_COMPILER},
                   {"compiler_id", GS_CXX_COMPILER_ID},
                   {"compiler_version", GS_CXX_COMPILER_VERSION},
