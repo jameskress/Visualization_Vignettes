@@ -2113,6 +2113,9 @@ export DXT_ENABLE_IO_TRACE=1
 """
 COUNTERS_STOP = """# Each node's perf files from /tmp into one tar ($TEL/counters/<node>.tar).
 # Only this user's own directory, not a symlink (perf_rank_wrap.sh's check).
+# A job killed before this step (cancel, time limit, node failure) leaves
+# the directory on its nodes: Shaheen's Slurm epilog empties /tmp at the end
+# of every job, so that is the cleanup on kill, as for --catalyst-stage.
 mkdir -p $TEL/counters
 srun --overlap --network=no_vni --mpi=none \\
     --nodes=$SLURM_NNODES --ntasks=$SLURM_NNODES --ntasks-per-node=1 --cpus-per-task=1 --mem=1G \\

@@ -185,6 +185,9 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   limit, cancel), not only at its last line. Until #167 the reduction, which
   deletes the output, was submitted as the job's last step, and one node
   failure left 3 TB behind.
+  Node-local `/tmp` is the exception on Shaheen: the Slurm epilog empties
+  it at the end of every job, killed ones included (checked 13 Dec 2026),
+  so say so beside any `/tmp` output.
 * **Check who owns it before deleting it.** A delayed or repeated cleanup
   must check that what it deletes belongs to its own job (`run_job.txt`,
   `RUN_JOB_ID`) before the first `rm`, not after.

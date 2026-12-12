@@ -1539,7 +1539,8 @@ records, for every run:
     cycles, instructions, DRAM fills, FP operations, L2 misses and CPU
     time; files in a private directory on node-local /tmp, used only if
     it is the job user's own and not a symlink, one tar per node in
-    `counters/`,
+    `counters/` (a killed job leaves its files to the site's Slurm
+    epilog, which empties `/tmp` after every job),
     summed per program in `<id>_counters.json`) and Darshan's DXT trace.
     Off by default and never on the timed repeats: with perf the simulation
     step was 0.997x and the reader step 1.011x those without, inline
@@ -1873,7 +1874,7 @@ cache left by an earlier job did not predict a fast or slow run.
 `generate_experiments.py --catalyst-stage` copies ParaView's `lib/` to
 `/tmp/gs-catalyst-<job ID>` (local disk on Shaheen compute nodes, not tmpfs)
 on the reader nodes alone, before `PHASE run_start`, and removes it after
-the run. The directory is created with mode 700 and must not exist yet;
+the run (after a killed job, the site's Slurm epilog empties `/tmp`). The directory is created with mode 700 and must not exist yet;
 each node checks its copy of the tarball against the recorded sha256 before
 unpacking it, and checks that Catalyst's libraries are there after. The copy
 is timed as `PHASE stage_start` / `stage_end` in the job output, apart from
