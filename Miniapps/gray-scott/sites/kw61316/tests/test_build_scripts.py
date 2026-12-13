@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+#
+# Visualization Vignettes
+#
+# test_build_scripts.py -- the workstation's gray-scott build and run scripts
+# (#182, review of 10 Dec 2026)
+#
+# The scripts run against shims on PATH: a cmake that records its calls and
+# does nothing, and a git that maps the pinned ADIOS2 commits and URL onto a
+# small local repository. The scripts themselves take no test-only switches.
+#
+# Author: James Kress, <james@jameskress.com>
+
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SITE = os.path.dirname(HERE)
+DEPS_SCRIPT = os.path.join(SITE, "build-gs-deps.sh")
+MODULES_ASCENT = os.path.join(SITE, "MODULES-ascent.sh")
+REAL_GIT = shutil.which("git")
+
+FAKE_CMAKE = """#!/bin/bash
+echo "cmake $*" >> "$SHIM_LOG"
+if [ "$1" = --version ]; then echo "cmake version 3.31.9"; exit 0; fi
+if [ "$1" = --install ]; then
+    # Install whatever the build directory was for: <prefix>.build -> <prefix>
+    prefix=${2%.build}
+    mkdir -p "$prefix/lib/cmake/adios2"
+    touch "$prefix/lib/cmake/adios2/adios2-config.cmake"
+fi
+exit 0
+"""
+
+# Maps the pins in build-gs-deps.sh onto the test repository. Every other
+# argument reaches the real git unchanged.
+FAKE_GIT = """#!/bin/bash
+echo "git $*" >> "$SHIM_LOG"
+args=()
+for a in "$@"; do
+    a=${a//52de5a205/$PIN_BASE}
+    a=${a//b0c82ae5a/$PIN_REVERT}
+    [ "$a" = https://github.com/ornladios/ADIOS2.git ] && a=$PIN_ORIGIN
+    args+=("$a")
+done
+exec "$REAL_GIT" "${args[@]}"
+"""
+
+
+def write_exe(path, text):
+    with open(path, "w") as fh:
+        fh.write(text)
+    os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+
+
+def git(repo, *args):
+    return subprocess.run(
+        [REAL_GIT, "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t"]
+        + list(args),
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        self.bin = os.path.join(self.root, "bin")
+        os.makedirs(self.bin)
+        write_exe(os.path.join(self.bin, "cmake"), FAKE_CMAKE)
+        write_exe(os.path.join(self.bin, "git"), FAKE_GIT)
+        self.log = os.path.join(self.root, "shim.log")
+        self.deps = os.path.join(self.root, "deps")
+        self.env = dict(
+            os.environ,
+            PATH=self.bin + os.pathsep + os.environ["PATH"],
+            SHIM_LOG=self.log,
+            REAL_GIT=REAL_GIT,
+        )
+
+    def deps_run(self, *args):
+        return subprocess.run(
+            ["bash", DEPS_SCRIPT, self.deps] + list(args),
+            env=self.env,
+            capture_output=True,
+            text=True,
+        )
+
+
+class OnlySelector(Base):
+    def test_an_unknown_part_is_refused_before_anything_is_made(self):
+        done = self.deps_run("--only", "paraveiw")
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertNotIn("BUILD_DONE", done.stdout)
+        self.assertFalse(os.path.exists(self.deps))
+
+
+class Adios2Source(Base):
+    """A clone interrupted before checkout or revert is repaired on retry."""
+
+    def setUp(self):
+        super().setUp()
+        origin = os.path.join(self.root, "adios2-origin")
+        os.makedirs(origin)
+        git(origin, "init", "-q")
+        for name, text in (("a.txt", "one"), ("a.txt", "two"), ("b.txt", "base")):
+            with open(os.path.join(origin, name), "w") as fh:
+                fh.write(text)
+            git(origin, "add", ".")
+            git(origin, "commit", "-qm", name + " " + text)
+        log = git(origin, "log", "--format=%H").splitlines()
+        base, revert = log[0], log[1]  # newest is the pinned base
+        with open(os.path.join(origin, "c.txt"), "w") as fh:
+            fh.write("later")
+        git(origin, "add", ".")
+        git(origin, "commit", "-qm", "after the pin")
+        self.env.update(PIN_BASE=base, PIN_REVERT=revert, PIN_ORIGIN=origin)
+        self.base, self.revert, self.origin = base, revert, origin
+        self.src = os.path.join(self.deps, "adios2.src")
+
+    def assert_prepared(self):
+        self.assertEqual(git(self.src, "rev-parse", "HEAD^"), self.base)
+        self.assertIn(
+            "This reverts commit " + self.revert,
+            git(self.src, "log", "-1", "--format=%B"),
+        )
+
+    def test_a_fresh_clone_is_prepared(self):
+        done = self.deps_run("--only", "adios2")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assert_prepared()
+
+    def test_a_clone_interrupted_before_checkout_is_prepared_on_retry(self):
+        os.makedirs(self.deps)
+        subprocess.run([REAL_GIT, "clone", "-q", self.origin, self.src], check=True)
+        done = self.deps_run("--only", "adios2")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assert_prepared()
+
+    def test_a_prepared_tree_is_kept(self):
+        self.assertEqual(self.deps_run("--only", "adios2").returncode, 0)
+        head = git(self.src, "rev-parse", "HEAD")
+        shutil.rmtree(os.path.join(self.deps, "adios2-52de5a205-noarena"))
+        done = self.deps_run("--only", "adios2")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(git(self.src, "rev-parse", "HEAD"), head)
+
+
+class AscentRetry(Base):
+    """An install interrupted after ascent-checkout/ exists is redone."""
+
+    def test_a_partial_checkout_is_removed_before_the_helper_runs(self):
+        inst = os.path.join(self.deps, "ascent-0.9.6-meshindex")
+        partial = os.path.join(inst, "ascent-checkout", "lib")
+        os.makedirs(partial)
+        src = inst + ".src"
+        helper_dir = os.path.join(src, "scripts", "build_ascent")
+        os.makedirs(helper_dir)
+        seen = os.path.join(self.root, "seen")
+        write_exe(
+            os.path.join(helper_dir, "build_ascent.sh"),
+            '#!/bin/bash\n[ -e "$install_dir/ascent-checkout" ] '
+            '&& echo present > "%s" || echo absent > "%s"\n' % (seen, seen),
+        )
+        # The patch is reported as applied already (git apply --check -R).
+        write_exe(
+            os.path.join(self.bin, "git"),
+            '#!/bin/bash\necho "git $*" >> "$SHIM_LOG"\n'
+            'case " $* " in *" apply --check -R "*) exit 0 ;; '
+            '*" apply "*) exit 1 ;; esac\nexec "$REAL_GIT" "$@"\n',
+        )
+        done = self.deps_run("--only", "ascent")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(open(seen).read().strip(), "absent")
+
+
+class ModulesAscent(Base):
+    def source(self, deps):
+        prefix = os.path.join(self.root, "install-ascent")
+        os.makedirs(prefix, exist_ok=True)
+        write_exe(os.path.join(prefix, "gray-scott"), "#!/bin/bash\n")
+        script = (
+            'export LD_LIBRARY_PATH=/keep; GS_DEPS="%s" GS_PREFIX_ASCENT="%s"; '
+            'export GS_DEPS GS_PREFIX_ASCENT; source "%s"; rc=$?; '
+            'echo "rc=$rc ld=$LD_LIBRARY_PATH bin=${GS_BIN:-}"'
+            % (deps, prefix, MODULES_ASCENT)
+        )
+        return subprocess.run(
+            ["bash", "-c", script], capture_output=True, text=True
+        ).stdout.strip()
+
+    def test_missing_libraries_leave_the_environment_alone(self):
+        empty = os.path.join(self.root, "empty-deps")
+        os.makedirs(os.path.join(empty, "adios2-52de5a205-noarena"))
+        os.makedirs(os.path.join(empty, "vtk-pv621-noviskores"))
+        self.assertEqual(self.source(empty), "rc=1 ld=/keep bin=")
+
+    def test_found_libraries_are_put_on_the_path(self):
+        deps = os.path.join(self.root, "deps-ok")
+        for sub, lib in (
+            ("adios2-52de5a205-noarena/lib", "libadios2_core.so"),
+            ("vtk-pv621-noviskores/lib", "libvtkCommonCore-9.5.so"),
+        ):
+            os.makedirs(os.path.join(deps, sub))
+            open(os.path.join(deps, sub, lib), "w").close()
+        out = self.source(deps)
+        self.assertTrue(out.startswith("rc=0 ld="), out)
+        self.assertIn("vtk-pv621-noviskores/lib", out)
+        self.assertIn("adios2-52de5a205-noarena/lib", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

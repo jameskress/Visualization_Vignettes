@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run environment for the workstation (KW61316) Catalyst vignette build (#182).
+# Run environment for the workstation Catalyst vignette build (#182).
 # Source it, then run $GS_BIN (= $GS_BIN_CATALYST). No module system here: it
 # points at the deps from build-gs-deps.sh and the install from
 # build-gs-catalyst.sh, defaulting to the locations the RUNBOOK uses:

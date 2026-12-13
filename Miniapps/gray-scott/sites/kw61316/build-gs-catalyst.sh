@@ -1,5 +1,5 @@
 #!/bin/bash
-# #182 Gray-Scott, workstation (KW61316), Catalyst vignette build against the
+# #182 Gray-Scott, workstation, Catalyst vignette build against the
 # ParaView 6.2.1 superbuild from build-gs-deps.sh (Viskores on, like the site
 # modules). Linked against the ADIOS2 2.12.1 that ParaView ships, so one ADIOS2
 # per process (#247), as on Shaheen and Ibex. No Ascent: its Viskores would clash

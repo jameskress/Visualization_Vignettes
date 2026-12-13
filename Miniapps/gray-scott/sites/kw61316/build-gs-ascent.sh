@@ -1,5 +1,5 @@
 #!/bin/bash
-# #182 Gray-Scott, workstation (KW61316), Ascent vignette build (and the analysis
+# #182 Gray-Scott, workstation, Ascent vignette build (and the analysis
 # reader): Ascent 0.9.6 with the mesh-index patch and its own Viskores 1.2.0,
 # ADIOS2 52de5a205-noarena, and the deps' minimal VTK with Viskores off, so the one
 # Viskores in the process is Ascent's (Ibex's layout). No ParaView: its Viskores

@@ -1,6 +1,6 @@
 #!/bin/bash
 # #182: the libraries the two Gray-Scott vignette builds need on the KVL
-# workstation (KW61316), in one directory:
+# workstation, in one directory:
 #   paraview-6.2.1/install   ParaView 6.2.1 superbuild from paraview-6.2.cmake, with
 #                            Viskores and its own ADIOS2 2.12.1 on, like the Shaheen
 #                            and Ibex site modules: the Catalyst binary's ParaView
@@ -35,6 +35,11 @@ while [ $# -gt 0 ]; do
         *) echo "unknown option $1" >&2; exit 2 ;;
     esac
 done
+case "$ONLY" in
+    ""|paraview|vtk|adios2|ascent) ;;
+    # A misspelt part would match nothing and print BUILD_DONE having built nothing.
+    *) echo "unknown --only part '$ONLY' (paraview, vtk, adios2 or ascent)" >&2; exit 2 ;;
+esac
 want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 mkdir -p "$D"
 D=$(cd "$D" && pwd)
@@ -92,10 +97,24 @@ if want adios2; then
     else
         echo "== ADIOS2 52de5a205, persistent read arena reverted"
         S=$D/adios2.src
-        if [ ! -d "$S" ]; then
-            git clone -q https://github.com/ornladios/ADIOS2.git "$S"
-            git -C "$S" checkout -q 52de5a205
+        [ -d "$S/.git" ] || { rm -rf "$S"; git clone -q https://github.com/ornladios/ADIOS2.git "$S"; }
+        # Prepared means: 52de5a205 with b0c82ae5a reverted on top. A run
+        # stopped between the clone and the revert leaves some other tree, which
+        # is reset and prepared again rather than built as it is.
+        adios2_prepared() {
+            # The message is read first: under pipefail, "git log | grep -q"
+            # can fail on SIGPIPE when grep stops reading early.
+            local message
+            message=$(git -C "$S" log -1 --format=%B HEAD)
+            [ "$(git -C "$S" rev-parse -q --verify 'HEAD^' 2>/dev/null)" = "$(git -C "$S" rev-parse 52de5a205)" ] &&
+                [[ $message == *"This reverts commit $(git -C "$S" rev-parse b0c82ae5a)"* ]] &&
+                [ -z "$(git -C "$S" status --porcelain)" ]
+        }
+        if ! adios2_prepared; then
+            git -C "$S" revert --abort 2>/dev/null || true
+            git -C "$S" checkout -q -f 52de5a205
             git -C "$S" -c user.name=vv -c user.email=vv@localhost revert --no-edit b0c82ae5a
+            adios2_prepared || { echo "could not prepare $S (52de5a205 with b0c82ae5a reverted); remove it and rerun" >&2; exit 1; }
         fi
         # The same minimal transport build as sites/shaheen/build-adios2.sh.
         cmake -S "$S" -B "$A.build" -DCMAKE_C_COMPILER=mpicc -DCMAKE_CXX_COMPILER=mpicxx \
@@ -130,13 +149,16 @@ if want ascent; then
             git -C "$S" apply --check -R "$P" 2>/dev/null \
                 || { echo "$P neither applies to nor is applied in $S" >&2; exit 1; }
         fi
-        cat > "$S/kw61316-host-config.cmake" << 'EOL'
+        cat > "$S/workstation-host-config.cmake" << 'EOL'
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17" CACHE STRING "C++ Compiler Flags" FORCE)
 EOL
         mkdir -p "$I"
+        # A previous install stopped part way: build_ascent.sh skips Ascent
+        # whenever ascent-checkout/ exists, so it would never be finished.
+        rm -rf "$I/ascent-checkout"
         (cd "$S" && env CC=gcc CXX=g++ prefix="$I.build" install_dir="$I" build_config=Release \
             build_jobs="$JOBS" enable_mpi=ON enable_openmp=ON enable_64bit_ids=OFF \
-            ./scripts/build_ascent/build_ascent.sh -H kw61316-host-config.cmake)
+            ./scripts/build_ascent/build_ascent.sh -H workstation-host-config.cmake)
     fi
 fi
 echo BUILD_DONE

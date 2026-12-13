@@ -1,4 +1,4 @@
-# ParaView 6.2 superbuild for the KVL workstation (KW61316), as built on 2026-11-07 (#19);
+# ParaView 6.2 superbuild for the KVL workstation, as built on 2026-11-07 (#19);
 # ParaView 6.2.1 since 8 Dec 2026 (#182), built by build-gs-deps.sh with this file,
 # with Viskores and ADIOS2 on like the Shaheen and Ibex site ParaView modules: the
 # Catalyst vignette binary links this ParaView and its ADIOS2 2.12.1.
