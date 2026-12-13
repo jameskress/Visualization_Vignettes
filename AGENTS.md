@@ -185,6 +185,9 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   limit, cancel), not only at its last line. Until #167 the reduction, which
   deletes the output, was submitted as the job's last step, and one node
   failure left 3 TB behind.
+  Node-local `/tmp` is the exception on Shaheen: the Slurm epilog empties
+  it at the end of every job, killed ones included (checked 13 Dec 2026),
+  so say so beside any `/tmp` output.
 * **Check who owns it before deleting it.** A delayed or repeated cleanup
   must check that what it deletes belongs to its own job (`run_job.txt`,
   `RUN_JOB_ID`) before the first `rm`, not after.
@@ -491,6 +494,20 @@ phase makes it true; update the line when that changes)
   CPU, with data moved only when a backend on the other side asks.
   *Today:* no GPU code. *Phase 4* (#31, #34). ParaView-Catalyst stays CPU
   only.
+* **A new per-node output goes in its own subdirectory.** Readers take
+  `telemetry/<job>/nodes/*.csv` as one file per node; a second CSV per
+  host beside them is counted as another node (the 8 Dec 2026 cgroup
+  sampler prototype, `test_cgroup_files_are_not_nodes`).
+* **Count ranks from a Slurm cgroup with `task_[0-9]*`, not `task_*`.**
+  Each step's `user/` tree also holds `task_special` (the step's non-task
+  processes); `task_*` counts it as a rank and can take its memory peak as
+  a rank's (#262 review, `test_task_special_is_not_a_task`).
+* **A job's node-local `/tmp` directory is made private and checked.**
+  Another job on the node may have made the path first: create it with
+  `mkdir -m 700` and use or archive an existing one only if it is a
+  directory, not a symlink, owned by the job user (`[ -d ] && [ ! -L ] &&
+  [ -O ]`); otherwise skip that output (#262 review,
+  `test_counters_dir_must_be_ours_and_not_a_link`).
 * **A timeout on one side of a coupled run must not count time spent
   waiting for the other side.** In an MPMD job the simulation and the
   reader share one MPI job: when one side exits early, the other dies in
