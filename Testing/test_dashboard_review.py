@@ -45,10 +45,6 @@ class SpeedIndexKey(unittest.TestCase):
         self.assertNotIn("13 vignettes", speed_index.BLOCK)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SharedUnit(unittest.TestCase):
     """Vignette pages put render01's peak memory in GB beside every other
     machine's in MB, so the panels could not be read against each other."""
@@ -93,3 +89,31 @@ class LatestBars(unittest.TestCase):
         svg = dashboard.svg_latest_bars(self.runs)
         ticks = re.findall(r"text-anchor='middle'>([\d.]+)</text>", svg)
         self.assertGreaterEqual(len(ticks), 4)
+
+
+class MainGuardLast(unittest.TestCase):
+    """Classes appended below `if __name__ == "__main__"` are skipped when a
+    test file is run directly (CodeRabbit, #271)."""
+
+    def test_every_test_file_ends_with_its_main_guard(self):
+        import ast
+        import glob
+
+        late = []
+        for path in sorted(
+            glob.glob(os.path.join(os.path.dirname(__file__), "test_*.py"))
+        ):
+            with open(path, encoding="utf-8") as fh:
+                body = ast.parse(fh.read()).body
+            guards = [
+                i
+                for i, node in enumerate(body)
+                if isinstance(node, ast.If) and "__main__" in ast.dump(node.test)
+            ]
+            if guards and guards[-1] != len(body) - 1:
+                late.append(os.path.basename(path))
+        self.assertEqual(late, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

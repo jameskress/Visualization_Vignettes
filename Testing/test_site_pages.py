@@ -291,10 +291,6 @@ class RealRepository(unittest.TestCase):
         self.assertEqual(missing, [], "add these to site_pages.ABOUT")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LandingCounts(unittest.TestCase):
     """The landing page counted 31 vignettes, "the same 13 in each tool", when
     the repository had 16 in each and one had no recorded run (13 Dec 2026)."""
@@ -342,3 +338,7 @@ class LandingCounts(unittest.TestCase):
         html = self.stat(site_pages.render_landing(found, {}, self.numbers(names)))
         self.assertIn("31 vignettes: 16 ParaView, 15 VisIt", html)
         self.assertNotIn("not yet recorded", html)
+
+
+if __name__ == "__main__":
+    unittest.main()
