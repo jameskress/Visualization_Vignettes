@@ -1300,9 +1300,10 @@ export GS_BIN_ASCENT=<ascent prefix>/gray-scott       # run with no ParaView mod
 
 Then run a vignette with its own `run_local.sh`, which launches each
 variant through `In_Situ_Vignettes/common/gs_vignette.py`. Each variant runs
-in its own environment: the `MODULES.sh` beside its binary, or the file named
-by `GS_MODULES_CATALYST` / `GS_MODULES_ASCENT`; the run stops before it starts
-when neither exists. On the workstation and Ibex these are the site's
+in its own environment: the file named by `GS_MODULES_CATALYST` /
+`GS_MODULES_ASCENT` (the run stops if a named file does not exist), else the
+`MODULES.sh` beside its binary, else the current shell's environment
+unchanged, with no check. On the workstation and Ibex these are the site's
 `MODULES-catalyst.sh` and `MODULES-ascent.sh`. On Shaheen no build script
 writes one, so write two beside the binaries (or anywhere, and name them):
 the Catalyst one loads ParaView and names its Catalyst implementation, which

@@ -14,6 +14,8 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 GS=$(cd "$HERE/../.." && pwd)
 D=$(cd "${1:?usage: build-gs-catalyst.sh <deps dir> <install prefix> [--jobs N]}" && pwd)
 P=${2:?usage: build-gs-catalyst.sh <deps dir> <install prefix> [--jobs N]}
+# Absolute before the cd below, or a relative prefix lands in the build directory.
+mkdir -p "$P" && P=$(cd "$P" && pwd)
 JOBS=32
 [ "${3:-}" = --jobs ] && JOBS=${4:?}
 R=$D/paraview-6.2.1/install

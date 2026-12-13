@@ -149,6 +149,8 @@ if want ascent; then
         S=$I.src
         [ -d "$S" ] || git clone -q --recursive --shallow-submodules --depth 1 -b v0.9.6 \
             https://github.com/Alpine-DAV/ascent.git "$S"
+        # Also for a checkout left by a clone that failed in a submodule (src/blt).
+        git -C "$S" submodule update --init --recursive --depth 1
         P=$GS/sites/shaheen/patches/ascent-0.9.6-local-mesh-index.patch
         if git -C "$S" apply --check "$P" 2>/dev/null; then
             git -C "$S" apply "$P"
@@ -159,10 +161,11 @@ if want ascent; then
         cat > "$S/workstation-host-config.cmake" << 'EOL'
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17" CACHE STRING "C++ Compiler Flags" FORCE)
 EOL
+        # No marker: a previous install stopped part way. build_ascent.sh skips
+        # Ascent and each dependency whose directory exists, so a half-installed
+        # one would fail every retry; start the install directory afresh.
+        rm -rf "$I"
         mkdir -p "$I"
-        # A previous install stopped part way: build_ascent.sh skips Ascent
-        # whenever ascent-checkout/ exists, so it would never be finished.
-        rm -rf "$I/ascent-checkout"
         (cd "$S" && env CC=gcc CXX=g++ prefix="$I.build" install_dir="$I" build_config=Release \
             build_jobs="$JOBS" enable_mpi=ON enable_openmp=ON enable_64bit_ids=OFF \
             ./scripts/build_ascent/build_ascent.sh -H workstation-host-config.cmake)

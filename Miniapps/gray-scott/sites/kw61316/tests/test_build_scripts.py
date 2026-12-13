@@ -22,6 +22,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.dirname(HERE)
 DEPS_SCRIPT = os.path.join(SITE, "build-gs-deps.sh")
 MODULES_ASCENT = os.path.join(SITE, "MODULES-ascent.sh")
+BUILD_ASCENT = os.path.join(SITE, "build-gs-ascent.sh")
+BUILD_CATALYST = os.path.join(SITE, "build-gs-catalyst.sh")
 REAL_GIT = shutil.which("git")
 
 FAKE_CMAKE = """#!/bin/bash
@@ -173,7 +175,8 @@ class AscentRetry(Base):
             os.path.join(self.bin, "git"),
             '#!/bin/bash\necho "git $*" >> "$SHIM_LOG"\n'
             'case " $* " in *" apply --check -R "*) exit 0 ;; '
-            '*" apply "*) exit 1 ;; esac\nexec "$REAL_GIT" "$@"\n',
+            '*" apply "*) exit 1 ;; *" submodule "*) exit 0 ;; esac\n'
+            'exec "$REAL_GIT" "$@"\n',
         )
         done = self.deps_run("--only", "ascent")
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -273,6 +276,86 @@ class InstallMarkers(Base):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(os.path.exists(seen), "the helper did not run")
         self.assertTrue(os.path.exists(os.path.join(inst, ".vv-install-complete")))
+
+
+class AscentDepsRetry(Base):
+    """Ascent's helper skips any dependency directory that exists, so a
+    dependency left half installed failed every retry; and a clone that
+    failed in a submodule (src/blt) was never completed."""
+
+    def setUp(self):
+        super().setUp()
+        self.inst = os.path.join(self.deps, "ascent-0.9.6-meshindex")
+        helper_dir = os.path.join(self.inst + ".src", "scripts", "build_ascent")
+        os.makedirs(helper_dir)
+        self.seen = os.path.join(self.root, "seen")
+        write_exe(
+            os.path.join(helper_dir, "build_ascent.sh"),
+            '#!/bin/bash\n[ -e "$install_dir/conduit-v0.9.5" ] '
+            '&& echo present > "%s" || echo absent > "%s"\n' % (self.seen, self.seen),
+        )
+        write_exe(
+            os.path.join(self.bin, "git"),
+            '#!/bin/bash\necho "git $*" >> "$SHIM_LOG"\n'
+            'case " $* " in *" apply --check -R "*) exit 0 ;; '
+            '*" apply "*) exit 1 ;; esac\nexit 0\n',
+        )
+
+    def test_a_partial_dependency_is_removed_before_the_helper_runs(self):
+        os.makedirs(os.path.join(self.inst, "conduit-v0.9.5", "lib"))
+        done = self.deps_run("--only", "ascent")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(open(self.seen).read().strip(), "absent")
+
+    def test_an_existing_checkout_gets_its_submodules(self):
+        done = self.deps_run("--only", "ascent")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        log = open(self.log).read()
+        self.assertIn(
+            "-C " + self.inst + ".src submodule update --init --recursive", log
+        )
+
+
+class RelativePrefix(Base):
+    """A relative install prefix was resolved after the scripts cd into the
+    build directory, so the binary went under Miniapps/gray-scott."""
+
+    def run_build(self, script):
+        write_exe(os.path.join(self.bin, "find"), "#!/bin/bash\necho /x\n")
+        os.makedirs(self.deps)
+        for sub in (
+            "ascent-0.9.6-meshindex/ascent-checkout/lib/cmake/ascent/AscentConfig.cmake",
+            "paraview-6.2.1/install/lib/cmake/catalyst-2.0/catalyst-config.cmake",
+        ):
+            os.makedirs(os.path.dirname(os.path.join(self.deps, sub)), exist_ok=True)
+            open(os.path.join(self.deps, sub), "w").close()
+        os.makedirs(os.path.join(self.deps, "paraview-6.2.1/install/lib/cmake/adios2"))
+        open(
+            os.path.join(self.deps, "ascent-0.9.6-meshindex", ".vv-install-complete"),
+            "w",
+        ).close()
+        work = os.path.join(self.root, "work")
+        os.makedirs(work)
+        done = subprocess.run(
+            ["bash", script, self.deps, "./install"],
+            env=self.env,
+            cwd=work,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        prefixes = [
+            line.split("-DCMAKE_INSTALL_PREFIX=")[1].split()[0]
+            for line in open(self.log)
+            if "-DCMAKE_INSTALL_PREFIX=" in line
+        ]
+        self.assertEqual(prefixes, [os.path.join(work, "install")])
+
+    def test_ascent_build(self):
+        self.run_build(BUILD_ASCENT)
+
+    def test_catalyst_build(self):
+        self.run_build(BUILD_CATALYST)
 
 
 if __name__ == "__main__":
