@@ -64,8 +64,9 @@ Measurement:
    boundaries rather than integrating power. Check `freshness` and
    `generation`. Use intervals of at least 1 s (the HPE man page: 10 Hz
    sensor, inaccurate under ~100 ms). Record a 30-60 s idle baseline on
-   the same nodes so static and dynamic energy can be separated; static
-   dominates the in transit cost. Treat AMD `cpu_energy` (RAPL) as a
+   the same nodes so static and dynamic energy can be separated. That
+   static energy dominates the in transit cost is a hypothesis until that
+   baseline is measured. Treat AMD `cpu_energy` (RAPL) as a
    modelled breakdown; node `energy` is the headline. Run one square-wave
    check of sensor delay on Genoa (McDaniel et al. 2026) for the methods
    section. Prior in situ energy work (Gamell SC13, Haldeman 2015,
@@ -164,7 +165,7 @@ No existing tool covers our whole design: a per-run manifest, a stack fingerprin
 ## A3. Capture tools
 
 ### Sciunit
-- **Reference:** Ton That, Fils, Yuan, Malik. "Sciunits: A Tool for Reusable Research Objects." IEEE e-Science 2017. https://doi.org/10.1109/eScience.2017.51
+- **Reference:** Ton That, Fils, Yuan, Malik. "Sciunits: Reusable Research Objects." IEEE e-Science 2017. https://doi.org/10.1109/eScience.2017.51
 - **Verdict: SKIP.** It captures by ptrace, which does not fit 100k-rank srun jobs and would perturb timings.
 
 ### ReproZip

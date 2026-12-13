@@ -79,7 +79,7 @@ Known before this review, with what the tests found:
 
 | Gap | Status on Shaheen (compute node, user) |
 | :--- | :--- |
-| Hardware counters (cache misses, memory bandwidth, IPC, FLOPs) | `perf stat` per process works for **user-mode core events** (perf_event_paranoid=2). System-wide (`-a`) and **uncore** (`amd_df` DRAM bandwidth, `amd_l3`) are refused; PAPI 7.2 says the same (perf_event_uncore disabled, cray_zenl3 unsupported on Genoa). Memory traffic is available only as a core-side proxy: `ls_any_fills_from_sys.dram_io_all` (L1D fills from DRAM, x64 B). FLOPs: `fp_ret_sse_avx_ops.all`. IPC: cycles/instructions. |
+| Hardware counters (cache misses, memory bandwidth, IPC, FLOPs) | `perf stat` per process works for **user-mode core events** (perf_event_paranoid=2). System-wide (`-a`) and **uncore** (`amd_df` DRAM bandwidth, `amd_l3`) are refused; PAPI 7.2 says the same (perf_event_uncore disabled, cray_zenl3 unsupported on Genoa). Memory traffic is available only as a core-side proxy: `ls_any_fills_from_sys.dram_io_all` (L1D fills from DRAM, x64 B). FLOPs: `fp_ret_sse_avx_ops.all`. IPC: instructions/cycles. |
 | Lustre client/server stats beyond Darshan | Client: `/sys/fs/lustre/llite/*/` has no `stats` (moved to debugfs, root only); no `lctl`. Server: jobstats exist (jobid_var=SLURM_JOB_ID, jobid_name=%e.%j.%u) but only KSL can read them. Darshan DXT is the user-side option. |
 | Per-process memory over time | **Solved cheaply**: Slurm's cgroup v2 tree is readable per job, step and task (`/sys/fs/cgroup/system.slice/slurmstepd.scope/<job>/step_N/user/task_M/memory.{current,peak,stat}`, `cpu.stat`). Exact (kernel accounting, shared pages counted once), splits anon / file (page cache) / shmem, separates simulation, reader and sampler steps. |
 | Network congestion / placement | Placement already recorded (topology + node lists -> corpus_index placement columns). Congestion: the NIC exposes 1890 telemetry counters; pause frames (`hni_pause_sent`, `hni_pause_xoff_sent_*`, `hni_pause_recv_*`) and link-level retry (`hni_llr_rx_replay_event`, `hni_llr_tx_discard`) are the congestion and link-health signals, now sampled. Switch-side congestion needs the fabric manager (KSL). |
@@ -419,6 +419,10 @@ Layout of the completed attempts:
 | S6 | none | fork-free | 879 |
 | 3 CPUs per rank | none | forking | 624 |
 | 3 CPUs per rank | `--cpus-per-task=3 --hint=nomultithread` (layout A) | forking | 349 |
+| 3 CPUs per rank | none | unknown (no start time, so the sampler version cannot be dated) | 1 |
+| unknown (a set-aside slot without its job script) | unknown | unknown | 1 |
+
+The rows total the 1,854 completed attempts.
 
 Of the 606 completed current attempts:
 - **106 are invalid**: CCE-built Ascent 70, layout A 49, diagnostic build 2
