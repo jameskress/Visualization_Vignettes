@@ -356,7 +356,11 @@ inode, nearest `build-provenance.json` and its sha256; sha256 of the two
 programs, the job script, the generator, the sampler, preloaded libraries,
 the settings files (+ resolved catalyst_lib_path and staged tarball sha256);
 modules; the timing-relevant env; Slurm job, nodes, QOS. `stack.id` = hash
-over program hashes and (realpath, size, mtime, inode) of non-OS libraries.
+over program hashes and (realpath, size, mtime, inode) of non-OS libraries
+and of the Catalyst implementation library (`libcatalyst-<impl>.so` in
+catalyst_lib_path, as `catalyst_impl`): Catalyst loads it with dlopen, so
+ldd never lists it, and a replaced implementation at the same path must
+still change the stack id.
 Measured: 0.9 s on a login node for both programs (134 libraries). Test:
 swapping a symlinked install changes realpath and stack id while the ldd path
 stays (`tests/test_run_manifest.py`). With run.json the catalog reads facts

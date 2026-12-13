@@ -21,10 +21,13 @@ Provenance and run tracking:
 
    Our manifest -> registry -> catalog has the same layering, which
    supports the design. Cite them in related work.
-2. **run.json uses Adiak's key names** (`user`, `launchdate`, `executable`,
-   `cmdline`, `jobsize`, `numhosts`, `mpi_library`, `walltime`) for its
-   common fields. **The catalog exports a Thicket-style frame** (one row per
-   attempt).
+2. **Use Adiak's key names for the common fields.** run.json is written
+   once, before the run, so it holds the keys known then (`user`,
+   `launchdate`, `executable`, `cmdline`, `jobsize`, `numhosts`,
+   `mpi_library`). `walltime` is known only after the run: it comes from the
+   post-run telemetry summary (sacct's `Elapsed` per step, in
+   `<id>_telemetry.json`), and the catalog exports it under Adiak's name.
+   **The catalog exports a Thicket-style frame** (one row per attempt).
 3. **Name catalog relations after W3C PROV:**
    - attempt = Activity; install, binary and an attempt's results = Entity;
    - an attempt's results `wasGeneratedBy` the attempt and the attempt
