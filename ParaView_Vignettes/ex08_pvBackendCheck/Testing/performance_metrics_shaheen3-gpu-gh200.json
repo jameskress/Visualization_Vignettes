@@ -1,0 +1,521 @@
+{
+    "2026-12-10T09:41:50.523068": {
+        "test_name": "ex08_pvBackendCheck",
+        "metrics_schema": 9,
+        "execution_time": 2.9710243282318123,
+        "memory_measurement_scope": "srun-step-pss-single-node",
+        "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+        "cpu_seconds": 1.825,
+        "cpu_usage_percent": 61.426625916797455,
+        "cpu_user_seconds": 1.039,
+        "cpu_system_seconds": 0.786,
+        "memory_max_task_mb": 324.0,
+        "disk_read_mb": 5.218245506286621,
+        "disk_write_mb": 0.0011739730834960938,
+        "slurm_steps": [
+            "1084035.0"
+        ],
+        "energy_joules": 1551.0,
+        "energy_scope": "slurm-steps-whole-nodes",
+        "slurm_memory_mb": 342.646484375,
+        "slurm_memory_scope": "slurm-steps-plus-local-tree",
+        "slurm_step_memory_mb": 324.0,
+        "memory_usage_mb": 520.3857421875,
+        "memory_usage": 545664000.0,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 2.792673,
+        "load_1m_at_start": 0.08,
+        "load_1m_at_end": 0.15,
+        "opengl_window": "vtkEGLRenderWindow",
+        "job_owns_its_nodes": true,
+        "storage_probe_meta_ms": 0.22,
+        "storage_probe_read_ms": 2.29,
+        "storage_probe_write_ms": 12.63,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 14.43,
+        "storage_probe_sw_read_ms": 3.17,
+        "power_mean_node_w": 637.0,
+        "power_peak_node_w": 645.0,
+        "power_mean_cpu_w": 195.3,
+        "power_peak_cpu_w": 198.0,
+        "temp_peak_cpu_c": 33.0,
+        "power_samples": 3,
+        "gpu_telemetry": [
+            {
+                "energy_j": 254.4,
+                "index": 0,
+                "memory_peak_mib": 30.0,
+                "power_mean_w": 91.7,
+                "power_peak_w": 91.8,
+                "samples": 3,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            },
+            {
+                "energy_j": 227.3,
+                "index": 1,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 82.0,
+                "power_peak_w": 82.09,
+                "samples": 3,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            },
+            {
+                "energy_j": 251.9,
+                "index": 2,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 90.8,
+                "power_peak_w": 91.06,
+                "samples": 3,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            },
+            {
+                "energy_j": 231.1,
+                "index": 3,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 83.3,
+                "power_peak_w": 83.46,
+                "samples": 3,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "step_hwm_processes": 1,
+        "step_hwm_steps": 1,
+        "step_hwm_samples": 28,
+        "step_hwm_mean_sample_s": 0.00554,
+        "step_pss_samples": 28,
+        "step_pss_steps": 1,
+        "step_pss_mean_sample_s": 0.0004,
+        "srun_steps_expected": 1,
+        "step_pss_peak_mb": 520.3857421875,
+        "step_hwm_mb": 432.0,
+        "tool_tree_pss_peak_mb": 539.0322265625,
+        "gpu_memory_peak_mib": 30.0,
+        "gpu_power_peak_w": 91.8,
+        "gpu_energy_joules": 964.7,
+        "harness_rss_mb": 36.0,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 1
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "paraview",
+            "version": "6.1.1",
+            "launcher": "srun",
+            "ranks": 1,
+            "id": "8cfca4d6d7e2",
+            "opengl_window": "vtkEGLRenderWindow"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7cb",
+            "image_sources": {
+                "shared": 1
+            }
+        },
+        "repo": {
+            "commit": "e0d31cef6e98",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 1,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "gh200-node",
+            "machine": "aarch64",
+            "processor": "aarch64",
+            "paraview_version": "6.1.1",
+            "visit_version": null,
+            "logical_cpus": 288,
+            "memory_total_gb": 857.5,
+            "os_release": "SUSE Linux Enterprise Server 15 SP6",
+            "cpu_governor": "performance",
+            "cpu_driver": "cppc_cpufreq",
+            "cpu_max_mhz": 3348,
+            "cpu_boost": false,
+            "smt_active": false,
+            "numa_nodes": 36,
+            "thp": "never",
+            "hugepages_2m": 4,
+            "gpus": [
+                {
+                    "name": "NVIDIA GH200 120GB",
+                    "driver": "565.57.01"
+                },
+                {
+                    "name": "NVIDIA GH200 120GB",
+                    "driver": "565.57.01"
+                },
+                {
+                    "name": "NVIDIA GH200 120GB",
+                    "driver": "565.57.01"
+                },
+                {
+                    "name": "NVIDIA GH200 120GB",
+                    "driver": "565.57.01"
+                }
+            ]
+        },
+        "run_id": "shaheen3-gpu-gh200-2026-12-10"
+    },
+    "2026-12-10T10:01:48.884355": {
+        "test_name": "ex08_pvBackendCheck",
+        "metrics_schema": 9,
+        "execution_time": 1.8941025718688982,
+        "memory_measurement_scope": "srun-step-pss-single-node",
+        "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+        "cpu_seconds": 1.547,
+        "cpu_usage_percent": 81.67456308734037,
+        "cpu_user_seconds": 1.147,
+        "cpu_system_seconds": 0.4,
+        "memory_max_task_mb": 324.0,
+        "disk_read_mb": 5.005573272705078,
+        "disk_write_mb": 7.915496826171875e-05,
+        "slurm_steps": [
+            "1084035.13"
+        ],
+        "energy_joules": 879.0,
+        "energy_scope": "slurm-steps-whole-nodes",
+        "slurm_memory_mb": 342.7578125,
+        "slurm_memory_scope": "slurm-steps-plus-local-tree",
+        "slurm_step_memory_mb": 324.0,
+        "memory_usage_mb": 494.388671875,
+        "memory_usage": 518404096.0,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 1.776828,
+        "load_1m_at_start": 0.14,
+        "load_1m_at_end": 0.14,
+        "opengl_window": "vtkEGLRenderWindow",
+        "job_owns_its_nodes": true,
+        "storage_probe_meta_ms": 0.05,
+        "storage_probe_read_ms": 2.26,
+        "storage_probe_write_ms": 3.47,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 2.07,
+        "storage_probe_sw_read_ms": 2.93,
+        "power_mean_node_w": 632.5,
+        "power_peak_node_w": 633.0,
+        "power_mean_cpu_w": 192.0,
+        "power_peak_cpu_w": 193.0,
+        "temp_peak_cpu_c": 33.0,
+        "power_samples": 2,
+        "gpu_telemetry": [
+            {
+                "energy_j": 161.6,
+                "index": 0,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 91.5,
+                "power_peak_w": 91.54,
+                "samples": 2,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            },
+            {
+                "energy_j": 144.7,
+                "index": 1,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 81.9,
+                "power_peak_w": 81.93,
+                "samples": 2,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            },
+            {
+                "energy_j": 160.4,
+                "index": 2,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 90.8,
+                "power_peak_w": 91.02,
+                "samples": 2,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            },
+            {
+                "energy_j": 146.8,
+                "index": 3,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 83.1,
+                "power_peak_w": 83.14,
+                "samples": 2,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "step_hwm_processes": 1,
+        "step_hwm_steps": 1,
+        "step_hwm_samples": 18,
+        "step_hwm_mean_sample_s": 0.00552,
+        "step_pss_samples": 18,
+        "step_pss_steps": 1,
+        "step_pss_mean_sample_s": 0.00045,
+        "srun_steps_expected": 1,
+        "step_pss_peak_mb": 494.388671875,
+        "step_hwm_mb": 432.0,
+        "tool_tree_pss_peak_mb": 512.9462890625,
+        "gpu_memory_peak_mib": 1.0,
+        "gpu_power_peak_w": 91.54,
+        "gpu_energy_joules": 613.5,
+        "harness_rss_mb": 118.375,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 1
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "paraview",
+            "version": "6.1.1",
+            "launcher": "srun",
+            "ranks": 1,
+            "id": "8cfca4d6d7e2",
+            "opengl_window": "vtkEGLRenderWindow"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7cb",
+            "image_sources": {
+                "shared": 1
+            }
+        },
+        "repo": {
+            "commit": "e0d31cef6e98",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 2,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "gh200-node",
+            "machine": "aarch64",
+            "processor": "aarch64",
+            "paraview_version": "6.1.1",
+            "visit_version": null,
+            "logical_cpus": 288,
+            "memory_total_gb": 857.5,
+            "os_release": "SUSE Linux Enterprise Server 15 SP6",
+            "cpu_governor": "performance",
+            "cpu_driver": "cppc_cpufreq",
+            "cpu_max_mhz": 3348,
+            "cpu_boost": false,
+            "smt_active": false,
+            "numa_nodes": 36,
+            "thp": "never",
+            "hugepages_2m": 4,
+            "gpus": [
+                {
+                    "name": "NVIDIA GH200 120GB",
+                    "driver": "565.57.01"
+                },
+                {
+                    "name": "NVIDIA GH200 120GB",
+                    "driver": "565.57.01"
+                },
+                {
+                    "name": "NVIDIA GH200 120GB",
+                    "driver": "565.57.01"
+                },
+                {
+                    "name": "NVIDIA GH200 120GB",
+                    "driver": "565.57.01"
+                }
+            ]
+        },
+        "run_id": "shaheen3-gpu-gh200-2026-12-10"
+    },
+    "2026-12-10T10:20:49.502009": {
+        "test_name": "ex08_pvBackendCheck",
+        "metrics_schema": 9,
+        "execution_time": 2.092608272171022,
+        "memory_measurement_scope": "srun-step-pss-single-node",
+        "cpu_measurement_scope": "slurm-steps-plus-local-tree",
+        "cpu_seconds": 1.517,
+        "cpu_usage_percent": 72.49326212526893,
+        "cpu_user_seconds": 1.086,
+        "cpu_system_seconds": 0.431,
+        "memory_max_task_mb": 288.0,
+        "disk_read_mb": 5.005573272705078,
+        "disk_write_mb": 7.915496826171875e-05,
+        "slurm_steps": [
+            "1084035.26"
+        ],
+        "energy_joules": 1171.0,
+        "energy_scope": "slurm-steps-whole-nodes",
+        "slurm_memory_mb": 306.91796875,
+        "slurm_memory_scope": "slurm-steps-plus-local-tree",
+        "slurm_step_memory_mb": 288.0,
+        "memory_usage_mb": 526.138671875,
+        "memory_usage": 551696384.0,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 1.977101,
+        "load_1m_at_start": 0.13,
+        "load_1m_at_end": 0.13,
+        "opengl_window": "vtkEGLRenderWindow",
+        "job_owns_its_nodes": true,
+        "storage_probe_meta_ms": 0.06,
+        "storage_probe_read_ms": 2.21,
+        "storage_probe_write_ms": 2.81,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "storage_probe_sw_meta_ms": 1.75,
+        "storage_probe_sw_read_ms": 2.84,
+        "power_mean_node_w": 633.0,
+        "power_peak_node_w": 634.0,
+        "power_mean_cpu_w": 193.0,
+        "power_peak_cpu_w": 194.0,
+        "temp_peak_cpu_c": 33.0,
+        "power_samples": 2,
+        "gpu_telemetry": [
+            {
+                "energy_j": 179.7,
+                "index": 0,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 91.3,
+                "power_peak_w": 91.36,
+                "samples": 2,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            },
+            {
+                "energy_j": 161.1,
+                "index": 1,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 81.9,
+                "power_peak_w": 81.95,
+                "samples": 2,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            },
+            {
+                "energy_j": 178.3,
+                "index": 2,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 90.7,
+                "power_peak_w": 90.89,
+                "samples": 2,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            },
+            {
+                "energy_j": 164.0,
+                "index": 3,
+                "memory_peak_mib": 1.0,
+                "power_mean_w": 83.4,
+                "power_peak_w": 83.42,
+                "samples": 2,
+                "util_mean_pct": 0.0,
+                "util_peak_pct": 0.0
+            }
+        ],
+        "step_hwm_processes": 1,
+        "step_hwm_steps": 1,
+        "step_hwm_samples": 20,
+        "step_hwm_mean_sample_s": 0.00521,
+        "step_pss_samples": 20,
+        "step_pss_steps": 1,
+        "step_pss_mean_sample_s": 0.00047,
+        "srun_steps_expected": 1,
+        "step_pss_peak_mb": 526.138671875,
+        "step_hwm_mb": 432.0,
+        "tool_tree_pss_peak_mb": 544.7890625,
+        "gpu_memory_peak_mib": 1.0,
+        "gpu_power_peak_w": 91.36,
+        "gpu_energy_joules": 683.1,
+        "harness_rss_mb": 60.1875,
+        "verdicts": {
+            "run": true,
+            "image": "PASS",
+            "image_statuses": {
+                "SAME": 1
+            },
+            "numeric": "PASS",
+            "csv": null,
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "paraview",
+            "version": "6.1.1",
+            "launcher": "srun",
+            "ranks": 1,
+            "id": "8cfca4d6d7e2",
+            "opengl_window": "vtkEGLRenderWindow"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "a4fdc7cb",
+            "image_sources": {
+                "shared": 1
+            }
+        },
+        "repo": {
+            "commit": "e0d31cef6e98",
+            "dirty": false
+        },
+        "repeat": {
+            "index": 3,
+            "of": 3
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": "gh200-node",
+            "machine": "aarch64",
+            "processor": "aarch64",
+            "paraview_version": "6.1.1",
+            "visit_version": null,
+            "logical_cpus": 288,
+            "memory_total_gb": 857.5,
+            "os_release": "SUSE Linux Enterprise Server 15 SP6",
+            "cpu_governor": "performance",
+            "cpu_driver": "cppc_cpufreq",
+            "cpu_max_mhz": 3348,
+            "cpu_boost": false,
+            "smt_active": false,
+            "numa_nodes": 36,
+            "thp": "never",
+            "hugepages_2m": 4,
+            "gpus": [
+                {
+                    "name": "NVIDIA GH200 120GB",
+                    "driver": "565.57.01"
+                },
+                {
+                    "name": "NVIDIA GH200 120GB",
+                    "driver": "565.57.01"
+                },
+                {
+                    "name": "NVIDIA GH200 120GB",
+                    "driver": "565.57.01"
+                },
+                {
+                    "name": "NVIDIA GH200 120GB",
+                    "driver": "565.57.01"
+                }
+            ]
+        },
+        "run_id": "shaheen3-gpu-gh200-2026-12-10"
+    }
+}
