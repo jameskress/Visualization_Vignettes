@@ -175,7 +175,7 @@ No existing tool covers our whole design: a per-run manifest, a stack fingerprin
 ### Spack
 - **Reference:** Gamblin, LeGendre, Collette, Lee, Moody, de Supinski, Futral. "The Spack package manager: bringing order to HPC software chaos." SC15. https://doi.org/10.1145/2807591.2807623
 - **What it offers:** a DAG hash per install, and `<prefix>/.spack/spec.json`.
-- **Verdict: BORROW the format.** Model `build-provenance.json` on `spec.json`: name, version, compiler and version (this would have caught the CCE Ascent), variants, dependency hashes, and one spec hash. Spack's hash describes what was meant to be built and cannot see a swap in place, so we still need real path + inode.
+- **Verdict: BORROW the format.** Model `build-provenance.json` on `spec.json`: name, version, compiler and version (this would have caught the CCE Ascent), variants, dependency hashes, and one spec hash. Spack's hash describes what was meant to be built and cannot see a swap in place, so we still need real path + inode (+ size and mtime). Those catch a swapped install or a replaced file, not an overwrite in place that keeps all four; only content hashes catch that (see the review, section 5.4).
 - [Shaheen has `spack/1.0.4` as a module. If the software stack is built with Spack, run.json records the DAG hashes.]
 
 ### XALT / Lmod

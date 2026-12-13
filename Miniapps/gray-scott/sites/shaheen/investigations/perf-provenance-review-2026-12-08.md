@@ -81,7 +81,7 @@ Known before this review, with what the tests found:
 | :--- | :--- |
 | Hardware counters (cache misses, memory bandwidth, IPC, FLOPs) | `perf stat` per process works for **user-mode core events** (perf_event_paranoid=2). System-wide (`-a`) and **uncore** (`amd_df` DRAM bandwidth, `amd_l3`) are refused; PAPI 7.2 says the same (perf_event_uncore disabled, cray_zenl3 unsupported on Genoa). Memory traffic is available only as a core-side proxy: `ls_any_fills_from_sys.dram_io_all` (L1D fills from DRAM, x64 B). FLOPs: `fp_ret_sse_avx_ops.all`. IPC: instructions/cycles. |
 | Lustre client/server stats beyond Darshan | Client: `/sys/fs/lustre/llite/*/` has no `stats` (moved to debugfs, root only); no `lctl`. Server: jobstats exist (jobid_var=SLURM_JOB_ID, jobid_name=%e.%j.%u) but only KSL can read them. Darshan DXT is the user-side option. |
-| Per-process memory over time | **Solved cheaply**: Slurm's cgroup v2 tree is readable per job, step and task (`/sys/fs/cgroup/system.slice/slurmstepd.scope/<job>/step_N/user/task_M/memory.{current,peak,stat}`, `cpu.stat`). Exact (kernel accounting, shared pages counted once), splits anon / file (page cache) / shmem, separates simulation, reader and sampler steps. |
+| Per-process memory over time | **Solved cheaply**: Slurm's cgroup v2 tree is readable per job, step and task (`/sys/fs/cgroup/system.slice/slurmstepd.scope/<job>/step_N/user/task_M/memory.{current,peak,stat}`, `cpu.stat`). Exact (kernel accounting, shared pages counted once), splits anon / file (page cache) / shmem, separates simulation, reader and sampler steps. The sampler records memory over time per step and each task's peak; a task's own `memory.current` is readable too if a rank's history is needed. |
 | Network congestion / placement | Placement already recorded (topology + node lists -> corpus_index placement columns). Congestion: the NIC exposes 1890 telemetry counters; pause frames (`hni_pause_sent`, `hni_pause_xoff_sent_*`, `hni_pause_recv_*`) and link-level retry (`hni_llr_rx_replay_event`, `hni_llr_tx_discard`) are the congestion and link-health signals, now sampled. Switch-side congestion needs the fabric manager (KSL). |
 | I/O wait attribution | No PSI (/proc/pressure absent), no iowait meaning for Lustre (network FS, not block). Attribution comes from our own timers (writer io/EndStep, reader ADIOS_Wait), Darshan F_READ/WRITE/META_TIME per file, and DXT per operation. |
 
@@ -234,9 +234,9 @@ fields or files only; vignette scripts and the timers stay as they are.
 
 | Addition | Rate | Measured cost | What it closes |
 | :--- | :--- | :--- | :--- |
-| Extended node sampler (`node_sampler_x.sh`): per Slurm step cgroup memory.current / anon / file / shmem and cpu.stat usage; per task memory.peak; NIC `hni_pause_*`, `hni_llr_*` | 1 Hz (task peaks every 5 s) | none on the steps measured (simulation non-output, in transit reader); the sampler used 38 CPU-s more per job than base's (85 vs 47), about 0.4% of one core per node | per-process memory over time (exact, per program, per rank peak); reader CPU and memory that sacct misses in MPMD steps; congestion and link-retry signals |
+| Extended node sampler (`node_sampler_x.sh`): per Slurm step cgroup memory.current / anon / file / shmem and cpu.stat usage; per task memory.peak; NIC `hni_pause_*`, `hni_llr_*` | 1 Hz (task peaks every 5 s) | none on the steps measured (simulation non-output, in transit reader); the sampler used 38 CPU-s more per job than base's (85 vs 47), about 0.4% of one core per node | memory over time per Slurm step (exact, so per program) and each rank's peak, not each rank's history; reader CPU and memory that sacct misses in MPMD steps; congestion and link-retry signals |
 | `run.json` (`run_manifest.py`) | once, before the run | 0.9 s, measured on a login node (to measure on a compute node) | file identity (real path, inode, sha256), build provenance, generator and script hashes; the stack id |
-| Storage probe (borrow `Testing/storage_probe.py`: stat/open, 4 MiB uncached read, fsync write; /scratch and the software tree) | start and end of the job | ms (regression suite) | slow file system periods (8 Dec: 4-5 min start-up, 350 s first render) |
+| Storage probe (borrow `Testing/storage_probe.py`: stat/open, 4 MiB read with the page cache dropped first where `posix_fadvise` allows (else recorded as `maybe-cached`, which can read fast during a slow period), fsync write; /scratch and the software tree) | start and end of the job | ms (regression suite) | slow file system periods (8 Dec: 4-5 min start-up, 350 s first render) |
 | Phase timestamps: MPI_Init done, restart read done, first step done, first output done, per program | once | nil (log lines) | start-up attribution |
 | Energy at phase boundaries: pm_counters `energy`/`cpu_energy`/`memory_energy` + `freshness`/`generation` read on every node at the phase markers | at markers | nil | phase energy without integrating 1 Hz power; static vs dynamic with the idle baseline below |
 | Idle baseline: 30 s of the sampler before the run starts | once | 30 s of allocation per job (3.3% of a 15 min job, 0.8% of a 60 min job) | idle vs dynamic power per node |
@@ -361,6 +361,12 @@ and of the Catalyst implementation library (`libcatalyst-<impl>.so` in
 catalyst_lib_path, as `catalyst_impl`): Catalyst loads it with dlopen, so
 ldd never lists it, and a replaced implementation at the same path must
 still change the stack id.
+The libraries are identified by metadata, not content: an overwrite in
+place that keeps the real path, inode, size and mtime (possible, though
+installs are not changed that way) leaves the stack id unchanged. The
+programs' sha256 and each install's `build-provenance.json` sha256 cover
+part of that; hashing every library's contents would close it at the cost
+of reading each library once per job.
 Measured: 0.9 s on a login node for both programs (134 libraries). Test:
 swapping a symlinked install changes realpath and stack id while the ldd path
 stays (`tests/test_run_manifest.py`). With run.json the catalog reads facts
