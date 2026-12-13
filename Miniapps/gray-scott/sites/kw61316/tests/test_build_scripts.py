@@ -372,5 +372,43 @@ class RelativePrefix(Base):
         self.run_build(BUILD_CATALYST)
 
 
+class AscentBuildGuards(Base):
+    """With the deps directory present but VTK or ADIOS2 missing, the search
+    failed under pipefail and the script exited with no message."""
+
+    def run_without(self, missing):
+        os.makedirs(self.deps)
+        marked = os.path.join(self.deps, "ascent-0.9.6-meshindex")
+        config = os.path.join(marked, "ascent-checkout", "lib", "cmake", "ascent")
+        os.makedirs(config)
+        open(os.path.join(config, "AscentConfig.cmake"), "w").close()
+        open(os.path.join(marked, ".vv-install-complete"), "w").close()
+        present = {
+            "vtk": "vtk-pv621-noviskores/lib/cmake/vtk-9.7/vtk-config.cmake",
+            "adios2": "adios2-52de5a205-noarena/lib/cmake/adios2/adios2-config.cmake",
+        }
+        for name, sub in present.items():
+            if name != missing:
+                path = os.path.join(self.deps, sub)
+                os.makedirs(os.path.dirname(path))
+                open(path, "w").close()
+        return subprocess.run(
+            ["bash", BUILD_ASCENT, self.deps, os.path.join(self.root, "inst")],
+            env=self.env,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_missing_vtk_is_named(self):
+        done = self.run_without("vtk")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("no Viskores-off VTK", done.stderr)
+
+    def test_missing_adios2_is_named(self):
+        done = self.run_without("adios2")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("no ADIOS2", done.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

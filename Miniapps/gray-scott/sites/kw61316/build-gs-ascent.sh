@@ -18,8 +18,10 @@ P=${2:?usage: build-gs-ascent.sh <deps dir> <install prefix> [--jobs N]}
 mkdir -p "$P" && P=$(cd "$P" && pwd)
 JOBS=32
 [ "${3:-}" = --jobs ] && JOBS=${4:?}
-V=$(find "$D/vtk-pv621-noviskores" -path "*/cmake/vtk-*/vtk-config.cmake" -printf "%h\n" 2>/dev/null | head -1)
-A=$(find "$D/adios2-52de5a205-noarena" -maxdepth 3 -path "*/cmake/adios2" -type d | head -1)
+# A missing directory makes find fail; under pipefail that would end the
+# script here, before the guards below can say which dependency is missing.
+V=$({ find "$D/vtk-pv621-noviskores" -path "*/cmake/vtk-*/vtk-config.cmake" -printf "%h\n" 2>/dev/null || true; } | head -1)
+A=$({ find "$D/adios2-52de5a205-noarena" -maxdepth 3 -path "*/cmake/adios2" -type d 2>/dev/null || true; } | head -1)
 ASC=$D/ascent-0.9.6-meshindex/ascent-checkout/lib/cmake/ascent
 [ -f "$ASC/AscentConfig.cmake" ] || { echo "no Ascent in $D (run build-gs-deps.sh)" >&2; exit 1; }
 [ -n "$A" ] || { echo "no ADIOS2 in $D (run build-gs-deps.sh)" >&2; exit 1; }
