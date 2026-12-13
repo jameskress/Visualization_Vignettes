@@ -459,10 +459,12 @@ carry it, all above 2048 nodes.
 Useful queries:
 
     run_catalog.py --db catalog.sqlite --query by-stack
-    run_catalog.py --db catalog.sqlite --sql "select id, slot, stack_name, issues, writer_total_step_s from attempts where id like 'paper2_strong_N1024_catalyst_render%' order by start_utc"
+    run_catalog.py --db catalog.sqlite --sql "select id, slot, stack_name, issues, writer_total_step_s from attempts where id = 'paper2_strong_N1024_catalyst_render_r01' order by start_utc"
 
 The other canned queries are `stacks`, `issues`, `status` and
-`valid-current`, one per `--query`. The `--sql` query gives every attempt of one run across the software states:
+`valid-current`, one per `--query`. The `--sql` query gives every attempt of one run (`id` is the run, one
+row per attempt; 6 for this one in the 8 Dec catalog) across the software
+states:
 the view of the development records for analysis practice and for
 training data.
 
