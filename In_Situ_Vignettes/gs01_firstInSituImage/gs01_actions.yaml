@@ -1,0 +1,52 @@
+# gs01_firstInSituImage -- Ascent actions
+#
+# Ascent runs these actions every time the simulation hands it data, which
+# Gray-Scott does every `plotgap` steps (100 in gs01_ascent.json). Each call
+# draws one picture of the run as it is at that step: nothing is written to
+# disk except the picture.
+#
+# The picture: the surface where v = 0.2 (where the V chemical has
+# gathered into spots and stripes), coloured by u. gs01_catalyst.py draws
+# the same scene with ParaView, so the two can be put side by side.
+#
+# The launcher copies this file into the run directory as
+# ascent_actions.yaml, the name Ascent reads by default.
+
+# 1. A pipeline: data in, transformed data out. One filter here.
+- action: "add_pipelines"
+  pipelines:
+    surface:
+      contour_v:
+        type: "contour"
+        params:
+          field: "v"
+          iso_values: 0.2
+
+# 2. A scene: what to draw from which pipeline, and how to render it.
+- action: "add_scenes"
+  scenes:
+    gs01:
+      plots:
+        surface_by_u:
+          type: "pseudocolor"
+          pipeline: "surface"
+          field: "u"
+          # A fixed colour range. Left to itself, Ascent rescales to each
+          # step's data, so the same colour means a different u in every
+          # picture, and pictures on different rank counts can differ.
+          min_value: 0.15
+          max_value: 0.5
+      renders:
+        r1:
+          # %06d becomes the simulation cycle: one file per step drawn.
+          image_prefix: "gs01_ascent_%06d"
+          image_width: 1024
+          image_height: 768
+          # A fixed camera, the same one gs01_catalyst.py uses. The grid is
+          # 64 points of spacing 0.1 per side, so the domain is about
+          # 0 to 6.4 and its centre is near 3.15.
+          camera:
+            look_at: [3.15, 3.15, 3.15]
+            position: [13.5, 10.5, 15.0]
+            up: [0.0, 1.0, 0.0]
+            fov: 30.0

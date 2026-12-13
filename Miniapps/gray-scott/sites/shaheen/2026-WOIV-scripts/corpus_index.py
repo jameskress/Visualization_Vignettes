@@ -241,9 +241,14 @@ def _sbatch_value(text, option):
     return match.group(1) if match else None
 
 
-def index_run(results_dir, run_id, fallback_topology=None):
+def index_run(results_dir, run_id, fallback_topology=None, run_dir=None):
+    """One row for run_id. The run's files are <results_dir>/<run_id>_*; its
+    own directory (settings, data, telemetry) is <results_dir>/<run_id>, or
+    run_dir when given: a rerun sets the earlier results aside in a
+    subdirectory (<run>/layout-B/) holding both, which run_catalog.py reads
+    with results_dir = run_dir = that subdirectory."""
     base = os.path.join(results_dir, run_id)
-    run_dir = base  # the run's own directory (settings, data, telemetry)
+    run_dir = run_dir or base
 
     def artifact(suffix):
         path = base + suffix

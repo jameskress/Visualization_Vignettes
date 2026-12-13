@@ -789,5 +789,162 @@
         "local": "./run_local.sh --image=is01_np3  # needs a build configured with -DINSITU_ENABLE_ASCENT=ON"
       }
     }
+  },
+  "gs01": {
+    "title": "First in situ image",
+    "summary": "Runs the Gray-Scott simulation with Ascent and with ParaView Catalyst drawing one picture every 100 steps, checks every picture was drawn, and checks that the final picture matches across rank counts and the baseline.",
+    "level": "HPC",
+    "tools": {
+      "Ascent": "In_Situ_Vignettes/gs01_firstInSituImage",
+      "Catalyst": "In_Situ_Vignettes/gs01_firstInSituImage"
+    },
+    "tasks": [
+      "make images while a simulation runs",
+      "write an Ascent actions file",
+      "write a Catalyst script",
+      "measure the cost of in situ rendering"
+    ],
+    "data_types": [
+      "structured grid",
+      "time series",
+      "domain decomposition"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "in situ visualization",
+      "actions file",
+      "Catalyst pipeline",
+      "ghost cells",
+      "output frequency",
+      "OpenMP threads per rank"
+    ],
+    "synonyms": [
+      "in situ",
+      "insitu",
+      "co-processing",
+      "live images",
+      "simulation images",
+      "Catalyst",
+      "Ascent",
+      "Gray-Scott",
+      "reaction diffusion"
+    ],
+    "thumbnail": "In_Situ_Vignettes/gs01_firstInSituImage/Testing/Baseline/gs01_firstInSituImage_catalyst.png",
+    "run": {
+      "Ascent": {
+        "local": "VARIANTS=ascent GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs01_ibex_runScript.sbat",
+        "shaheen": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs01_shaheen_runScript.sbat"
+      },
+      "Catalyst": {
+        "local": "VARIANTS=catalyst GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs01_ibex_runScript.sbat",
+        "shaheen": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs01_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "gs02": {
+    "title": "Post hoc vs in situ",
+    "summary": "Makes the same Gray-Scott pictures two ways, from files with pvbatch after the run and with Catalyst during it, checks the pictures match, and reports the bytes written and time to every picture for each.",
+    "level": "HPC",
+    "tools": {
+      "ParaView": "In_Situ_Vignettes/gs02_postHocVsInSitu",
+      "Catalyst": "In_Situ_Vignettes/gs02_postHocVsInSitu"
+    },
+    "tasks": [
+      "compare post hoc and in situ visualization",
+      "read parallel image files with pvbatch",
+      "reuse one ParaView pipeline in a Catalyst script",
+      "measure I/O cost"
+    ],
+    "data_types": [
+      "structured grid",
+      "time series",
+      "domain decomposition"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "post hoc visualization",
+      "in situ visualization",
+      "I/O cost",
+      "time to picture",
+      "ghost cells"
+    ],
+    "synonyms": [
+      "why in situ",
+      "write files then visualize",
+      "pvti",
+      "VTK files",
+      "co-processing",
+      "disk space",
+      "I/O bottleneck",
+      "Gray-Scott"
+    ],
+    "thumbnail": "In_Situ_Vignettes/gs02_postHocVsInSitu/Testing/Baseline/gs02_postHocVsInSitu_catalyst.png",
+    "run": {
+      "ParaView": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs02_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs02_shaheen_runScript.sbat"
+      },
+      "Catalyst": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs02_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs02_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "gs05": {
+    "title": "Data reduction",
+    "summary": "Saves one slice of the Gray-Scott fields every 100 steps with Ascent and with ParaView Catalyst instead of the whole grid, reads the slices back and checks they cover the plane once and match across rank counts and libraries.",
+    "level": "HPC",
+    "tools": {
+      "Ascent": "In_Situ_Vignettes/gs05_dataReduction",
+      "Catalyst": "In_Situ_Vignettes/gs05_dataReduction"
+    },
+    "tasks": [
+      "save a slice instead of the full field",
+      "write Blueprint HDF5 with Ascent",
+      "write CSV with a Catalyst extractor",
+      "read saved data back with Python"
+    ],
+    "data_types": [
+      "structured grid",
+      "time series",
+      "domain decomposition"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "data reduction",
+      "in situ extracts",
+      "halo duplicates",
+      "file size",
+      "Conduit Blueprint"
+    ],
+    "synonyms": [
+      "save less data",
+      "disk quota",
+      "subset",
+      "slice",
+      "extract",
+      "relay",
+      "csv",
+      "hdf5",
+      "Gray-Scott",
+      "in situ"
+    ],
+    "thumbnail": "In_Situ_Vignettes/gs05_dataReduction/Testing/Baseline/gs05_dataReduction_catalyst.png",
+    "run": {
+      "Ascent": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs05_ibex_runScript.sbat",
+        "shaheen": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs05_shaheen_runScript.sbat"
+      },
+      "Catalyst": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs05_ibex_runScript.sbat",
+        "shaheen": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs05_shaheen_runScript.sbat"
+      }
+    }
   }
 }
