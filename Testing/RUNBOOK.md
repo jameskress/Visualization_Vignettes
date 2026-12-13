@@ -1299,9 +1299,29 @@ export GS_BIN_ASCENT=<ascent prefix>/gray-scott       # run with no ParaView mod
 ```
 
 Then run a vignette with its own `run_local.sh`, which launches each
-variant through `In_Situ_Vignettes/common/gs_vignette.py`. Where a site has a
-`MODULES-*.sh` per build, name both files and each variant runs in its own
-environment; on Shaheen the two variables above are enough:
+variant through `In_Situ_Vignettes/common/gs_vignette.py`. Each variant runs
+in its own environment: the `MODULES.sh` beside its binary, or the file named
+by `GS_MODULES_CATALYST` / `GS_MODULES_ASCENT`; the run stops before it starts
+when neither exists. On the workstation and Ibex these are the site's
+`MODULES-catalyst.sh` and `MODULES-ascent.sh`. On Shaheen no build script
+writes one, so write two beside the binaries (or anywhere, and name them):
+the Catalyst one loads ParaView and names its Catalyst implementation, which
+the run otherwise looks for in a `CMakeCache.txt` beside the binary that an
+install does not have; the Ascent one loads no ParaView.
+
+```bash
+# <catalyst prefix>/MODULES.sh
+source <repo>/Miniapps/gray-scott/sites/shaheen/MODULES.sh
+module load paraview/6.2.1-mesa
+export CATALYST_LIB=/sw/vis2/shaheen3.2026.11/paraview-build-6.2.1/install/lib/catalyst
+export GS_BIN=<catalyst prefix>/gray-scott
+# <ascent prefix>/MODULES.sh
+source <repo>/Miniapps/gray-scott/sites/shaheen/MODULES.sh
+export GS_BIN=<ascent prefix>/gray-scott
+```
+
+Then, with the two files named (on the workstation, as here) or beside the
+binaries:
 
 ```bash
 GS_MODULES_CATALYST=Miniapps/gray-scott/sites/<site>/MODULES-catalyst.sh \

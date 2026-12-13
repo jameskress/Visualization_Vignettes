@@ -186,7 +186,9 @@ class ModulesAscent(Base):
         os.makedirs(prefix, exist_ok=True)
         write_exe(os.path.join(prefix, "gray-scott"), "#!/bin/bash\n")
         script = (
-            'export LD_LIBRARY_PATH=/keep; GS_DEPS="%s" GS_PREFIX_ASCENT="%s"; '
+            # GS_BIN seeded: a caller's own value must not decide the result.
+            "export LD_LIBRARY_PATH=/keep GS_BIN=/before; "
+            'GS_DEPS="%s" GS_PREFIX_ASCENT="%s"; '
             'export GS_DEPS GS_PREFIX_ASCENT; source "%s"; rc=$?; '
             'echo "rc=$rc ld=$LD_LIBRARY_PATH bin=${GS_BIN:-}"'
             % (deps, prefix, MODULES_ASCENT)
@@ -199,7 +201,7 @@ class ModulesAscent(Base):
         empty = os.path.join(self.root, "empty-deps")
         os.makedirs(os.path.join(empty, "adios2-52de5a205-noarena"))
         os.makedirs(os.path.join(empty, "vtk-pv621-noviskores"))
-        self.assertEqual(self.source(empty), "rc=1 ld=/keep bin=")
+        self.assertEqual(self.source(empty), "rc=1 ld=/keep bin=/before")
 
     def test_found_libraries_are_put_on_the_path(self):
         deps = os.path.join(self.root, "deps-ok")
@@ -213,6 +215,64 @@ class ModulesAscent(Base):
         self.assertTrue(out.startswith("rc=0 ld="), out)
         self.assertIn("vtk-pv621-noviskores/lib", out)
         self.assertIn("adios2-52de5a205-noarena/lib", out)
+
+
+class ParaViewRetry(Base):
+    """A recursive clone that failed in a submodule leaves the main checkout;
+    the retry must still fetch the submodules."""
+
+    def test_an_existing_checkout_gets_its_submodules(self):
+        os.makedirs(os.path.join(self.deps, "paraview-superbuild"))
+        write_exe(
+            os.path.join(self.bin, "git"), '#!/bin/bash\necho "git $*" >> "$SHIM_LOG"\n'
+        )
+        write_exe(os.path.join(self.bin, "ninja"), "#!/bin/bash\n")
+        done = self.deps_run("--only", "paraview")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("submodule update --init --recursive", open(self.log).read())
+
+
+class InstallMarkers(Base):
+    """A config file appears before an install finishes, so only a marker
+    written after a successful install means the part can be reused."""
+
+    def test_vtk_without_its_marker_is_installed_again(self):
+        vtk = os.path.join(self.deps, "vtk-pv621-noviskores")
+        os.makedirs(os.path.join(vtk, "lib", "cmake", "vtk-9.5"))
+        open(
+            os.path.join(vtk, "lib", "cmake", "vtk-9.5", "vtk-config.cmake"), "w"
+        ).close()
+        os.makedirs(
+            os.path.join(
+                self.deps, "paraview-6.2.1", "superbuild", "paraview", "src", "VTK"
+            )
+        )
+        done = self.deps_run("--only", "vtk")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("cmake --install " + vtk + ".build", open(self.log).read())
+        self.assertTrue(os.path.exists(os.path.join(vtk, ".vv-install-complete")))
+
+    def test_ascent_without_its_marker_is_installed_again(self):
+        inst = os.path.join(self.deps, "ascent-0.9.6-meshindex")
+        config = os.path.join(inst, "ascent-checkout", "lib", "cmake", "ascent")
+        os.makedirs(config)
+        open(os.path.join(config, "AscentConfig.cmake"), "w").close()
+        helper_dir = os.path.join(inst + ".src", "scripts", "build_ascent")
+        os.makedirs(helper_dir)
+        seen = os.path.join(self.root, "seen")
+        write_exe(
+            os.path.join(helper_dir, "build_ascent.sh"),
+            '#!/bin/bash\ntouch "%s"\n' % seen,
+        )
+        write_exe(
+            os.path.join(self.bin, "git"),
+            '#!/bin/bash\ncase " $* " in *" apply --check -R "*) exit 0 ;; '
+            '*" apply "*) exit 1 ;; esac\nexit 0\n',
+        )
+        done = self.deps_run("--only", "ascent")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(os.path.exists(seen), "the helper did not run")
+        self.assertTrue(os.path.exists(os.path.join(inst, ".vv-install-complete")))
 
 
 if __name__ == "__main__":

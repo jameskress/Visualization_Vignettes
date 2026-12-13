@@ -58,6 +58,8 @@ if want paraview; then
         echo "== ParaView 6.2.1 superbuild"
         [ -d "$D/paraview-superbuild" ] || git clone -q --recursive -b v6.2.1 \
             https://gitlab.kitware.com/paraview/paraview-superbuild.git "$D/paraview-superbuild"
+        # Also for a checkout left by a clone that failed in a submodule.
+        git -C "$D/paraview-superbuild" submodule update --init --recursive
         mkdir -p "$PV" && cd "$PV"
         cmake -G Ninja -C "$HERE/paraview-6.2.cmake" -Dparaview_SOURCE_SELECTION=6.2.1 \
             "$D/paraview-superbuild"
@@ -69,7 +71,9 @@ fi
 if want vtk; then
     V=$D/vtk-pv621-noviskores
     SRC=$D/paraview-6.2.1/superbuild/paraview/src/VTK
-    if [ -n "$(find "$V" -path "*/cmake/vtk-*/vtk-config.cmake" 2>/dev/null | head -1)" ]; then
+    # vtk-config.cmake is installed before vtk-prefix.cmake, which it needs:
+    # only the marker written after the install says the install finished.
+    if [ -f "$V/.vv-install-complete" ]; then
         echo "== VTK without Viskores: reusing $V"
     else
         [ -d "$SRC" ] || { echo "no ParaView VTK source at $SRC (build --only paraview first)" >&2; exit 1; }
@@ -87,6 +91,7 @@ if want vtk; then
           -DVTK_SMP_IMPLEMENTATION_TYPE=Sequential
         cmake --build "$V.build" -j "$JOBS"
         cmake --install "$V.build"
+        date -u +%FT%TZ > "$V/.vv-install-complete"
     fi
 fi
 
@@ -135,7 +140,9 @@ fi
 
 if want ascent; then
     I=$D/ascent-0.9.6-meshindex
-    if [ -f "$I/ascent-checkout/lib/cmake/ascent/AscentConfig.cmake" ]; then
+    # AscentConfig.cmake is installed before ascent.cmake, which it needs:
+    # only the marker written after the helper succeeds says Ascent is done.
+    if [ -f "$I/.vv-install-complete" ]; then
         echo "== Ascent: reusing $I"
     else
         echo "== Ascent 0.9.6 with the mesh-index patch"
@@ -159,6 +166,7 @@ EOL
         (cd "$S" && env CC=gcc CXX=g++ prefix="$I.build" install_dir="$I" build_config=Release \
             build_jobs="$JOBS" enable_mpi=ON enable_openmp=ON enable_64bit_ids=OFF \
             ./scripts/build_ascent/build_ascent.sh -H workstation-host-config.cmake)
+        date -u +%FT%TZ > "$I/.vv-install-complete"
     fi
 fi
 echo BUILD_DONE
