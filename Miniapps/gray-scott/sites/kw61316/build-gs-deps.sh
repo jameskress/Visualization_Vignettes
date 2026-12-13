@@ -162,9 +162,10 @@ if want ascent; then
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17" CACHE STRING "C++ Compiler Flags" FORCE)
 EOL
         # No marker: a previous install stopped part way. build_ascent.sh skips
-        # Ascent and each dependency whose directory exists, so a half-installed
-        # one would fail every retry; start the install directory afresh.
-        rm -rf "$I"
+        # Ascent and each dependency whose install or source directory exists
+        # (sources under its prefix, $I.build), so a half-installed or
+        # half-extracted one would fail every retry; start both afresh.
+        rm -rf "$I" "$I.build"
         mkdir -p "$I"
         (cd "$S" && env CC=gcc CXX=g++ prefix="$I.build" install_dir="$I" build_config=Release \
             build_jobs="$JOBS" enable_mpi=ON enable_openmp=ON enable_64bit_ids=OFF \

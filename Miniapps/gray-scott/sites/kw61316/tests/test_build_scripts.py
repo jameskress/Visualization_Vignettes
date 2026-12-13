@@ -307,6 +307,20 @@ class AscentDepsRetry(Base):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(open(self.seen).read().strip(), "absent")
 
+    def test_a_partial_source_tree_is_removed_before_the_helper_runs(self):
+        os.makedirs(os.path.join(self.inst + ".build", "source", "conduit-v0.9.9"))
+        helper = os.path.join(
+            self.inst + ".src", "scripts", "build_ascent", "build_ascent.sh"
+        )
+        write_exe(
+            helper,
+            '#!/bin/bash\n[ -e "$prefix/source/conduit-v0.9.9" ] '
+            '&& echo present > "%s" || echo absent > "%s"\n' % (self.seen, self.seen),
+        )
+        done = self.deps_run("--only", "ascent")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(open(self.seen).read().strip(), "absent")
+
     def test_an_existing_checkout_gets_its_submodules(self):
         done = self.deps_run("--only", "ascent")
         self.assertEqual(done.returncode, 0, done.stderr)
