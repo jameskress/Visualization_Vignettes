@@ -197,11 +197,17 @@ The first command runs the checks the pull request will run (below) and
 prints one line per problem. The second builds the dashboard with your
 records; open `/tmp/vv-dashboard/index.html` to see your row.
 
-Commit the history files and any `Testing/Baseline/<name>/` directories,
-and nothing else from the run (logs, `output/`, summary reports), then open a
-pull request against `master`, together with your `Testing/machines.json`
-entry. In its description, give how ParaView and VisIt were built or loaded
-and anything that failed and why; the machine itself is in the entry.
+Submit in two pull requests against `master`, in this order (records and
+anything else never share one; `check_submission.py` refuses the mix):
+
+1. **Your `Testing/machines.json` entry and any `Testing/Baseline/<name>/`
+   directories.** This one is reviewed. In its description, give how ParaView
+   and VisIt were built or loaded and anything that failed and why; the
+   machine itself is in the entry.
+2. **Once that is merged, the history files alone**, and nothing else from
+   the run (logs, `output/`, summary reports), checked against the updated
+   `master` with the command above. A records-only pull request needs no
+   code review.
 
 ### What the pull request checks
 
