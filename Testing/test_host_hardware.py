@@ -83,6 +83,14 @@ class CpuModel(unittest.TestCase):
         info, _ = self.hardware(ARM_CPUINFO, "Architecture: aarch64\nModel name: -\n")
         self.assertNotIn("cpu_model", info)
 
+    def test_two_core_types_are_both_kept(self):
+        lscpu = (
+            "Vendor ID: ARM\n  Model name: Cortex-A55\n"
+            "  Model name: Cortex-A76\n  Model name: Cortex-A55\n"
+        )
+        info, _ = self.hardware(ARM_CPUINFO, lscpu)
+        self.assertEqual(info.get("cpu_model"), "Cortex-A55 / Cortex-A76")
+
     def test_lscpu_missing_is_not_an_error(self):
         with mock.patch.object(test_suite, "_HOST_HARDWARE", None), mock.patch(
             "builtins.open", fake_open(ARM_CPUINFO)

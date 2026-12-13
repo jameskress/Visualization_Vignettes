@@ -491,8 +491,9 @@ def host_hardware():
 
 
 def lscpu_model_name():
-    """The first "Model name" lscpu reports, or None. Newer lscpu indents it
-    under "Vendor ID"; "-" means it does not know."""
+    """The "Model name" lscpu reports, or None. Newer lscpu indents it under
+    "Vendor ID"; "-" means it does not know. A host with two core types
+    (big.LITTLE) lists one per type: all are kept, joined with " / "."""
     try:
         result = subprocess.run(
             ["lscpu"],
@@ -505,12 +506,13 @@ def lscpu_model_name():
         return None
     if result.returncode != 0:
         return None
+    names = []
     for line in (result.stdout or "").splitlines():
         key, _, value = line.strip().partition(":")
-        if key == "Model name":
-            value = " ".join(value.split())
-            return value if value and value != "-" else None
-    return None
+        value = " ".join(value.split())
+        if key == "Model name" and value and value != "-" and value not in names:
+            names.append(value)
+    return " / ".join(names) or None
 
 
 def _windows_registry(path, names):
