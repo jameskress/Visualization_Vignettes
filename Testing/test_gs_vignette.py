@@ -18,6 +18,7 @@
 #
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -996,10 +997,6 @@ class Gs02Costs(Temp):
             self.assertIn("catalyst", json.dumps(json.load(handle)))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SiteScriptModules(Temp):
     """A site script must stop when its build's MODULES.sh refuses (the
     Ibex one returns 1 for the wrong ParaView install), before run_local.sh
@@ -1050,3 +1047,17 @@ class SiteScriptModules(Temp):
                     os.path.exists(marker),
                     "the sweep started with a refused MODULES.sh",
                 )
+
+
+class FileLayout(unittest.TestCase):
+    def test_every_test_comes_before_the_main_guard(self):
+        # A class below `if __name__ == "__main__"` never runs when the file
+        # is run directly (CodeRabbit on #265).
+        with open(os.path.abspath(__file__)) as handle:
+            text = handle.read()
+        after = text.split('if __name__ == "__main__":', 1)[1]
+        self.assertIsNone(re.search(r"^(class|def) ", after, re.M))
+
+
+if __name__ == "__main__":
+    unittest.main()
