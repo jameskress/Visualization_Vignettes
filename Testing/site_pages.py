@@ -567,10 +567,32 @@ DOCKER_CMD = (
 )
 
 
+def vignette_stat(found, with_results):
+    """(count, caption) for the landing page: the vignettes in the repository,
+    per tool, and how many have no recorded run yet. Counted, never written in:
+    a constant "13 in each tool" outlived ex13 to ex15 (13 Dec 2026)."""
+    per_tool = {
+        tool: sorted(e["dir"][tool] for e in found.values() if tool in e["dir"])
+        for tool, _ in SUITES
+    }
+    names = [n for tool_names in per_tool.values() for n in tool_names]
+    sizes = [len(per_tool[tool]) for tool, _ in SUITES]
+    if len(set(sizes)) == 1:
+        caption = "vignettes, {0} in each tool".format(sizes[0])
+    else:
+        caption = "vignettes: " + ", ".join(
+            "{0} {1}".format(len(per_tool[tool]), tool) for tool, _ in SUITES
+        )
+    missing = sum(1 for n in names if n not in with_results)
+    if missing:
+        caption += "; {0} not yet recorded".format(missing)
+    return len(names), caption
+
+
 def render_landing(found, placed, numbers):
     pv, vi = numbers["versions"]["ParaView"], numbers["versions"]["VisIt"]
     stats = [
-        (numbers["vignettes"], "vignettes, the same 13 in each tool"),
+        vignette_stat(found, numbers["with_results"]),
         (
             numbers["configurations"],
             "machine configurations at {0} sites".format(numbers["sites"]),

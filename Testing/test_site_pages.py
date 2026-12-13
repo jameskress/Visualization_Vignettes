@@ -9,6 +9,7 @@
 # Author: James Kress, <james@jameskress.com>
 
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -292,3 +293,52 @@ class RealRepository(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LandingCounts(unittest.TestCase):
+    """The landing page counted 31 vignettes, "the same 13 in each tool", when
+    the repository had 16 in each and one had no recorded run (13 Dec 2026)."""
+
+    def numbers(self, with_results):
+        return {
+            "with_results": set(with_results),
+            "vignettes": len(set(with_results)),
+            "configurations": 2,
+            "sites": 1,
+            "versions": {"ParaView": ["6.2.1"], "VisIt": ["3.5.0"]},
+            "passing": 1,
+            "failing": 0,
+            "no_verdict": 0,
+            "results": 1,
+            "records": 1,
+            "since": "2026-11",
+        }
+
+    def found(self, pv, vi):
+        found = {}
+        for n in range(pv):
+            found.setdefault(n, {"dir": {}, "images": {}, "sites": {}})
+            found[n]["dir"]["ParaView"] = "ex%02d_pvX" % n
+        for n in range(vi):
+            found.setdefault(n, {"dir": {}, "images": {}, "sites": {}})
+            found[n]["dir"]["VisIt"] = "ex%02d_visitX" % n
+        return found
+
+    def stat(self, html):
+        text = re.sub(r"<[^>]+>", " ", html)
+        return re.sub(r"\s+", " ", text)
+
+    def test_counts_come_from_the_repository_not_a_constant(self):
+        found = self.found(16, 16)
+        names = [d for e in found.values() for d in e["dir"].values()]
+        html = self.stat(site_pages.render_landing(found, {}, self.numbers(names[:-1])))
+        self.assertIn("32 vignettes, 16 in each tool", html)
+        self.assertNotIn("13 in each tool", html)
+        self.assertIn("1 not yet recorded", html)
+
+    def test_unequal_tools_are_named(self):
+        found = self.found(16, 15)
+        names = [d for e in found.values() for d in e["dir"].values()]
+        html = self.stat(site_pages.render_landing(found, {}, self.numbers(names)))
+        self.assertIn("31 vignettes: 16 ParaView, 15 VisIt", html)
+        self.assertNotIn("not yet recorded", html)

@@ -154,7 +154,7 @@ VIGNETTE_GROUPS = (
     (
         "Storage I/O",
         "How much the vignette read from and wrote to storage per run (each "
-        "panel names its unit: MB, or GB past 2 GB). "
+        "row of panels shares one unit: MB, or GB past 2 GB). "
         "Process tree: summed from <code>/proc/&lt;pid&gt;/io</code> over the "
         "vignette's processes (a lower bound). Slurm: the job steps' disk "
         "figures, for runs launched with srun. Two ways of counting, so they "
@@ -1774,7 +1774,9 @@ def range_ticks(lo, hi, target=3):
     return out
 
 
-def svg_run_chart(title, unit, points, style, drifted, system, runs=None, width=340):
+def svg_run_chart(
+    title, unit, points, style, drifted, system, runs=None, width=340, unit_values=None
+):
     """One metric over a machine's runs, x the run number (no date gaps).
 
     points: [(ts, version, value, why)] in run order, why as comparable_rows
@@ -1789,7 +1791,10 @@ def svg_run_chart(title, unit, points, style, drifted, system, runs=None, width=
     left, right, top, bottom = 46, 10, 14, 24
     runs = list(runs) if runs else [p[0] for p in points]
     number = {ts: i + 1 for i, ts in enumerate(runs)}
-    unit_shown, factor = display_unit(unit, [p[2] for p in points])
+    # unit_values: every value of a row of panels, so the row shares one unit.
+    unit_shown, factor = display_unit(
+        unit, unit_values if unit_values else [p[2] for p in points]
+    )
     values = [p[2] * factor for p in points]
     lo, hi = axis_range(values)
     n = len(runs)
@@ -2045,7 +2050,7 @@ def render_biggest(tool, old, cells, limit=12):
             "style='{2}:50%;width:{3:.1f}%'></b></span> <span class='num'>{4}</span>"
             "</td><td><a href='{5}'>{6}</a></td><td>{7}</td><td class='num'>{8:,.3g} s"
             "</td><td class='num'>{9:,.3g} s</td><td class='num'>{10} / {11}</td>"
-            "<td class='num'>{12:.3f}</td></tr>".format(
+            "<td class='num'>{12}</td></tr>".format(
                 esc(cell_tip(c, old, new)),
                 c["cls"],
                 side,
@@ -2058,7 +2063,7 @@ def render_biggest(tool, old, cells, limit=12):
                 c["new_s"],
                 c["n_old"],
                 c["n_new"],
-                c["p"],
+                p_text(c["p"]),
             )
         )
     out.append("</tbody></table></div>")
@@ -2228,8 +2233,8 @@ def svg_latest_bars(runs, unit="s"):
         "<svg class='chart wide' viewBox='0 0 {0} {1}' role='img' "
         "aria-label='Latest time on each machine, fastest first'>".format(width, height)
     ]
-    # Five gridlines at round values, labelled, from zero.
-    step = nice_step(top_value / 4.0)
+    # Four to seven gridlines at round values, labelled, from zero.
+    step = nice_step(top_value / 6.0)
     tick = 0.0
     while tick <= top_value * 1.001:
         x = left + tick * scale
@@ -2258,7 +2263,7 @@ def svg_latest_bars(runs, unit="s"):
         )
         out.append(
             "<text x='{0}' y='{1}' text-anchor='end' class='dlabel'>{2}</text>"
-            "<rect class='s{3}' x='{0}' y='{4}' width='{5:.1f}' height='{6}' rx='3'>"
+            "<rect class='s{3}' x='{12}' y='{4}' width='{5:.1f}' height='{6}' rx='3'>"
             "<title>{7}</title></rect>"
             "<text x='{8:.1f}' y='{1}' class='dlabel'>{9} {10} &middot; {11}</text>".format(
                 left - 8,
@@ -2273,6 +2278,7 @@ def svg_latest_bars(runs, unit="s"):
                 fmt(seconds, 2),
                 esc(unit),
                 esc(long_date(ts)),
+                left,
             )
         )
     out.append("</svg>")
@@ -2368,11 +2374,18 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
     def metric_panels(metric, title, unit, floor=0.0):
         """One run-history panel per machine with values of `metric`."""
         panels = []
+        kept = {}
         for c in configs:
-            rows = histories[(c, tool)][vignette]
-            series = comparable_rows(rows, metric)
-            if not series or max(value for _, _, value, _ in series) < floor:
+            series = comparable_rows(histories[(c, tool)][vignette], metric)
+            if series and max(value for _, _, value, _ in series) >= floor:
+                kept[c] = series
+        # One unit for the whole row: MB beside GB cannot be read across.
+        row_values = [value for series in kept.values() for _, _, value, _ in series]
+        for c in configs:
+            if c not in kept:
                 continue
+            rows = histories[(c, tool)][vignette]
+            series = kept[c]
             drifted = {
                 ts: drift.describe(r)
                 for ts, (results, _) in drifts[c].items()
@@ -2385,7 +2398,14 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                 for ts, rec, value, why in series
             ]
             svg, unit_shown = svg_run_chart(
-                title, unit, points, style, drifted, system, [ts for ts, _ in rows]
+                title,
+                unit,
+                points,
+                style,
+                drifted,
+                system,
+                [ts for ts, _ in rows],
+                unit_values=row_values,
             )
             panels.append(
                 "<div class='panel'><h4><span class='swatch s{0}'></span>"
@@ -3095,7 +3115,20 @@ def build_text(record):
 def verdict_text(verdicts, key):
     if not verdicts:
         return NOT_RECORDED
-    return esc(verdicts.get(key) or "")
+    value = verdicts.get(key) or ""
+    # A GPU-only check run on a CPU machine passes as exempt; its failed gate
+    # is expected there, and a bare FAIL beside "pass" read as a contradiction.
+    if value == "FAIL" and verdicts.get("passed") and verdicts.get("gpu_exempt"):
+        return (
+            "<span class='muted' title='needs a GPU; this machine has none, "
+            "so the vignette passes as exempt'>exempt (no GPU)</span>"
+        )
+    return esc(value)
+
+
+def p_text(p):
+    """A p-value for a table: three decimals, never a bare 0.000."""
+    return "&lt;0.001" if p < 0.001 else "{0:.3f}".format(p)
 
 
 def render_vignette_card(tool, vignette, rows, style, system):

@@ -356,7 +356,7 @@ BLOCK = """
 <span><i class='slow2'></i>more than 25% above</span>
 <span class='one'>1.12&times;</span><span>dotted: one run per vignette, noise unknown</span>
 <span><b class='si-part'>&#x25E4;</b> covers fewer vignettes than its row</span>
-<span><span class='n'>(12 of 13)</span> the row covers 12 of the 13 vignettes</span>
+<span><span class='n'>(n of m)</span> the row has runs for n of the m vignettes</span>
 </div></div>
 <h4 class='sub-h'>The same, as lines</h4>
 <p class='note si-lineintro'></p>
