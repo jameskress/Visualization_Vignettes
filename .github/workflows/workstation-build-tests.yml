@@ -1,0 +1,43 @@
+name: Workstation build script tests
+
+# Tests for the workstation's gray-scott build and run scripts
+# (Miniapps/gray-scott/sites/kw61316/tests): a misspelt --only part, an
+# ADIOS2 source left half prepared, an interrupted Ascent install, and a run
+# environment that reports success without its libraries. They run the
+# scripts against shim cmake and git, need only Python, bash and git, take
+# about a second, and run on a GitHub-hosted runner, so they put no load on
+# the shared self-hosted one.
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - 'Miniapps/gray-scott/sites/kw61316/**'
+      - '.github/workflows/workstation-build-tests.yml'
+  pull_request:
+    branches: [ '**' ]
+    paths:
+      - 'Miniapps/gray-scott/sites/kw61316/**'
+      - '.github/workflows/workstation-build-tests.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Workstation build script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Run
+        run: python -m unittest discover -v -s Miniapps/gray-scott/sites/kw61316/tests -p 'test_*.py'
