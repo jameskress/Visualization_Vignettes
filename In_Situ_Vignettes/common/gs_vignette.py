@@ -229,11 +229,14 @@ def _git_owns(directory):
     if out is None:
         # No commit yet: a refusal to name one only for a tree git has
         # staged; a copy it does not track at all is none of its business.
-        if "not a valid object name head" in err.lower() and (
-            _git_run(directory, "ls-files", "--error-unmatch", "--", GS_OWN_FILE)[0]
-            is None
-        ):
-            return False, untracked
+        if "not a valid object name head" in err.lower():
+            # Only git's own "did not match": an index it cannot read is a
+            # refusal, not an untracked tree.
+            staged, said = _git_run(
+                directory, "ls-files", "--error-unmatch", "--", GS_OWN_FILE
+            )
+            if staged is None and "did not match" in said:
+                return False, untracked
         return False, err
     if not out.strip():
         return False, untracked

@@ -1296,6 +1296,10 @@ class BuildCheck(Temp):
         self.assertFalse(ok)
         self.assertNotIn("set GS_SOURCE_COMMIT", detail)
         self.assertIn("names no commit: commit it", detail)
+        # An index git cannot read is a refusal too, not "untracked".
+        with open(os.path.join(self.tree, ".git", "index"), "wb") as h:
+            h.write(b"DIRC")
+        self.assertIsNone(gs_vignette.checkout_commit(self.tree))
 
     def test_git_takes_no_optional_locks(self):
         # git status refreshes the index under .git/index.lock unless told
