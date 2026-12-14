@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -325,6 +326,35 @@ class PostHoc(Temp):
             gs_vignette.read_json(os.path.join(work, "posthoc_launch.json"))["status"],
             3,
         )
+
+    def test_pvbatch_of_the_binary_that_ran(self):
+        # GS_BIN is a symlink, repointed while the simulation runs (#182):
+        # the post hoc picture still comes from the ParaView of the build
+        # that ran, not of the one the link names afterwards.
+        other = os.path.join(self.dir, "other")
+        os.makedirs(os.path.join(other, "pv", "bin"))
+        with open(os.path.join(other, "CMakeCache.txt"), "w") as handle:
+            handle.write(
+                "VTK_DIR:UNINITIALIZED={0}/pv/lib/cmake/paraview-6.2/vtk\n".format(
+                    other
+                )
+            )
+        self.script(os.path.join(other, "pv", "bin", "pvbatch"), "exit 0")
+        self.script(os.path.join(other, "gray-scott"), "exit 0")
+        link = os.path.join(self.dir, "link", "gray-scott")
+        os.makedirs(os.path.dirname(link))
+        os.symlink(self.binary, link)
+        self.script(
+            self.binary,
+            "ln -sfn {0} {1}\nexit 0".format(
+                shlex.quote(os.path.join(other, "gray-scott")), shlex.quote(link)
+            ),
+        )
+        self.binary = link
+        status, work = self.run_variant()
+        self.assertEqual(status, 0)
+        launch = gs_vignette.read_json(os.path.join(work, "posthoc_launch.json"))
+        self.assertEqual(launch["pvbatch"], self.pvbatch)
 
     def test_no_post_hoc_after_a_failed_simulation(self):
         status, work = self.run_variant(sim_rc=5)
@@ -919,6 +949,10 @@ class BuildCheck(Temp):
             h.write("$Format:%H$\n")  # a checkout keeps the placeholder
         with open(os.path.join(self.gs, "main.cpp"), "w") as h:
             h.write("int main() {}\n")
+        # Every gray-scott tree has its build script: git owns the tree
+        # when it tracks that file.
+        with open(os.path.join(self.gs, "cmake", "gs_build_info.cmake"), "w") as h:
+            h.write("# stand-in\n")
         git_in(self.tree, "init", "-q")
         git_in(self.tree, "add", "-A")
         git_in(self.tree, "commit", "-q", "-m", "one")
@@ -1019,6 +1053,50 @@ class BuildCheck(Temp):
         ok, detail, notes = gs_vignette.check_build(self.meta(self.head), copy)
         self.assertTrue(ok, detail)
         self.assertEqual(notes, [])
+
+    def test_git_variables_of_another_repository_are_ignored(self):
+        # GIT_DIR (a git hook, a dotfiles wrapper) points git at another
+        # repository from anywhere; its answers are not the copy's.
+        copy, outer_head = self.copy_inside_another_checkout()
+        other = os.path.join(self.dir, "other")
+        os.makedirs(other)
+        git_in(other, "init", "-q")
+        git_in(other, "commit", "-q", "--allow-empty", "-m", "other")
+        saved = {k: os.environ.get(k) for k in ("GIT_DIR", "GIT_WORK_TREE")}
+        for name, value in saved.items():
+            self.addCleanup(self.restore_env, name, value)
+        os.environ["GIT_DIR"] = os.path.join(other, ".git")
+        os.environ["GIT_WORK_TREE"] = copy
+        self.assertIsNone(gs_vignette.checkout_commit(copy))
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+        if shutil.which("cmake"):
+            src = os.path.join(copy, "Miniapps", "gray-scott")
+            self.assertEqual(self.build_info(src)[0], "unknown")
+            self.assertEqual(self.build_info(self.gs)[0], self.head)
+
+    def test_one_tracked_file_does_not_make_a_copy_the_checkout_s(self):
+        # A copy inside another checkout with one of its files added there:
+        # git still knows nothing of the miniapp's sources.
+        copy, outer_head = self.copy_inside_another_checkout()
+        outer = os.path.join(self.dir, "outer")
+        git_in(outer, "add", "vendor/vv/Miniapps/gray-scott/main.cpp")
+        git_in(outer, "commit", "-q", "-m", "one file")
+        self.assertIsNone(gs_vignette.checkout_commit(copy))
+        if shutil.which("cmake"):
+            src = os.path.join(copy, "Miniapps", "gray-scott")
+            self.assertEqual(self.build_info(src)[0], "unknown")
+        # Nor are that checkout's edits to it the copy's.
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        with open(os.path.join(copy, "Miniapps", "gray-scott", "main.cpp"), "a") as h:
+            h.write("// edit\n")
+        ok, detail, notes = gs_vignette.check_build(self.meta(self.head), copy)
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
+
+    def test_an_unreadable_archive_file_is_not_an_export(self):
+        with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "wb") as h:
+            h.write(b"\xff\xfe not text\n")
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
 
     def build_info(self, src):
         """What cmake/gs_build_info.cmake records for a source tree."""
@@ -1234,10 +1312,13 @@ class BuildRecord(Temp):
         os.chmod(path, 0o755)
 
     def provenance(self, where, **fields):
+        with open(self.binary, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
         record = {
             "component": "gray-scott",
             "modules": ["PrgEnv-gnu", "paraview/6.2.1"],
             "source": {"commit": self.COMMIT},
+            "programs": {"gray-scott": digest},
         }
         record.update(fields)
         path = os.path.join(where, "build-provenance.json")
@@ -1287,7 +1368,9 @@ class BuildRecord(Temp):
         with open(os.path.join(self.install, "build-provenance.json"), "w") as h:
             h.write("[]")
         self.assertEqual(self.launch()["provenance"], far)
-        os.utime(far, (999999999, 999999999))  # an earlier install's record
+        self.provenance(
+            os.path.dirname(self.install), programs={"gray-scott": "0" * 64}
+        )
         facts = self.launch()
         self.assertIsNone(facts["provenance"])
         self.assertIsNone(facts["modules"])
@@ -1296,6 +1379,7 @@ class BuildRecord(Temp):
         # A record that lists the installed programs' SHA-256 (the Shaheen
         # build script's) is matched by the binary's digest, not by time:
         # a copy (cp -a, rsync) or a chmod after the record keeps it.
+        os.chmod(self.binary, 0o750)
         digest = hashlib.sha256(open(self.binary, "rb").read()).hexdigest()
         path = self.provenance(
             os.path.dirname(self.install), programs={"gray-scott": digest}
@@ -1309,7 +1393,7 @@ class BuildRecord(Temp):
         gs_vignette._file_sha256 = lambda path: None
         try:
             found = gs_vignette._build_record(
-                os.path.realpath(self.binary), self.COMMIT, 0.0
+                os.path.realpath(self.binary), self.COMMIT
             )
         finally:
             gs_vignette._file_sha256 = real
@@ -1320,21 +1404,22 @@ class BuildRecord(Temp):
         )
         self.assertIsNone(self.launch()["provenance"])
 
-    def test_record_older_than_the_install_is_passed_over(self):
-        # cmake --install keeps the build tree's mtime on the binary, so a
-        # binary linked before an earlier install's record was written can
-        # be installed over it. The install itself (the inode change) is
-        # what the record must not predate.
-        path = self.provenance(os.path.dirname(self.install))
-        os.utime(path, (time.time() - 60, time.time() - 60))
-        self.write_binary(self.COMMIT)  # installed now ...
-        os.utime(self.binary, (1000000000, 1000000000))  # ... linked long ago
+    def test_a_record_without_programs_is_passed_over(self):
+        # A record that lists no programs (one written before the field)
+        # cannot show it is this binary's, however new: another install of
+        # the same commit could have written it.
+        record = self.provenance(os.path.dirname(self.install))
+        with open(record) as handle:
+            data = json.load(handle)
+        del data["programs"]
+        with open(record, "w") as handle:
+            json.dump(data, handle)
+        os.utime(record, (time.time() + 3600, time.time() + 3600))
         self.assertIsNone(self.launch()["provenance"])
 
-    def test_a_programs_field_that_is_not_a_list_is_refused(self):
-        # Only a record without the field is an older one, matched by time;
-        # one whose "programs" is there but not a JSON object lists nothing
-        # this binary could be found in.
+    def test_a_programs_field_that_is_not_an_object_is_refused(self):
+        # "programs" that is not a JSON object lists nothing this binary
+        # could be found in.
         self.provenance(os.path.dirname(self.install), programs=None)
         self.assertIsNone(self.launch()["provenance"])
         self.provenance(os.path.dirname(self.install), programs=["gray-scott"])
@@ -1352,6 +1437,24 @@ class BuildRecord(Temp):
             os.path.join(self.work, "other", "r"),
         )
 
+    def test_a_perf_dir_outside_the_run_is_refused(self):
+        # The launcher clears the run directory, not what is outside it: a
+        # perf_dir there could hold an earlier run's record.
+        stale = os.path.join(self.dir, "elsewhere", "r")
+        os.makedirs(stale)
+        with open(os.path.join(stale, "metadata.json"), "w") as handle:
+            json.dump({"git": {"commit": "5" * 40}}, handle)
+        os.makedirs(self.work)
+        with open(os.path.join(self.work, "settings.json"), "w") as handle:
+            json.dump({"perf_dir": "../elsewhere"}, handle)
+        with self.assertRaises(RuntimeError) as caught:
+            gs_vignette.perf_record(self.work)
+        self.assertIn("outside the run directory", str(caught.exception))
+        with open(os.path.join(self.work, "settings.json"), "w") as handle:
+            json.dump({"perf_dir": os.path.join(self.dir, "elsewhere")}, handle)
+        with self.assertRaises(RuntimeError):
+            gs_vignette.perf_record(self.work)
+
     def test_a_binary_switched_during_the_run(self):
         # GS_BIN through a symlink that is repointed to another install of
         # the same commit while the run is on: the facts are of the binary
@@ -1359,8 +1462,11 @@ class BuildRecord(Temp):
         other = os.path.join(self.dir, "other", "bin")
         os.makedirs(other)
         self.write_binary(self.COMMIT, path=os.path.join(other, "gray-scott"))
-        self.provenance(os.path.dirname(other), modules=["other"])
-        mine = os.path.realpath(self.provenance(os.path.dirname(self.install)))
+        with open(os.path.join(other, "gray-scott"), "rb") as handle:
+            theirs = hashlib.sha256(handle.read()).hexdigest()
+        self.provenance(
+            os.path.dirname(other), modules=["other"], programs={"gray-scott": theirs}
+        )
         link = os.path.join(self.dir, "gs")
         os.symlink(self.binary, link)
         self.write_binary(
@@ -1369,7 +1475,7 @@ class BuildRecord(Temp):
                 os.path.join(other, "gray-scott"), link
             ),
         )
-        os.utime(mine)  # written after the install above
+        mine = os.path.realpath(self.provenance(os.path.dirname(self.install)))
         self.binary = link
         facts = self.launch()
         self.assertEqual(facts["install"], os.path.realpath(self.install))
@@ -1399,6 +1505,31 @@ class BuildRecord(Temp):
         self.assertEqual(facts["install"], os.path.realpath(self.install))
         self.assertIsNone(facts["provenance"])
         self.assertIsNone(facts["modules"])
+
+    def test_a_binary_changed_in_place_with_its_time_set_back(self):
+        # The same, with the size kept and the modification time set back
+        # (cp -p, touch -r): the inode change time still tells.
+        record = os.path.join(os.path.dirname(self.install), "build-provenance.json")
+        rebuild = (
+            'touch -r "$0" "$0.t"\n'
+            'printf "Z" | dd of="$0" bs=1 seek=1 conv=notrunc 2>/dev/null\n'
+            'touch -r "$0.t" "$0"\n'
+            'printf \'{"component": "gray-scott", "modules": ["rebuilt"], '
+            '"source": {"commit": "%s"}, "programs": {"gray-scott": "%s"}}\' '
+            '"'
+            + self.COMMIT
+            + '" "$(sha256sum "$0" | cut -d" " -f1)" > "'
+            + record
+            + '"\n'
+        )
+        self.write_binary(self.COMMIT, then=rebuild)
+        if shutil.which("sha256sum") is None or shutil.which("dd") is None:
+            self.skipTest("needs sha256sum and dd")
+        size = os.path.getsize(self.binary)
+        facts = self.launch()
+        self.assertEqual(os.path.getsize(self.binary), size)
+        self.assertEqual(gs_vignette.read_json(record)["modules"], ["rebuilt"])
+        self.assertIsNone(facts["provenance"])
 
     def test_a_deeply_nested_record_is_passed_over(self):
         # JSON nested past Python's recursion limit is unreadable, as

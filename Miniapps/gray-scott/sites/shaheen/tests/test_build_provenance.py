@@ -415,6 +415,28 @@ class CompiledObjects(unittest.TestCase):
         )
         # GS_SOURCE_COMMIT is gray-scott's: another component's copy has none.
         self.assertIsNone(source("adios2", "6" * 40)["commit"])
+        # Nor does a GIT_DIR in the environment (a git hook) lend the copy
+        # that repository's commit, or one of its files added there.
+        os.makedirs(os.path.join(src, "cmake"), exist_ok=True)
+        with open(os.path.join(src, "cmake", "gs_build_info.cmake"), "w") as f:
+            f.write("# stand-in\n")
+        with open(os.path.join(src, "main.cpp"), "w") as f:
+            f.write("int main() {}\n")
+        subprocess.run(
+            ["git", "-C", outer, "add", "vendor/gray-scott/main.cpp"],
+            check=True,
+            env=env,
+            stdout=subprocess.PIPE,
+        )
+        ceiling += "export GIT_DIR=%s GIT_WORK_TREE=%s; " % (
+            os.path.join(outer, ".git"),
+            src,
+        )
+        self.assertIsNone(source("gray-scott")["commit"])
+        # Only 7 to 64 hexadecimal digits are an export's commit.
+        with open(os.path.join(src, "cmake", "git_archive_commit.txt"), "w") as f:
+            f.write("abc\n")
+        self.assertIsNone(source("gray-scott")["commit"])
 
     def test_install_check_stops_on_a_cce_object(self):
         self.lib(

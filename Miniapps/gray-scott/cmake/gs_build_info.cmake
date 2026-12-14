@@ -17,20 +17,34 @@ set(GS_GIT_DIRTY "-1")  # -1: not a git checkout
 # the export were unpacked inside another checkout. The tree is marked
 # "archive", not dirty: it is that commit as exported, provided nobody
 # patched it afterwards (an export cannot detect that; export again instead).
+# git finds the repository from SRC_DIR alone: variables that point it at
+# another repository from anywhere (a git hook, a dotfiles wrapper) are
+# dropped (`git rev-parse --local-env-vars`).
+foreach(_var GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_CONFIG
+    GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_DIR GIT_GRAFT_FILE
+    GIT_IMPLICIT_WORK_TREE GIT_INDEX_FILE GIT_INTERNAL_SUPER_PREFIX
+    GIT_NO_REPLACE_OBJECTS GIT_OBJECT_DIRECTORY GIT_PREFIX
+    GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_WORK_TREE)
+  unset(ENV{${_var}})
+endforeach()
 set(_archived "")
 if(EXISTS "${SRC_DIR}/cmake/git_archive_commit.txt")
   file(STRINGS "${SRC_DIR}/cmake/git_archive_commit.txt" _archived LIMIT_COUNT 1)
 endif()
 find_package(Git QUIET)
-if(_archived MATCHES "^[0-9a-f]+$")
+# 7 to 64 hexadecimal digits, as the verdict takes it.
+string(LENGTH "${_archived}" _archived_length)
+if(_archived MATCHES "^[0-9a-f]+$" AND _archived_length GREATER 6
+   AND _archived_length LESS 65)
   set(GS_GIT_COMMIT "${_archived}")
   set(GS_GIT_DESCRIBE "archive")
 elseif(GIT_FOUND)
-  # git's answers are this tree's only when git tracks its files: a tree
-  # copied into another, unrelated checkout is found by git, but that
-  # checkout's commit and status are not the copy's (the verdict in
-  # In_Situ_Vignettes/common/gs_vignette.py applies the same rule).
-  execute_process(COMMAND ${GIT_EXECUTABLE} ls-files --error-unmatch -- .
+  # git's answers are this tree's only when git tracks its sources, this
+  # script among them: a tree copied into another, unrelated checkout is
+  # found by git, but that checkout's commit and status are not the copy's
+  # (the verdict in In_Situ_Vignettes/common/gs_vignette.py applies the
+  # same rule).
+  execute_process(COMMAND ${GIT_EXECUTABLE} ls-files --error-unmatch -- cmake/gs_build_info.cmake
     WORKING_DIRECTORY ${SRC_DIR} RESULT_VARIABLE _tracked
     OUTPUT_QUIET ERROR_QUIET)
   set(_rc 1)

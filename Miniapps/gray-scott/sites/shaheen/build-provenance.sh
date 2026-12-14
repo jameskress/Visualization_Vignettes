@@ -110,6 +110,16 @@ bp_write() {
     bp_python - "$@" <<'EOF'
 import datetime, getpass, hashlib, json, os, re, socket, subprocess, sys
 
+# git finds the repository from the source directory alone: variables that
+# point it at another repository from anywhere (a git hook, a wrapper) are
+# dropped (`git rev-parse --local-env-vars`).
+GIT_ENV = {k: v for k, v in os.environ.items() if k not in (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_CONFIG",
+    "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_DIR", "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_INTERNAL_SUPER_PREFIX",
+    "GIT_NO_REPLACE_OBJECTS", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_WORK_TREE")}
+
 def git(*args):
     src = os.environ["BP_SRC"]
     if not src or not os.path.isdir(src):
@@ -117,15 +127,16 @@ def git(*args):
     try:
         return subprocess.run(["git", "-C", src] + list(args), stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, universal_newlines=True,
-                              check=True).stdout.strip()
+                              env=GIT_ENV, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None
 
-# git's answers are the source's only when git tracks its files: a source
-# copied into another, unrelated checkout is found by git, but that
-# checkout's commit is not the copy's (as in gray-scott's
-# cmake/gs_build_info.cmake).
-tracked = git("ls-files", "--error-unmatch", "--", ".") is not None
+# git's answers are the source's only when git tracks its files (for
+# gray-scott, its own cmake/gs_build_info.cmake, as that script checks): a
+# source copied into another, unrelated checkout is found by git, but that
+# checkout's commit is not the copy's.
+own = "cmake/gs_build_info.cmake" if os.environ["BP_COMP"] == "gray-scott" else "."
+tracked = git("ls-files", "--error-unmatch", "--", own) is not None
 
 def sha256(path):
     try:
@@ -148,7 +159,7 @@ if e["BP_SRC"]:
             exported = f.readline().strip()
     except OSError:
         pass
-    if not re.fullmatch(r"[0-9a-f]+", exported or ""):
+    if not re.fullmatch(r"[0-9a-f]{7,64}", exported or ""):
         exported = None
 # A gray-scott source copied another way: GS_SOURCE_COMMIT, after the
 # archive file and git, as cmake/gs_build_info.cmake takes it.

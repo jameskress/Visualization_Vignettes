@@ -161,12 +161,39 @@ def _same_commit(a, b):
     return bool(a and b) and (a.startswith(b) or b.startswith(a))
 
 
+# Variables that point git at a repository from anywhere (a git hook, a
+# dotfiles wrapper): git's answers would be that repository's, not the
+# tree's (`git rev-parse --local-env-vars`).
+GIT_LOCATING = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_INTERNAL_SUPER_PREFIX",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+)
+# A file every gray-scott source tree has, relative to the miniapp.
+GS_OWN_FILE = "cmake/gs_build_info.cmake"
+
+
 def _git_run(directory, *args):
     """(output, error) of git in a directory: output is None when git fails
-    or is missing, and error is git's own first line about it. No optional
+    or is missing, and error is git's own first line about it. git finds
+    the repository from the directory alone, and speaks English. No optional
     locks: a verdict must never hold .git/index.lock in a clone someone is
     committing in."""
-    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATING}
+    env.update(GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
     try:
         proc = subprocess.run(
             ["git", "-C", directory] + list(args),
@@ -190,12 +217,14 @@ def _git(directory, *args):
 
 
 def _git_owns(directory):
-    """(True, "") when git tracks the files in directory, so that git's
-    answers there are this tree's; else (False, git's reason). A tree copied
-    into another, unrelated checkout is found by git, but none of its files
-    is tracked there: that checkout's commit and status are not the copy's.
-    cmake/gs_build_info.cmake applies the same rule to the build."""
-    out, err = _git_run(directory, "ls-files", "--error-unmatch", "--", ".")
+    """(True, "") when git tracks the miniapp's own build script in
+    directory (the miniapp's), so that git's answers there are this tree's;
+    else (False, git's reason). A tree copied into another, unrelated
+    checkout is found by git, but its sources are not tracked there (one
+    file added there does not make them so): that checkout's commit and
+    status are not the copy's. cmake/gs_build_info.cmake applies the same
+    rule to the build."""
+    out, err = _git_run(directory, "ls-files", "--error-unmatch", "--", GS_OWN_FILE)
     if out is None:
         return False, err
     return True, ""
@@ -205,7 +234,9 @@ def _exported_commit(checkout):
     """The commit a git archive export of the tree carries, or None: a
     checkout keeps the unexpanded placeholder."""
     try:
-        with open(os.path.join(checkout, ARCHIVE_COMMIT)) as handle:
+        with open(
+            os.path.join(checkout, ARCHIVE_COMMIT), encoding="utf-8", errors="replace"
+        ) as handle:
             exported = handle.readline().strip()
     except OSError:
         return None
@@ -328,7 +359,7 @@ def _file_sha256(path):
     return digest.hexdigest()
 
 
-def _is_this_build(path, data, binary, commit, installed_at):
+def _is_this_build(data, binary, commit):
     """Whether one build-provenance.json describes this binary's build."""
     if not isinstance(data, dict) or data.get("component") not in (None, "gray-scott"):
         return False
@@ -336,32 +367,25 @@ def _is_this_build(path, data, binary, commit, installed_at):
     recorded = source.get("commit") if isinstance(source, dict) else None
     if not _same_commit(commit, recorded):
         return False
-    if "programs" in data:
-        programs = data["programs"]
-        if not isinstance(programs, dict):
-            return False  # lists nothing this binary could be found in
-        # The record lists what it installed: the binary's own digest
-        # decides, whatever was copied or chmodded since.
-        # An unreadable binary has no digest, and matches nothing.
-        digest = _file_sha256(binary)
-        return digest is not None and programs.get(os.path.basename(binary)) == digest
-    # An older record, without the field: one written before the binary was
-    # installed is an earlier install's, and its modules may not be this
-    # one's.
-    try:
-        return os.path.getmtime(path) >= installed_at
-    except OSError:
+    # The record lists what it installed, by file name: the binary's own
+    # digest decides, whatever was copied or chmodded since. A record
+    # without the list (one written before it) cannot show it is this
+    # binary's: another install of the same commit could have written it.
+    # An unreadable binary has no digest, and matches nothing.
+    programs = data.get("programs")
+    if not isinstance(programs, dict):
         return False
+    digest = _file_sha256(binary)
+    return digest is not None and programs.get(os.path.basename(binary)) == digest
 
 
-def _build_record(binary, commit, installed_at):
+def _build_record(binary, commit):
     """The build-provenance.json in the binary's directory or its parent
     (where the site build scripts write it) that is this build's, with its
     contents; (None, {}) when there is none. A record is this build's when
     it names gray-scott (or no component, as older ones do), records the
-    same source commit, and lists this binary's SHA-256 among its programs,
-    or, for a record without that list, was written no earlier than the
-    binary was installed. A build that does not know its commit has none."""
+    same source commit, and lists this binary's SHA-256 under its file name
+    in its programs. A build that does not know its commit has none."""
     if not _commit(commit):
         return None, {}
     directory = os.path.dirname(binary)
@@ -371,19 +395,20 @@ def _build_record(binary, commit, installed_at):
             data = read_json(path)
         except (OSError, ValueError):
             continue
-        if _is_this_build(path, data, binary, commit, installed_at):
+        if _is_this_build(data, binary, commit):
             return path, data
     return None, {}
 
 
 def binary_identity(path):
     """What tells one binary file from another at the same path: device,
-    inode, size and modification time; None if it cannot be read."""
+    inode, size, modification time and inode change time (which, unlike
+    the mtime, cannot be set back); None if it cannot be read."""
     try:
         st = os.stat(path)
     except OSError:
         return None
-    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns]
+    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
 
 def build_facts(gs_bin, work, launched=None):
@@ -401,17 +426,11 @@ def build_facts(gs_bin, work, launched=None):
         meta = {}
     git = meta.get("git") if isinstance(meta, dict) else None
     git = git if isinstance(git, dict) else {}
-    try:
-        # The inode change time: when the binary was installed. Its mtime
-        # is when it was linked, which cmake --install keeps.
-        installed_at = os.stat(binary).st_ctime
-    except OSError:
-        installed_at = float("inf")  # no binary: no record can be its
     install = os.path.dirname(binary)
     if launched is not None and binary_identity(binary) != launched:
         provenance, data = None, {}
     else:
-        provenance, data = _build_record(binary, git.get("commit"), installed_at)
+        provenance, data = _build_record(binary, git.get("commit"))
     return {
         "commit": git.get("commit"),
         "describe": git.get("describe"),
@@ -553,6 +572,10 @@ def prepare_and_run(args):
     name = os.path.basename(vignette_dir)
     prefix = name.split("_")[0]
     gs_bin = gs_binary(args.gs_bin, args.variant)
+    # The binary is resolved once, here: a symlink repointed while the run
+    # is on must change neither the build the record describes nor the
+    # ParaView the Catalyst and post hoc steps load (#182).
+    ran = os.path.realpath(gs_bin)
 
     work = os.path.abspath(args.work)
     if os.path.exists(work):
@@ -599,7 +622,7 @@ def prepare_and_run(args):
         overrides["catalyst_script_path"] = os.path.join(
             vignette_dir, "{0}_catalyst.py".format(prefix)
         )
-        overrides["catalyst_lib_path"] = catalyst_library_dir(gs_bin, args.catalyst_lib)
+        overrides["catalyst_lib_path"] = catalyst_library_dir(ran, args.catalyst_lib)
     for item in args.set or ():
         key, _, value = item.partition("=")
         try:
@@ -611,9 +634,6 @@ def prepare_and_run(args):
             )
     write_settings(template, os.path.join(work, "settings.json"), overrides)
 
-    # The binary is resolved once, here: a symlink repointed while the run
-    # is on must not change which build the record describes (#182).
-    ran = os.path.realpath(gs_bin)
     launched = binary_identity(ran)
     command = launcher_command(args.launcher, args.ranks) + [
         ran,
@@ -656,7 +676,7 @@ def prepare_and_run(args):
     # posthoc_launch.json for the verdict.
     posthoc = os.path.join(vignette_dir, "{0}_posthoc.py".format(prefix))
     if args.variant == "pvti" and status == 0 and os.path.isfile(posthoc):
-        pvbatch = paraview_tool(gs_bin, "pvbatch", args.pvbatch)
+        pvbatch = paraview_tool(ran, "pvbatch", args.pvbatch)
         command = launcher_command(args.launcher, args.ranks) + [
             pvbatch,
             "--force-offscreen-rendering",
@@ -799,7 +819,9 @@ def perf_record(run_dir):
     """The run's performance log directory: the one directory under the
     run's perf_dir (its settings.json's, relative to the run directory, else
     "perf") that holds metadata.json. More than one means the run directory
-    was reused, and its numbers cannot be told apart."""
+    was reused, and its numbers cannot be told apart. A perf_dir outside the
+    run directory is refused: the launcher clears the run directory, not
+    what is outside it, so an earlier run's record could be there."""
     perf_dir = "perf"
     try:
         settings = read_json(os.path.join(run_dir, "settings.json"))
@@ -808,6 +830,13 @@ def perf_record(run_dir):
     except (OSError, ValueError):
         pass
     base = os.path.join(run_dir, perf_dir)
+    inside = os.path.realpath(run_dir)
+    if not os.path.realpath(base).startswith(inside.rstrip(os.sep) + os.sep):
+        raise RuntimeError(
+            "the run's perf_dir {0} is outside the run directory {1}".format(
+                perf_dir, run_dir
+            )
+        )
     found = sorted(glob.glob(os.path.join(glob.escape(base), "*", "metadata.json")))
     if len(found) != 1:
         raise RuntimeError(
