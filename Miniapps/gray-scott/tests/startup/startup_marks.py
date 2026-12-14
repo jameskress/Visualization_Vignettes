@@ -131,7 +131,8 @@ def as_text(output):
 # Signals that end this script (timeout(1), a cancelled CI job, a closed
 # terminal). Python's default action for them ends the process at once, and
 # the launch, in a session of its own, would not get them: while a launch
-# runs, each becomes SystemExit so the launch is stopped first.
+# runs, each becomes SystemExit so the launch is stopped first. A signal
+# this script was started with ignored (nohup) stays ignored.
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
 
 
@@ -141,17 +142,28 @@ def _stop(signum, frame):
 
 def _set_handlers(handlers):
     """Install {signal: handler}; returns the handlers they replace. Only
-    the main thread may set them, so elsewhere this does nothing."""
+    the main thread may set them, so elsewhere this does nothing. A handler
+    not set from Python (None) cannot be put back, so it is left alone."""
     if threading.current_thread() is not threading.main_thread():
         return {}
-    return {sig: signal.signal(sig, handler) for sig, handler in handlers.items()}
+    return {
+        sig: signal.signal(sig, handler)
+        for sig, handler in handlers.items()
+        if signal.getsignal(sig) is not None
+    }
 
 
 def launch_and_wait(cmd, what, cwd):
     """Run one launch in its own session. If it does not exit in time, or
     this script is stopped, stop the whole session: mpiexec and the ranks it
     started, which would otherwise run on into later tests."""
-    previous = _set_handlers({sig: _stop for sig in STOP_SIGNALS})
+    previous = _set_handlers(
+        {
+            sig: _stop
+            for sig in STOP_SIGNALS
+            if signal.getsignal(sig) is not signal.SIG_IGN
+        }
+    )
     try:
         return _launch_and_wait(cmd, what, cwd)
     finally:

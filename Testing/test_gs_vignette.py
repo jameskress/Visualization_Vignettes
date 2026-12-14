@@ -1137,41 +1137,66 @@ class StartupMarksTimeout(Temp):
         # What was read before the kill is kept.
         self.assertIn("said", message)
 
+    # Runs launch_and_wait in a script of its own; argv: startup_marks.py,
+    # the launch, its directory, then "nohup" to start with SIGHUP ignored.
+    DRIVER = (
+        "import importlib.util, signal, sys; "
+        "sys.argv[4:] and signal.signal(signal.SIGHUP, signal.SIG_IGN); "
+        "spec = importlib.util.spec_from_file_location('m', sys.argv[1]); "
+        "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
+        "m.TERM_GRACE_S = 1; "
+        "m.launch_and_wait(['sh', '-c', sys.argv[2]], 'launch', sys.argv[3])"
+    )
+
+    def start_script(self, *extra):
+        """Start the driver; returns it once both ranks are running."""
+        import time
+
+        for name in os.listdir(self.pids):
+            os.remove(os.path.join(self.pids, name))
+        script = subprocess.Popen(
+            [sys.executable, "-c", self.DRIVER, self.SCRIPT]
+            + [self.SLEEPER + self.PYRANK + "wait", self.dir]
+            + list(extra)
+        )
+        self.addCleanup(script.wait)
+        self.addCleanup(script.kill)
+        deadline = time.monotonic() + 30
+        while len(self.listed("rank")) < 2 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(len(self.listed("rank")), 2)
+        return script
+
+    def stop_script(self, script, sig):
+        script.send_signal(sig)
+        try:
+            code = script.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            self.fail("the script did not stop on signal {0}".format(sig))
+        self.assertEqual(code, 128 + sig)
+        self.assertEqual(
+            self.left_running(), [], "ranks outlive signal {0}".format(sig)
+        )
+
     def test_a_stopped_script_stops_its_launch(self):
         # timeout(1), a cancelled CI job or a closed terminal signals the
         # script; its launch, in a session of its own, must stop with it.
         import signal
+
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            self.stop_script(self.start_script(), sig)
+
+    def test_an_ignored_signal_stays_ignored(self):
+        # Under nohup a hang-up must not end the script or its launch.
+        import signal
         import time
 
-        driver = (
-            "import importlib.util, sys; "
-            "spec = importlib.util.spec_from_file_location('m', sys.argv[1]); "
-            "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
-            "m.TERM_GRACE_S = 1; "
-            "m.launch_and_wait(['sh', '-c', sys.argv[2]], 'launch', sys.argv[3])"
-        )
-        for sig in (signal.SIGTERM, signal.SIGHUP):
-            for name in os.listdir(self.pids):
-                os.remove(os.path.join(self.pids, name))
-            script = subprocess.Popen(
-                [sys.executable, "-c", driver, self.SCRIPT]
-                + [self.SLEEPER + self.PYRANK + "wait", self.dir]
-            )
-            deadline = time.monotonic() + 30
-            while len(self.listed("rank")) < 2 and time.monotonic() < deadline:
-                time.sleep(0.05)
-            self.assertEqual(len(self.listed("rank")), 2)
-            script.send_signal(sig)
-            try:
-                code = script.wait(timeout=20)
-            except subprocess.TimeoutExpired:
-                script.kill()
-                script.wait()
-                self.fail("the script did not stop on signal {0}".format(sig))
-            self.assertEqual(code, 128 + sig)
-            self.assertEqual(
-                self.left_running(), [], "ranks outlive signal {0}".format(sig)
-            )
+        script = self.start_script("nohup")
+        script.send_signal(signal.SIGHUP)
+        time.sleep(1)
+        self.assertIsNone(script.poll(), "SIGHUP ended a script started under nohup")
+        self.assertTrue(all(map(self.alive, self.listed("rank"))))
+        self.stop_script(script, signal.SIGTERM)
 
 
 class SiteScriptModules(Temp):
