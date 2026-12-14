@@ -385,7 +385,7 @@ closed, so a shutdown that hangs (ADIOS2 SST over RDMA can) cannot lose it
 | :--- | :--- | :--- |
 | `metadata.json` | always, rank 0 | what ran, where and how it was built (below) |
 | `summary.json` | always, rank 0 | loop wall time and ms/step; rank 0's `startup_after_loop` marks (below); with timers on, per-timer totals across ranks |
-| `steps/node_NNNNN.jsonl` | timers on, one per node (named after its lowest rank) | one JSON object per step per rank on that node; `steps/rank_NNNNN.jsonl`, one per rank, instead: before version 4, for a node whose records exceed 256 MiB, and when the logger cannot gather at the end (a run stopped by an exception before the logger finished, or one finished after `MPI_Finalize`); readers (`reader_timers/`) always write one file per rank |
+| `steps/node_NNNNN.jsonl` | timers on, one per node (named after its lowest rank) | one JSON object per step per rank on that node; `steps/rank_NNNNN.jsonl`, one per rank, instead: before version 4, and for a node whose records exceed 256 MiB. A run killed (by a signal, an error or an exception) before its record is written leaves no step files; readers (`reader_timers/`) always write one file per rank |
 
 The in transit reader writes the same record (build, host, platform, libraries) as `reader_timers/metadata.json`, with its options and settings. `metadata.json` records:
 

@@ -171,29 +171,43 @@ def launch_and_wait(cmd, what, cwd):
 
 
 def _launch_and_wait(cmd, what, cwd):
-    p = subprocess.Popen(
-        cmd,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
-    )
+    p = None
     try:
+        p = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
         out, err = p.communicate(timeout=LAUNCH_TIMEOUT_S)
     except BaseException as exc:
-        # A second Ctrl-C or signal must not cut the clean-up short.
-        ignored = _set_handlers(
-            {sig: signal.SIG_IGN for sig in (signal.SIGINT,) + STOP_SIGNALS}
+        # A signal during the clean-up is kept for after it, not acted on
+        # at once, so it cannot cut the clean-up short.
+        pending = []
+        deferred = _set_handlers(
+            {
+                sig: lambda signum, frame: pending.append(signum)
+                for sig in (signal.SIGINT,) + STOP_SIGNALS
+                if signal.getsignal(sig) is not signal.SIG_IGN
+            }
         )
         try:
-            out, err = _stop_launch(p)
+            out, err = _stop_launch(p) if p is not None else ("", "")
         finally:
-            _set_handlers(ignored)
+            _set_handlers(deferred)
         if isinstance(exc, subprocess.TimeoutExpired):
-            sys.exit(
+            message = (
                 f"FAIL: {what} did not exit within {LAUNCH_TIMEOUT_S} s\n{out}{err}"
             )
+            if not pending:
+                sys.exit(message)
+            # Stopped during the clean-up: report, then end as that signal.
+            print(message, file=sys.stderr)
+            if pending[0] == signal.SIGINT:
+                raise KeyboardInterrupt
+            raise SystemExit(128 + pending[0])
         raise
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 

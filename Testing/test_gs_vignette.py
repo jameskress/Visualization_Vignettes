@@ -1045,8 +1045,7 @@ class StartupMarksTimeout(Temp):
         spec = importlib.util.spec_from_file_location("startup_marks", self.SCRIPT)
         self.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.module)
-        # Room for a slow interpreter start on a loaded runner; a rank left
-        # running shows as a launch taking its whole 60 s sleep.
+        # Short, for launches whose processes start at once (sh, sleep).
         self.module.LAUNCH_TIMEOUT_S = 3
         self.module.TERM_GRACE_S = 1
         self.module.PIPE_WAIT_S = 1
@@ -1059,8 +1058,22 @@ class StartupMarksTimeout(Temp):
             os.environ[name] = value
             self.addCleanup(os.environ.pop, name, None)
 
+        self.scripts = []
+
     def tearDown(self):
-        # Before Temp removes the directory that lists them.
+        # A driver still running after a failed assertion is asked to stop
+        # its launch first; then whatever is listed goes, before Temp
+        # removes the directory that lists them.
+        import signal
+
+        for script in self.scripts:
+            if script.poll() is None:
+                script.send_signal(signal.SIGTERM)
+                try:
+                    script.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    script.kill()
+                    script.wait()
         self.kill_listed()
         super().tearDown()
 
@@ -1105,16 +1118,26 @@ class StartupMarksTimeout(Temp):
             self.module.launch_and_wait(["sh", "-c", script], "launch", self.dir)
         took = time.monotonic() - started
         message = str(caught.exception.code)
-        self.assertIn("launch did not exit within 3 s", message)
+        self.assertIn(
+            "launch did not exit within {0} s".format(self.module.LAUNCH_TIMEOUT_S),
+            message,
+        )
         return message, took
 
+    # sh waits until both ranks have listed themselves.
+    READY = 'until [ "$(ls "$GS_TEST_PIDS" | wc -l)" -ge 2 ]; do sleep 0.05; done; '
+
     def test_timeout_kills_the_whole_launch(self):
-        message, took = self.launch(self.SLEEPER + self.PYRANK + "echo said >&2; wait")
+        # Time for the Python rank to start on a loaded runner, so it is
+        # up (and ignoring SIGTERM) when the timeout comes.
+        self.module.LAUNCH_TIMEOUT_S = 6
+        message, took = self.launch(
+            self.SLEEPER + self.PYRANK + self.READY + "echo said >&2; wait"
+        )
         self.assertIn("said", message)
         self.assertEqual(len(self.listed("rank")), 2)
         self.assertEqual(self.left_running(), [], "ranks still run after the timeout")
-        # A rank left running holds the output pipes open until it exits.
-        self.assertLess(took, 30, "the timeout waited for a rank")
+        self.assertLess(took, 30, "the clean-up took too long")
 
     def test_the_launcher_is_asked_to_stop_first(self):
         # srun and mpiexec pass SIGTERM on to ranks a SIGKILL would strand
@@ -1140,15 +1163,16 @@ class StartupMarksTimeout(Temp):
     # Runs launch_and_wait in a script of its own; argv: startup_marks.py,
     # the launch, its directory, then "nohup" to start with SIGHUP ignored.
     DRIVER = (
-        "import importlib.util, signal, sys; "
+        "import importlib.util, os, signal, sys; "
         "sys.argv[4:] and signal.signal(signal.SIGHUP, signal.SIG_IGN); "
         "spec = importlib.util.spec_from_file_location('m', sys.argv[1]); "
         "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
-        "m.TERM_GRACE_S = 1; "
+        "m.TERM_GRACE_S = float(os.environ.get('GS_TEST_GRACE_S', 1)); "
+        "m.LAUNCH_TIMEOUT_S = float(os.environ.get('GS_TEST_LAUNCH_S', 60)); "
         "m.launch_and_wait(['sh', '-c', sys.argv[2]], 'launch', sys.argv[3])"
     )
 
-    def start_script(self, *extra):
+    def start_script(self, *extra, **env):
         """Start the driver; returns it once both ranks are running."""
         import time
 
@@ -1157,10 +1181,10 @@ class StartupMarksTimeout(Temp):
         script = subprocess.Popen(
             [sys.executable, "-c", self.DRIVER, self.SCRIPT]
             + [self.SLEEPER + self.PYRANK + "wait", self.dir]
-            + list(extra)
+            + list(extra),
+            env=dict(os.environ, **env),
         )
-        self.addCleanup(script.wait)
-        self.addCleanup(script.kill)
+        self.scripts.append(script)
         deadline = time.monotonic() + 30
         while len(self.listed("rank")) < 2 and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -1185,6 +1209,18 @@ class StartupMarksTimeout(Temp):
 
         for sig in (signal.SIGTERM, signal.SIGHUP):
             self.stop_script(self.start_script(), sig)
+
+    def test_a_signal_during_clean_up_is_kept(self):
+        # The launch times out 3 s after it starts; its clean-up then waits
+        # 6 s for the rank that ignores SIGTERM. The ranks are listed less
+        # than 3 s after the start, so a signal 4.5 s after that lands
+        # inside the clean-up. It must still end the script as a SIGTERM.
+        import signal
+        import time
+
+        script = self.start_script(GS_TEST_LAUNCH_S="3", GS_TEST_GRACE_S="6")
+        time.sleep(4.5)
+        self.stop_script(script, signal.SIGTERM)
 
     def test_an_ignored_signal_stays_ignored(self):
         # Under nohup a hang-up must not end the script or its launch.
