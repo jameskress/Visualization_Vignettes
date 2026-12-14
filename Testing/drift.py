@@ -238,6 +238,8 @@ def scope_of(metric):
         return "io_scope"
     if metric.startswith("energy_"):
         return "energy_scope"
+    if metric in GPU_SAMPLED:  # once a second, or five times (#280)
+        return GPU_PERIOD_FIELD
     return None
 
 
@@ -356,22 +358,37 @@ def steps_all_sampled(fields):
     )
 
 
-# The fewest nvidia-smi samples per GPU a run's GPU peak and energy are taken
-# from. A 2-3 s vignette sampled once a second got about 2, and read 1 MiB
-# beside 71 MiB for the same vignette (#280); at five a second a 1 s run
-# gets 5.
+# How much of a run nvidia-smi must have sampled before a GPU figure is taken
+# from it (#280). Sampled once a second, a 2-3 s vignette got about 2
+# samples, and its peak GPU memory read 1 MiB beside 71 MiB for the same
+# vignette. Against each machine's runs with 6 or more samples, the records'
+# mean GPU power strays a median 25% at 3-4 samples, 8% at 5 and 3% at 6 or
+# more.
+# - Peak memory is read as it is: MIN_GPU_SAMPLES samples of every GPU.
+# - Peak power and energy need MIN_GPU_POWER_S seconds of samples, at any
+#   rate: power.draw is a 1 s average on Ampere and newer GPUs, so sampling
+#   faster gives no more independent readings.
 MIN_GPU_SAMPLES = 5
-
-
-def gpu_samples_enough(fields):
-    """True when every GPU in gpu_telemetry has MIN_GPU_SAMPLES samples or
-    more, False when one has fewer, None without GPU telemetry. `fields` is a
-    run_result or a recorded record: both carry gpu_telemetry."""
-    gpus = [g for g in fields.get("gpu_telemetry") or [] if isinstance(g, dict)]
-    if not gpus:
-        return None
-    return min(g.get("samples") or 0 for g in gpus) >= MIN_GPU_SAMPLES
-
+MIN_GPU_POWER_S = 5.0
+# The record field with nvidia-smi's sampling period. Records from before it
+# was recorded were sampled once a second.
+GPU_PERIOD_FIELD = "gpu_sample_period_ms"
+GPU_PERIOD_BEFORE_MS = 1000
 
 # The figures taken from the GPU samples (metrics.node_telemetry_fields).
 GPU_SAMPLED = ("gpu_memory_peak_mib", "gpu_power_peak_w", "gpu_energy_joules")
+
+
+def gpu_measured(fields, metric):
+    """Whether the GPU samples are enough for `metric`, one of GPU_SAMPLED:
+    True or False, or None without GPU telemetry. `fields` is a run_result
+    or a recorded record: both carry gpu_telemetry, and a record from 14 Dec
+    2026 on carries the sampling period too. Every GPU must qualify."""
+    gpus = [g for g in fields.get("gpu_telemetry") or [] if isinstance(g, dict)]
+    if not gpus:
+        return None
+    samples = min(g.get("samples") or 0 for g in gpus)
+    if metric == "gpu_memory_peak_mib":
+        return samples >= MIN_GPU_SAMPLES
+    period = fields.get(GPU_PERIOD_FIELD) or GPU_PERIOD_BEFORE_MS
+    return samples * period >= MIN_GPU_POWER_S * 1000

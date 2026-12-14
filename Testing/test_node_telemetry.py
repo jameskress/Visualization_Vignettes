@@ -281,31 +281,86 @@ class GpuSamples(unittest.TestCase):
         args = popen.call_args[0][0]
         self.assertEqual(args[args.index("-lms") + 1], "200")
 
+    def test_the_record_says_how_fast_the_gpus_were_sampled(self):
+        import metrics
+
+        telemetry = node_telemetry.NodeTelemetry(step_name=None, gpu=True)
+        telemetry._began, telemetry._ended = 100.0, 102.0
+        telemetry._gpu = {0: [(70.0, 5.0, 60.0, 100.0 + i / 5) for i in range(10)]}
+        figures = telemetry.figures()
+        self.assertEqual(figures["gpu_sample_period_ms"], 200)
+        fields = metrics.node_telemetry_fields(figures)
+        self.assertEqual(fields["gpu_sample_period_ms"], 200)
+
+    def test_the_sampling_rate_is_the_gpu_figures_scope(self):
+        import dashboard
+        import drift
+        import speed_index
+
+        for metric in drift.GPU_SAMPLED:
+            self.assertEqual(drift.scope_of(metric), "gpu_sample_period_ms")
+            self.assertEqual(dashboard.SCOPE_FIELD[metric], "gpu_sample_period_ms")
+        self.assertEqual(
+            speed_index.SCOPE_FIELDS["gpu_energy_joules"], "gpu_sample_period_ms"
+        )
+        old = {
+            "metrics_schema": 9,
+            "gpu_telemetry": self.gpus([30]),
+            "gpu_memory_peak_mib": 70.0,
+        }
+        new = dict(old, gpu_sample_period_ms=200, gpu_telemetry=self.gpus([150]))
+        rows = [("2026-12-10T09:00:00", old), ("2026-12-15T09:00:00", new)]
+        whys = [
+            w for _, _, _, w in dashboard.comparable_rows(rows, "gpu_memory_peak_mib")
+        ]
+        self.assertTrue(whys[0].startswith("measured differently"))
+        self.assertEqual(whys[1], "")
+
     def test_the_rule(self):
         import drift
 
-        self.assertIs(
-            drift.gpu_samples_enough({"gpu_telemetry": self.gpus([2, 2])}), False
-        )
-        self.assertIs(
-            drift.gpu_samples_enough({"gpu_telemetry": self.gpus([20, 4])}), False
-        )
-        self.assertIs(
-            drift.gpu_samples_enough({"gpu_telemetry": self.gpus([5, 21])}), True
-        )
-        self.assertIsNone(drift.gpu_samples_enough({}))
+        def judged(samples, period=None):
+            fields = {"gpu_telemetry": self.gpus(samples)}
+            if period:
+                fields["gpu_sample_period_ms"] = period
+            return [drift.gpu_measured(fields, m) for m in drift.GPU_SAMPLED]
+
+        # Peak memory: 5 samples of every GPU. Power and energy: 5 s of
+        # samples, since power.draw is a 1 s average on Ampere and newer.
+        self.assertEqual(judged([2, 2]), [False, False, False])  # 1 Hz, 2 s
+        self.assertEqual(judged([20, 4]), [False, False, False])  # one GPU short
+        self.assertEqual(judged([5, 21]), [True, True, True])  # 1 Hz, 5 s
+        self.assertEqual(judged([5], 200), [True, False, False])  # 5 Hz, 1 s
+        self.assertEqual(judged([24], 200), [True, False, False])  # 4.8 s
+        self.assertEqual(judged([25], 200), [True, True, True])  # 5 s
+        self.assertEqual(judged([], 200), [None, None, None])
+        self.assertIsNone(drift.gpu_measured({}, "gpu_energy_joules"))
 
     def test_too_few_samples_record_no_gpu_figures(self):
         import metrics
 
         fields = metrics.node_telemetry_fields({"gpu_telemetry": self.gpus([2, 3])})
-        self.assertTrue(fields["gpu_too_few_samples"])
+        self.assertEqual(
+            fields["gpu_figures_left_out"],
+            ["gpu_memory_peak_mib", "gpu_power_peak_w", "gpu_energy_joules"],
+        )
         for key in ("gpu_memory_peak_mib", "gpu_power_peak_w", "gpu_energy_joules"):
             self.assertNotIn(key, fields)
         self.assertEqual(len(fields["gpu_telemetry"]), 2)  # the detail stays
-        fields = metrics.node_telemetry_fields({"gpu_telemetry": self.gpus([20, 20])})
-        self.assertNotIn("gpu_too_few_samples", fields)
+        # A 2 s run at 5 Hz: a peak memory, but no power or energy.
+        fields = metrics.node_telemetry_fields(
+            {"gpu_telemetry": self.gpus([10, 10]), "gpu_sample_period_ms": 200}
+        )
         self.assertEqual(fields["gpu_memory_peak_mib"], 71.0)
+        self.assertEqual(
+            fields["gpu_figures_left_out"], ["gpu_power_peak_w", "gpu_energy_joules"]
+        )
+        self.assertNotIn("gpu_energy_joules", fields)
+        fields = metrics.node_telemetry_fields(
+            {"gpu_telemetry": self.gpus([30, 30]), "gpu_sample_period_ms": 200}
+        )
+        self.assertNotIn("gpu_figures_left_out", fields)
+        self.assertEqual(fields["gpu_power_peak_w"], 60.0)
         self.assertEqual(fields["gpu_energy_joules"], 200.0)
 
     def test_the_dashboard_and_the_speed_index_leave_out_older_records(self):
@@ -330,8 +385,12 @@ class GpuSamples(unittest.TestCase):
         ]
         self.assertEqual(peaks, [71.0])
         self.assertEqual(len(dashboard.comparable_rows(rows, "memory_usage_mb")), 2)
+        self.assertEqual(
+            dashboard.left_out(rows, "gpu_memory_peak_mib"),
+            "1 run left out: fewer than 5 samples of a GPU, too few for a peak",
+        )
         self.assertIn(
-            "fewer than 5 GPU samples", dashboard.left_out(rows, "gpu_memory_peak_mib")
+            "under 5 s of GPU samples", dashboard.left_out(rows, "gpu_energy_joules")
         )
         # Recorded since #280: the detail and no figure; still counted.
         rows.append(
@@ -340,7 +399,7 @@ class GpuSamples(unittest.TestCase):
                 {
                     "metrics_schema": 9,
                     "gpu_telemetry": self.gpus([3]),
-                    "gpu_too_few_samples": True,
+                    "gpu_figures_left_out": ["gpu_memory_peak_mib"],
                 },
             )
         )
@@ -350,21 +409,34 @@ class GpuSamples(unittest.TestCase):
             )
         )
         self.assertIsNone(speed_index._value("gpu_energy_joules", rows[0][1]))
-        # A card whose every run is left out says so instead of dropping the chart.
+        self.assertEqual(speed_index._value("gpu_energy_joules", rows[1][1]), 150.0)
+        # The speed index page states the rule.
+        self.assertIn("5 s of GPU samples", speed_index.SECTION)
+
+    def test_charts_with_no_measured_run_are_named(self):
+        import dashboard
+
+        def rec(samples):
+            return {
+                "metrics_schema": 9,
+                "gpu_telemetry": self.gpus(samples),
+                "gpu_memory_peak_mib": 30.0,
+                "gpu_energy_joules": 150.0,
+                "gpu_power_peak_w": 60.0,
+                "execution_time": 3.0,
+                "test_name": "ex01_x",
+            }
+
         style = dashboard.VersionStyle({"6.2.1"})
-        few = [
-            (
-                "2026-12-1{0}T00:00:00".format(i),
-                dict(rec([2], 30.0), execution_time=3.0, test_name="ex01_x"),
-            )
-            for i in range(3)
-        ]
+        few = [("2026-12-1{0}T00:00:00".format(i), rec([2])) for i in range(3)]
         html = dashboard.render_vignette_card("ParaView", "ex01_x", few, style, [])
         self.assertIn(
-            "Not charted, no run measured: Peak GPU memory, GPU energy (the GPUs only, every one the job sees): 3 runs left out: fewer than 5",
+            "Not charted, every run left out (fewer than 5 samples of a GPU, too "
+            "few for a peak): Peak GPU memory.",
             html,
         )
-        self.assertEqual(speed_index._value("gpu_energy_joules", rows[1][1]), 150.0)
+        self.assertIn("(under 5 s of GPU samples", html)
+        self.assertNotIn(": 3 runs left out:", html)
 
 
 class SequentialSteps(unittest.TestCase):
@@ -580,13 +652,21 @@ class PowerAndGpu(unittest.TestCase):
         gpus = {g["index"]: g for g in figures["gpu_telemetry"]}
         self.assertAlmostEqual(gpus[0]["energy_j"], 50 * length, delta=0.2)
         self.assertAlmostEqual(gpus[1]["energy_j"], 25 * length, delta=0.2)
-        fields = metrics.node_telemetry_fields(figures)
+        # A 1 s run is under drift.MIN_GPU_POWER_S; the sum is the subject here.
+        with mock.patch.object(metrics.drift, "MIN_GPU_POWER_S", 0.5):
+            fields = metrics.node_telemetry_fields(figures)
         self.assertAlmostEqual(fields["gpu_energy_joules"], 75 * length, delta=0.4)
 
     def test_gpu_energy_total_needs_every_gpu(self):
         import metrics
 
-        one = {"gpu_telemetry": [{"index": 0, "energy_j": 10.0}, {"index": 1}]}
+        # Enough samples, so only the missing figure can leave the total out.
+        one = {
+            "gpu_telemetry": [
+                {"index": 0, "samples": 30, "energy_j": 10.0},
+                {"index": 1, "samples": 30},
+            ]
+        }
         self.assertNotIn("gpu_energy_joules", metrics.node_telemetry_fields(one))
 
     def test_a_second_stop_keeps_the_first_end(self):

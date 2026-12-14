@@ -62,6 +62,8 @@ SCOPE_FIELDS = {
     "memory_usage_mb": "memory_measurement_scope",
     "energy_joules": "energy_scope",
     "rapl_package_joules": "rapl_source",
+    # nvidia-smi's sampling period: once a second, five times since #280.
+    "gpu_energy_joules": drift.GPU_PERIOD_FIELD,
 }
 
 BOOTSTRAP = 300
@@ -79,7 +81,7 @@ def _value(measure, record):
         return None
     if not math.isfinite(value) or value <= 0:
         return None
-    if measure in drift.GPU_SAMPLED and drift.gpu_samples_enough(record) is False:
+    if measure in drift.GPU_SAMPLED and drift.gpu_measured(record, measure) is False:
         return None  # too few GPU samples to be a measurement (#280)
     if measure == "memory_usage_mb":
         if record.get("memory_measurement_scope") not in MEMORY_SCOPES:
@@ -335,7 +337,8 @@ had one run per vignette, so its noise is unknown.</dd>
 the work hold, which means the same on every machine. Slurm-sampled memory is left
 out.</dd>
 <dt>Energy</dt><dd>Node energy where the node's own counters are readable (Shaheen
-CPU nodes); GPU energy, the GPUs alone, wherever nvidia-smi is; CPU package energy
+CPU nodes); GPU energy, the GPUs alone, wherever nvidia-smi is, from runs with
+at least 5 s of GPU samples (a shorter run is left out); CPU package energy
 (RAPL), the CPU packages of the whole machine, where the run has the machine to itself
 and the counters are readable. Three different things: never added together.</dd>
 </dl></details>

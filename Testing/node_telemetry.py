@@ -712,8 +712,9 @@ class NodeTelemetry(object):
                 sample = parse_nvidia_line(line)
                 if sample is not None:
                     # Timed on arrival: nvidia-smi writes each sample as it
-                    # takes it (checked on driver 580: one line per GPU per
-                    # second, not buffered), so arrival is sampling time.
+                    # takes it (checked on driver 580 at -lms 1000, and on
+                    # 615 at -lms 200: one line per GPU per period, not
+                    # buffered), so arrival is sampling time.
                     self._gpu.setdefault(sample[0], []).append(
                         sample[1:] + (time.monotonic(),)
                     )
@@ -852,6 +853,8 @@ class NodeTelemetry(object):
                     one["energy_j"] = round(energy, 1)
                 gpus.append(one)
             out["gpu_telemetry"] = gpus
+            # How often, so a record says how its GPU figures were taken.
+            out["gpu_sample_period_ms"] = self.GPU_PERIOD_MS
         return out
 
 
