@@ -188,11 +188,11 @@ another, unrelated checkout is not that checkout's commit), else the
 stands in only when git knows nothing of the tree (git not installed, no
 repository, including one hidden by `GIT_CEILING_DIRECTORIES` or a
 filesystem boundary, or one that does not hold the tree, with or without a
-commit of its own); when git refuses it (the tree staged in a repository
-with no commit yet, where the staged tree is all git has, unlike one with
-commits whose HEAD simply lacks the tree; a clone another account owns:
-"dubious ownership", or a `.git` link to a repository that is gone), the
-check fails with git's reason, so a value left over from an export build
+commit of its own); when git refuses it (such as the tree staged in a
+repository with no commit yet, where the staged tree is all git has, unlike
+one with commits whose HEAD simply lacks the tree; a clone another account
+owns: "dubious ownership", or a `.git` link to a repository that is gone),
+the check fails with git's reason, so a value left over from an export build
 cannot pass a stale build. (The build takes the variable whenever git gives
 no commit; a stale value there makes the commits differ, and the check
 fails, unless the checkout is later moved to that very commit or the verdict

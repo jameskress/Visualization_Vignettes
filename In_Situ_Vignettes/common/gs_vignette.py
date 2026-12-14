@@ -206,13 +206,21 @@ def _git_run(directory, *args):
     except OSError as exc:
         return None, "cannot run git: {0}".format(exc)
     if proc.returncode != 0:
-        # git's answer is its "fatal:" or "error:" line; a warning may come
-        # first (an unreadable ~/.gitconfig, say).
+        # git's answer is its "fatal:" or "error:" line, which the callers
+        # classify by how it begins; a warning may come first (an
+        # unreadable ~/.gitconfig, say) and is kept after it, in brackets,
+        # as it may name what to fix.
         lines = proc.stderr.strip().splitlines()
         answers = [line for line in lines if line.startswith(("fatal:", "error:"))]
-        if answers or lines:
-            return None, (answers or lines)[0]
-        return None, "git exited {0}".format(proc.returncode)
+        if not lines:
+            return None, "git exited {0}".format(proc.returncode)
+        if not answers:
+            return None, lines[0]
+        before = lines[: lines.index(answers[0])]
+        warned = [line for line in before if line.startswith("warning:")]
+        if warned:
+            return None, "{0} [after {1}]".format(answers[0], warned[0])
+        return None, answers[0]
     return proc.stdout, ""
 
 
@@ -348,8 +356,11 @@ def check_build(meta, checkout=REPO_ROOT):
             if said.startswith("fatal: detected dubious ownership"):
                 # safe.directory takes the repository's top, the path git
                 # names.
+                # git's own quoted path only, not a warning kept after it.
                 top = re.match(
-                    r"fatal: detected dubious ownership in repository at '(.*)'", said
+                    r"fatal: detected dubious ownership in repository at "
+                    r"'(.*)'(?: \[after |$)",
+                    said,
                 )
                 how += " (git config --global --add safe.directory {0})".format(
                     shlex.quote(top.group(1) if top else os.path.abspath(checkout))

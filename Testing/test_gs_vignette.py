@@ -1229,6 +1229,21 @@ class BuildCheck(Temp):
         self.assertIn("dubious ownership", detail)
         # The path as git names it, quoted to paste into a shell.
         self.assertIn("safe.directory '/x y')", detail)
+        # A warning git printed first, kept in the reason, does not leak
+        # into the path.
+
+        def warned(directory, *args):
+            return None, (
+                "fatal: detected dubious ownership in repository at '/x y' "
+                "[after warning: unable to access '/h/.gitconfig': Is a directory]"
+            )
+
+        gs_vignette._git_run = warned
+        try:
+            ok, detail, _ = self.check(self.meta("e" * 40))
+        finally:
+            gs_vignette._git_run = real
+        self.assertIn("safe.directory '/x y')", detail)
         self.assertNotIn("set GS_SOURCE_COMMIT", detail)
 
     def test_the_safe_directory_hint_is_the_one_git_honours(self):
@@ -1310,6 +1325,16 @@ class BuildCheck(Temp):
         os.environ["GS_SOURCE_COMMIT"] = self.head
         self.assertEqual(gs_vignette._git_owns(copy)[0], "unknown")
         self.assertEqual(gs_vignette.checkout_commit(copy), self.head)
+        # A real clone: a git that reads it despite the warning names its
+        # commit; one that refuses it (git 2.34 does) is a refusal, and the
+        # message keeps the warning that names the file.
+        found = gs_vignette.checkout_commit(self.tree)
+        if found is not None:
+            self.assertEqual(found, self.head)
+        else:
+            ok, detail, _ = self.check(self.meta(self.head))
+            self.assertFalse(ok)
+            self.assertIn(os.path.join(home, ".gitconfig"), detail)
 
     def test_a_refusal_named_like_no_git_is_still_a_refusal(self):
         # The same through checkout_commit: git refusing a clone whose path
