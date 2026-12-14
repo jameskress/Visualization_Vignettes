@@ -76,21 +76,26 @@ def judge_export(ctx, run_dir):
             name, False, "no {0} in {1}".format(gs_vignette.EXPORT_RECORD, run_dir)
         )
     launch = gs_vignette.read_json(record)
-    script = launch.get("script")
-    ok = launch.get("status") == 0 and bool(script) and os.path.isfile(script)
+    # The script in the run directory as it is now: the record's path is
+    # where it was written, and the directory may have moved since.
+    script = os.path.join(run_dir, "gs03_catalyst.py")
+    ok = (
+        launch.get("status") == 0
+        and bool(launch.get("script"))
+        and os.path.isfile(script)
+    )
     if ok:
         ctx.log("export took {0:.1f} s".format(launch.get("wall_s") or 0.0))
-    return ctx.assert_true(
-        name,
-        ok,
-        ""
-        if ok
-        else "exit status {0}, script {1}; see {2}".format(
+        detail = ""
+    elif launch.get("error"):
+        detail = launch["error"]
+    else:
+        detail = "exit status {0}, script {1}; see {2}".format(
             launch.get("status"),
-            script or "not written",
+            script if os.path.isfile(script) else "not written",
             os.path.join(run_dir, "export.log"),
-        ),
-    )
+        )
+    return ctx.assert_true(name, ok, detail)
 
 
 def note_script_difference(ctx, exported, checked_in):
@@ -121,7 +126,9 @@ def note_script_difference(ctx, exported, checked_in):
 
 def gs01_baseline(machine, root=GS01_BASELINES):
     """gs01's Catalyst baseline: the machine's own first, as check_baseline
-    looks for a vignette's own. None when there is none."""
+    looks for a vignette's own. None when there is none. Always the checked-
+    out gs01 baselines: VV_BASELINE_DIR (a baseline set from another git
+    ref, test_suite.py --baseline-ref) names this vignette's set only."""
     candidates = [os.path.join(root, machine, GS01_IMAGE)] if machine else []
     candidates.append(os.path.join(root, GS01_IMAGE))
     return next((c for c in candidates if os.path.isfile(c)), None)

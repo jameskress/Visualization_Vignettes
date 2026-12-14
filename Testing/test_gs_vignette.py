@@ -441,6 +441,22 @@ class CatalystExport(Temp):
         # No simulation, so no simulation exit status to record.
         self.assertFalse(os.path.exists(os.path.join(work, gs_vignette.LAUNCH_RECORD)))
 
+    def test_missing_export_files_stop_before_anything_runs(self):
+        os.remove(os.path.join(self.vignette, "gs99_pipeline.pvsm"))
+        with self.assertRaisesRegex(SystemExit, "gs99_pipeline.pvsm"):
+            self.run_export()
+        self.assertEqual(self.calls_made(), [])
+
+    def test_no_pvbatch_is_recorded(self):
+        os.remove(self.pvbatch)
+        with self.assertRaises(SystemExit):
+            self.run_export()
+        launch = gs_vignette.read_json(
+            os.path.join(self.dir, "run", gs_vignette.EXPORT_RECORD)
+        )
+        self.assertIsNone(launch["script"])
+        self.assertIn("pvbatch", launch["error"])
+
     def test_export_that_writes_no_script_skips_the_simulation(self):
         # pvbatch can exit 0 after a Python error in some builds; the script
         # is the evidence the export worked.
@@ -503,6 +519,14 @@ class Gs03Export(Temp):
         self.assertFalse(passed)
         self.assertIn("exit status 3", detail)
         self.assertIn("export.log", detail)
+
+    def test_a_moved_run_directory_still_passes(self):
+        # The record's path is where the script was written; judge the run
+        # directory as it is now.
+        self.record()
+        moved = os.path.join(self.dir, "moved")
+        shutil.move(self.run, moved)
+        self.assertTrue(self.gs03.judge_export(self.ctx, moved))
 
     def test_no_script_fails(self):
         self.record(status=0, script=False)

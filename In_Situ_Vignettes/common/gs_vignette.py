@@ -399,15 +399,36 @@ def export_catalyst_script(args, vignette_dir, prefix, work):
     exits 0 without writing the script counts as no script.
     """
     name = os.path.basename(vignette_dir)
-    pvbatch = paraview_tool(
-        gs_binary(args.gs_bin, args.variant), "pvbatch", args.pvbatch
-    )
+    exporter = os.path.join(vignette_dir, "{0}_export.py".format(prefix))
     state = os.path.join(vignette_dir, "{0}_pipeline.pvsm".format(prefix))
+    missing = [p for p in (exporter, state) if not os.path.isfile(p)]
+    if missing:
+        raise SystemExit(
+            "error: the export variant needs {0}; {1} has no export step".format(
+                " and ".join(missing), name
+            )
+        )
     output = os.path.join(work, "{0}_catalyst.py".format(prefix))
+    record = os.path.join(work, EXPORT_RECORD)
+    try:
+        pvbatch = paraview_tool(
+            gs_binary(args.gs_bin, args.variant), "pvbatch", args.pvbatch
+        )
+    except SystemExit as exc:
+        # Recorded, so the verdict can say why there is no script.
+        with open(record, "w") as handle:
+            json.dump(
+                {"status": None, "script": None, "state": state, "error": str(exc)},
+                handle,
+            )
+        raise
+    # One rank through the site launcher. The cluster scripts' launchers pin
+    # one node today; a multi-node configuration (#188) needs its own
+    # one-node launcher here, or srun is asked for 1 task on several nodes.
     command = launcher_command(args.launcher, 1) + [
         pvbatch,
         "--force-offscreen-rendering",
-        os.path.join(vignette_dir, "{0}_export.py".format(prefix)),
+        exporter,
         "--state",
         state,
         "--output",
@@ -422,7 +443,7 @@ def export_catalyst_script(args, vignette_dir, prefix, work):
         )
     wall = time.time() - start
     script = output if status == 0 and os.path.isfile(output) else None
-    with open(os.path.join(work, EXPORT_RECORD), "w") as handle:
+    with open(record, "w") as handle:
         json.dump(
             {
                 "status": status,

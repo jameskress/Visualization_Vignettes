@@ -111,7 +111,12 @@ for ranks in $RANKS; do
     "$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant "$variant" \
       --ranks "$ranks" --work "$run"
     args+=(--run "$variant=$run" --sim-status "$variant=$?")
-    [ -n "$first" ] && args+=(--reference-run "$variant=$OUT/runs/${variant}_np${first}")
+    # The seam check needs the first rank count's picture; when that run
+    # drew none (its export failed), its own verdict already says so.
+    ref="$OUT/runs/${variant}_np${first}"
+    if [ -n "$first" ] && compgen -G "$ref/gs03_catalyst_*.png" > /dev/null; then
+      args+=(--reference-run "$variant=$ref")
+    fi
   done
   "$PYTHON" "$HERE/gs03_validate.py" --ranks "$ranks" "${args[@]}" \
     --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1
