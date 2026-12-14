@@ -1044,7 +1044,7 @@ class BuildCheck(Temp):
         self.assertIsNone(gs_vignette.checkout_commit(copy))
         ok, detail, _ = gs_vignette.check_build(self.meta(outer_head), copy)
         self.assertFalse(ok)
-        self.assertIn("does not track this tree's cmake/gs_build_info.cmake", detail)
+        self.assertIn("does not hold this tree's cmake/gs_build_info.cmake", detail)
         os.environ["GS_SOURCE_COMMIT"] = self.head
         self.assertEqual(gs_vignette.checkout_commit(copy), self.head)
         # Nor are the enclosing checkout's edits the copy's.
@@ -1117,6 +1117,21 @@ class BuildCheck(Temp):
         ok, detail, notes = gs_vignette.check_build(self.meta(self.head), copy)
         self.assertTrue(ok, detail)
         self.assertEqual(notes, [])
+
+    def test_a_copy_inside_a_checkout_with_no_commit_yet(self):
+        # The enclosing repository has no commit (a fresh git init) and
+        # does not track the copy: git knows nothing of the tree, so
+        # GS_SOURCE_COMMIT names it, as in the build.
+        outer = os.path.join(self.dir, "fresh")
+        os.makedirs(outer)
+        git_in(outer, "init", "-q")
+        copy = os.path.join(outer, "vendor", "vv")
+        shutil.copytree(self.tree, copy, ignore=shutil.ignore_patterns(".git"))
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        self.assertEqual(gs_vignette.checkout_commit(copy), self.head)
+        if shutil.which("cmake"):
+            src = os.path.join(copy, "Miniapps", "gray-scott")
+            self.assertEqual(self.build_info(src)[:2], [self.head, "GS_SOURCE_COMMIT"])
 
     def test_an_unreadable_archive_file_is_not_an_export(self):
         with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "wb") as h:

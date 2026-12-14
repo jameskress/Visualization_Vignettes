@@ -224,11 +224,19 @@ def _git_owns(directory):
     hold it: one of its other files committed there, or the script itself
     only staged, does not make it so. cmake/gs_build_info.cmake and the
     Shaheen build-provenance.sh apply the same rule to the build."""
+    untracked = "{0} did not match any file in HEAD".format(GS_OWN_FILE)
     out, err = _git_run(directory, "ls-tree", "--name-only", "HEAD", "--", GS_OWN_FILE)
     if out is None:
+        # No commit yet: a refusal to name one only for a tree git has
+        # staged; a copy it does not track at all is none of its business.
+        if "not a valid object name head" in err.lower() and (
+            _git_run(directory, "ls-files", "--error-unmatch", "--", GS_OWN_FILE)[0]
+            is None
+        ):
+            return False, untracked
         return False, err
     if not out.strip():
-        return False, "{0} did not match any file in HEAD".format(GS_OWN_FILE)
+        return False, untracked
     return True, ""
 
 
@@ -325,8 +333,8 @@ def check_build(meta, checkout=REPO_ROOT):
                 )
         if "did not match" in said:
             said = (
-                "the git checkout around this tree does not track this tree's "
-                + GS_OWN_FILE
+                "the HEAD of the git checkout around this tree does not hold "
+                "this tree's " + GS_OWN_FILE
             )
         return (
             False,

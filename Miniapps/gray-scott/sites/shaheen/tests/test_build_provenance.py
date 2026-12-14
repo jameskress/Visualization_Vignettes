@@ -353,6 +353,45 @@ class CompiledObjects(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         with open(os.path.join(inst, "build-provenance.json")) as f:
             self.assertIsNone(json.load(f)["source"]["commit"])
+        # A checkout whose HEAD holds the sources: git's commit is recorded.
+        with open(os.path.join(src, "cmake", "gs_build_info.cmake"), "w") as f:
+            f.write("# stand-in\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        for args in (
+            ["init", "-q"],
+            ["add", "-A"],
+            [
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "x",
+            ],
+        ):
+            subprocess.run(
+                ["git", "-C", src] + args,
+                check=True,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+        head = subprocess.run(
+            ["git", "-C", src, "rev-parse", "HEAD"],
+            check=True,
+            env=env,
+            stdout=subprocess.PIPE,
+            universal_newlines=True,
+        ).stdout.strip()
+        r = self.run_bp(ceiling + "bp_write %s gray-scott %s --" % (inst, src))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        with open(os.path.join(inst, "build-provenance.json")) as f:
+            self.assertEqual(json.load(f)["source"]["commit"], head)
 
     def test_a_copied_source_takes_gs_source_commit(self):
         # A source copied another way (no .git, the placeholder unexpanded)
