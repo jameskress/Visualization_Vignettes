@@ -57,14 +57,19 @@ JSON
   cat > "$OUT/np$r/gs99_demo_results.json" <<JSON
 {"vignette": "gs99_demo", "status": "$STATUS", "message": "",
  "assertions": [
-   {"name": "ascent: final image matches", "passed": true, "detail": ""},
-   {"name": "catalyst: final image matches", "passed": ${FAKE_CATALYST:-true},
-    "detail": ""},
-   {"name": "catalyst: step log complete", "passed": true, "detail": ""}]}
+   {"name": "ascent: final image matches the baseline", "passed": true, "detail": ""},
+   {"name": "catalyst: final image ${FAKE_CATALYST_NAME:-matches the baseline}",
+    "passed": ${FAKE_CATALYST:-true}, "detail": ""},
+   {"name": "catalyst: step log complete", "passed": ${FAKE_STEPLOG:-true}, "detail": ""}]}
 JSON
-  printf '%s\n' "variant,ranks,sim_s_per_step,vis_s_per_step,vis_first_step_s,bytes_written" \
-    "ascent,$r,0.5,0.25,1.5,1000" "catalyst,$r,0.5,,,2000" \
-    > "$OUT/np$r/gs99_demo_insitu_timing.csv"
+  csv="$OUT/np$r/gs99_demo_insitu_timing.csv"
+  echo "variant,ranks,sim_s_per_step,vis_s_per_step,vis_first_step_s,bytes_written" > "$csv"
+  for v in ${VARIANTS:-ascent catalyst}; do
+    case $v in
+      ascent) echo "ascent,$r,0.5,0.25,1.5,1000" >> "$csv" ;;
+      *) echo "$v,$r,0.5,,,2000" >> "$csv" ;;
+    esac
+  done
 done
 exit "${FAKE_EXIT:-0}"
 """
@@ -82,7 +87,16 @@ class Runner(unittest.TestCase):
         os.chmod(script, os.stat(script).st_mode | stat.S_IEXEC)
         self.saved = dict(os.environ)
         self.addCleanup(self.restore_env)
-        for name in ("FAKE_STATUS", "FAKE_EXIT", "FAKE_CATALYST", "FAKE_NO_BUILD"):
+        for name in (
+            "FAKE_STATUS",
+            "FAKE_EXIT",
+            "FAKE_CATALYST",
+            "FAKE_CATALYST_NAME",
+            "FAKE_STEPLOG",
+            "FAKE_NO_BUILD",
+            "VARIANTS",
+            "OMP_NUM_THREADS",
+        ):
             os.environ.pop(name, None)
 
     def restore_env(self):
@@ -138,7 +152,7 @@ class Runner(unittest.TestCase):
         for key in ("build_commit", "build_modules", "build_tree"):
             self.assertIsNone(ascent[key])
 
-    def test_image_verdict_is_every_assertion_of_the_variant(self):
+    def test_image_verdict_is_the_baseline_assertion(self):
         os.environ["FAKE_CATALYST"] = "false"
         os.environ["FAKE_STATUS"] = "failed"
         code, result = self.run_it("--tool", "insitu")
@@ -146,6 +160,117 @@ class Runner(unittest.TestCase):
         by_variant = {e["variant"]: e for e in result["insitu"]}
         self.assertTrue(by_variant["ascent"]["image_verdict"])
         self.assertFalse(by_variant["catalyst"]["image_verdict"])
+
+    # Pre-review of #269 (14 Dec 2026).
+    def test_another_failed_assertion_is_not_an_image_failure(self):
+        os.environ["FAKE_STEPLOG"] = "false"
+        os.environ["FAKE_STATUS"] = "failed"
+        _, result = self.run_it("--tool", "insitu")
+        catalyst = {e["variant"]: e for e in result["insitu"]}["catalyst"]
+        self.assertTrue(catalyst["image_verdict"])
+
+    def test_a_missing_baseline_fails_in_the_suite(self):
+        # The validator only notes it (so run_local.sh works before a bless).
+        os.environ["FAKE_CATALYST_NAME"] = "written (no baseline)"
+        code, result = self.run_it("--tool", "insitu")
+        self.assertEqual(code, 1)
+        self.assertFalse(result["succeeded"])
+        self.assertIn("no baseline image for catalyst", result["error"])
+        catalyst = {e["variant"]: e for e in result["insitu"]}["catalyst"]
+        self.assertIsNone(catalyst["image_verdict"])
+
+    def test_a_variants_list_in_the_shell_does_not_drop_a_backend(self):
+        os.environ["VARIANTS"] = "ascent"
+        _, result = self.run_it("--tool", "insitu")
+        self.assertEqual(
+            sorted(e["variant"] for e in result["insitu"]), ["ascent", "catalyst"]
+        )
+
+    def test_one_thread_per_rank_unless_asked(self):
+        def threads(*extra):
+            cmd, env, _ = run_tests.build_insitu_command(
+                self.vignette,
+                self.parsed("--launcher", "mpiexec", *extra),
+            )
+            return env["OMP_NUM_THREADS"]
+
+        os.environ["OMP_NUM_THREADS"] = "128"  # a site module's default
+        self.assertEqual(threads(), "1")
+        self.assertEqual(threads("--threads", "8"), "8")
+
+    def parsed(self, *extra):
+        args = run_tests.build_parser().parse_args(
+            [self.vignette, "--tool", "insitu"] + list(extra)
+        )
+        args.threads_requested = args.threads  # as main() records it
+        return args
+
+    def test_auto_launcher_uses_srun_in_an_allocation(self):
+        os.environ["SLURM_JOB_ID"] = "1"
+        from unittest import mock
+
+        with mock.patch.object(
+            run_tests, "find_executable", lambda name, var: "/usr/bin/" + name
+        ):
+            self.assertEqual(run_tests.resolve_insitu_launcher("auto"), "srun")
+        os.environ.pop("SLURM_JOB_ID")
+        with mock.patch.object(
+            run_tests, "find_executable", lambda name, var: "/usr/bin/" + name
+        ):
+            self.assertEqual(run_tests.resolve_insitu_launcher("auto"), "mpiexec")
+        self.assertIsNone(run_tests.resolve_insitu_launcher("none"))
+
+    def test_no_launcher_is_a_launch_failure(self):
+        code, result = self.run_it("--tool", "insitu", "--launcher", "none")
+        self.assertEqual(code, 1)
+        self.assertIn("needs an MPI launcher", result["error"])
+
+    def test_under_srun_the_ranks_are_outside_the_sampled_tree(self):
+        from unittest import mock
+
+        seen = {}
+
+        def execute(
+            cmd,
+            output_dir,
+            env,
+            timeout,
+            announce_verdict=True,
+            ranks_outside_tree=None,
+        ):
+            seen["outside"] = ranks_outside_tree
+            return {"returncode": 0, "timed_out": False}
+
+        with mock.patch.object(run_tests, "_execute", execute):
+            run_tests.run_local_insitu(
+                self.vignette, self.root, self.parsed("--launcher", "srun")
+            )
+        self.assertTrue(seen["outside"])
+
+    def test_skipped_with_a_nonzero_exit_is_a_failure(self):
+        os.environ["FAKE_STATUS"] = "skipped"
+        os.environ["FAKE_EXIT"] = "2"
+        code, result = self.run_it("--tool", "insitu")
+        self.assertEqual(code, 1)
+        self.assertFalse(result.get("skipped"))
+
+    def test_a_stale_timing_csv_is_not_read(self):
+        np_dir = os.path.join(self.root, "np2")
+        os.makedirs(np_dir)
+        path = os.path.join(np_dir, "gs99_demo_insitu_timing.csv")
+        with open(path, "w") as fh:
+            fh.write("variant,ranks\nascent,2\n")
+        old = time.time() - 3600
+        os.utime(path, (old, old))
+        self.assertEqual(run_tests._timing_rows(np_dir, time.time()), [])
+        self.assertEqual(len(run_tests._timing_rows(np_dir, None)), 1)
+
+    def test_two_perf_directories_are_not_guessed_between(self):
+        run_dir = os.path.join(self.root, "run")
+        for stamp in ("a", "b"):
+            os.makedirs(os.path.join(run_dir, "perf", stamp))
+            open(os.path.join(run_dir, "perf", stamp, "metadata.json"), "w").close()
+        self.assertIsNone(run_tests._perf_dir(run_dir))
 
     def test_a_nonzero_exit_fails_even_with_an_ok_json(self):
         os.environ["FAKE_EXIT"] = "1"
@@ -168,20 +293,10 @@ class Runner(unittest.TestCase):
         self.assertEqual(result["verdict_source"], "missing results JSON")
 
     def test_ranks_and_launcher_reach_run_local(self):
-        cmd, env = run_tests.build_insitu_command(
-            self.vignette,
-            run_tests.build_parser().parse_args(
-                [
-                    self.vignette,
-                    "--tool",
-                    "insitu",
-                    "--ranks",
-                    "4",
-                    "--launcher",
-                    "srun",
-                ]
-            ),
+        cmd, env, problem = run_tests.build_insitu_command(
+            self.vignette, self.parsed("--ranks", "4", "--launcher", "srun")
         )
+        self.assertIsNone(problem)
         self.assertEqual(cmd, ["bash", os.path.join(self.vignette, "run_local.sh")])
         self.assertEqual(env["RANKS"], "4")
         self.assertEqual(env["GS_LAUNCHER"], "srun")

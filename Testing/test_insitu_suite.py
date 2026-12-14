@@ -70,8 +70,14 @@ class Discovery(unittest.TestCase):
 class Identity(unittest.TestCase):
     def test_the_tool_is_insitu(self):
         args = mock.Mock(test_type="insitu", ranks=4, paraview_version="6.2.1")
-        build = test_suite.build_identity({"command": []}, args)
+        build = test_suite.build_identity(
+            {"command": ["bash", "run_local.sh"], "launcher": "srun"}, args
+        )
         self.assertEqual(build["tool"], "insitu")
+        # Pre-review of #269: no ParaView version for the run as a whole, and
+        # the simulation's launcher, not bash.
+        self.assertIsNone(build["version"])
+        self.assertEqual(build["launcher"], "srun")
 
     def test_paraview_and_visit_unchanged(self):
         for test_type, tool in (("ParaView", "paraview"), ("VisIt", "visit")):
@@ -136,20 +142,74 @@ class EndToEnd(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def test_a_recorded_in_situ_run(self):
-        code = test_suite.main(
-            [
-                self.root,
-                "--test_type",
-                "insitu",
-                "--machine_name",
-                self.MACHINE,
-                "--ranks",
-                "2",
-                "--launcher",
-                "mpiexec",
-            ]
+    def main(self, test_type="insitu", *extra):
+        with mock.patch("sys.stdout"):
+            return test_suite.main(
+                [
+                    self.root,
+                    "--test_type",
+                    test_type,
+                    "--machine_name",
+                    self.MACHINE,
+                    "--ranks",
+                    "2",
+                    "--launcher",
+                    "mpiexec",
+                ]
+                + list(extra)
+            )
+
+    # Pre-review of #269 (14 Dec 2026).
+    def test_every_spelling_runs(self):
+        for spelling in ("In_Situ", "in_situ"):
+            with self.subTest(spelling=spelling):
+                self.assertEqual(self.main(spelling), 0)
+
+    def test_test_number_is_the_gs_number(self):
+        # gs01, gs02, gs05: an index would make 1 run gs02 (a real run, 14 Dec).
+        for name in ("gs01_a", "gs05_b"):
+            shutil.copytree(
+                self.vignette, os.path.join(self.root, "In_Situ_Vignettes", name)
+            )
+        shutil.rmtree(self.vignette)
+        self.assertEqual(self.main("insitu", "--test_number", "5"), 0)
+        ran = [
+            name
+            for name in ("gs01_a", "gs05_b")
+            if os.path.isfile(
+                os.path.join(
+                    self.root, "In_Situ_Vignettes", name, "Testing", "run_result.json"
+                )
+            )
+        ]
+        self.assertEqual(ran, ["gs05_b"])
+        self.assertNotEqual(self.main("insitu", "--test_number", "3"), 0)
+
+    def test_bless_and_submit_are_refused(self):
+        for flag in ("--bless", "--submit"):
+            with self.subTest(flag=flag):
+                self.assertEqual(self.main("insitu", flag), 2)
+
+    def test_a_sweep_lock_is_not_cleared(self):
+        lock = os.path.join(self.vignette, "output", test_suite.INSITU_LOCK)
+        os.makedirs(lock)
+        keep = os.path.join(self.vignette, "output", "runs", "theirs")
+        os.makedirs(keep)
+        self.assertNotEqual(self.main(), 0)
+        self.assertTrue(os.path.isdir(keep))
+        with open(os.path.join(self.vignette, "Testing", "run_result.json")) as fh:
+            self.assertIn("another sweep", json.load(fh)["error"])
+
+    def test_the_machine_baseline_is_offered_to_the_validator(self):
+        args = test_suite.build_parser().parse_args(
+            [self.root, "--test_type", "insitu", "--machine_name", "site-a"]
         )
+        cmd, _ = test_suite.build_run_command(self.vignette, args)
+        self.assertIn("insitu", cmd[cmd.index("--tool") + 1])
+        self.assertIn("--vignette-arg=--baseline-machine=site-a", cmd)
+
+    def test_a_recorded_in_situ_run(self):
+        code = self.main()
         history = os.path.join(
             self.vignette,
             "Testing",
@@ -168,6 +228,27 @@ class EndToEnd(unittest.TestCase):
         self.assertFalse(summary["any_tests_failed"], summary)
         self.assertIn("gs99_demo", summary["test_results"])
         self.assertEqual(code, 0)
+
+
+class ManageMetrics(unittest.TestCase):
+    # Pre-review of #269: in situ histories were invisible to manage_metrics.
+    def test_in_situ_histories_are_found_and_filtered(self):
+        import manage_metrics
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        testing = os.path.join(root, "In_Situ_Vignettes", "gs01_first", "Testing")
+        os.makedirs(testing)
+        path = os.path.join(testing, "performance_metrics_site-a.json")
+        with open(path, "w") as fh:
+            fh.write("{}")
+        files = manage_metrics.discover_history_files(root)
+        self.assertEqual(
+            [(f.suite, f.vignette) for f in files],
+            [("In_Situ_Vignettes", "gs01_first")],
+        )
+        args = mock.Mock(machine_name=None, test_type="insitu", vignette=None)
+        self.assertEqual(len(manage_metrics.filter_history_files(files, args)), 1)
 
 
 if __name__ == "__main__":

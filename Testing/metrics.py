@@ -74,7 +74,13 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
 # (storage_probe_*). The probe's own
 # few milliseconds are taken off execution_time, so execution_time means
 # what it did at 8 (the vignette and its harness, without the probe).
-METRICS_SCHEMA = 9
+#
+# 10 adds tool "insitu" (the gray-scott vignettes, #184): build.tool insitu
+# with build.version null (each variant's backend version is in the record's
+# insitu list, one entry per variant) and build.launcher the simulation's MPI
+# launcher. Every ParaView and VisIt figure means what it did at 9. (#267
+# also takes 10 for output_staged; whichever merges second moves to 11.)
+METRICS_SCHEMA = 10
 MIN_COMPARABLE_SCHEMA = 5
 
 

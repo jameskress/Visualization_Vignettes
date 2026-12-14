@@ -72,7 +72,11 @@ from node_telemetry import host_platform
 import verify
 from metrics import child_rusage_snapshot, detect_significant_changes, gather_metrics
 from plot_metrics import generate_individual_graphs
-from run_tests import RUN_RESULT_FILENAME, read_run_result  # noqa: E402
+from run_tests import (
+    RUN_RESULT_FILENAME,
+    read_run_result,
+    write_run_result,
+)  # noqa: E402
 import storage_probe  # noqa: E402
 
 
@@ -108,7 +112,8 @@ def build_run_command(test_dir, args):
         run_tests_path,
         test_dir,
         "--tool",
-        args.test_type,
+        # run_tests.py knows the in situ suite as "insitu" only.
+        "insitu" if is_insitu(args.test_type) else args.test_type,
         "--ranks",
         str(args.ranks),
         "--nodes",
@@ -142,6 +147,12 @@ def build_run_command(test_dir, args):
         cmd.append("--no-metrics")
     if args.verbose:
         cmd.append("--verbose")
+    if is_insitu(args.test_type):
+        # The validator judges each final image against this configuration's
+        # per-machine baseline first, then the shared one, like the suite.
+        cmd.append(
+            "--vignette-arg=--baseline-machine=" + resolve_baseline_machine(args)
+        )
     for extra in args.vignette_arg:
         # Attached with "=": a value that starts with "--" (--hw-accel) would
         # otherwise be read by run_tests.py's parser as an option of its own.
@@ -228,6 +239,7 @@ VIGNETTE_DIR_RE = re.compile(r"^ex(\d+)_")
 # adapter tests beside them (is00_, is01_) run under ctest, not this suite.
 INSITU_DIR_RE = re.compile(r"^gs(\d+)_")
 INSITU_TEST_TYPES = ("insitu", "in_situ")
+INSITU_LOCK = ".run_local.lock"  # run_local.sh's one-sweep-at-a-time lock
 
 
 def is_insitu(test_type):
@@ -725,12 +737,19 @@ def build_identity(run_result, args):
         tool = "insitu"
     else:
         tool = "visit" if test_type == "visit" else "paraview"
+    if tool == "insitu":
+        # Each variant's backend and its version are in the record's insitu
+        # list; the run as a whole has no one tool version. Its launcher is
+        # the one run_local.sh gave the simulation, not the bash running it.
+        version = None
+        launcher = (run_result or {}).get("launcher")
+    else:
+        version = args.visit_version if tool == "visit" else args.paraview_version
+        launcher = os.path.basename(str(command[0])) if command else None
     build = {
         "tool": tool,
-        # The in situ suite's backend versions are per variant, in its
-        # insitu block; the ParaView version is the build it links against.
-        "version": args.visit_version if tool == "visit" else args.paraview_version,
-        "launcher": os.path.basename(str(command[0])) if command else None,
+        "version": version,
+        "launcher": launcher,
         "ranks": getattr(args, "ranks", None),
     }
     if executable:
@@ -1955,6 +1974,25 @@ def run_test(test_dir, dir_name, args):
         # Only when we are actually about to run the vignette. --generate-metrics
         # exists precisely to work from outputs already on disk, and --submit
         # has not produced any yet.
+        lock = os.path.join(test_dir, "output", INSITU_LOCK)
+        if is_insitu(args.test_type) and os.path.isdir(lock):
+            # run_local.sh's sweep lock: another sweep may be writing here,
+            # and clearing would delete its runs (the runner then refuses
+            # too). This vignette fails; the rest of the suite runs on.
+            why = "{0} exists: another sweep is using output/, or one was killed (remove it if so)".format(
+                lock
+            )
+            print("  NOT RUN: {0}".format(why))
+            write_run_result(
+                os.path.join(test_dir, "Testing"),
+                {
+                    "succeeded": False,
+                    "returncode": None,
+                    "timed_out": False,
+                    "error": why,
+                },
+            )
+            return
         clear_output_directory(test_dir)
         print("Running {0} locally.".format(dir_name))
         repo_before = repo_state()
@@ -2043,7 +2081,8 @@ def run_test(test_dir, dir_name, args):
     machine_dir = machine_baseline_dir(test_dir, machine_name)
     if is_insitu(args.test_type):
         # The validator has already judged every variant's final image against
-        # Testing/Baseline/ (its assertions, and so the run's verdict); the
+        # Testing/Baseline/ (this machine's first, --baseline-machine), and
+        # run_tests.py fails the run when a variant had no baseline; the
         # images live per rank count under output/np<R>/, not in output/.
         comparison_results = []
     elif os.path.isdir(machine_dir) or getattr(args, "machine_baselines", False):
@@ -2164,7 +2203,8 @@ def build_parser():
         "--test_number",
         type=int,
         nargs="+",
-        help="Specify one or more test numbers to run (e.g. 0 for ex00).",
+        help="Specify one or more test numbers to run (e.g. 0 for ex00; for "
+        "the in situ suite the gs number, 1 for gs01).",
     )
     parser.add_argument(
         "--machine_name",
@@ -2487,6 +2527,17 @@ def main(argv=None):
             "output images before committing them. ***\n"
         )
 
+    if is_insitu(args.test_type) and (args.bless or args.submit):
+        # Neither is built yet for the in situ suite: --bless would copy
+        # nothing (its images are under output/np<R>/), and --submit would
+        # look for an sbat name these vignettes do not use.
+        print(
+            "Error: the in situ suite has no --{0} yet. Run it here, check the "
+            "final images under output/np<R>/, and copy them to "
+            "Testing/Baseline/ by hand.".format("bless" if args.bless else "submit")
+        )
+        return 2
+
     if args.repeat < 1:
         print("Error: --repeat takes 1 or more.")
         return 2
@@ -2513,7 +2564,23 @@ def main(argv=None):
     LOCAL_RUN = not args.submit and not args.generate_metrics
     selected = example_dirs
 
-    if args.test_number is not None:
+    if args.test_number is not None and is_insitu(args.test_type):
+        # The gs numbers start at 01 and have gaps (gs01, gs02, gs05), so an
+        # index would run the wrong vignette: --test_number 1 ran gs02
+        # (14 Dec 2026). The in situ suite selects by gs number.
+        by_number = {extract_example_number(d): d for d in example_dirs}
+        selected = []
+        for test_number in args.test_number:
+            if test_number in by_number:
+                selected.append(by_number[test_number])
+            else:
+                print(
+                    "Error: no gs{0:02d} vignette. Available: {1}".format(
+                        test_number, ", ".join(example_dirs)
+                    )
+                )
+                test_failed = True
+    elif args.test_number is not None:
         selected = []
         for test_number in args.test_number:
             if test_number < len(example_dirs):

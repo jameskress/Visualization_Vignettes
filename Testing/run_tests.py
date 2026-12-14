@@ -710,7 +710,9 @@ def pm_energy(before, after):
     return used
 
 
-def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
+def _execute(
+    cmd, output_dir, env, timeout, announce_verdict=True, ranks_outside_tree=None
+):
     """Run a vignette, tee its streams to disk, and report the outcome."""
 
     stdout_path = os.path.join(output_dir, "output.log")
@@ -876,10 +878,11 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
     # same off a workstation, starting its compute engine with srun, and says
     # so in its results JSON. Record that instead of the client's CPU and
     # memory as the vignette's.
-    ranks_outside_tree = os.path.basename(str(cmd[0])) == "srun"
+    if ranks_outside_tree is None:
+        ranks_outside_tree = os.path.basename(str(cmd[0])) == "srun"
     # How many job steps the run made, when that is known: one srun, or one
     # per compute engine the VisIt vignette opened.
-    expected_steps = 1 if ranks_outside_tree else None
+    expected_steps = 1 if os.path.basename(str(cmd[0])) == "srun" else None
     if not ranks_outside_tree:
         document = _fresh_results_document(output_dir, started)
         if document is not None:
@@ -1599,18 +1602,56 @@ GS_BUILD_FILE = "gs_build.json"  # gs_vignette.BUILD_INFO_FILE
 INSITU_LAUNCHERS = ("mpiexec", "mpirun", "srun")
 
 
+def resolve_insitu_launcher(launcher):
+    """The MPI launcher run_local.sh passes to the simulation, or None.
+
+    auto: srun inside a Slurm allocation, else mpiexec, else mpirun. The
+    simulation always starts under a launcher, even on one rank.
+    """
+    if launcher in INSITU_LAUNCHERS:
+        return launcher
+    if launcher != "auto":
+        return None
+    if os.environ.get("SLURM_JOB_ID") and find_executable("srun", "SRUN_PATH"):
+        return "srun"
+    for name in ("mpiexec", "mpirun"):
+        if find_executable(name, "MPI_EXEC_PATH"):
+            return name
+    return None
+
+
 def build_insitu_command(test_dir, args):
-    """run_local.sh for this rank count, and the environment it reads."""
+    """run_local.sh for this rank count and the environment it reads, or
+    (None, None, why) when it cannot run."""
+    launcher = resolve_insitu_launcher(args.launcher)
+    if launcher is None:
+        return (
+            None,
+            None,
+            (
+                "the in situ suite needs an MPI launcher (mpiexec, mpirun or srun); "
+                "--launcher {0} gave none".format(args.launcher)
+            ),
+        )
     env = os.environ.copy()
     env["RANKS"] = str(args.ranks)
     env["GS_OUTPUT"] = os.path.join(test_dir, "output")
-    env.setdefault("OMP_NUM_THREADS", str(args.threads or 1))
-    if args.launcher in INSITU_LAUNCHERS:
-        env["GS_LAUNCHER"] = args.launcher
+    # Every backend, the vignette's own list: a VARIANTS left in the shell
+    # would otherwise drop one silently.
+    env.pop("VARIANTS", None)
+    # Threads per rank only when asked for (--threads, or the suite's
+    # $SLURM_CPUS_PER_TASK); otherwise one. Ascent and Catalyst start a thread
+    # per core on every rank, and the host's core count (run_tests.py's
+    # default for ParaView) made 4 ranks 100x slower on a workstation.
+    env["OMP_NUM_THREADS"] = str(getattr(args, "threads_requested", None) or 1)
+    env["GS_LAUNCHER"] = launcher
     env.setdefault("GS_PYTHON", sys.executable)
     if not args.write_metrics:
         env["VV_NO_METRICS"] = "1"
-    return ["bash", os.path.join(test_dir, INSITU_RUNNER)], env
+    cmd = ["bash", os.path.join(test_dir, INSITU_RUNNER)] + list(
+        args.vignette_arg or []
+    )
+    return cmd, env, None
 
 
 def _read_json(path):
@@ -1634,8 +1675,10 @@ def _number(text):
 
 
 def _perf_dir(run_dir):
-    """The run's gray-scott performance directory: the newest
-    perf/<stamp>_<variant>_np<R>/, where metadata.json and summary.json are."""
+    """The run's gray-scott performance directory, perf/<stamp>_<variant>_np<R>/,
+    where metadata.json and summary.json are. None when there are several:
+    which one this run wrote cannot be told, and a wrong one is worse than
+    none."""
     perf = os.path.join(run_dir, "perf")
     try:
         stamps = sorted(
@@ -1645,33 +1688,40 @@ def _perf_dir(run_dir):
         )
     except OSError:
         return None
-    return os.path.join(perf, stamps[-1]) if stamps else None
+    return os.path.join(perf, stamps[0]) if len(stamps) == 1 else None
 
 
-def _variant_verdicts(document):
-    """Per variant: every assertion named "<variant>: ..." passed."""
+BASELINE_ASSERTION = ": final image matches the baseline"  # gs_vignette.check_baseline
+
+
+def _baseline_verdicts(document):
+    """Per variant, whether its final image matched the baseline; a variant
+    with no baseline has no entry (the validator only notes it)."""
     verdicts = {}
     for assertion in (document or {}).get("assertions") or []:
         name = str(assertion.get("name", ""))
-        variant, sep, _ = name.partition(": ")
-        if not sep:
-            continue
-        verdicts[variant] = verdicts.get(variant, True) and bool(
-            assertion.get("passed")
-        )
+        if name.endswith(BASELINE_ASSERTION):
+            verdicts[name[: -len(BASELINE_ASSERTION)]] = bool(assertion.get("passed"))
     return verdicts
 
 
-def insitu_entries(output_root, ranks, document):
-    """The record's insitu list for one rank count: one entry per variant."""
-    np_dir = os.path.join(output_root, "np{0}".format(ranks))
-    rows = []
+def _timing_rows(np_dir, started_at):
+    """The validator's timing CSV for this rank count, if this run wrote it."""
     for name in sorted(os.listdir(np_dir)) if os.path.isdir(np_dir) else []:
         if name.endswith("_insitu_timing.csv"):
-            with open(os.path.join(np_dir, name), newline="") as handle:
-                rows = list(csv.DictReader(handle))
-            break
-    verdicts = _variant_verdicts(document)
+            path = os.path.join(np_dir, name)
+            if started_at is not None and os.path.getmtime(path) < started_at - 1:
+                return []  # left by an earlier run
+            with open(path, newline="") as handle:
+                return list(csv.DictReader(handle))
+    return []
+
+
+def insitu_entries(output_root, ranks, document, started_at=None):
+    """The record's insitu list for one rank count: one entry per variant."""
+    np_dir = os.path.join(output_root, "np{0}".format(ranks))
+    rows = _timing_rows(np_dir, started_at)
+    verdicts = _baseline_verdicts(document)
     entries = []
     for row in rows:
         variant = row.get("variant")
@@ -1732,19 +1782,39 @@ def _apply_insitu_verdict(payload, output_root, ranks, started_at):
     status = document.get("status", "unknown")
     payload["verdict_source"] = "results JSON status={0}".format(status)
     payload["vignette_status"] = status
-    payload["insitu"] = insitu_entries(output_root, ranks, document)
-    payload["succeeded"] = status in ("ok", "skipped") and not payload.get("returncode")
-    if status == "skipped":
+    entries = insitu_entries(output_root, ranks, document, started_at)
+    payload["insitu"] = entries
+    returncode = payload.get("returncode")
+    payload["succeeded"] = False
+    payload.pop("skipped", None)
+    if returncode:
+        # Covers a skip too: a skipped vignette exits 0.
+        payload["error"] = "{0} exited {1} (results JSON status {2})".format(
+            INSITU_RUNNER, returncode, status
+        )
+    elif status == "skipped":
+        payload["succeeded"] = True
         payload["skipped"] = True
         payload["skip_reason"] = document.get("message") or "no reason given"
-    elif status not in ("ok", "skipped"):
+    elif status != "ok":
         payload["error"] = document.get("message") or "vignette reported {0}".format(
             status
         )
-    elif payload.get("returncode"):
-        payload["error"] = "{0} exited {1} although the results JSON says ok".format(
-            INSITU_RUNNER, payload["returncode"]
-        )
+    elif not entries:
+        payload["error"] = "no timing CSV from this run in {0}".format(np_dir)
+    else:
+        # The validator only notes a missing baseline, so that run_local.sh
+        # works before anything is blessed; in the suite it is a failure,
+        # as for every other vignette.
+        missing = [e["variant"] for e in entries if e["image_verdict"] is None]
+        if missing:
+            payload["error"] = (
+                "no baseline image for {0}: copy the final image from {1} to "
+                "Testing/Baseline/ after checking it (the in situ suite has "
+                "no --bless yet)".format(", ".join(missing), np_dir)
+            )
+        else:
+            payload["succeeded"] = True
     return payload
 
 
@@ -1754,9 +1824,21 @@ def run_local_insitu(test_dir, output_dir, args):
         return _launch_failure(
             output_dir, "{0} has no {1}".format(test_dir, INSITU_RUNNER)
         )
-    cmd, env = build_insitu_command(test_dir, args)
+    cmd, env, problem = build_insitu_command(test_dir, args)
+    if problem:
+        return _launch_failure(output_dir, problem)
     started_at = time.time()
-    payload = _execute(cmd, output_dir, env, args.timeout, announce_verdict=False)
+    # Under srun the ranks run in Slurm steps, outside the tree the sampler
+    # walks (bash, Python and the srun clients): record that, not their CPU.
+    payload = _execute(
+        cmd,
+        output_dir,
+        env,
+        args.timeout,
+        announce_verdict=False,
+        ranks_outside_tree=env["GS_LAUNCHER"] == "srun",
+    )
+    payload["launcher"] = env["GS_LAUNCHER"]
     payload = _apply_insitu_verdict(payload, env["GS_OUTPUT"], args.ranks, started_at)
     write_run_result(output_dir, payload)
     if payload.get("skipped"):
@@ -1977,6 +2059,8 @@ def main(argv=None):
     if args.data_dir:
         PROBE_DATA_DIR[0] = args.data_dir
 
+    # The in situ suite starts one thread per rank unless asked (its runner).
+    args.threads_requested = args.threads
     if args.threads is None:
         args.threads = default_thread_count()
 
