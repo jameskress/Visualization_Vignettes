@@ -387,6 +387,7 @@ Useful related flags:
 | `--launcher {auto,mpirun,srun,none}` | How to launch `pvbatch`. `auto` probes the node. |
 | `--threads N` | Threads per rank. Defaults to `$SLURM_CPUS_PER_TASK`. |
 | `--timeout N` | Seconds before a vignette is killed and marked failed. Default 3600. |
+| `--stage-dir DIR` | Node-local directory, outside the repository, for each vignette's `output/` and logs while it is timed; they are moved back afterwards, so writing them to a slow shared file system is not timed (reads of the data still are). The Shaheen suites pass one. Staged times have their own history. A failed move back keeps the files in the stage and fails that vignette only. |
 | `--no-offscreen` | Do not force offscreen rendering. Required by `ex11`, which runs under `Scripts/run_with_display.sh`. |
 | `--image-tolerance F` | Fraction of pixels allowed to be different. Default `0.001`. |
 | `--vignette-arg ARG` | Forward an extra flag verbatim to every vignette. Repeatable. |

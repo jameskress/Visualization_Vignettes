@@ -150,6 +150,12 @@ def build_run_command(test_dir, args):
     return cmd, run_tests_path
 
 
+def write_run_result_file(testing_dir, payload):
+    """Write run_tests.py's result file for a run the suite itself judged."""
+    with open(os.path.join(testing_dir, RUN_RESULT_FILENAME), "w") as handle:
+        json.dump(payload, handle, indent=4)
+
+
 def run_local_test(test_dir, args):
     """Run one vignette locally and return run_tests.py's recorded result."""
     cmd, run_tests_path = build_run_command(test_dir, args)
@@ -1786,16 +1792,57 @@ def create_summary_report(
 
 
 # ---------------------------------------------------------------------------
-# Cleanup
+# Node-local staging
 # ---------------------------------------------------------------------------
 # Node-local staging (--stage-dir). Shaheen's /scratch was slow to write on
 # 7-8 Dec 2026 and most records were held; James chose (9 Dec) to write a
 # vignette's output and the runner's logs to node-local storage while the
-# vignette is timed, and move them back afterwards, so file system speed never
-# enters a timing. Several vignettes (ex02-ex06) write through a fixed
-# "<script dir>/output" path and are frozen, so output/ itself becomes a
-# symlink into the stage rather than a --output-dir argument.
+# vignette is timed, and move them back afterwards. What still touches the
+# shared file system inside the timed window: the vignette's reads of its
+# data, and the runner's small result files in Testing/. Several vignettes
+# (ex02-ex06) write through a fixed "<script dir>/output" path and are frozen,
+# so output/ itself becomes a symlink into the stage rather than a
+# --output-dir argument.
+#
+# Staging must never lose output, never break the next run, and never stop
+# the suite (pre-review of #267, 14 Dec 2026):
+# - A failed move back keeps the link and the stage, says where the files
+#   are, and fails only that vignette (stage_end never raises).
+# - SIGTERM (scancel, the time limit) raises SystemExit, so the move back
+#   runs; the job script removes its stage only when nothing links into it.
+# - A link left by a killed run is removed before the next run if it points
+#   nowhere, and refused if its target exists (another job on a shared clone).
+# - --stage-dir is made absolute and must not overlap the repository.
 STAGED_LOGS = ("output.log", "error.log")
+UNSTAGE_SUFFIX = ".vv-unstage"
+# The runner probes write speed into this directory instead of Testing/ when
+# staging, so a slow /scratch does not mark a staged run slow.
+STAGE_WRITE_ENV = "VV_STAGE_WRITE_DIR"
+
+
+def stage_links(test_dir):
+    """The paths staging replaces with links, with whether each is a directory."""
+    links = [(os.path.join(test_dir, "output"), True)]
+    links += [(os.path.join(test_dir, "Testing", name), False) for name in STAGED_LOGS]
+    return links
+
+
+def check_stage_dir(stage_dir, repo_root):
+    """The absolute stage directory, or raise ValueError if it is unsafe.
+
+    A relative path would make every link dangle (a link's relative target is
+    read from the link's own directory), and a stage inside the repository,
+    or the repository inside the stage, lets the per-vignette clean-up delete
+    a vignette (--stage-dir .. next to the ../ argument).
+    """
+    stage = os.path.realpath(stage_dir)
+    repo = os.path.realpath(repo_root)
+    if os.path.commonpath([stage, repo]) in (stage, repo):
+        raise ValueError(
+            "--stage-dir {0} overlaps the repository {1}; use node-local "
+            "storage outside it, such as /tmp".format(stage, repo)
+        )
+    return stage
 
 
 def stage_location(test_dir, stage_root):
@@ -1806,6 +1853,56 @@ def stage_location(test_dir, stage_root):
         os.path.basename(os.path.dirname(test_dir)),
         os.path.basename(test_dir),
     )
+
+
+def is_staging_link(link):
+    """True for a link staging made: its target is <stage>/<suite>/<vignette>/<name>.
+
+    A link someone made by hand (output/ pointed at a bigger disk) is not
+    judged here and is cleared through as before.
+    """
+    if not os.path.islink(link):
+        return False
+    vignette = os.path.dirname(link)
+    if os.path.basename(vignette) == "Testing":
+        vignette = os.path.dirname(vignette)
+    tail = os.path.join(
+        os.path.basename(os.path.dirname(os.path.abspath(vignette))),
+        os.path.basename(vignette),
+        os.path.basename(link),
+    )
+    return os.readlink(link).endswith(os.sep + tail)
+
+
+def reclaim_staging_links(test_dir):
+    """Clear what a killed staged run left, before this vignette runs.
+
+    Returns None, or why the vignette must not run: a link whose target
+    still exists belongs to a run that may still be writing to it.
+    """
+    for link, _ in stage_links(test_dir):
+        holding = link + UNSTAGE_SUFFIX
+        if os.path.lexists(holding):
+            print("  removing {0}, left by an interrupted move back".format(holding))
+            if os.path.isdir(holding) and not os.path.islink(holding):
+                shutil.rmtree(holding, ignore_errors=True)
+            else:
+                with contextlib.suppress(OSError):
+                    os.remove(holding)
+        if not is_staging_link(link):
+            continue
+        target = os.readlink(link)
+        if os.path.exists(link):
+            return (
+                "{0} links to {1}, which still exists: another run is staging "
+                "this vignette, or an earlier run's files were not moved back. "
+                "Move them back or remove the link.".format(link, target)
+            )
+        print(
+            "  removing {0}, a link left by a killed run (to {1})".format(link, target)
+        )
+        os.remove(link)
+    return None
 
 
 def stage_begin(test_dir, stage_root):
@@ -1831,53 +1928,115 @@ def stage_begin(test_dir, stage_root):
 
 
 def _unstage(link, is_dir):
-    """Replace one staging symlink with the real file or directory."""
+    """Replace one staging link with the real file or directory.
+
+    Returns None, or a problem. Everything is first moved into a holding
+    path beside the link, and the link is replaced only when all of it
+    arrived: on a failure the link stays, so every file is still reachable
+    through it or in the holding path.
+    """
     if not os.path.islink(link):
-        return  # replaced by a real file during the run: keep it
+        return None  # replaced by a real file during the run: keep it
     target = os.readlink(link)
-    os.remove(link)
-    if is_dir:
-        os.makedirs(link)
-        if os.path.isdir(target):
-            for name in os.listdir(target):
-                shutil.move(os.path.join(target, name), os.path.join(link, name))
-    elif os.path.exists(target):
-        shutil.move(target, link)
+    holding = link + UNSTAGE_SUFFIX
+    try:
+        if is_dir:
+            os.makedirs(holding, exist_ok=True)
+            failed = []
+            if os.path.isdir(target):
+                for name in sorted(os.listdir(target)):
+                    try:
+                        shutil.move(
+                            os.path.join(target, name), os.path.join(holding, name)
+                        )
+                    except OSError as exc:
+                        failed.append("{0} ({1})".format(name, exc))
+            if failed:
+                return (
+                    "{0} of the files in {1} could not be moved back, first {2}; "
+                    "the moved ones are in {3}, the rest still in {4}".format(
+                        len(failed), link, failed[0], holding, target
+                    )
+                )
+        elif os.path.exists(target):
+            shutil.move(target, holding)
+        else:
+            os.remove(link)  # the vignette never wrote it
+            return None
+        os.remove(link)
+        os.rename(holding, link)
+    except OSError as exc:
+        return "{0} could not be moved back from {1}: {2}".format(link, target, exc)
+    return None
 
 
 def stage_end(test_dir, stage_root):
-    """Move everything back from the stage, outside the timed run."""
-    _unstage(os.path.join(test_dir, "output"), True)
-    for name in STAGED_LOGS:
-        _unstage(os.path.join(test_dir, "Testing", name), False)
-    staged = stage_location(test_dir, stage_root)
-    shutil.rmtree(staged, ignore_errors=True)
-    # Drop the empty <stage>/<suite> and <stage> directories this made.
-    for path in (os.path.dirname(staged), stage_root):
+    """Move everything back from the stage, outside the timed run.
+
+    Never raises; returns the problems. With a problem the stage is kept,
+    because files are still in it.
+    """
+    problems = []
+    for link, is_dir in stage_links(test_dir):
         try:
-            os.rmdir(path)
-        except OSError:
-            pass
+            problem = _unstage(link, is_dir)
+        except Exception as exc:  # noqa: BLE001 - one vignette's failure, not the suite's
+            problem = "{0}: {1}".format(link, exc)
+        if problem:
+            problems.append(problem)
+    staged = stage_location(test_dir, stage_root)
+    if problems:
+        print("  STAGING: kept {0}; {1}".format(staged, "; ".join(problems)))
+        return problems
+    shutil.rmtree(staged, ignore_errors=True)
+    # Drop the empty <stage>/<suite> this made. The stage directory itself
+    # belongs to whoever gave --stage-dir (the job script removes its own).
+    with contextlib.suppress(OSError):
+        os.rmdir(os.path.dirname(staged))
+    return problems
 
 
 @contextlib.contextmanager
-def staged_output(test_dir, args):
+def staged_output(test_dir, args, problems):
     """output/ and the logs on --stage-dir, if given, for the block's length.
 
     The caller starts and stops its clock inside the block: setting up and
     moving back both touch the shared file system and are not the vignette's.
+    Problems moving back are appended to `problems`; they never replace an
+    exception the block raised.
     """
     stage_root = getattr(args, "stage_dir", None)
     if not stage_root:
         yield
         return
-    stage_begin(test_dir, stage_root)
+    staged = stage_begin(test_dir, stage_root)
+    before = os.environ.get(STAGE_WRITE_ENV)
+    os.environ[STAGE_WRITE_ENV] = os.path.join(staged, "output")
     try:
         yield
     finally:
-        stage_end(test_dir, stage_root)
+        if before is None:
+            os.environ.pop(STAGE_WRITE_ENV, None)
+        else:
+            os.environ[STAGE_WRITE_ENV] = before
+        problems.extend(stage_end(test_dir, stage_root))
 
 
+def _raise_on_sigterm(signum, frame):
+    """scancel and the time limit send SIGTERM; Python would otherwise exit
+    without running finally blocks, and so without moving output back."""
+    raise SystemExit(128 + signum)
+
+
+def install_sigterm_handler():
+    import signal
+
+    signal.signal(signal.SIGTERM, _raise_on_sigterm)
+
+
+# ---------------------------------------------------------------------------
+# Cleanup
+# ---------------------------------------------------------------------------
 def clear_output_directory(test_dir):
     """Empty a vignette's output/ so a run starts from nothing.
 
@@ -1885,7 +2044,9 @@ def clear_output_directory(test_dir):
     committed metric history.
     """
     output_dir = os.path.join(test_dir, "output")
-    if not os.path.isdir(output_dir):
+    if is_staging_link(output_dir) or not os.path.isdir(output_dir):
+        # A staging link is reclaim_staging_links's to judge; never empty
+        # another run's stage through it.
         return
     removed = 0
     for name in os.listdir(output_dir):
@@ -1994,10 +2155,26 @@ def run_test(test_dir, dir_name, args):
         # Only when we are actually about to run the vignette. --generate-metrics
         # exists precisely to work from outputs already on disk, and --submit
         # has not produced any yet.
+        refused = reclaim_staging_links(test_dir)
+        if refused:
+            # Neither run nor clear: the files behind the link may be another
+            # run's. This run result fails the vignette in the report.
+            print("  NOT RUN: {0}".format(refused))
+            write_run_result_file(
+                testing_dir,
+                {
+                    "succeeded": False,
+                    "returncode": None,
+                    "timed_out": False,
+                    "error": refused,
+                },
+            )
+            return
         clear_output_directory(test_dir)
         print("Running {0} locally.".format(dir_name))
         repo_before = repo_state()
-        with staged_output(test_dir, args):
+        staging_problems = []
+        with staged_output(test_dir, args, staging_problems):
             rusage_before = child_rusage_snapshot()
             start_time = time.time()
             run_result = run_local_test(test_dir, args)
@@ -2014,6 +2191,13 @@ def run_test(test_dir, dir_name, args):
                         seen[key] = max(seen.get(key, 0.0), run_result[key])
             end_time = time.time()
 
+        if staging_problems:
+            # Output that did not come back cannot be compared or kept: this
+            # vignette fails, the rest of the suite runs on.
+            run_result = dict(run_result or {})
+            run_result["succeeded"] = False
+            run_result["staging_error"] = "; ".join(staging_problems)
+            write_run_result_file(testing_dir, run_result)
         metrics = gather_metrics(
             dir_name, start_time, end_time, run_result=run_result, before=rusage_before
         )
@@ -2219,11 +2403,12 @@ def build_parser():
     parser.add_argument(
         "--stage-dir",
         default=None,
-        help="Node-local directory (e.g. /tmp/vv-$SLURM_JOB_ID) for each "
-        "vignette's output/ and the runner's logs while the vignette is "
-        "timed; they are moved back to the vignette directory afterwards, so "
-        "the shared file system's write speed never enters a timing. Off by "
-        "default.",
+        help="Node-local directory (e.g. /tmp/vv-$SLURM_JOB_ID), outside the "
+        "repository, for each vignette's output/ and the runner's logs while "
+        "the vignette is timed; they are moved back to the vignette directory "
+        "afterwards, so writing them to the shared file system is not timed. "
+        "The vignette's data reads and the runner's small result files in "
+        "Testing/ still are. Off by default.",
     )
 
     history_group = parser.add_argument_group("performance history")
@@ -2482,6 +2667,12 @@ def main(argv=None):
         # A negative number would index the vignette list from the end
         # (-1 is ex12) while the preflight checked a different selection.
         parser.error("--test_number takes vignette numbers 0 and up")
+    if args.stage_dir:
+        try:
+            args.stage_dir = check_stage_dir(args.stage_dir, args.root_directory)
+        except ValueError as exc:
+            parser.error(str(exc))
+        install_sigterm_handler()
 
     test_directory = os.path.join(args.root_directory, args.test_type + "_Vignettes")
     if not os.path.isdir(test_directory):

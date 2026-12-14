@@ -64,7 +64,9 @@ WINDOW = 20
 # measured; two scopes are two different quantities and never share a
 # history. None means the metric has a single definition.
 METRICS = {
-    "execution_time": ("execution time", "s", 0.25, 2.0, None),
+    # Staged runs (test_suite.py --stage-dir) write their output to
+    # node-local storage while timed, so their times form their own history.
+    "execution_time": ("execution time", "s", 0.25, 2.0, "output_staged"),
     "cpu_seconds": ("CPU", "s", 0.25, 2.0, "cpu_measurement_scope"),
     "memory_usage_mb": ("peak memory", "MB", 0.25, 64.0, "memory_measurement_scope"),
     "disk_read_mb": ("disk read", "MB", 0.5, 16.0, "cpu_measurement_scope"),

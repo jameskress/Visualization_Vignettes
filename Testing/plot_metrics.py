@@ -101,6 +101,7 @@ SCHEMA_SENSITIVE = ("memory_usage_mb", "cpu_usage_percent")
 # latest run is drawn like a pre-schema one: hollow, shaded, and left out of
 # the latest-run bars.
 MEASUREMENT_SCOPE = {
+    "execution_time": "output_staged",
     "cpu_usage_percent": "cpu_measurement_scope",
     "memory_usage_mb": "memory_measurement_scope",
 }

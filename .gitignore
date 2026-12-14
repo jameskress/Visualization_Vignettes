@@ -1,5 +1,10 @@
 *.mp4
 output/
+# A vignette's output/ is a link into node-local storage while a staged run
+# (test_suite.py --stage-dir) is timed, and a killed run can leave it.
+*/*/output
+*/*/output.vv-unstage
+*/*/Testing/*.log.vv-unstage
 build/
 
 # Python bytecode. pvbatch and the VisIt CLI both leave it beside the scripts
