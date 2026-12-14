@@ -1286,6 +1286,31 @@ class BuildCheck(Temp):
                 )
             )
 
+    def test_a_git_warning_first_does_not_hide_its_answer(self):
+        # git may warn before its answer (an unreadable ~/.gitconfig): the
+        # answer is the "fatal:" or "error:" line, not the warning.
+        copy = os.path.join(self.dir, "plain")
+        shutil.copytree(self.tree, copy, ignore=shutil.ignore_patterns(".git"))
+        home = os.path.join(self.dir, "home")
+        os.makedirs(os.path.join(home, ".gitconfig"))  # a directory: unreadable
+        for name in ("HOME", "XDG_CONFIG_HOME"):
+            self.addCleanup(self.restore_env, name, os.environ.get(name))
+        os.environ["HOME"] = home
+        os.environ.pop("XDG_CONFIG_HOME", None)
+        env = dict(os.environ, LC_ALL="C")
+        first = subprocess.run(
+            ["git", "-C", copy, "status"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            universal_newlines=True,
+        ).stderr.splitlines()
+        if not first or not first[0].startswith("warning:"):
+            self.skipTest("this git does not warn first here: {0}".format(first))
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        self.assertEqual(gs_vignette._git_owns(copy)[0], "unknown")
+        self.assertEqual(gs_vignette.checkout_commit(copy), self.head)
+
     def test_a_refusal_named_like_no_git_is_still_a_refusal(self):
         # The same through checkout_commit: git refusing a clone whose path
         # reads like git's own "no say" words must not let GS_SOURCE_COMMIT

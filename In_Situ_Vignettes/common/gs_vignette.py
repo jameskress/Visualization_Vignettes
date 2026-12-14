@@ -206,8 +206,13 @@ def _git_run(directory, *args):
     except OSError as exc:
         return None, "cannot run git: {0}".format(exc)
     if proc.returncode != 0:
+        # git's answer is its "fatal:" or "error:" line; a warning may come
+        # first (an unreadable ~/.gitconfig, say).
         lines = proc.stderr.strip().splitlines()
-        return None, lines[0] if lines else "git exited {0}".format(proc.returncode)
+        answers = [line for line in lines if line.startswith(("fatal:", "error:"))]
+        if answers or lines:
+            return None, (answers or lines)[0]
+        return None, "git exited {0}".format(proc.returncode)
     return proc.stdout, ""
 
 
