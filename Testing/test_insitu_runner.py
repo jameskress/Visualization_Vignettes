@@ -330,8 +330,18 @@ class Runner(unittest.TestCase):
         self.assertEqual(env["OMP_NUM_THREADS"], "4")
         self.assertIn("--cpus-per-task=4", env["GS_LAUNCHER"])
 
-    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
-    def test_a_timeout_stops_the_ranks_and_frees_the_lock(self):
+    def assert_gone(self, pid):
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        os.kill(pid, 9)
+        self.fail("a rank was left running")
+
+    def write_locking_runner(self):
+        """run_local.sh's lock and TERM trap, and a rank that ignores TERM."""
         script = os.path.join(self.vignette, "run_local.sh")
         with open(script, "w") as fh:
             fh.write(
@@ -342,21 +352,75 @@ class Runner(unittest.TestCase):
                 'echo $! > "$OUT/rank.pid"\n'
                 "wait\n"
             )
+        os.chmod(script, os.stat(script).st_mode | stat.S_IEXEC)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_timeout_stops_the_ranks_and_frees_the_lock(self):
+        self.write_locking_runner()
         code, result = self.run_it("--tool", "insitu", "--timeout", "2")
         self.assertEqual(code, 1)
         self.assertIn("timed out", result["error"])
         out = os.path.join(self.vignette, "output")
         self.assertFalse(os.path.exists(os.path.join(out, ".run_local.lock")))
-        pid = int(open(os.path.join(out, "rank.pid")).read())
-        for _ in range(100):
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(0.05)
-        else:
-            os.kill(pid, 9)
-            self.fail("a rank was left running after the timeout")
+        self.assert_gone(int(open(os.path.join(out, "rank.pid")).read()))
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_an_interrupted_run_stops_the_ranks_and_frees_the_lock(self):
+        import signal
+        import subprocess
+
+        self.write_locking_runner()
+        out = os.path.join(self.vignette, "output")
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            runner = subprocess.Popen(
+                [
+                    sys.executable,
+                    os.path.join(HERE, "run_tests.py"),
+                    self.vignette,
+                    "--tool",
+                    "insitu",
+                    "--ranks",
+                    "2",
+                    "--no-metrics",
+                    "--launcher",
+                    "mpiexec",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            pid_file = os.path.join(out, "rank.pid")
+            for _ in range(200):
+                if os.path.exists(pid_file) and os.path.getsize(pid_file):
+                    break
+                time.sleep(0.05)
+            rank = int(open(pid_file).read())
+            runner.send_signal(sig)
+            runner.wait(timeout=30)
+            self.assertFalse(os.path.exists(os.path.join(out, ".run_local.lock")), sig)
+            self.assert_gone(rank)
+            os.remove(pid_file)
+
+    def test_srun_is_known_by_name_wherever_it_is(self):
+        for spec in (
+            "srun -n {ranks}",
+            "/opt/slurm/bin/srun --ntasks={ranks}",
+            "env OMP_PROC_BIND=true srun -n {ranks}",
+        ):
+            self.assertEqual(run_tests.launcher_name(spec), "srun", spec)
+        self.assertEqual(
+            run_tests.launcher_name("mpirun -np {ranks} --bind-to none"), "mpirun"
+        )
+        self.assertEqual(
+            run_tests.launcher_name("/usr/bin/mpiexec -n {ranks}"), "mpiexec"
+        )
+
+    def test_the_record_names_the_launcher_and_keeps_the_spec(self):
+        os.environ["GS_LAUNCHER"] = "/opt/x/mpiexec -n {ranks} --bind-to core"
+        code, result = self.run_it("--tool", "insitu", "--launcher", "auto")
+        self.assertEqual(result["launcher"], "mpiexec")
+        self.assertEqual(
+            result["launcher_spec"], "/opt/x/mpiexec -n {ranks} --bind-to core"
+        )
 
     def test_the_baseline_assertion_name_is_the_validators(self):
         source = os.path.join(

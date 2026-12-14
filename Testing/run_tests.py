@@ -800,6 +800,7 @@ def _execute(
 
     sampler = None
     telemetry = None
+    process = None
     try:
         with open(stdout_path, "w") as stdout_file, open(
             stderr_path, "w"
@@ -867,6 +868,14 @@ def _execute(
         returncode = 127
         with open(stderr_path, "a") as stderr_file:
             stderr_file.write("\n[run_tests] Could not launch: {0}\n".format(exc))
+    except BaseException:
+        # Ctrl-C, or the SIGTERM main() turns into SystemExit. A launch in its
+        # own session no longer gets the terminal's or the parent's signal, so
+        # stop it here rather than leave the ranks and run_local.sh's lock
+        # behind (#269 review).
+        if own_group and process is not None and process.poll() is None:
+            _stop_group(process)
+        raise
 
     ended = time.time()
     duration = ended - started
@@ -1672,6 +1681,21 @@ def resolve_insitu_launcher(launcher, nodes=1, threads=None):
     return None
 
 
+def launcher_name(spec):
+    """srun, mpiexec or mpirun when the GS_LAUNCHER spec runs one (also by
+    path, or after env VAR=...), else its first word's name."""
+    import shlex
+
+    try:
+        words = [os.path.basename(w) for w in shlex.split(spec)]
+    except ValueError:
+        words = [os.path.basename(w) for w in spec.split()]
+    for word in words:
+        if word in INSITU_LAUNCHERS:
+            return word
+    return words[0] if words else None
+
+
 def _slurm_cpus_per_task():
     value = os.environ.get("SLURM_CPUS_PER_TASK", "")
     return int(value) if value.isdigit() and int(value) > 0 else None
@@ -1898,10 +1922,12 @@ def run_local_insitu(test_dir, output_dir, args):
         env,
         args.timeout,
         announce_verdict=False,
-        ranks_outside_tree=env["GS_LAUNCHER"].split()[0] == "srun",
+        ranks_outside_tree=launcher_name(env["GS_LAUNCHER"]) == "srun",
         own_group=True,
     )
-    payload["launcher"] = env["GS_LAUNCHER"]
+    # The launcher's name, as for the other suites; the whole spec beside it.
+    payload["launcher"] = launcher_name(env["GS_LAUNCHER"])
+    payload["launcher_spec"] = env["GS_LAUNCHER"]
     payload = _apply_insitu_verdict(payload, env["GS_OUTPUT"], args.ranks, started_at)
     write_run_result(output_dir, payload)
     if payload.get("skipped"):
@@ -2138,9 +2164,25 @@ def main(argv=None):
     if tool == "auto" and "In_Situ_Vignettes" in test_dir.split(os.sep):
         tool = "insitu"
     if tool == "insitu":
+        # A SIGTERM (a job's end, timeout(1), the suite stopping) becomes
+        # SystemExit, so _execute stops the run's process group on the way out.
+        import signal
+
+        def _terminate(signum, _frame):
+            raise SystemExit(128 + signum)
+
+        previous = None
+        try:
+            previous = signal.signal(signal.SIGTERM, _terminate)
+        except (AttributeError, ValueError):  # no SIGTERM, or not the main thread
+            pass
         if not args.write_metrics:
             print("--no-metrics: this run will not be recorded in the history.")
-        payload = run_local_insitu(test_dir, output_dir, args)
+        try:
+            payload = run_local_insitu(test_dir, output_dir, args)
+        finally:
+            if previous is not None:
+                signal.signal(signal.SIGTERM, previous)
         if not args.write_metrics:
             payload["metrics_suppressed"] = True
             write_run_result(output_dir, payload)
