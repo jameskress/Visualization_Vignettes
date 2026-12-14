@@ -79,8 +79,22 @@ fi
 
 echo "run_with_display.sh: Xvfb running on :${display_num} (${XVFB_SCREEN})"
 
+# In the background, so a SIGTERM (scancel, the time limit, a job script
+# stopping its suite) is passed on and the command is waited for before Xvfb
+# goes: dying at once would leave the command running unwatched while the
+# caller cleans up after it (review of VV #267). <&0 keeps stdin, which a
+# background command would otherwise lose.
+DISPLAY=":${display_num}" "$@" <&0 &
+cmd_pid=$!
+trap 'kill -TERM "${cmd_pid}" 2>/dev/null' TERM INT
 rc=0
-DISPLAY=":${display_num}" "$@" || rc=$?
+while :; do
+    wait "${cmd_pid}" && rc=0 || rc=$?
+    # A wait cut short by the TERM trap returns early: wait again until the
+    # command is gone (bash keeps its exit status for the last wait).
+    kill -0 "${cmd_pid}" 2>/dev/null || break
+done
+trap - TERM INT
 
 kill "${xvfb_pid}" 2>/dev/null || true
 wait "${xvfb_pid}" 2>/dev/null || true

@@ -2119,7 +2119,14 @@ def staged_run(test_dir, args, problems):
 
 def _raise_on_sigterm(signum, frame):
     """scancel and the time limit send SIGTERM; Python would otherwise exit
-    without running finally blocks, and so without copying output back."""
+    without running finally blocks, and so without copying output back.
+
+    Once: Slurm and the job script's run_suite both send one, and a second
+    SystemExit inside the stop or the copy back would cut it off.
+    """
+    import signal
+
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     raise SystemExit(128 + signum)
 
 

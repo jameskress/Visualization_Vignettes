@@ -210,6 +210,28 @@ class StagedRun(StagingBase):
         self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
         self.assertTrue(os.path.isfile(os.path.join(self.vignette, "output", "f0.png")))
 
+    def test_a_second_sigterm_does_not_cut_the_copy_back(self):
+        # /code-review of #267: Slurm and run_suite each send one.
+        import signal
+
+        old = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, old)
+        test_suite.install_sigterm_handler()
+        real = test_suite.copy_back
+
+        def copy_back(*a):
+            os.kill(os.getpid(), signal.SIGTERM)  # arrives mid copy back
+            return real(*a)
+
+        args = mock.Mock(stage_dir=self.stage)
+        with mock.patch.object(test_suite, "copy_back", copy_back):
+            with self.assertRaises(SystemExit):
+                with test_suite.staged_run(self.vignette, args, []) as run_dir:
+                    self.write(os.path.join(run_dir, "output", "f0.png"), "0")
+                    os.kill(os.getpid(), signal.SIGTERM)
+        self.assertTrue(os.path.isfile(os.path.join(self.vignette, "output", "f0.png")))
+        self.assertEqual(self.runs(), [])
+
     def test_a_setup_failure_changes_nothing_and_says_why(self):
         # CodeRabbit on #267: a failed setup fails the vignette, not the
         # suite, and leaves nothing half made.
@@ -604,6 +626,40 @@ class JobScriptStop(unittest.TestCase):
                 kept = os.path.join(root, "vv-stage-kept-78", "vv-run-late")
                 self.assertTrue(os.path.isdir(kept))
                 self.assertFalse(os.path.exists(stage))
+
+
+class DisplayWrapperStop(unittest.TestCase):
+    """/code-review of #267: Scripts/run_with_display.sh (ex11 on Shaheen)
+    passes SIGTERM on and waits for its command, so the job script's clean-up
+    cannot run while the suite is still copying back."""
+
+    @unittest.skipUnless(shutil.which("Xvfb"), "needs Xvfb")
+    def test_term_is_passed_on_and_the_command_waited_for(self):
+        import signal
+
+        root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        ready, done = os.path.join(root, "ready"), os.path.join(root, "done")
+        command = os.path.join(root, "cmd.sh")
+        with open(command, "w") as fh:
+            fh.write(
+                "sleep 30 >/dev/null 2>&1 & child=$!\n"
+                "trap 'kill $child; sleep 1; touch {0}; exit 7' TERM\n"
+                "touch {1}\nwait\n".format(done, ready)
+            )
+        wrapper = os.path.join(os.path.dirname(HERE), "Scripts", "run_with_display.sh")
+        proc = subprocess.Popen(
+            ["bash", wrapper, "bash", command],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        for _ in range(400):
+            if os.path.exists(ready):
+                break
+            time.sleep(0.05)
+        proc.send_signal(signal.SIGTERM)
+        self.assertEqual(proc.wait(timeout=30), 7)  # the command's own status
+        self.assertTrue(os.path.exists(done))  # it finished before the wrapper
 
 
 class GroupStop(unittest.TestCase):
