@@ -581,7 +581,7 @@ def _tool_versions(frame):
 # repeat fold cannot disagree.
 MEASUREMENT_SCOPE = {
     metric: drift.scope_of(metric)
-    for metric in ("execution_time", "cpu_usage_percent", "memory_usage_mb")
+    for metric in ("cpu_usage_percent", "memory_usage_mb")
 }
 
 

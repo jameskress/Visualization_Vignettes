@@ -210,6 +210,37 @@ class StagedRun(StagingBase):
         self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
         self.assertTrue(os.path.isfile(os.path.join(self.vignette, "output", "f0.png")))
 
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX signals")
+    def test_a_first_sigterm_during_the_copy_back_waits_for_it(self):
+        # Pre-review of #267: a stop mid copy back left part of the files
+        # and a .vv-copy in the checkout.
+        import signal
+
+        old = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, old)
+        test_suite.install_sigterm_handler()
+        real, calls = shutil.copy2, []
+
+        def copy2(*a, **k):
+            calls.append(a)
+            if len(calls) == 2:
+                os.kill(os.getpid(), signal.SIGTERM)
+            return real(*a, **k)
+
+        args = mock.Mock(stage_dir=self.stage)
+        with mock.patch.object(test_suite.shutil, "copy2", copy2):
+            with self.assertRaises(SystemExit), mock.patch("sys.stdout"):
+                with test_suite.staged_run(self.vignette, args, []) as run_dir:
+                    for i in range(5):
+                        self.write(
+                            os.path.join(run_dir, "output", "f{0}".format(i)), "x"
+                        )
+        out = os.listdir(os.path.join(self.vignette, "output"))
+        for i in range(5):
+            self.assertIn("f{0}".format(i), out)
+        self.assertFalse([n for n in out if n.endswith(test_suite.COPY_SUFFIX)])
+        self.assertEqual(self.runs(), [])
+
     def test_a_second_sigterm_does_not_cut_the_copy_back(self):
         # /code-review of #267: Slurm and run_suite each send one.
         import signal
@@ -401,10 +432,37 @@ class StageDirChecks(unittest.TestCase):
     def test_more_than_one_node_is_refused(self):
         self.main("--stage-dir", os.path.join(self.root, "stage"), "--nodes", "2")
 
+    def test_where_the_vignette_may_leave_this_node(self):
+        # Pre-review of #267: auto picks srun without mpirun; a salloc shell
+        # on a login node has SLURM_JOB_ID but is not the job's node.
+        leave = test_suite.stage_may_leave_this_node
+
+        def a(launcher="auto", machine="local"):
+            return mock.Mock(launcher=launcher, machine=machine)
+
+        srun_only = (
+            lambda name: "/usr/bin/srun" if name == "srun" else None
+        )  # noqa: E731
+        with mock.patch.object(test_suite.shutil, "which", srun_only):
+            self.assertTrue(leave(a(), {"SLURM_JOB_ID": "5"}))  # salloc shell
+            self.assertIsNone(leave(a(), {"SLURMD_NODENAME": "nid1"}))
+            self.assertTrue(
+                leave(a(), {"SLURMD_NODENAME": "nid1", "SLURM_JOB_NUM_NODES": "2"})
+            )
+        with mock.patch.object(test_suite.shutil, "which", lambda name: None):
+            self.assertIsNone(leave(a(), {}))  # a workstation
+            self.assertTrue(leave(a(machine="shaheen"), {}))
+            self.assertTrue(leave(a(launcher="srun"), {}))
+            self.assertIsNone(leave(a(launcher="mpirun"), {}))
+
     def test_outside_an_allocation_a_cluster_run_is_refused(self):
         # Pre-review of #267: srun or VisIt's engine would run elsewhere.
         stage = os.path.join(self.root, "stage")
-        env = {k: v for k, v in os.environ.items() if k != "SLURM_JOB_ID"}
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("SLURM_JOB_ID", "SLURMD_NODENAME")
+        }
         with mock.patch.dict(os.environ, env, clear=True):
             self.main("--stage-dir", stage, "--launcher", "srun")
             self.main("--stage-dir", stage, "--machine", "shaheen")
@@ -544,10 +602,14 @@ class JobScriptCleanup(unittest.TestCase):
             os.environ,
             STAGE_OWNED=stage,
             STAGE_REPO=os.path.join(root, "repo"),
-            SLURM_SUBMIT_DIR=root,
+            # Submitted from <clone>/Testing, as the scripts say: the copy
+            # must not land inside the clone, where the history walkers
+            # would find its records (pre-review of #267).
+            SLURM_SUBMIT_DIR=os.path.join(root, "repo", "Testing"),
             SLURM_JOB_ID="77",
         )
         subprocess.run(["bash", "-c", body], env=env, check=True, capture_output=True)
+        self.assertFalse(os.path.exists(os.path.join(root, "repo")))
         kept = os.path.join(
             root, "vv-stage-kept-77", "vv-run-0", "ParaView_Vignettes", "ex01", "output"
         )
@@ -560,6 +622,13 @@ class JobScriptCleanup(unittest.TestCase):
                 self.assertEqual(
                     self.run_cleanup(script, leftover=False), (False, False)
                 )
+
+    def test_the_time_limit_warns_the_script_first(self):
+        # Pre-review of #267: the stop and the copy back need more than
+        # Slurm's KillWait; the batch shell gets TERM 3 minutes early.
+        for script in self.SCRIPTS:
+            with open(os.path.join(HERE, script)) as fh:
+                self.assertRegex(fh.read(), r"(?m)^#SBATCH --signal=B:TERM@\d+")
 
 
 class JobScriptStop(unittest.TestCase):
@@ -662,6 +731,22 @@ class DisplayWrapperStop(unittest.TestCase):
         self.assertTrue(os.path.exists(done))  # it finished before the wrapper
 
 
+class JobScriptNoStartAfterStop(unittest.TestCase):
+    """Pre-review of #267: a TERM between two suites (VisIt's main suite and
+    ex11 under Xvfb) must not start the second."""
+
+    def test_no_suite_starts_once_stopped(self):
+        for script in JobScriptCleanup.SCRIPTS:
+            with self.subTest(script=script):
+                _, helper = JobScriptStop.blocks(None, script)
+                body = helper + "STOPPED=1\nrun_suite echo started\necho after\n"
+                done = subprocess.run(
+                    ["bash", "-c", body], capture_output=True, text=True, timeout=30
+                )
+                self.assertEqual(done.returncode, 143)
+                self.assertNotIn("started", done.stdout)
+
+
 class GroupStop(unittest.TestCase):
     """Re-review of #267: SIGTERM stops run_tests.py's children too (pvbatch,
     srun), before output moves back."""
@@ -732,6 +817,18 @@ class LeftRunning(StagingBase):
         import signal
 
         self.assertIn(mock.call(424242, signal.SIGKILL), killpg.call_args_list)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_group_that_needed_sigkill_counts_as_left_running(self):
+        # Pre-review of #267: srun's ranks are outside the group, so a group
+        # gone after SIGKILL says nothing about them.
+        child = subprocess.Popen(
+            ["bash", "-c", "trap '' TERM; sleep 30"], start_new_session=True
+        )
+        time.sleep(0.3)
+        self.assertFalse(test_suite.stop_process_group(child, grace=0.5))
+        with self.assertRaises(OSError):
+            os.killpg(child.pid, 0)  # it is gone all the same
 
     @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
     def test_a_group_that_ends_is_not(self):

@@ -196,6 +196,12 @@ class UpgradeStaging(unittest.TestCase):
         old, new, _ = dashboard.like_for_like(rows, "6.2.1", "6.0.1")
         self.assertEqual((old, new), ([12.0], [10.0]))
 
+    def test_an_unstaged_latest_run_is_preferred_too(self):
+        # Pre-review of #267: not "staged whenever both exist".
+        rows = self.rows([(12.0, True), (20.0, False)], [(10.0, True), (18.0, False)])
+        old, new, _ = dashboard.like_for_like(rows, "6.2.1", "6.0.1")
+        self.assertEqual((old, new), ([20.0], [18.0]))
+
 
 class Boundaries(unittest.TestCase):
     def cells(self, old_times, new_times):

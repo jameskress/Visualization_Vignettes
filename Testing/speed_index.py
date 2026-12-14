@@ -348,11 +348,15 @@ change of method is never read as a change between versions.</dd>
 vignette's repeated runs 300 times gives a 95% range, and the cell is coloured when
 that range leaves out 1&times; and the cell is at least 5% from it. A dotted number
 had one run per vignette, so its noise is unknown.</dd>
-<dt>Time</dt><dd>The vignette's wall time. Where the suite stages (Shaheen),
-the vignette writes its output to node-local storage while timed and it is copied
-to the shared file system afterwards, so a slow shared file system does not enter
-the time; reading data still does. A machine's staged and unstaged runs are
-never mixed, and the tooltip says when a cell was staged.</dd>
+<dt>Time</dt><dd>The vignette's wall time.</dd>
+<dt>Staged</dt><dd>Where the suite stages (Shaheen), the vignette writes its
+output to node-local storage while it runs, and the output is copied to the shared
+file system afterwards. A slow shared file system then does not enter any measure
+(reading data still does), and the CPU time, memory and energy of writing change
+too, so a machine's staged and unstaged runs are never mixed: a machine whose latest
+runs are staged shows only its staged runs, at every version, and its older,
+unstaged versions are left out until they are rerun staged. Across machines staged
+and unstaged runs are compared, and the tooltip says when a cell was staged.</dd>
 <dt>Peak memory</dt><dd>Only runs measured as PSS, the memory the processes doing
 the work hold, which means the same on every machine. Slurm-sampled memory is left
 out.</dd>
@@ -436,12 +440,12 @@ document.querySelectorAll('.si').forEach(function(box){
  mSel.innerHTML=Object.keys(D.measures).map(function(k){return "<option value='"+k+"'>"+
   esc(D.measures[k].label)+'</option>';}).join('');
  function stagedTip(c,v){
-  // Staged (--stage-dir): the time leaves out writing to the shared disk.
+  // Staged (--stage-dir): writing to the shared disk is not in the figure.
   var st=(c.st||[]).filter(function(x){return v===null||x===v;});
   if(!st.length){return '';}
   return '\nStaged: '+(v===null?st.length+' of these vignettes wrote':'it wrote')+
-   ' output to node-local storage while timed, so writing to the shared file '+
-   'system is not in this time (reading data is)';}
+   ' output to node-local storage while measured, so writing to the shared file '+
+   'system is not in this figure (reading data is)';}
  function view(c,m){
   // {r: ratio to typical, lo, hi, text, tip} for one cell in the current view.
   var unit=m.unit,mine;

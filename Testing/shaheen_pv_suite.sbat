@@ -7,6 +7,8 @@
 #SBATCH --cpus-per-task=24
 #SBATCH --mem=200G
 #SBATCH --time=02:00:00
+#SBATCH --signal=B:TERM@180   # 3 min before the limit: the suite stops its vignette and copies
+#                              # back before Slurm's final kill (pre-review of #267)
 #SBATCH --output=vv-pv-suite.%j.out
 # ParaView regression suite on a Shaheen workq node as a batch job (RUNBOOK.md section 6).
 #   cd /scratch/$USER/<clone>/Testing && sbatch shaheen_pv_suite.sbat
@@ -52,7 +54,7 @@ STAGE_REPO=$PWD
 stage_cleanup() {
     [ -n "$STAGE_OWNED" ] || return 0
     if [ -n "$(ls -A "$STAGE_OWNED" 2>/dev/null)" ]; then
-        kept="${SLURM_SUBMIT_DIR:-$STAGE_REPO}/vv-stage-kept-${SLURM_JOB_ID:-$$}"
+        kept="$(dirname "$STAGE_REPO")/vv-stage-kept-${SLURM_JOB_ID:-$$}"  # beside the clone, never in it
         if cp -a "$STAGE_OWNED" "$kept" 2>/dev/null; then
             rm -rf "$STAGE_OWNED"
             echo "the stage held files that were not copied back; a copy is in $kept" >&2
@@ -66,7 +68,7 @@ stage_cleanup() {
 }
 trap 'rm -rf "$PVBIN"; stage_cleanup' EXIT
 # scancel and the time limit send SIGTERM to this script and to the suite
-# together. bash would run the EXIT trap (stage_cleanup) at once, while the
+# together (--signal above sends the time limit's to this script 3 min early). bash would run the EXIT trap (stage_cleanup) at once, while the
 # suite is still stopping its vignette and copying its files back: run the
 # suite in the background and wait for it to finish before stopping
 # (pre-review of #267).
@@ -74,6 +76,7 @@ SUITE_PID=
 STOPPED=
 trap 'STOPPED=1; [ -n "$SUITE_PID" ] && kill -TERM "$SUITE_PID" 2>/dev/null' TERM
 run_suite() {
+    [ -n "$STOPPED" ] && exit 143  # stopped between two suites
     "$@" &
     SUITE_PID=$!
     local rc=0

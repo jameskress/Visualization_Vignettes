@@ -200,6 +200,12 @@ class RowsAndScopes(unittest.TestCase):
         section, script = speed_index.render({"tools": ["ParaView"]}, html.escape)
         self.assertIn("<dt>Time</dt>", section)
         self.assertEqual(script.count("+stagedTip(c,"), 2)  # both tooltips
+        # Pre-review of #267: it shows on every measure, not only time, and
+        # staging has its own definition, which says older unstaged
+        # versions of a staged machine are left out.
+        self.assertNotIn("in this time", script)
+        self.assertIn("<dt>Staged</dt>", section)
+        self.assertIn("left out until they are rerun staged", section)
 
     def test_a_version_outside_the_rows_set_still_shows_per_vignette(self):
         h = {

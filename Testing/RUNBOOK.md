@@ -616,6 +616,30 @@ inherit it. `Testing/shaheen_pv_suite.sbat` does all of this; submit it from
 one recorded run (default `--no-metrics`). Ask KSL to add numpy to the module;
 until then the user site is the fix.
 
+**The Shaheen suites stage each vignette on the node's `/tmp`** (`--stage-dir`,
+#267), so writing to `/scratch` never enters a measurement. Each vignette runs
+from a copy of its directory there, and what it writes is copied back to the
+clone after it finishes. A staged run's records say `output_staged`; a
+machine's staged and unstaged runs are never compared with each other. What
+can be left over, and what to do:
+
+- `STAGING: kept ...` in a vignette's output: some files did not copy back
+  (quota, a run that had to be killed). That vignette failed and was not
+  blessed; the files are on the node's `/tmp` only for the rest of the job.
+- `vv-stage-kept-<job>/` beside the clone (not in it): the job ended with
+  files still on the stage, copied here before the node's `/tmp` went. Each
+  `vv-run-*/<suite>/<vignette>/` holds that vignette's run. Rerun the
+  vignette rather than copying files back by hand: a run that was killed or
+  failed to copy back is not a measurement. Delete the directory when done.
+- A `*.vv-copy` file in the clone: a copy back cut off by the node going
+  away. Delete it; the vignette's run did not finish copying.
+
+`scancel` and the time limit stop the running vignette and copy its files
+back first (the scripts get the time limit's SIGTERM 3 minutes early). The
+suite refuses `--stage-dir` when the vignette could run on another node than
+the stage's: outside the batch script or an `srun` step, or in a job with
+more than one node.
+
 **pvbatch's stdout is lost on this build unless the vignette prints through
 `sys.__stdout__`.** ParaView's capture helper only hands text to the real
 stdout at interpreter finalisation, which `exit_vignette()` skips, so every

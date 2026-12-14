@@ -159,9 +159,10 @@ def write_run_result_file(testing_dir, payload):
 
 STOP_GRACE = 10  # seconds a stopped vignette's processes get to exit
 KILL_WAIT = 5  # seconds SIGKILLed processes get to be gone
-# Set on the exception that stopped a run when some of its processes were
-# still there after SIGKILL: their files may still change, so staged_run
-# keeps the stage rather than copying back (CodeRabbit on #267).
+# Set on the exception that stopped a run when it had to be SIGKILLed: its
+# processes (or srun's ranks, outside its group) may still change its files,
+# so staged_run keeps the stage rather than copying back (CodeRabbit and
+# pre-review of #267).
 LEFT_RUNNING = "vv_processes_left_running"
 
 
@@ -182,8 +183,11 @@ def _group_gone(pgid, seconds, process):
 def stop_process_group(process, grace=None):
     """SIGTERM a child's whole process group, then SIGKILL what is left.
 
-    True when the whole group is gone; False when some of it was still there
-    KILL_WAIT seconds after SIGKILL (a process stuck in kernel I/O).
+    True only when the group ended on SIGTERM. False when it needed SIGKILL:
+    under srun the ranks are slurmstepd's children, not in this group, and
+    an srun client killed outright does not wait for them, so they may still
+    be writing (pre-review of #267); or something was still there KILL_WAIT
+    seconds after SIGKILL (a process stuck in kernel I/O).
     """
     import signal
 
@@ -201,7 +205,8 @@ def stop_process_group(process, grace=None):
     with contextlib.suppress(OSError):
         os.killpg(process.pid, signal.SIGKILL)
     # The leader's wait reaps only the leader: poll the group itself.
-    return _group_gone(process.pid, KILL_WAIT, process)
+    _group_gone(process.pid, KILL_WAIT, process)
+    return False
 
 
 def run_local_test(test_dir, args, run_dir=None):
@@ -251,8 +256,10 @@ def run_local_test(test_dir, args, run_dir=None):
                 setattr(
                     exc,
                     LEFT_RUNNING,
-                    "processes of the run (group {0}) were still there after "
-                    "SIGKILL".format(process.pid),
+                    "the run (group {0}) had to be killed with SIGKILL; its "
+                    "processes, or srun's ranks, may still be writing".format(
+                        process.pid
+                    ),
                 )
         raise
     completed = process
@@ -2068,6 +2075,36 @@ def copy_back(run_dir, test_dir, snapshot):
 
 
 @contextlib.contextmanager
+def _stops_held():
+    """Hold SIGTERM and SIGINT until the block ends: a stop that arrives
+    while copying back would leave part of the files and a part file in the
+    checkout, with nothing recorded (pre-review of #267). A held signal is
+    raised again when the block ends, to the handler that was there.
+
+    Handlers, not pthread_sigmask: the suite has other threads (numerical
+    libraries), and a signal blocked in this one is delivered to them.
+    """
+    import signal
+    import threading
+
+    if threading.current_thread() is not threading.main_thread():
+        yield  # only the main thread may set handlers
+        return
+    held = []
+    signums = (signal.SIGTERM, signal.SIGINT)
+    before = {n: signal.getsignal(n) for n in signums}
+    for n in signums:
+        signal.signal(n, lambda signum, frame: held.append(signum))
+    try:
+        yield
+    finally:
+        for n, handler in before.items():
+            signal.signal(n, handler)
+        if held:
+            signal.raise_signal(held[0])
+
+
+@contextlib.contextmanager
 def staged_run(test_dir, args, problems):
     """The directory to run the vignette from: test_dir itself, or with
     --stage-dir a copy on the stage, copied back when the block ends.
@@ -2114,7 +2151,34 @@ def staged_run(test_dir, args, problems):
             print("  STAGING: kept {0}; {1}".format(stage, problem))
             problems.append(problem)
         else:
-            problems.extend(copy_back(run_dir, test_dir, snapshot))
+            with _stops_held():
+                problems.extend(copy_back(run_dir, test_dir, snapshot))
+
+
+def stage_may_leave_this_node(args, environ=None):
+    """Why the vignette might run on another node than this one, or None.
+
+    Only on a node of a one-node allocation (SLURMD_NODENAME is set by
+    slurmd for a batch script or srun step, not in a salloc shell on a
+    login node) do srun and cluster launchers stay here.
+    """
+    environ = os.environ if environ is None else environ
+    uses_slurm = args.machine != "local" or args.launcher == "srun"
+    if args.launcher == "auto" and not uses_slurm:
+        # As run_tests.py chooses: srun when there is no mpirun.
+        uses_slurm = bool(shutil.which("srun")) and not shutil.which("mpirun")
+    if not uses_slurm:
+        return None
+    if not environ.get("SLURMD_NODENAME"):
+        return (
+            "with --machine {0} --launcher {1} the vignette would run through "
+            "Slurm, so the suite must run on the job's node (in the batch "
+            "script or an srun step)".format(args.machine, args.launcher)
+        )
+    nodes = environ.get("SLURM_JOB_NUM_NODES", "1")
+    if nodes.isdigit() and int(nodes) > 1:
+        return "the job has {0} nodes; srun may pick another".format(nodes)
+    return None
 
 
 def _raise_on_sigterm(signum, frame):
@@ -2777,18 +2841,11 @@ def main(argv=None):
         if args.nodes > 1:
             # Ranks on the other nodes cannot see this node's storage.
             parser.error("--stage-dir needs --nodes 1: the stage is node-local")
-        if not os.environ.get("SLURM_JOB_ID") and (
-            args.launcher == "srun" or args.machine != "local"
-        ):
-            # Outside an allocation srun, or VisIt's engine launcher, starts
-            # the vignette on a compute node, which cannot see this node's
-            # stage (pre-review of #267).
-            parser.error(
-                "--stage-dir with --machine {0} --launcher {1} needs to run "
-                "inside the job's allocation: the stage is node-local".format(
-                    args.machine, args.launcher
-                )
-            )
+        elsewhere = stage_may_leave_this_node(args)
+        if elsewhere:
+            # srun, or VisIt's engine launcher, would start the vignette on
+            # a node that cannot see this node's stage (pre-review of #267).
+            parser.error("--stage-dir: {0}; the stage is node-local".format(elsewhere))
         try:
             args.stage_dir = check_stage_dir(args.stage_dir, args.root_directory)
         except ValueError as exc:
