@@ -111,7 +111,7 @@ class SystemChanges(unittest.TestCase):
         system = [("2026-11-01T10:00:00", [("kernel", "5.14", "6.4")])]
         svg, unit = dashboard.svg_run_chart("Time", "s", points, style, {}, system)
         self.assertEqual(unit, "s")
-        self.assertEqual(svg.count('class="sys"'), 1)
+        self.assertEqual(svg.count(dashboard.SYSTEM_LINE), 1)
         self.assertIn("System changed before run 2", svg)
         self.assertIn("kernel 5.14 → 6.4", svg)
 
@@ -338,6 +338,99 @@ class VignettePanelScopes(unittest.TestCase):
                 scope = dashboard.drift.scope_of(metric)
                 if scope:
                     self.assertEqual(dashboard.SCOPE_FIELD.get(metric), scope, metric)
+
+
+class LegendKeys(unittest.TestCase):
+    """A key only for marks the charts draw (#281): the gh200 page listed
+    "not comparable" and "system changed" on every chart, and drew about
+    one hollow mark in 400 and no system-change lines."""
+
+    def page(self, kernels, schemas):
+        import datetime
+
+        rows = []
+        for i, (kernel, schema) in enumerate(zip(kernels, schemas)):
+            rec = record("r{0}".format(i), kernel, seconds=10.0 + i)
+            rec["metrics_schema"] = schema
+            # Memory depends on the schema (execution time does not), so an
+            # old schema draws a hollow memory mark.
+            rec["memory_usage_mb"] = 100.0 + i
+            rows.append(("2026-11-2{0}T00:00:00".format(i), rec))
+        histories = {("shaheen3-cpu", "ParaView"): {"ex01_x": rows}}
+        now = datetime.datetime(2026, 11, 29)
+        states = {
+            key: dashboard.config_state(key[1], vs, now)
+            for key, vs in histories.items()
+        }
+        return dashboard.render_vignette_page(
+            "ParaView", "ex01_x", histories, states, "now"
+        )
+
+    @staticmethod
+    def legend(html):
+        start = html.index('<div class="legend">')
+        return html[start : html.index("</div>", start)]
+
+    def test_no_hollow_and_no_system_change_means_no_keys(self):
+        legend = self.legend(self.page(["5.14"] * 3, [9] * 3))
+        self.assertNotIn("not comparable", legend)
+        self.assertNotIn("system changed", legend)
+        self.assertIn("v6.2.1", legend)
+
+    def test_each_key_appears_with_its_mark(self):
+        legend = self.legend(self.page(["5.14"] * 3, [4, 9, 9]))
+        self.assertIn("not comparable", legend)
+        self.assertNotIn("system changed", legend)
+        legend = self.legend(self.page(["5.14", "5.14", "6.4"], [9] * 3))
+        self.assertIn("system changed", legend)
+        self.assertNotIn("not comparable", legend)
+
+    def test_the_machine_page_card_too(self):
+        rows = []
+        for i in range(3):
+            rec = record("r{0}".format(i), "5.14", seconds=10.0 + i)
+            rec["metrics_schema"] = 9
+            rec["memory_usage_mb"] = 100.0 + i
+            rec["test_name"] = "ex01_x"
+            rows.append(("2026-11-2{0}T00:00:00".format(i), rec))
+        style = dashboard.VersionStyle({"6.2.1"})
+        html = dashboard.render_vignette_card("ParaView", "ex01_x", rows, style, [])
+        legend = self.legend(html)
+        self.assertNotIn("not comparable", legend)
+        self.assertNotIn("system changed", legend)
+        self.assertNotIn("Hollow", html)
+        self.assertNotIn("dashed amber", html)
+        # The worse error: a hollow mark drawn without its key or its note.
+        rows[0][1]["metrics_schema"] = 4
+        html = dashboard.render_vignette_card("ParaView", "ex01_x", rows, style, [])
+        self.assertIn(dashboard.HOLLOW_MARK, html)
+        self.assertIn("not comparable", self.legend(html))
+        self.assertIn("Hollow: not comparable", html)
+
+    def test_the_vignette_page_note_names_only_drawn_marks(self):
+        html = self.page(["5.14"] * 3, [9] * 3)
+        self.assertNotIn("Hollow", html)
+        self.assertNotIn("dashed amber", html)
+        html = self.page(["5.14", "5.14", "6.4"], [4, 9, 9])
+        self.assertIn("Hollow: not comparable", html)
+        self.assertIn("dashed amber line is a system change", html)
+        # The line's tooltip is filled in, not left as a format field.
+        self.assertIn('data-tip="System changed before run 3', html)
+        self.assertNotIn("{3}", html)
+
+    def test_the_legends_own_system_key_is_not_a_drawn_line(self):
+        style = dashboard.VersionStyle({"6.2.1"})
+        key = dashboard.version_legend(style, hollow=True, system=True)
+        self.assertEqual(dashboard.drawn_marks(key), (False, False))
+
+    def test_drawn_marks_reads_the_chart_classes(self):
+        self.assertEqual(dashboard.drawn_marks(""), (False, False))
+        self.assertEqual(
+            dashboard.drawn_marks(
+                '<circle class="hollow vh2"/><line class="sys chg" x1="1"/>'
+            ),
+            (True, True),
+        )
 
 
 if __name__ == "__main__":
