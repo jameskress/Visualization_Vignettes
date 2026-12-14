@@ -673,6 +673,13 @@ def status_of(record):
     return "unknown", "this record predates outcome recording"
 
 
+# Figures that cover a run's ranks only when node_telemetry.py sampled every
+# srun step: where one was missed, the "whole tool tree" was the harness's own
+# processes alone, and is not charted (#279; records from before the fix carry
+# no step_pss_missed, so the rule reads the step counts).
+STEP_SAMPLED_ONLY = {"tool_tree_pss_peak_mb"}
+
+
 def comparable_rows(rows, metric):
     """[(ts, record, value, why)] for every row that has `metric`.
 
@@ -694,6 +701,9 @@ def comparable_rows(rows, metric):
     for ts, rec in rows:
         value = rec.get(metric)
         if not is_number(value):
+            continue
+        if metric in STEP_SAMPLED_ONLY and drift.steps_all_sampled(rec) is False:
+            # Not a measurement of the run: the srun step was missed (#279).
             continue
         if rec.get("_rev", 0) != latest_rev:
             why = "an older revision of the vignette, {0}".format(
