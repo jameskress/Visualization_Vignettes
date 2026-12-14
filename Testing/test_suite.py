@@ -73,6 +73,7 @@ import verify
 from metrics import child_rusage_snapshot, detect_significant_changes, gather_metrics
 from plot_metrics import generate_individual_graphs
 from run_tests import (
+    GROUP_STOP_GRACE,
     RUN_RESULT_FILENAME,
     read_run_result,
     write_run_result,
@@ -180,7 +181,20 @@ def run_local_test(test_dir, args):
     env.pop("VV_BASELINE_DIR", None)
     if BASELINE_REF_ROOT is not None:
         env["VV_BASELINE_DIR"] = baseline_root(test_dir)
-    completed = subprocess.run(cmd, env=env)
+    process = subprocess.Popen(cmd, env=env)
+    try:
+        returncode = process.wait()
+    except KeyboardInterrupt:
+        # Ctrl-C reached run_tests too. Let it stop its run (an in situ run
+        # has its own process group, which the terminal's signal does not
+        # reach) rather than kill it after subprocess.run's 0.25 s.
+        try:
+            process.wait(timeout=GROUP_STOP_GRACE + 5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        raise
+    completed = subprocess.CompletedProcess(cmd, returncode)
 
     testing_dir = os.path.join(test_dir, "Testing")
     payload = read_run_result(testing_dir)
@@ -780,6 +794,10 @@ def build_identity(run_result, args):
         build["id"] = hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:12]
     if (run_result or {}).get("opengl_window"):
         build["opengl_window"] = run_result["opengl_window"]
+    if (run_result or {}).get("launcher_spec"):
+        # The in situ suite's whole GS_LAUNCHER (the site's binding and
+        # srun options); "launcher" is its name, as for the other suites.
+        build["launcher_spec"] = run_result["launcher_spec"]
     return build
 
 

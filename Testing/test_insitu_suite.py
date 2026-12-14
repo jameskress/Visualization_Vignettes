@@ -185,6 +185,72 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(ran, ["gs05_b"])
         self.assertNotEqual(self.main("insitu", "--test_number", "3"), 0)
 
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_ctrl_c_on_the_suite_stops_the_run_and_frees_its_lock(self):
+        """Third review of #269: the suite killed run_tests 0.25 s after
+        Ctrl-C, before run_tests had stopped the run's own process group
+        (which the terminal's signal does not reach)."""
+        import signal
+        import subprocess
+        import sys
+        import time
+
+        out = os.path.join(self.vignette, "output")
+        with open(os.path.join(self.vignette, "run_local.sh"), "w") as fh:
+            fh.write(
+                "#!/bin/bash\n"
+                'OUT="$GS_OUTPUT"; mkdir -p "$OUT"; LOCK="$OUT/.run_local.lock"\n'
+                "mkdir \"$LOCK\"; trap 'rm -rf \"$LOCK\"' EXIT; trap 'exit 143' TERM\n"
+                "sleep 300 &\n"
+                'echo $! > "$OUT/rank.pid"\n'
+                "wait\n"
+            )
+        suite = subprocess.Popen(
+            [
+                sys.executable,
+                os.path.join(HERE, "test_suite.py"),
+                self.root,
+                "--test_type",
+                "insitu",
+                "--machine_name",
+                self.MACHINE,
+                "--ranks",
+                "2",
+                "--launcher",
+                "mpiexec",
+                "--no-metrics",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,  # its own terminal-like process group
+        )
+        pid_file = os.path.join(out, "rank.pid")
+        for _ in range(400):
+            if os.path.exists(pid_file) and os.path.getsize(pid_file):
+                break
+            time.sleep(0.05)
+        rank = int(open(pid_file).read())
+
+        def reap():  # run_local.sh exits when its rank does
+            try:
+                os.kill(rank, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+        self.addCleanup(reap)
+        time.sleep(0.5)  # into the wait, past the sampler's start
+        os.killpg(suite.pid, signal.SIGINT)  # as the terminal sends Ctrl-C
+        suite.wait(timeout=60)
+        self.assertFalse(os.path.exists(os.path.join(out, ".run_local.lock")))
+        for _ in range(100):
+            try:
+                os.kill(rank, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            self.fail("the run's rank was left running after Ctrl-C")
+
     def test_a_stale_lock_of_this_user_here_does_not_refuse(self):
         import getpass
         import socket
@@ -237,6 +303,8 @@ class EndToEnd(unittest.TestCase):
         # The history is keyed by each record's timestamp.
         record = records[max(records)]
         self.assertEqual(record["build"]["tool"], "insitu")
+        self.assertEqual(record["build"]["launcher"], "mpiexec")
+        self.assertEqual(record["build"]["launcher_spec"], "mpiexec")
         self.assertEqual(
             sorted(e["variant"] for e in record["insitu"]), ["ascent", "catalyst"]
         )

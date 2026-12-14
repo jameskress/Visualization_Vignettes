@@ -711,7 +711,12 @@ def pm_energy(before, after):
     return used
 
 
-def _stop_group(process, grace=10):
+# Shorter than test_suite's STOP_GRACE, so a suite stopping run_tests gives
+# it time to stop the run's group first.
+GROUP_STOP_GRACE = 5
+
+
+def _stop_group(process, grace=GROUP_STOP_GRACE):
     """SIGTERM a launch's whole process group (run_local.sh, its Python and
     mpiexec or srun, and the ranks), give it `grace` seconds, then SIGKILL.
     run_local.sh's TERM trap removes its sweep lock on the way out; killing
@@ -843,7 +848,19 @@ def _execute(
                         # Optional: the vignette runs and is recorded without
                         # it; the finally below stops whatever did start.
                         print("Node telemetry not started: {0}".format(exc))
-                returncode = process.wait(timeout=timeout)
+                try:
+                    returncode = process.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    raise
+                except BaseException:
+                    # An interrupt: TERM the run's group now, before the
+                    # sampler's and telemetry's joins below. A parent that
+                    # kills this process soon after (subprocess.run waits
+                    # 0.25 s) would otherwise leave the run going and its
+                    # lock held (#269 review).
+                    if own_group and hasattr(os, "killpg"):
+                        _stop_group(process)
+                    raise
             finally:
                 sampler.stop()
                 if telemetry is not None:
