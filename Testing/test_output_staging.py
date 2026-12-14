@@ -443,14 +443,30 @@ class StageDirChecks(unittest.TestCase):
         srun_only = (
             lambda name: "/usr/bin/srun" if name == "srun" else None
         )  # noqa: E731
-        with mock.patch.object(test_suite.shutil, "which", srun_only):
+        import run_tests
+
+        with mock.patch.object(run_tests.shutil, "which", srun_only), mock.patch.dict(
+            os.environ, {"MPI_EXEC_PATH": "", "SRUN_PATH": ""}
+        ):
             self.assertTrue(leave(a(), {"SLURM_JOB_ID": "5"}))  # salloc shell
             self.assertIsNone(leave(a(), {"SLURMD_NODENAME": "nid1"}))
             self.assertTrue(
                 leave(a(), {"SLURMD_NODENAME": "nid1", "SLURM_JOB_NUM_NODES": "2"})
             )
-        with mock.patch.object(test_suite.shutil, "which", lambda name: None):
+        with mock.patch.object(
+            run_tests.shutil, "which", lambda name: None
+        ), mock.patch.dict(os.environ, {"MPI_EXEC_PATH": "", "SRUN_PATH": ""}):
             self.assertIsNone(leave(a(), {}))  # a workstation
+        # mpirun found through MPI_EXEC_PATH only, as run_tests.py finds it.
+        mpi = os.path.join(self.root, "mpi")
+        os.makedirs(mpi)
+        with open(os.path.join(mpi, "mpirun"), "w") as fh:
+            fh.write("#!/bin/sh\n")
+        os.chmod(os.path.join(mpi, "mpirun"), 0o755)
+        with mock.patch.object(run_tests.shutil, "which", srun_only), mock.patch.dict(
+            os.environ, {"MPI_EXEC_PATH": mpi, "SRUN_PATH": ""}
+        ):
+            self.assertIsNone(leave(a(), {"SLURM_JOB_ID": "5"}))
             self.assertTrue(leave(a(machine="shaheen"), {}))
             self.assertTrue(leave(a(launcher="srun"), {}))
             self.assertIsNone(leave(a(launcher="mpirun"), {}))

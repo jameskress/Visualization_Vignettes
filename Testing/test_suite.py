@@ -2166,7 +2166,11 @@ def stage_may_leave_this_node(args, environ=None):
     uses_slurm = args.machine != "local" or args.launcher == "srun"
     if args.launcher == "auto" and not uses_slurm:
         # As run_tests.py chooses: srun when there is no mpirun.
-        uses_slurm = bool(shutil.which("srun")) and not shutil.which("mpirun")
+        from run_tests import find_executable
+
+        uses_slurm = bool(find_executable("srun", "SRUN_PATH")) and not (
+            find_executable("mpirun", "MPI_EXEC_PATH")
+        )
     if not uses_slurm:
         return None
     if not environ.get("SLURMD_NODENAME"):
