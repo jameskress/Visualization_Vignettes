@@ -320,7 +320,9 @@ def _is_this_build(path, data, binary, commit, installed_at):
     if isinstance(programs, dict):
         # The record lists what it installed: the binary's own digest
         # decides, whatever was copied or chmodded since.
-        return programs.get(os.path.basename(binary)) == _file_sha256(binary)
+        # An unreadable binary has no digest, and matches nothing.
+        digest = _file_sha256(binary)
+        return digest is not None and programs.get(os.path.basename(binary)) == digest
     # An older record, without digests: one written before the binary was
     # installed is an earlier install's, and its modules may not be this
     # one's.

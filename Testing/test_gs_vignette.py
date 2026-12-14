@@ -1215,6 +1215,18 @@ class BuildRecord(Temp):
         )
         os.utime(path, (1000000000, 1000000000))
         self.assertEqual(self.launch()["provenance"], os.path.realpath(path))
+        # A binary that cannot be read (an execute-only install) matches no
+        # list, not even one without its name.
+        empty = self.provenance(os.path.dirname(self.install), programs={})
+        real = gs_vignette._file_sha256
+        gs_vignette._file_sha256 = lambda path: None
+        try:
+            found = gs_vignette._build_record(
+                os.path.realpath(self.binary), self.COMMIT, 0.0
+            )
+        finally:
+            gs_vignette._file_sha256 = real
+        self.assertEqual(found, (None, {}), empty)
         # Another binary's digest: not this build's record, however new.
         self.provenance(
             os.path.dirname(self.install), programs={"gray-scott": "0" * 64}
