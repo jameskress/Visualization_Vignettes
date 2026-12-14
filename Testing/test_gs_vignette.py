@@ -1044,7 +1044,7 @@ class BuildCheck(Temp):
         self.assertIsNone(gs_vignette.checkout_commit(copy))
         ok, detail, _ = gs_vignette.check_build(self.meta(outer_head), copy)
         self.assertFalse(ok)
-        self.assertIn("tracks none of its files", detail)
+        self.assertIn("does not track this tree's cmake/gs_build_info.cmake", detail)
         os.environ["GS_SOURCE_COMMIT"] = self.head
         self.assertEqual(gs_vignette.checkout_commit(copy), self.head)
         # Nor are the enclosing checkout's edits the copy's.
@@ -1129,6 +1129,11 @@ class BuildCheck(Temp):
         self.assertEqual(self.build_info(src), ["unknown", "unknown", "-1"])
         os.environ["GS_SOURCE_COMMIT"] = self.head
         self.assertEqual(self.build_info(src)[:2], [self.head, "GS_SOURCE_COMMIT"])
+        # A value too short to be a commit is no export's, as in the verdict
+        # (six digits: file(STRINGS) skips lines under four characters).
+        with open(os.path.join(src, "cmake", "git_archive_commit.txt"), "w") as h:
+            h.write("abcdef\n")
+        self.assertEqual(self.build_info(src)[:2], [self.head, "GS_SOURCE_COMMIT"])
 
     def test_same_commit_passes(self):
         ok, detail, notes = self.check(self.meta(self.head))
@@ -1161,6 +1166,27 @@ class BuildCheck(Temp):
         ok, detail, _ = self.check(self.meta(self.head))
         self.assertFalse(ok)
         self.assertIn("GS_SOURCE_COMMIT='v1.2' is not a commit", detail)
+
+    def test_a_refusing_git_is_not_overruled_by_gs_source_commit(self):
+        # git refuses this checkout (a clone another account owns): a
+        # GS_SOURCE_COMMIT left over from an export build must not stand in
+        # for the checkout's commit, or a stale build could pass.
+        real = gs_vignette._git_run
+
+        def refusing(directory, *args):
+            return None, "fatal: detected dubious ownership in repository at '/x'"
+
+        gs_vignette._git_run = refusing
+        try:
+            os.environ["GS_SOURCE_COMMIT"] = "e" * 40
+            self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+            ok, detail, _ = self.check(self.meta("e" * 40))
+        finally:
+            gs_vignette._git_run = real
+        self.assertFalse(ok)
+        self.assertIn("dubious ownership", detail)
+        self.assertIn("safe.directory", detail)
+        self.assertNotIn("set GS_SOURCE_COMMIT", detail)
 
     def test_git_takes_no_optional_locks(self):
         # git status refreshes the index under .git/index.lock unless told
@@ -1392,12 +1418,10 @@ class BuildRecord(Temp):
         real = gs_vignette._file_sha256
         gs_vignette._file_sha256 = lambda path: None
         try:
-            found = gs_vignette._build_record(
-                os.path.realpath(self.binary), self.COMMIT
-            )
+            found = self.launch()["provenance"]
         finally:
             gs_vignette._file_sha256 = real
-        self.assertEqual(found, (None, {}), empty)
+        self.assertIsNone(found, empty)
         # Another binary's digest: not this build's record, however new.
         self.provenance(
             os.path.dirname(self.install), programs={"gray-scott": "0" * 64}
@@ -1464,6 +1488,56 @@ class BuildRecord(Temp):
             os.path.realpath(gs_vignette.perf_record(self.work)),
             os.path.realpath(os.path.join(self.work, "r")),
         )
+
+    def test_the_catalyst_lookup_gets_the_binary_that_runs(self):
+        # GS_BIN through a symlink: the Catalyst library is looked up for
+        # the file that is launched, resolved once (#182).
+        with open(os.path.join(self.vignette, "gs99_catalyst.json"), "w") as handle:
+            json.dump(
+                {
+                    "L": 8,
+                    "perf_dir": "x",
+                    "catalyst_lib_path": "",
+                    "catalyst_script_path": "",
+                },
+                handle,
+            )
+        link = os.path.join(self.dir, "gs")
+        os.symlink(self.binary, link)
+        seen = []
+        real = gs_vignette.catalyst_library_dir
+
+        def lookup(gs_bin, explicit=None):
+            seen.append(gs_bin)
+            return self.dir
+
+        gs_vignette.catalyst_library_dir = lookup
+        try:
+            args = types.SimpleNamespace(
+                vignette_dir=self.vignette,
+                variant="catalyst",
+                ranks=1,
+                work=self.work,
+                launcher="env",
+                gs_bin=link,
+                catalyst_lib=None,
+                pvbatch=None,
+                set=None,
+            )
+            self.assertEqual(gs_vignette.prepare_and_run(args), 0)
+        finally:
+            gs_vignette.catalyst_library_dir = real
+        self.assertEqual(seen, [os.path.realpath(self.binary)])
+
+    def test_a_perf_dir_outside_the_run_stops_before_the_launch(self):
+        # Hours of simulation must not be spent on a run whose record would
+        # be refused afterwards.
+        marker = os.path.join(self.dir, "ran")
+        self.write_binary(self.COMMIT, then='touch "{0}"\n'.format(marker))
+        with self.assertRaises(SystemExit) as caught:
+            self.launch('perf_dir="{0}"'.format(os.path.join(self.dir, "elsewhere")))
+        self.assertIn("outside the run directory", str(caught.exception))
+        self.assertFalse(os.path.exists(marker))
 
     def test_a_binary_switched_during_the_run(self):
         # GS_BIN through a symlink that is repointed to another install of
@@ -1540,6 +1614,13 @@ class BuildRecord(Temp):
         self.assertEqual(os.path.getsize(self.binary), size)
         self.assertEqual(gs_vignette.read_json(record)["modules"], ["rebuilt"])
         self.assertIsNone(facts["provenance"])
+
+    def test_a_chmod_or_a_link_during_the_run_keeps_the_record(self):
+        # A permission fix or a hard-link snapshot of the install while the
+        # run is on changes the inode, not what ran: the record still counts.
+        self.write_binary(self.COMMIT, then='chmod 750 "$0"\nln "$0" "$0.snapshot"\n')
+        path = os.path.realpath(self.provenance(os.path.dirname(self.install)))
+        self.assertEqual(self.launch()["provenance"], path)
 
     def test_a_deeply_nested_record_is_passed_over(self):
         # JSON nested past Python's recursion limit is unreadable, as

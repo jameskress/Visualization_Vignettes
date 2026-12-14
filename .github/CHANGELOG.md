@@ -63,7 +63,8 @@ after this one keep the detailed notes from the local validation work.
   another commit than the checkout's fails, uncommitted edits are warned
   about, and each run directory gets `gs_build.json` with the build's
   commit and install, and its module set when the build's own
-  `build-provenance.json` is found (null otherwise). The Shaheen build
+  `build-provenance.json` lists the binary's digest (null otherwise, as for
+  every install built before this change, until it is rebuilt). The Shaheen build
   record now takes a `git archive` export's commit, or `GS_SOURCE_COMMIT`,
   as the miniapp does; neither takes the commit of an unrelated checkout
   around a copied tree (#182).

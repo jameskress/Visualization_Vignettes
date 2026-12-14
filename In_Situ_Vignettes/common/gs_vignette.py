@@ -161,15 +161,15 @@ def _same_commit(a, b):
     return bool(a and b) and (a.startswith(b) or b.startswith(a))
 
 
-# Variables that point git at a repository from anywhere (a git hook, a
-# dotfiles wrapper): git's answers would be that repository's, not the
-# tree's (`git rev-parse --local-env-vars`).
+# Variables that point git at a repository or its objects from anywhere (a
+# git hook, a dotfiles wrapper): git's answers would be that repository's,
+# not the tree's (`git rev-parse --local-env-vars`, less the two that only
+# carry configuration such as safe.directory: GIT_CONFIG_COUNT and
+# GIT_CONFIG_PARAMETERS).
 GIT_LOCATING = (
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_COMMON_DIR",
     "GIT_CONFIG",
-    "GIT_CONFIG_COUNT",
-    "GIT_CONFIG_PARAMETERS",
     "GIT_DIR",
     "GIT_GRAFT_FILE",
     "GIT_IMPLICIT_WORK_TREE",
@@ -204,7 +204,7 @@ def _git_run(directory, *args):
             errors="replace",
         )
     except OSError as exc:
-        return None, str(exc)
+        return None, "cannot run git: {0}".format(exc)
     if proc.returncode != 0:
         lines = proc.stderr.strip().splitlines()
         return None, lines[0] if lines else "git exited {0}".format(proc.returncode)
@@ -230,6 +230,19 @@ def _git_owns(directory):
     return True, ""
 
 
+def _git_has_no_say(said):
+    """Whether git's reason for not answering means it knows nothing of the
+    tree (no git, no repository, or a tree it does not track), so that
+    GS_SOURCE_COMMIT may name the commit. A refusal (such as "dubious
+    ownership") is not: git knows the repository and will not say, and a
+    GS_SOURCE_COMMIT left over from an export build must not stand in."""
+    return (
+        said.startswith("cannot run git")
+        or "not a git repository" in said
+        or "did not match" in said
+    )
+
+
 def _exported_commit(checkout):
     """The commit a git archive export of the tree carries, or None: a
     checkout keeps the unexpanded placeholder."""
@@ -246,16 +259,19 @@ def _exported_commit(checkout):
 def checkout_commit(checkout=REPO_ROOT):
     """The commit of the checkout the verdict runs from, found as
     cmake/gs_build_info.cmake finds the build's: an exported tree's
-    git_archive_commit.txt, else git (when it tracks the miniapp's files),
-    else GS_SOURCE_COMMIT. None when none of them says."""
+    git_archive_commit.txt, else git (when it tracks the miniapp's
+    cmake/gs_build_info.cmake), else, when git knows nothing of the tree,
+    GS_SOURCE_COMMIT. None when none of them says, or git refuses."""
     exported = _exported_commit(checkout)
     if exported:
         return exported
     gs = os.path.join(checkout, GS_DIR)
-    head = (_git(gs, "rev-parse", "HEAD") or "").strip() if _git_owns(gs)[0] else ""
-    if head:
-        return head
-    return os.environ.get("GS_SOURCE_COMMIT") or None
+    owns, said = _git_owns(gs)
+    if owns:
+        return (_git(gs, "rev-parse", "HEAD") or "").strip() or None
+    if _git_has_no_say(said):
+        return os.environ.get("GS_SOURCE_COMMIT") or None
+    return None
 
 
 def check_build(meta, checkout=REPO_ROOT):
@@ -277,20 +293,30 @@ def check_build(meta, checkout=REPO_ROOT):
         )
     head = checkout_commit(checkout)
     if not _commit(head):
-        if head:
-            how = "GS_SOURCE_COMMIT={0!r} is not a commit hash: set it to the commit".format(
-                head
-            )
-        else:
-            how = "set GS_SOURCE_COMMIT to it"
         # git's own reason: "not a git repository", a refusal such as
         # "dubious ownership" for a clone another account owns, or that the
         # tree is not one git tracks (a copy inside another checkout).
         owns, said = _git_owns(os.path.join(checkout, GS_DIR))
         if owns:
             said = _git_run(os.path.join(checkout, GS_DIR), "rev-parse", "HEAD")[1]
-        elif "did not match" in said:
-            said = "the git checkout around this tree tracks none of its files"
+        if head:
+            how = "GS_SOURCE_COMMIT={0!r} is not a commit hash: set it to the commit".format(
+                head
+            )
+        elif owns or _git_has_no_say(said):
+            how = "set GS_SOURCE_COMMIT to it"
+        else:
+            how = (
+                "let git read this checkout (for dubious ownership, git config "
+                "--global --add safe.directory {0})".format(
+                    os.path.abspath(os.path.join(checkout, GS_DIR))
+                )
+            )
+        if "did not match" in said:
+            said = (
+                "the git checkout around this tree does not track this tree's "
+                + GS_OWN_FILE
+            )
         return (
             False,
             "cannot tell which commit this checkout is (git: {0}; and {1} is "
@@ -359,8 +385,9 @@ def _file_sha256(path):
     return digest.hexdigest()
 
 
-def _is_this_build(data, binary, commit):
-    """Whether one build-provenance.json describes this binary's build."""
+def _is_this_build(data, binary, commit, digest):
+    """Whether one build-provenance.json describes the build of this binary,
+    whose SHA-256 is digest (None: unknown, so no record is its)."""
     if not isinstance(data, dict) or data.get("component") not in (None, "gray-scott"):
         return False
     source = data.get("source")
@@ -375,17 +402,17 @@ def _is_this_build(data, binary, commit):
     programs = data.get("programs")
     if not isinstance(programs, dict):
         return False
-    digest = _file_sha256(binary)
     return digest is not None and programs.get(os.path.basename(binary)) == digest
 
 
-def _build_record(binary, commit):
+def _build_record(binary, commit, digest):
     """The build-provenance.json in the binary's directory or its parent
     (where the site build scripts write it) that is this build's, with its
     contents; (None, {}) when there is none. A record is this build's when
     it names gray-scott (or no component, as older ones do), records the
-    same source commit, and lists this binary's SHA-256 under its file name
-    in its programs. A build that does not know its commit has none."""
+    same source commit, and lists the binary's SHA-256 (digest) under its
+    file name in its programs. A build that does not know its commit has
+    none."""
     if not _commit(commit):
         return None, {}
     directory = os.path.dirname(binary)
@@ -395,31 +422,20 @@ def _build_record(binary, commit):
             data = read_json(path)
         except (OSError, ValueError):
             continue
-        if _is_this_build(data, binary, commit):
+        if _is_this_build(data, binary, commit, digest):
             return path, data
     return None, {}
 
 
-def binary_identity(path):
-    """What tells one binary file from another at the same path: device,
-    inode, size, modification time and inode change time (which, unlike
-    the mtime, cannot be set back); None if it cannot be read."""
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
-
-
-def build_facts(gs_bin, work, launched=None):
+def build_facts(binary, work, launched):
     """gs_build.json's contents: the commit, describe and dirty state the
     run's metadata.json records (null when the simulation wrote none), the
     binary's directory, and the module set of the build's own
     build-provenance.json (its path in "provenance"), null where it has
-    none. gs_bin is the path that was launched (resolved before the launch);
-    launched is its binary_identity() then: a binary changed in place since
-    is not the one that ran, and no record is claimed for it."""
-    binary = os.path.realpath(gs_bin)
+    none. binary is the file that was launched (resolved before the
+    launch); launched is its SHA-256 then: a binary whose contents changed
+    since is not the one that ran, and no record is claimed for it. Only
+    the contents count, so a chmod or a new hard link changes nothing."""
     try:
         meta = read_json(os.path.join(perf_record(work), "metadata.json"))
     except (RuntimeError, OSError, ValueError):
@@ -427,10 +443,10 @@ def build_facts(gs_bin, work, launched=None):
     git = meta.get("git") if isinstance(meta, dict) else None
     git = git if isinstance(git, dict) else {}
     install = os.path.dirname(binary)
-    if launched is not None and binary_identity(binary) != launched:
-        provenance, data = None, {}
-    else:
-        provenance, data = _build_record(binary, git.get("commit"))
+    digest = _file_sha256(binary)
+    if digest != launched:
+        digest = None
+    provenance, data = _build_record(binary, git.get("commit"), digest)
     return {
         "commit": git.get("commit"),
         "describe": git.get("describe"),
@@ -633,8 +649,14 @@ def prepare_and_run(args):
                 "--set '{1}=\"{2}\"'".format(item, key, value)
             )
     write_settings(template, os.path.join(work, "settings.json"), overrides)
+    # Refused now, not after hours of simulation: the record would be.
+    try:
+        perf_base(work)
+    except RuntimeError as exc:
+        raise SystemExit("error: {0}".format(exc))
 
-    launched = binary_identity(ran)
+    # Its contents, to tell whether what is there after the run is what ran.
+    launched = _file_sha256(ran)
     command = launcher_command(args.launcher, args.ranks) + [
         ran,
         "--settings-file=settings.json",
@@ -820,8 +842,23 @@ def perf_record(run_dir):
     run's perf_dir (its settings.json's, relative to the run directory, else
     "perf") that holds metadata.json. More than one means the run directory
     was reused, and its numbers cannot be told apart. A perf_dir outside the
-    run directory is refused: the launcher clears the run directory, not
-    what is outside it, so an earlier run's record could be there."""
+    run directory is refused (perf_base)."""
+    base = perf_base(run_dir)
+    found = sorted(glob.glob(os.path.join(glob.escape(base), "*", "metadata.json")))
+    if len(found) != 1:
+        raise RuntimeError(
+            "expected one performance record under {0}, found {1}".format(
+                base, len(found)
+            )
+        )
+    return os.path.dirname(found[0])
+
+
+def perf_base(run_dir):
+    """The run's perf_dir (its settings.json's, relative to the run
+    directory, else "perf"), refused (RuntimeError) when outside the run
+    directory: the launcher clears the run directory, not what is outside
+    it, so an earlier run's record could be there."""
     perf_dir = "perf"
     try:
         settings = read_json(os.path.join(run_dir, "settings.json"))
@@ -838,14 +875,7 @@ def perf_record(run_dir):
                 perf_dir, run_dir
             )
         )
-    found = sorted(glob.glob(os.path.join(glob.escape(base), "*", "metadata.json")))
-    if len(found) != 1:
-        raise RuntimeError(
-            "expected one performance record under {0}, found {1}".format(
-                base, len(found)
-            )
-        )
-    return os.path.dirname(found[0])
+    return base
 
 
 def read_json(path):

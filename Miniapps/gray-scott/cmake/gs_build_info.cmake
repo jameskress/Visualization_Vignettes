@@ -19,9 +19,10 @@ set(GS_GIT_DIRTY "-1")  # -1: not a git checkout
 # patched it afterwards (an export cannot detect that; export again instead).
 # git finds the repository from SRC_DIR alone: variables that point it at
 # another repository from anywhere (a git hook, a dotfiles wrapper) are
-# dropped (`git rev-parse --local-env-vars`).
+# dropped (`git rev-parse --local-env-vars`, less GIT_CONFIG_COUNT and
+# GIT_CONFIG_PARAMETERS, which carry settings such as safe.directory).
 foreach(_var GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_CONFIG
-    GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_DIR GIT_GRAFT_FILE
+    GIT_DIR GIT_GRAFT_FILE
     GIT_IMPLICIT_WORK_TREE GIT_INDEX_FILE GIT_INTERNAL_SUPER_PREFIX
     GIT_NO_REPLACE_OBJECTS GIT_OBJECT_DIRECTORY GIT_PREFIX
     GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_WORK_TREE)

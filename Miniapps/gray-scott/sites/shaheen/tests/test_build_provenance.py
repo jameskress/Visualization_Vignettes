@@ -415,8 +415,8 @@ class CompiledObjects(unittest.TestCase):
         )
         # GS_SOURCE_COMMIT is gray-scott's: another component's copy has none.
         self.assertIsNone(source("adios2", "6" * 40)["commit"])
-        # Nor does a GIT_DIR in the environment (a git hook) lend the copy
-        # that repository's commit, or one of its files added there.
+        # Nor does one of its files added there lend the copy that
+        # checkout's commit ...
         os.makedirs(os.path.join(src, "cmake"), exist_ok=True)
         with open(os.path.join(src, "cmake", "gs_build_info.cmake"), "w") as f:
             f.write("# stand-in\n")
@@ -428,10 +428,37 @@ class CompiledObjects(unittest.TestCase):
             env=env,
             stdout=subprocess.PIPE,
         )
-        ceiling += "export GIT_DIR=%s GIT_WORK_TREE=%s; " % (
-            os.path.join(outer, ".git"),
-            src,
-        )
+        self.assertIsNone(source("gray-scott")["commit"])
+        # ... nor a GIT_DIR in the environment (a git hook) another
+        # repository's, even one that tracks the same file names.
+        other = os.path.join(self.t, "other")
+        os.makedirs(os.path.join(other, "cmake"))
+        with open(os.path.join(other, "cmake", "gs_build_info.cmake"), "w") as f:
+            f.write("# stand-in\n")
+        for args in (
+            ["init", "-q"],
+            ["add", "cmake/gs_build_info.cmake"],
+            [
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "x",
+            ],
+        ):
+            subprocess.run(
+                ["git", "-C", other] + args,
+                check=True,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+        ceiling += "export GIT_DIR=%s; " % os.path.join(other, ".git")
         self.assertIsNone(source("gray-scott")["commit"])
         # Only 7 to 64 hexadecimal digits are an export's commit, and a file
         # that is not text is none.
