@@ -181,9 +181,9 @@ The build must match the checkout. Every run's `metadata.json` records the
 commit its gray-scott was built from, and each verdict compares it with the
 checkout's commit, found much the same way: the commit a `git archive` export
 carries, else git (asked from the tree alone, so `GIT_DIR` and its kin
-are ignored, and only when git tracks the miniapp's
-`cmake/gs_build_info.cmake`: a copy inside another, unrelated checkout is
-not that checkout's commit), else the `GS_SOURCE_COMMIT` environment
+are ignored, and only when the commit git checks out holds the miniapp's
+`cmake/gs_build_info.cmake` at its path, not merely staged: a copy inside
+another, unrelated checkout is not that checkout's commit), else the `GS_SOURCE_COMMIT` environment
 variable. For the checkout, that variable stands in only when git knows
 nothing of the tree; when git refuses it (a clone another account owns:
 "dubious ownership", or a `.git` link to a repository that is gone), the

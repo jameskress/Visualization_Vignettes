@@ -40,16 +40,16 @@ if(_archived MATCHES "^[0-9a-f]+$" AND _archived_length GREATER 6
   set(GS_GIT_COMMIT "${_archived}")
   set(GS_GIT_DESCRIBE "archive")
 elseif(GIT_FOUND)
-  # git's answers are this tree's only when git tracks its sources, this
-  # script among them: a tree copied into another, unrelated checkout is
-  # found by git, but that checkout's commit and status are not the copy's
-  # (the verdict in In_Situ_Vignettes/common/gs_vignette.py applies the
-  # same rule).
-  execute_process(COMMAND ${GIT_EXECUTABLE} ls-files --error-unmatch -- cmake/gs_build_info.cmake
+  # git's answers are this tree's only when the commit git checks out holds
+  # this script at this tree's path (in HEAD, not only staged): a tree
+  # copied into another, unrelated checkout is found by git, but that
+  # checkout's commit and status are not the copy's (the verdict in
+  # In_Situ_Vignettes/common/gs_vignette.py applies the same rule).
+  execute_process(COMMAND ${GIT_EXECUTABLE} ls-tree --name-only HEAD -- cmake/gs_build_info.cmake
     WORKING_DIRECTORY ${SRC_DIR} RESULT_VARIABLE _tracked
-    OUTPUT_QUIET ERROR_QUIET)
+    OUTPUT_VARIABLE _tracked_name OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
   set(_rc 1)
-  if(_tracked EQUAL 0)
+  if(_tracked EQUAL 0 AND NOT _tracked_name STREQUAL "")
     execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
       WORKING_DIRECTORY ${SRC_DIR} OUTPUT_VARIABLE _commit
       RESULT_VARIABLE _rc OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)

@@ -132,12 +132,13 @@ def git(*args):
     except (OSError, subprocess.CalledProcessError):
         return None
 
-# git's answers are the source's only when git tracks its files (for
-# gray-scott, its own cmake/gs_build_info.cmake, as that script checks): a
-# source copied into another, unrelated checkout is found by git, but that
-# checkout's commit is not the copy's.
+# git's answers are the source's only when the commit git checks out holds
+# its files (for gray-scott, its own cmake/gs_build_info.cmake, as that
+# script checks) at its path: a source copied into another, unrelated
+# checkout is found by git, but that checkout's commit is not the copy's.
 own = "cmake/gs_build_info.cmake" if os.environ["BP_COMP"] == "gray-scott" else "."
-tracked = git("ls-files", "--error-unmatch", "--", own) is not None
+# In HEAD, not only in the index: a file only staged is not committed.
+tracked = bool(git("ls-tree", "--name-only", "HEAD", "--", own))
 
 def sha256(path):
     try:

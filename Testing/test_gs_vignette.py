@@ -1093,6 +1093,31 @@ class BuildCheck(Temp):
         self.assertTrue(ok, detail)
         self.assertEqual(notes, [])
 
+    def test_a_staged_sentinel_does_not_make_a_copy_the_checkout_s(self):
+        # The miniapp's own file only staged (not committed) in another
+        # checkout: its HEAD does not hold the tree, so neither its commit
+        # nor its status is the copy's (CodeRabbit on #286).
+        copy, outer_head = self.copy_inside_another_checkout()
+        outer = os.path.join(self.dir, "outer")
+        git_in(outer, "add", "vendor/vv/Miniapps/gray-scott/cmake/gs_build_info.cmake")
+        self.assertIsNone(gs_vignette.checkout_commit(copy))
+        if shutil.which("cmake"):
+            src = os.path.join(copy, "Miniapps", "gray-scott")
+            self.assertEqual(self.build_info(src)[0], "unknown")
+        # GS_SOURCE_COMMIT names it, as for any copy git knows nothing of,
+        # and the outer checkout's edits are not the copy's.
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        with open(
+            os.path.join(
+                copy, "Miniapps", "gray-scott", "cmake", "gs_build_info.cmake"
+            ),
+            "a",
+        ) as h:
+            h.write("# edit\n")
+        ok, detail, notes = gs_vignette.check_build(self.meta(self.head), copy)
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
+
     def test_an_unreadable_archive_file_is_not_an_export(self):
         with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "wb") as h:
             h.write(b"\xff\xfe not text\n")
@@ -1244,8 +1269,9 @@ class BuildCheck(Temp):
         self.assertIsNone(gs_vignette.checkout_commit(self.tree))
 
     def test_a_tree_git_tracks_without_a_commit(self):
-        # git tracks the sources but has no commit yet: GS_SOURCE_COMMIT is
-        # not asked for (git's answer wins), so the advice is to commit.
+        # git has the sources staged but no commit yet: GS_SOURCE_COMMIT
+        # does not stand in (git knows the repository), and the advice is
+        # to commit.
         shutil.rmtree(os.path.join(self.tree, ".git"))
         git_in(self.tree, "init", "-q")
         git_in(self.tree, "add", "-A")
@@ -1254,7 +1280,7 @@ class BuildCheck(Temp):
         ok, detail, _ = self.check(self.meta(self.head))
         self.assertFalse(ok)
         self.assertNotIn("set GS_SOURCE_COMMIT", detail)
-        self.assertIn("commit", detail)
+        self.assertIn("names no commit: commit it", detail)
 
     def test_git_takes_no_optional_locks(self):
         # git status refreshes the index under .git/index.lock unless told

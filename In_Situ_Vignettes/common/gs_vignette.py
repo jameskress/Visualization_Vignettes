@@ -217,16 +217,18 @@ def _git(directory, *args):
 
 
 def _git_owns(directory):
-    """(True, "") when git tracks the miniapp's own build script in
-    directory (the miniapp's), so that git's answers there are this tree's;
-    else (False, git's reason). A tree copied into another, unrelated
-    checkout is found by git, but its sources are not tracked there (one
-    file added there does not make them so): that checkout's commit and
-    status are not the copy's. cmake/gs_build_info.cmake applies the same
-    rule to the build."""
-    out, err = _git_run(directory, "ls-files", "--error-unmatch", "--", GS_OWN_FILE)
+    """(True, "") when the commit git checks out holds the miniapp's own
+    build script at this directory's path, so that git's answers there are
+    this tree's; else (False, git's reason). A tree copied into another,
+    unrelated checkout is found by git, but that checkout's HEAD does not
+    hold it: one of its other files committed there, or the script itself
+    only staged, does not make it so. cmake/gs_build_info.cmake and the
+    Shaheen build-provenance.sh apply the same rule to the build."""
+    out, err = _git_run(directory, "ls-tree", "--name-only", "HEAD", "--", GS_OWN_FILE)
     if out is None:
         return False, err
+    if not out.strip():
+        return False, "{0} did not match any file in HEAD".format(GS_OWN_FILE)
     return True, ""
 
 
@@ -263,7 +265,7 @@ def _exported_commit(checkout):
 def checkout_commit(checkout=REPO_ROOT):
     """The commit of the checkout the verdict runs from, found much as
     cmake/gs_build_info.cmake finds the build's: an exported tree's
-    git_archive_commit.txt, else git (when it tracks the miniapp's
+    git_archive_commit.txt, else git (when its HEAD holds the miniapp's
     cmake/gs_build_info.cmake), else, when git knows nothing of the tree,
     GS_SOURCE_COMMIT. None when none of them says, or git refuses: unlike
     the build, which takes GS_SOURCE_COMMIT whenever git gives no commit,
@@ -301,7 +303,7 @@ def check_build(meta, checkout=REPO_ROOT):
     if not _commit(head):
         # git's own reason: "not a git repository", a refusal such as
         # "dubious ownership" for a clone another account owns, or that the
-        # tree is not one git tracks (a copy inside another checkout).
+        # tree is not one git's HEAD holds (a copy inside another checkout).
         owns, said = _git_owns(os.path.join(checkout, GS_DIR))
         if owns:
             said = _git_run(os.path.join(checkout, GS_DIR), "rev-parse", "HEAD")[1]
@@ -309,7 +311,7 @@ def check_build(meta, checkout=REPO_ROOT):
             how = "GS_SOURCE_COMMIT={0!r} is not a commit hash: set it to the commit".format(
                 head
             )
-        elif owns:
+        elif owns or "not a valid object name head" in said.lower():
             how = "git tracks this tree but names no commit: commit it"
         elif _git_has_no_say(said):
             how = "set GS_SOURCE_COMMIT to it"

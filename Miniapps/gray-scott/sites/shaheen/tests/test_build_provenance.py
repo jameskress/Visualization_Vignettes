@@ -429,6 +429,14 @@ class CompiledObjects(unittest.TestCase):
             stdout=subprocess.PIPE,
         )
         self.assertIsNone(source("gray-scott")["commit"])
+        # ... nor its own build script only staged there, not committed.
+        subprocess.run(
+            ["git", "-C", outer, "add", "vendor/gray-scott/cmake/gs_build_info.cmake"],
+            check=True,
+            env=env,
+            stdout=subprocess.PIPE,
+        )
+        self.assertIsNone(source("gray-scott")["commit"])
         # ... nor a GIT_DIR in the environment (a git hook) another
         # repository's, even one that tracks the same file names.
         other = os.path.join(self.t, "other")
