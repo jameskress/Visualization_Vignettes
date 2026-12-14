@@ -280,11 +280,13 @@ def index_run(results_dir, run_id, fallback_topology=None, run_dir=None):
     stage = _load_json(os.path.join(run_dir, "settings-stage.json")) or {}
     # Repeats (generate_experiments.py --repeats): from the settings, or the
     # _rNN suffix for a run whose settings predate the keys.
-    rmatch = re.search(r"_r(\d{2})$", run_id)
+    rmatch = re.search(r"_r(\d{2,})$", run_id)
     row["repeat_of"] = settings.get("repeat_of") or (
         run_id[: rmatch.start()] if rmatch else run_id
     )
     row["repeat"] = settings.get("repeat") or (int(rmatch.group(1)) if rmatch else None)
+    # The --counters repeat (perf stat and DXT, #254): not a timed repeat.
+    row["counters"] = bool(settings.get("counters"))
     row["sim_output"] = settings.get("output_type")
     row["stage_output"] = stage.get("output_type")
     row["grid_L"] = settings.get("L")
@@ -436,6 +438,8 @@ def summarize_repeats(rows):
     """One row per configuration (repeat_of): counts, medians, spread, outliers."""
     groups = {}
     for row in rows:
+        if row.get("counters"):
+            continue  # perf and DXT ran in it: not one of the timed repeats
         groups.setdefault(row.get("repeat_of") or row["id"], []).append(row)
     out = []
     for config, members in sorted(groups.items()):

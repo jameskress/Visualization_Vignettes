@@ -512,6 +512,12 @@ def host_hardware():
                         break
         except OSError:
             pass
+        if "cpu_model" not in info and sys.platform.startswith("linux"):
+            # ARM's /proc/cpuinfo has no "model name", only implementer and
+            # part numbers; lscpu names the core (a GH200 node: Neoverse-V2).
+            model = lscpu_model_name()
+            if model:
+                info["cpu_model"] = model
         try:
             with open("/proc/meminfo", "r") as handle:
                 for line in handle:
@@ -527,6 +533,31 @@ def host_hardware():
         info.update(host_environment())
         _HOST_HARDWARE = info
     return dict(_HOST_HARDWARE)
+
+
+def lscpu_model_name():
+    """The "Model name" lscpu reports, or None. Newer lscpu indents it under
+    "Vendor ID"; "-" means it does not know. A host with two core types
+    (big.LITTLE) lists one per type: all are kept, joined with " / "."""
+    try:
+        result = subprocess.run(
+            ["lscpu"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=dict(os.environ, LC_ALL="C"),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    names = []
+    for line in (result.stdout or "").splitlines():
+        key, _, value = line.strip().partition(":")
+        value = " ".join(value.split())
+        if key == "Model name" and value and value != "-" and value not in names:
+            names.append(value)
+    return " / ".join(names) or None
 
 
 def _windows_registry(path, names):
