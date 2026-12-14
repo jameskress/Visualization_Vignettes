@@ -55,6 +55,12 @@ after this one keep the detailed notes from the local validation work.
 - gs02 PostHocVsInSitu: the same pictures from .pvti files with pvbatch and
   in situ with Catalyst, drawn by one shared pipeline; the verdict checks
   the two match and reports bytes written and time to every picture (#186).
+- gs03 GuiToCatalyst: gs01's Catalyst picture built in the ParaView GUI on
+  one saved step and exported with File > Save Catalyst State; the
+  simulation runs the checked-in export and one this site's ParaView makes
+  from the saved state before the run, and the verdict checks both draw
+  gs01's picture on every rank count. The README shows the Ghost Cells
+  filter the GUI never asks for and the cracks without it (#190).
 - gs05 DataReduction: Ascent and Catalyst save one slice every 100 steps
   instead of the whole grid; the verdict reads the slices back and checks
   they cover the plane once and match across rank counts and between the

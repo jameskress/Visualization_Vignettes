@@ -894,6 +894,57 @@
       }
     }
   },
+  "gs03": {
+    "title": "From the ParaView GUI to Catalyst",
+    "summary": "Builds gs01's Catalyst picture in the ParaView GUI on one saved step of the Gray-Scott simulation, exports it with File > Save Catalyst State, and runs the exported script in situ unchanged; checks it draws gs01's picture on every rank count, and that this site's ParaView still exports the same script.",
+    "level": "HPC",
+    "tools": {
+      "ParaView": "In_Situ_Vignettes/gs03_guiToCatalyst",
+      "Catalyst": "In_Situ_Vignettes/gs03_guiToCatalyst"
+    },
+    "tasks": [
+      "export a Catalyst script from the ParaView GUI",
+      "rename a source to a Catalyst channel",
+      "add an image extractor",
+      "run an exported script in situ"
+    ],
+    "data_types": [
+      "structured grid",
+      "time series",
+      "domain decomposition"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "in situ visualization",
+      "Catalyst script",
+      "extractors",
+      "Catalyst channel",
+      "ghost cells",
+      "saved state"
+    ],
+    "synonyms": [
+      "Save Catalyst State",
+      "generate Catalyst script",
+      "Catalyst export",
+      "pvsm",
+      "co-processing script",
+      "ParaView GUI to in situ",
+      "Gray-Scott"
+    ],
+    "thumbnail": "In_Situ_Vignettes/gs03_guiToCatalyst/Testing/Baseline/gs03_guiToCatalyst_catalyst.png",
+    "run": {
+      "ParaView": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs03_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs03_shaheen_runScript.sbat"
+      },
+      "Catalyst": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs03_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs03_shaheen_runScript.sbat"
+      }
+    }
+  },
   "gs05": {
     "title": "Data reduction",
     "summary": "Saves one slice of the Gray-Scott fields every 100 steps with Ascent and with ParaView Catalyst instead of the whole grid, reads the slices back and checks they cover the plane once and match across rank counts and libraries.",

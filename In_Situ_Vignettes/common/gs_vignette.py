@@ -43,8 +43,12 @@ REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 TESTING_DIR = os.path.join(REPO_ROOT, "Testing")
 
 # ascent and catalyst draw in situ; pvti writes ParaView image files for a
-# post hoc step (gs02).
-VARIANTS = ("ascent", "catalyst", "pvti")
+# post hoc step (gs02); export is Catalyst with a script ParaView exports
+# from the vignette's saved state just before the run (gs03).
+VARIANTS = ("ascent", "catalyst", "pvti", "export")
+# The backend each variant runs, which picks its binary (GS_BIN_<BACKEND>)
+# and its settings template (<prefix>_<backend>.json).
+VARIANT_BACKEND = {"export": "catalyst"}
 
 # Where each backend looks for its actions. Ascent reads ascent_actions.yaml
 # from the working directory unless told otherwise; Catalyst is given the
@@ -55,6 +59,13 @@ ASCENT_ACTIONS_NAME = "ascent_actions.yaml"
 RUN_MARKER = ".gs_vignette_run"
 # The simulation's exit status, written by the launcher when it ends.
 LAUNCH_RECORD = "launch.json"
+# The export step's status, time and script (the export variant).
+EXPORT_RECORD = "export_launch.json"
+
+
+def backend(variant):
+    """The backend a variant runs: itself, unless VARIANT_BACKEND says."""
+    return VARIANT_BACKEND.get(variant, variant)
 
 
 def run_owner(work):
@@ -107,7 +118,7 @@ def gs_binary(explicit=None, variant=None):
     """
     names = ["GS_BIN"]
     if variant:
-        names.insert(0, "GS_BIN_" + variant.upper())
+        names.insert(0, "GS_BIN_" + backend(variant).upper())
     source, path = "--gs-bin", explicit
     for name in names:
         if path:
@@ -283,7 +294,9 @@ def prepare_and_run(args):
             marker,
         )
 
-    template = os.path.join(vignette_dir, "{0}_{1}.json".format(prefix, args.variant))
+    template = os.path.join(
+        vignette_dir, "{0}_{1}.json".format(prefix, backend(args.variant))
+    )
     overrides = {"perf_dir": "perf"}
     if args.variant == "ascent":
         shutil.copy(
@@ -294,6 +307,13 @@ def prepare_and_run(args):
         overrides["catalyst_script_path"] = os.path.join(
             vignette_dir, "{0}_catalyst.py".format(prefix)
         )
+        overrides["catalyst_lib_path"] = catalyst_library_dir(gs_bin, args.catalyst_lib)
+    elif args.variant == "export":
+        script, status = export_catalyst_script(args, vignette_dir, prefix, work)
+        if script is None:
+            # No script, nothing to run: the verdict reads export_launch.json.
+            return status or 1
+        overrides["catalyst_script_path"] = script
         overrides["catalyst_lib_path"] = catalyst_library_dir(gs_bin, args.catalyst_lib)
     for item in args.set or ():
         key, _, value = item.partition("=")
@@ -367,6 +387,60 @@ def prepare_and_run(args):
     return status
 
 
+def export_catalyst_script(args, vignette_dir, prefix, work):
+    """The export variant's first step: <prefix>_export.py in pvbatch loads
+    the vignette's saved ParaView state (<prefix>_pipeline.pvsm) and writes a
+    Catalyst script into the run directory, through the same function the
+    GUI's File > Save Catalyst State calls. One rank, through the site
+    launcher: pvbatch started bare on a compute node may not start MPI.
+
+    Returns (script path or None, pvbatch exit status). The status, wall
+    time and script go to export_launch.json for the verdict; a pvbatch that
+    exits 0 without writing the script counts as no script.
+    """
+    name = os.path.basename(vignette_dir)
+    pvbatch = paraview_tool(
+        gs_binary(args.gs_bin, args.variant), "pvbatch", args.pvbatch
+    )
+    state = os.path.join(vignette_dir, "{0}_pipeline.pvsm".format(prefix))
+    output = os.path.join(work, "{0}_catalyst.py".format(prefix))
+    command = launcher_command(args.launcher, 1) + [
+        pvbatch,
+        "--force-offscreen-rendering",
+        os.path.join(vignette_dir, "{0}_export.py".format(prefix)),
+        "--state",
+        state,
+        "--output",
+        output,
+    ]
+    print("[{0}] export: {1}".format(name, " ".join(shlex.quote(c) for c in command)))
+    sys.stdout.flush()
+    start = time.time()
+    with open(os.path.join(work, "export.log"), "w") as log:
+        status = subprocess.call(
+            command, cwd=work, stdout=log, stderr=subprocess.STDOUT
+        )
+    wall = time.time() - start
+    script = output if status == 0 and os.path.isfile(output) else None
+    with open(os.path.join(work, EXPORT_RECORD), "w") as handle:
+        json.dump(
+            {
+                "status": status,
+                "wall_s": wall,
+                "pvbatch": pvbatch,
+                "state": state,
+                "script": script,
+            },
+            handle,
+        )
+    print(
+        "[{0}] export exit status {1}, {2:.1f} s, script {3}".format(
+            name, status, wall, script or "not written"
+        )
+    )
+    return script, status
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Run one gsNN vignette's simulation in a fresh directory."
@@ -382,7 +456,7 @@ def main(argv=None):
     )
     parser.add_argument("--gs-bin", default=None)
     parser.add_argument("--catalyst-lib", default=None)
-    parser.add_argument("--pvbatch", default=None, help="for a post hoc step")
+    parser.add_argument("--pvbatch", default=None, help="for a post hoc or export step")
     parser.add_argument(
         "--set",
         action="append",
