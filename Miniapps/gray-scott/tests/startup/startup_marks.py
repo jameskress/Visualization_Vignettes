@@ -128,16 +128,41 @@ def as_text(output):
     return output or ""
 
 
-# Signals that end this script (timeout(1), a cancelled CI job, a closed
-# terminal). Python's default action for them ends the process at once, and
-# the launch, in a session of its own, would not get them: while a launch
-# runs, each becomes SystemExit so the launch is stopped first. A signal
-# this script was started with ignored (nohup) stays ignored.
-STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+# Signals that end this script: Ctrl-C, and timeout(1), a cancelled CI job
+# or a closed terminal. Python's default action for SIGTERM and SIGHUP ends
+# the process at once, and the launch, in a session of its own, would not
+# get any of them. So while a launch is held, one handler records each
+# signal and, only while the launch is running (not while it is being
+# started or stopped), turns it into KeyboardInterrupt or SystemExit; the
+# launch is stopped first either way. A signal this script was started
+# with ignored (nohup) stays ignored.
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
-def _stop(signum, frame):
-    raise SystemExit(128 + signum)
+def _exit_for(signum):
+    if signum == signal.SIGINT:
+        return KeyboardInterrupt()
+    return SystemExit(128 + signum)
+
+
+class _Signals:
+    def __init__(self):
+        self.pending = []
+        self.running = False
+
+    def __call__(self, signum, frame):
+        self.pending.append(signum)
+        if self.running:
+            self.running = False
+            raise _exit_for(signum)
+
+    def start(self):
+        """The launch is held: act on a signal now, and on one that came
+        while it was being started."""
+        self.running = True
+        if self.pending:
+            self.running = False
+            raise _exit_for(self.pending[0])
 
 
 def _set_handlers(handlers):
@@ -157,20 +182,24 @@ def launch_and_wait(cmd, what, cwd):
     """Run one launch in its own session. If it does not exit in time, or
     this script is stopped, stop the whole session: mpiexec and the ranks it
     started, which would otherwise run on into later tests."""
+    signals = _Signals()
     previous = _set_handlers(
         {
-            sig: _stop
+            sig: signals
             for sig in STOP_SIGNALS
             if signal.getsignal(sig) is not signal.SIG_IGN
         }
     )
     try:
-        return _launch_and_wait(cmd, what, cwd)
+        done = _launch_and_wait(cmd, what, cwd, signals)
     finally:
         _set_handlers(previous)
+    if signals.pending:  # came as the launch ended: end as it would have
+        raise _exit_for(signals.pending[0])
+    return done
 
 
-def _launch_and_wait(cmd, what, cwd):
+def _launch_and_wait(cmd, what, cwd, signals):
     p = None
     try:
         p = subprocess.Popen(
@@ -181,34 +210,26 @@ def _launch_and_wait(cmd, what, cwd):
             text=True,
             start_new_session=True,
         )
+        signals.start()
         out, err = p.communicate(timeout=LAUNCH_TIMEOUT_S)
     except BaseException as exc:
-        # A signal during the clean-up is kept for after it, not acted on
-        # at once, so it cannot cut the clean-up short.
-        pending = []
-        deferred = _set_handlers(
-            {
-                sig: lambda signum, frame: pending.append(signum)
-                for sig in (signal.SIGINT,) + STOP_SIGNALS
-                if signal.getsignal(sig) is not signal.SIG_IGN
-            }
-        )
-        try:
-            out, err = _stop_launch(p) if p is not None else ("", "")
-        finally:
-            _set_handlers(deferred)
+        # From here a signal is only recorded, so it cannot cut the
+        # clean-up short.
+        signals.running = False
+        out, err = _stop_launch(p) if p is not None else ("", "")
         if isinstance(exc, subprocess.TimeoutExpired):
             message = (
                 f"FAIL: {what} did not exit within {LAUNCH_TIMEOUT_S} s\n{out}{err}"
             )
-            if not pending:
+            if not signals.pending:
                 sys.exit(message)
             # Stopped during the clean-up: report, then end as that signal.
             print(message, file=sys.stderr)
-            if pending[0] == signal.SIGINT:
-                raise KeyboardInterrupt
-            raise SystemExit(128 + pending[0])
+            raise _exit_for(signals.pending[0])
+        # Stopped by a signal (or an error): that ends the script, and any
+        # later signal recorded in the clean-up adds nothing.
         raise
+    signals.running = False
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 

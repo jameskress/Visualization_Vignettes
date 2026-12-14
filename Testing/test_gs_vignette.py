@@ -1191,16 +1191,25 @@ class StartupMarksTimeout(Temp):
         self.assertEqual(len(self.listed("rank")), 2)
         return script
 
-    def stop_script(self, script, sig):
+    def stop_script(self, script, sig, code=None):
+        """Signal the driver; it must exit with code (128 + sig unless
+        given) and leave no rank running."""
         script.send_signal(sig)
         try:
-            code = script.wait(timeout=20)
+            got = script.wait(timeout=20)
         except subprocess.TimeoutExpired:
             self.fail("the script did not stop on signal {0}".format(sig))
-        self.assertEqual(code, 128 + sig)
+        self.assertEqual(got, 128 + sig if code is None else code)
         self.assertEqual(
             self.left_running(), [], "ranks outlive signal {0}".format(sig)
         )
+
+    def comm(self, pid):
+        try:
+            with open("/proc/{0}/comm".format(pid)) as handle:
+                return handle.read().strip()
+        except OSError:
+            return ""
 
     def test_a_stopped_script_stops_its_launch(self):
         # timeout(1), a cancelled CI job or a closed terminal signals the
@@ -1209,18 +1218,86 @@ class StartupMarksTimeout(Temp):
 
         for sig in (signal.SIGTERM, signal.SIGHUP):
             self.stop_script(self.start_script(), sig)
+        # Ctrl-C: KeyboardInterrupt after the clean-up; Python then ends
+        # the process by SIGINT itself.
+        self.stop_script(self.start_script(), signal.SIGINT, -signal.SIGINT)
 
-    def test_a_signal_during_clean_up_is_kept(self):
-        # The launch times out 3 s after it starts; its clean-up then waits
-        # 6 s for the rank that ignores SIGTERM. The ranks are listed less
-        # than 3 s after the start, so a signal 4.5 s after that lands
-        # inside the clean-up. It must still end the script as a SIGTERM.
+    def test_a_signal_during_clean_up(self):
+        # The launch times out; its clean-up sends SIGTERM, which ends the
+        # sleep rank at once, then waits 3 s for the Python rank, which
+        # ignores it. A signal in that time is kept and ends the script
+        # after the clean-up, unless the script started with it ignored.
         import signal
         import time
 
-        script = self.start_script(GS_TEST_LAUNCH_S="3", GS_TEST_GRACE_S="6")
-        time.sleep(4.5)
-        self.stop_script(script, signal.SIGTERM)
+        cases = (
+            (signal.SIGTERM, (), None),
+            (signal.SIGHUP, ("nohup",), 1),  # ignored: the FAIL exit
+        )
+        for sig, extra, code in cases:
+            script = self.start_script(
+                *extra, GS_TEST_LAUNCH_S="4", GS_TEST_GRACE_S="3"
+            )
+            sleeper = [p for p in self.listed("rank") if self.comm(p) == "sleep"]
+            self.assertEqual(len(sleeper), 1)
+            deadline = time.monotonic() + 20
+            while self.alive(sleeper[0]) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertFalse(self.alive(sleeper[0]), "the clean-up did not start")
+            self.stop_script(script, sig, code)
+
+    def test_a_signal_while_the_launch_starts(self):
+        # A signal that arrives while Popen is starting the launch, before
+        # launch_and_wait holds it, must still stop the launch.
+        import signal
+        import threading
+
+        if threading.current_thread() is not threading.main_thread():
+            self.skipTest("signal handlers need the main thread")
+        real = self.module.subprocess.Popen
+
+        def popen(*args, **kwargs):
+            import time
+
+            started = real(*args, **kwargs)
+            deadline = time.monotonic() + 20
+            while not self.listed("rank") and time.monotonic() < deadline:
+                time.sleep(0.02)
+            os.kill(os.getpid(), signal.SIGTERM)
+            return started
+
+        fake = types.SimpleNamespace(**vars(self.module.subprocess))
+        fake.Popen = popen
+        self.module.subprocess = fake
+        self.module.LAUNCH_TIMEOUT_S = 30
+        with self.assertRaises(SystemExit) as caught:
+            self.module.launch_and_wait(
+                ["sh", "-c", self.SLEEPER + "wait"], "launch", self.dir
+            )
+        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
+        self.assertEqual(len(self.listed("rank")), 1)
+        self.assertEqual(self.left_running(), [])
+
+    def test_a_signal_as_the_launch_ends(self):
+        # A signal recorded after the launch exited, before the handlers
+        # are put back, still ends the script.
+        import signal
+        import threading
+
+        if threading.current_thread() is not threading.main_thread():
+            self.skipTest("signal handlers need the main thread")
+        real = self.module.subprocess.CompletedProcess
+
+        def completed(*args, **kwargs):
+            os.kill(os.getpid(), signal.SIGTERM)
+            return real(*args, **kwargs)
+
+        fake = types.SimpleNamespace(**vars(self.module.subprocess))
+        fake.CompletedProcess = completed
+        self.module.subprocess = fake
+        with self.assertRaises(SystemExit) as caught:
+            self.module.launch_and_wait(["true"], "launch", self.dir)
+        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
 
     def test_an_ignored_signal_stays_ignored(self):
         # Under nohup a hang-up must not end the script or its launch.
