@@ -686,11 +686,9 @@ def left_out(rows, metric):
     page charts these figures; the vignette page does not."""
     if metric not in STEP_SAMPLED_ONLY:
         return ""
-    n = sum(
-        1
-        for _, rec in rows
-        if is_number(rec.get(metric)) and drift.steps_all_sampled(rec) is False
-    )
+    # Counted whether or not the record has the figure: since #279 a missed
+    # run records none, and before that it recorded the wrong one.
+    n = sum(1 for _, rec in rows if drift.steps_all_sampled(rec) is False)
     if not n:
         return ""
     return "{0} run{1} left out: the srun step was not sampled, so the figure held only the harness's own processes".format(
@@ -1196,6 +1194,7 @@ padding:10px 12px}
 .grid-charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));
 gap:12px;margin-top:8px}
 .chart-box h4{margin:0;font-size:13px;font-weight:600}
+.chart-box .sub{font-size:12px;color:var(--muted)}
 svg.chart{width:100%%;height:auto;display:block}
 svg.chart.rows{max-width:860px}
 svg .grid{stroke:var(--grid);stroke-width:1}

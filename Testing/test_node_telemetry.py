@@ -222,6 +222,24 @@ class MissedStep(unittest.TestCase):
             )
         )
         self.assertEqual(dashboard.left_out(rows, "memory_usage_mb"), "")
+        # A miss recorded since #279 has no figure at all, and still counts.
+        rows.append(
+            (
+                "2026-12-15T10:00:00",
+                {
+                    "metrics_schema": 9,
+                    "srun_steps_expected": 1,
+                    "step_pss_missed": True,
+                    "memory_usage_mb": 450.0,
+                },
+            )
+        )
+        self.assertTrue(
+            dashboard.left_out(rows, "tool_tree_pss_peak_mb").startswith(
+                "2 runs left out"
+            )
+        )
+        self.assertIn(".chart-box .sub{", dashboard.CSS)  # the card's note is styled
 
 
 class FirstScan(unittest.TestCase):
