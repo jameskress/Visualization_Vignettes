@@ -673,6 +673,29 @@ def status_of(record):
     return "unknown", "this record predates outcome recording"
 
 
+# Figures that cover a run's ranks only when node_telemetry.py sampled every
+# srun step: where one was missed, the "whole tool tree" was the harness's own
+# processes alone, and is not charted (#279; records from before the fix carry
+# no step_pss_missed, so the rule reads the step counts).
+STEP_SAMPLED_ONLY = {"tool_tree_pss_peak_mb"}
+
+
+def left_out(rows, metric):
+    """How many runs comparable_rows leaves out of `metric`'s chart because
+    their srun step was missed, as text for the chart, or "". The machine
+    page charts these figures; the vignette page does not."""
+    if metric not in STEP_SAMPLED_ONLY:
+        return ""
+    # Counted whether or not the record has the figure: since #279 a missed
+    # run records none, and before that it recorded the wrong one.
+    n = sum(1 for _, rec in rows if drift.steps_all_sampled(rec) is False)
+    if not n:
+        return ""
+    return "{0} run{1} left out: an srun step was not sampled, so the figure lacks its processes".format(
+        n, "" if n == 1 else "s"
+    )
+
+
 def comparable_rows(rows, metric):
     """[(ts, record, value, why)] for every row that has `metric`.
 
@@ -694,6 +717,9 @@ def comparable_rows(rows, metric):
     for ts, rec in rows:
         value = rec.get(metric)
         if not is_number(value):
+            continue
+        if metric in STEP_SAMPLED_ONLY and drift.steps_all_sampled(rec) is False:
+            # Not a measurement of the run: the srun step was missed (#279).
             continue
         if rec.get("_rev", 0) != latest_rev:
             why = "an older revision of the vignette, {0}".format(
@@ -1168,6 +1194,7 @@ padding:10px 12px}
 .grid-charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));
 gap:12px;margin-top:8px}
 .chart-box h4{margin:0;font-size:13px;font-weight:600}
+.chart-box .sub{font-size:12px;color:var(--muted)}
 svg.chart{width:100%%;height:auto;display:block}
 svg.chart.rows{max-width:860px}
 svg .grid{stroke:var(--grid);stroke-width:1}
@@ -3158,9 +3185,15 @@ def render_vignette_card(tool, vignette, rows, style, system):
         svg, unit_shown = svg_run_chart(
             title, unit, points, style, drifted, system, [ts for ts, _ in rows]
         )
+        omitted = left_out(rows, metric)
         charts.append(
             "<div class='chart-box'><h4>{0} <span class='unit'>({1})</span></h4>"
-            "{2}</div>".format(esc(title), esc(unit_shown), svg)
+            "{3}{2}</div>".format(
+                esc(title),
+                esc(unit_shown),
+                svg,
+                "<div class='sub'>{0}</div>".format(esc(omitted)) if omitted else "",
+            )
         )
     if charts:
         out.append(version_legend(style, versions=versions_seen))

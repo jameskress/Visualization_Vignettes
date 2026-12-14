@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -69,6 +70,190 @@ class StepHighWaterMark(unittest.TestCase):
             os.rename(os.path.join(root, "10"), os.path.join(root, "x10"))
             node_telemetry.step_hwm_kb("vv-a", proc=root, cache=cache)
             self.assertNotIn(10, cache)
+
+
+class LateStartingRanks(unittest.TestCase):
+    """#279: slurmstepd forks each rank as root, then sets its user and execs
+    it with the step's environment. A scan that saw the pid before then
+    cached it as not ours for good, and the step was never found (the
+    gh200 ex07 run of 10 Dec 2026)."""
+
+    def test_a_process_seen_before_it_execs_is_found_after(self):
+        import subprocess
+
+        env = dict(os.environ)
+        env.pop("VV_SLURM_STEP_NAME", None)
+        child = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "import os, sys, time; time.sleep(0.4); "
+                "e = dict(os.environ, VV_SLURM_STEP_NAME='vv-late', SLURM_STEP_ID='7'); "
+                "os.execve('/bin/sleep', ['sleep', '5'], e)",
+            ],
+            env=env,
+        )
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        # A scan has run before (the telemetry starts before any rank).
+        cache, groups = {-1: (False, 0.0)}, {}
+        self.assertEqual(node_telemetry.step_hwm_kb("vv-late", cache=cache), {})
+        found = {}
+        for _ in range(40):
+            time.sleep(0.05)
+            found = node_telemetry.step_hwm_kb("vv-late", cache=cache, groups=groups)
+            if found:
+                break
+        self.assertIn(child.pid, found)
+        self.assertEqual(groups[child.pid], "7")
+
+    def test_a_process_that_becomes_ours_is_found(self):
+        with tempfile.TemporaryDirectory() as root:
+            FakeProc(root).add(10, 1000, "vv-a")
+            cache = {-1: (False, 0.0)}  # not the first scan
+            # Still root's when first seen (slurmstepd before setuid).
+            other = os.getuid() + 1
+            self.assertEqual(
+                node_telemetry.step_hwm_kb("vv-a", proc=root, uid=other, cache=cache),
+                {},
+            )
+            found = node_telemetry.step_hwm_kb("vv-a", proc=root, cache=cache)
+            self.assertEqual(found, {10: 1000})
+
+    def test_an_old_process_that_is_not_ours_is_not_read_again(self):
+        with tempfile.TemporaryDirectory() as root:
+            proc = FakeProc(root)
+            proc.add(10, 1000)
+            cache = {}
+            clock = [100.0]
+            with mock.patch.object(node_telemetry.time, "monotonic", lambda: clock[0]):
+                node_telemetry.step_hwm_kb("vv-a", proc=root, cache=cache)
+                clock[0] += node_telemetry.RECHECK_S + 0.1
+                with mock.patch(
+                    "builtins.open", side_effect=AssertionError("read again")
+                ):
+                    # Only os.stat and listdir: no file of pid 10 is opened.
+                    self.assertEqual(
+                        node_telemetry.step_hwm_kb("vv-a", proc=root, cache=cache), {}
+                    )
+
+
+class MissedStep(unittest.TestCase):
+    """#279: a run whose srun step the poller missed records no "whole tool
+    tree" figure (it held only the harness's processes) and says so."""
+
+    MB = 1024 * 1024
+    # The gh200 ex07 run of 10 Dec 2026, as run_tests.py saw it.
+    MISSED = {
+        "ranks_outside_tree": True,
+        "srun_steps_expected": 1,
+        "step_pss_samples": 25,
+        "tool_tree_pss_peak_bytes": 19 * 1024 * 1024,
+    }
+
+    def test_the_rule(self):
+        import drift
+
+        self.assertIs(drift.steps_all_sampled(self.MISSED), False)
+        self.assertIs(
+            drift.steps_all_sampled({"srun_steps_expected": 1, "step_pss_steps": 1}),
+            True,
+        )
+        # A VisIt engine seen without a full PSS sample is a missed step too.
+        self.assertIs(
+            drift.steps_all_sampled(
+                {"srun_steps_expected": 1, "step_pss_steps": 1, "step_hwm_steps": 2}
+            ),
+            False,
+        )
+        # No srun step (pvbatch on Ibex, VisIt's ex11): nothing to miss.
+        self.assertIsNone(drift.steps_all_sampled({"step_pss_samples": 20}))
+
+    def test_a_missed_step_records_no_tree_figure(self):
+        import metrics
+
+        fields = metrics.node_telemetry_fields(dict(self.MISSED))
+        self.assertTrue(fields["step_pss_missed"])
+        self.assertNotIn("tool_tree_pss_peak_mb", fields)
+
+    def test_a_sampled_step_and_a_run_without_srun_keep_it(self):
+        import metrics
+
+        hit = dict(self.MISSED, step_pss_steps=1, step_hwm_steps=1)
+        local = {"step_pss_samples": 20, "tool_tree_pss_peak_bytes": 350 * self.MB}
+        for run_result in (hit, local):
+            fields = metrics.node_telemetry_fields(run_result)
+            self.assertNotIn("step_pss_missed", fields)
+            self.assertIn("tool_tree_pss_peak_mb", fields)
+
+    def test_the_dashboard_leaves_out_a_recorded_miss(self):
+        import dashboard
+
+        def rec(tree, **extra):
+            return dict(
+                {
+                    "metrics_schema": 9,
+                    "srun_steps_expected": 1,
+                    "memory_usage_mb": 450.0,
+                    "tool_tree_pss_peak_mb": tree,
+                },
+                **extra
+            )
+
+        rows = [
+            ("2026-12-10T09:56:00", rec(503.6, step_pss_steps=1, step_hwm_steps=1)),
+            # Recorded before the fix: no step_pss_missed, no step counts.
+            ("2026-12-10T10:15:00", rec(18.9)),
+            ("2026-12-10T10:34:00", rec(517.0, step_pss_steps=1, step_hwm_steps=1)),
+        ]
+        tree = [
+            value
+            for _, _, value, _ in dashboard.comparable_rows(
+                rows, "tool_tree_pss_peak_mb"
+            )
+        ]
+        self.assertEqual(tree, [503.6, 517.0])
+        memory = dashboard.comparable_rows(rows, "memory_usage_mb")
+        self.assertEqual(len(memory), 3)
+        # The reader is told why a run is missing from the chart.
+        self.assertTrue(
+            dashboard.left_out(rows, "tool_tree_pss_peak_mb").startswith(
+                "1 run left out"
+            )
+        )
+        self.assertEqual(dashboard.left_out(rows, "memory_usage_mb"), "")
+        # A miss recorded since #279 has no figure at all, and still counts.
+        rows.append(
+            (
+                "2026-12-15T10:00:00",
+                {
+                    "metrics_schema": 9,
+                    "srun_steps_expected": 1,
+                    "step_pss_missed": True,
+                    "memory_usage_mb": 450.0,
+                },
+            )
+        )
+        self.assertTrue(
+            dashboard.left_out(rows, "tool_tree_pss_peak_mb").startswith(
+                "2 runs left out"
+            )
+        )
+        self.assertIn(".chart-box .sub{", dashboard.CSS)  # the card's note is styled
+
+
+class FirstScan(unittest.TestCase):
+    def test_processes_there_at_the_first_scan_are_not_read_again(self):
+        # Review of #279: re-reading every process of the node for 2 s
+        # tripled a scan's cost on a short vignette.
+        with tempfile.TemporaryDirectory() as root:
+            FakeProc(root).add(10, 1000)
+            cache = {}
+            node_telemetry.step_hwm_kb("vv-a", proc=root, cache=cache)
+            with mock.patch("builtins.open", side_effect=AssertionError("read again")):
+                self.assertEqual(
+                    node_telemetry.step_hwm_kb("vv-a", proc=root, cache=cache), {}
+                )
 
 
 class SequentialSteps(unittest.TestCase):

@@ -339,3 +339,18 @@ def describe(result):
             z=", {0:+.1f} robust sigma".format(z) if z is not None else "",
         )
     )
+
+
+def steps_all_sampled(fields):
+    """True when every srun step the run started has a complete PSS sample
+    from node_telemetry.py; False for a run that started steps of which one
+    was missed (#279); None when the run started no srun step (its tool tree
+    is all of it). `fields` is a run_result or a recorded record: both carry
+    srun_steps_expected, step_pss_steps and step_hwm_steps.
+    """
+    expected = fields.get("srun_steps_expected") or 0
+    if expected <= 0:
+        return None
+    return (fields.get("step_pss_steps") or 0) >= max(
+        fields.get("step_hwm_steps") or 1, expected
+    )
