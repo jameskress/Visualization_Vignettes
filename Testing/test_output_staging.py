@@ -19,6 +19,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -177,7 +178,31 @@ class CopyBackFailure(StagingBase):
 
 
 class Leftovers(StagingBase):
+    def dangling_links(self, owner=None):
+        if owner is not None:
+            with open(
+                os.path.join(self.vignette, "Testing", test_suite.STAGE_OWNER), "w"
+            ) as fh:
+                fh.write(owner)
+        shutil.rmtree(self.output())
+        os.symlink(
+            "/nonexistent/vv-stage-1/ParaView_Vignettes/ex99_demo/output", self.output()
+        )
+
+    def dead_pid(self):
+        import subprocess
+
+        child = subprocess.Popen(["true"])
+        child.wait()
+        return child.pid
+
     def test_a_dangling_link_from_a_killed_run_is_removed(self):
+        import platform
+
+        with open(
+            os.path.join(self.vignette, "Testing", test_suite.STAGE_OWNER), "w"
+        ) as fh:
+            fh.write("{0} {1} 7\n".format(platform.node(), self.dead_pid()))
         shutil.rmtree(self.output())
         os.symlink(
             "/nonexistent/vv-stage-1/ParaView_Vignettes/ex99_demo/output", self.output()
@@ -189,6 +214,30 @@ class Leftovers(StagingBase):
         self.assertIsNone(test_suite.reclaim_staging_links(self.vignette))
         self.assertFalse(os.path.lexists(self.output()))
         self.assertFalse(os.path.lexists(log))
+        self.assertFalse(
+            os.path.exists(
+                os.path.join(self.vignette, "Testing", test_suite.STAGE_OWNER)
+            )
+        )
+
+    # Re-review of #267: links that only look dangling from here.
+    def test_links_from_another_node_are_refused(self):
+        self.dangling_links("other-node 4242 99\n")
+        why = test_suite.reclaim_staging_links(self.vignette)
+        self.assertIn("other-node", why)
+        self.assertTrue(os.path.islink(self.output()))
+
+    def test_links_with_no_owner_are_refused(self):
+        self.dangling_links()
+        self.assertIn(
+            test_suite.STAGE_OWNER, test_suite.reclaim_staging_links(self.vignette)
+        )
+
+    def test_links_of_a_live_process_here_are_refused(self):
+        import platform
+
+        self.dangling_links("{0} {1} -\n".format(platform.node(), os.getpid()))
+        self.assertIn("still running", test_suite.reclaim_staging_links(self.vignette))
 
     def test_a_live_link_is_refused_not_cleared(self):
         other = os.path.join(
@@ -214,10 +263,39 @@ class Leftovers(StagingBase):
             test_suite.clear_output_directory(self.vignette)
         self.assertEqual(os.listdir(disk), [])  # cleared through, as before
 
-    def test_a_holding_directory_from_an_interrupted_move_is_removed(self):
-        os.makedirs(self.output() + test_suite.UNSTAGE_SUFFIX)
-        self.assertIsNone(test_suite.reclaim_staging_links(self.vignette))
-        self.assertFalse(os.path.exists(self.output() + test_suite.UNSTAGE_SUFFIX))
+    def test_a_holding_directory_is_never_deleted(self):
+        # Re-review of #267: it holds the frames a failed move back saved,
+        # and the STAGING message says they are there.
+        holding = self.output() + test_suite.UNSTAGE_SUFFIX
+        os.makedirs(holding)
+        open(os.path.join(holding, "saved.png"), "w").close()
+        why = test_suite.reclaim_staging_links(self.vignette)
+        self.assertIn("did not finish", why)
+        self.assertTrue(os.path.isfile(os.path.join(holding, "saved.png")))
+
+    def test_a_failed_move_back_then_the_next_pass_keeps_every_frame(self):
+        # The --repeat sequence the re-review walked through.
+        staged = test_suite.stage_begin(self.vignette, self.stage)
+        for i in range(3):
+            with open(self.output("f{0}.png".format(i)), "w") as fh:
+                fh.write(str(i))
+        real = shutil.move
+        calls = []
+
+        def move(src, dst):
+            calls.append(src)
+            if len(calls) == 2:
+                raise OSError(28, "No space left on device")
+            return real(src, dst)
+
+        with mock.patch.object(test_suite.shutil, "move", side_effect=move):
+            self.assertTrue(test_suite.stage_end(self.vignette, self.stage))
+        self.assertTrue(test_suite.reclaim_staging_links(self.vignette))
+        holding = self.output() + test_suite.UNSTAGE_SUFFIX
+        found = set(os.listdir(holding)) | set(
+            os.listdir(os.path.join(staged, "output"))
+        )
+        self.assertEqual(found, {"f0.png", "f1.png", "f2.png"})
 
 
 class StageDirChecks(unittest.TestCase):
@@ -371,15 +449,130 @@ class JobScriptCleanup(unittest.TestCase):
                 os.path.join(repo, "output.log"),
             )
         body = self.cleanup_function(script) + "stage_cleanup\n"
-        env = dict(os.environ, STAGE_OWNED=stage, STAGE_REPO=os.path.join(root, "repo"))
+        env = dict(
+            os.environ,
+            STAGE_OWNED=stage,
+            STAGE_REPO=os.path.join(root, "repo"),
+            SLURM_SUBMIT_DIR=root,
+            SLURM_JOB_ID="77",
+        )
         subprocess.run(["bash", "-c", body], env=env, check=True, capture_output=True)
-        return os.path.exists(stage)
+        kept = os.path.join(
+            root, "vv-stage-kept-77", "ParaView_Vignettes", "ex01", "output"
+        )
+        return os.path.exists(stage), os.path.isdir(kept)
 
     def test_a_linked_stage_is_kept_and_a_free_one_removed(self):
         for script in self.SCRIPTS:
             with self.subTest(script=script):
-                self.assertTrue(self.run_cleanup(script, link=True))
-                self.assertFalse(self.run_cleanup(script, link=False))
+                # Linked: the node's stage is copied beside the clone.
+                self.assertEqual(self.run_cleanup(script, link=True), (False, True))
+                self.assertEqual(self.run_cleanup(script, link=False), (False, False))
+
+
+class GroupStop(unittest.TestCase):
+    """Re-review of #267: SIGTERM stops run_tests.py's children too (pvbatch,
+    srun), before output moves back."""
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_sigterm_stops_the_grandchild(self):
+        import signal
+        import threading
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        pidfile = os.path.join(root, "pid")
+        script = "sleep 300 & echo $! > {0}; wait".format(pidfile)
+        old = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, old)
+        test_suite.install_sigterm_handler()
+
+        def kill_when_started():
+            for _ in range(100):
+                if os.path.exists(pidfile) and open(pidfile).read().strip():
+                    break
+                time.sleep(0.05)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        threading.Thread(target=kill_when_started, daemon=True).start()
+        with mock.patch.object(
+            test_suite,
+            "build_run_command",
+            lambda d, a: (["bash", "-c", script], __file__),
+        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None):
+            with self.assertRaises(SystemExit):
+                test_suite.run_local_test(root, mock.Mock())
+        pid = int(open(pidfile).read())
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            os.kill(pid, 9)
+            self.fail("the grandchild sleep was left running")
+
+
+class GateScope(unittest.TestCase):
+    """Re-review of #267: the gate and the speed index compare staged times
+    only with staged ones, in either order."""
+
+    def frame(self, staged_flags, times):
+        import pandas as pd
+
+        rows = []
+        for i, (flag, t) in enumerate(zip(staged_flags, times)):
+            row = {
+                "timestamp": "2026-12-1{0}".format(i),
+                "metrics_schema": 10,
+                "execution_time": t,
+                "machine_info": {"paraview_version": "6.2.1"},
+            }
+            if flag:
+                row["output_staged"] = True
+            rows.append(row)
+        return pd.DataFrame(rows)
+
+    def changes(self, frame):
+        import metrics
+
+        with mock.patch("sys.stdout"):
+            result = metrics.detect_significant_changes(frame)
+        return bool(result) and result.get("metric") == "execution_time"
+
+    def test_staged_then_unstaged_is_not_a_change(self):
+        self.assertFalse(self.changes(self.frame([True, False], [10.0, 14.0])))
+        self.assertFalse(self.changes(self.frame([False, True], [14.0, 10.0])))
+
+    def test_two_unstaged_runs_are_still_compared(self):
+        self.assertTrue(self.changes(self.frame([False, False], [10.0, 14.0])))
+
+    def test_the_run_charts_fade_unstaged_runs_beside_a_staged_latest(self):
+        import json
+
+        import plot_metrics
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        runs = {
+            "2026-12-10T00:00:00": {"metrics_schema": 9, "execution_time": 14.0},
+            "2026-12-11T00:00:00": {
+                "metrics_schema": 10,
+                "execution_time": 10.0,
+                "output_staged": True,
+            },
+        }
+        with open(os.path.join(root, "performance_metrics_site-a.json"), "w") as fh:
+            json.dump(runs, fh)
+        rows = plot_metrics.load_history(root)["site-a"]
+        self.assertIn("execution_time", rows[0]["other_scope"])
+        self.assertNotIn("execution_time", rows[1]["other_scope"])
+
+    def test_speed_index_scopes_time(self):
+        import speed_index
+
+        self.assertEqual(speed_index.SCOPE_FIELDS["execution_time"], "output_staged")
 
 
 if __name__ == "__main__":

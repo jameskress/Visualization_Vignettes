@@ -26,6 +26,7 @@
 #
 # Author: James Kress, <james@jameskress.com>
 #
+import math
 import os
 import sys
 
@@ -579,8 +580,17 @@ def _tool_versions(frame):
 # repeat fold cannot disagree.
 MEASUREMENT_SCOPE = {
     metric: drift.scope_of(metric)
-    for metric in ("cpu_usage_percent", "memory_usage_mb")
+    for metric in ("execution_time", "cpu_usage_percent", "memory_usage_mb")
 }
+
+
+def same_scope(column, latest):
+    """Rows measured as the latest row was. A missing scope is a scope of its
+    own: an unstaged run (no output_staged) is never compared with a staged
+    one, in either order (re-review of #267)."""
+    if latest is None or (isinstance(latest, float) and math.isnan(latest)):
+        return column.isna()
+    return column == latest
 
 
 def detect_significant_changes(df, threshold=10, require_same_schema=True):
@@ -646,9 +656,7 @@ def detect_significant_changes(df, threshold=10, require_same_schema=True):
         # all, there is nothing current to compare.
         scope = MEASUREMENT_SCOPE.get(metric)
         if scope in rows.columns:
-            latest_scope = rows[scope].iloc[-1]
-            if isinstance(latest_scope, str):
-                rows = rows[rows[scope] == latest_scope]
+            rows = rows[same_scope(rows[scope], rows[scope].iloc[-1])]
         rows = rows[rows[metric].notna()].tail(2)
         if len(rows) != 2:
             continue

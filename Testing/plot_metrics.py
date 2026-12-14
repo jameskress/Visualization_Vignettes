@@ -106,6 +106,9 @@ MEASUREMENT_SCOPE = {
     "memory_usage_mb": "memory_measurement_scope",
 }
 
+# Scope fields whose absence is itself a scope rather than "not recorded".
+ABSENT_IS_A_SCOPE = {"output_staged"}
+
 METRICS = (
     ("execution_time", "Execution time (s)"),
     ("memory_usage_mb", "Peak memory (MB)"),
@@ -161,6 +164,15 @@ def load_history(testing_dir):
                 # The latest run sets the scope even when it has no value: a
                 # run that could not measure this makes the older figures
                 # history, not current.
+                if field in ABSENT_IS_A_SCOPE:
+                    # No output_staged is a way of measuring too (unstaged),
+                    # not an unknown one: compare with the latest run's.
+                    latest = rows[-1].get(field)
+                    for record in rows:
+                        record.setdefault("other_scope", set())
+                        if record.get(field) != latest:
+                            record["other_scope"].add(metric)
+                    continue
                 scopes = [r.get(field) for r in rows if r.get(field)]
                 latest = scopes[-1] if scopes else None
                 for record in rows:

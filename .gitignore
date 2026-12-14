@@ -5,6 +5,8 @@ output/
 */*/output
 */*/output.vv-unstage
 */*/Testing/*.log.vv-unstage
+*/*/Testing/.vv-stage-owner
+vv-stage-kept-*/
 build/
 
 # Python bytecode. pvbatch and the VisIt CLI both leave it beside the scripts

@@ -58,6 +58,9 @@ MEMORY_SCOPES = ("srun-step-pss-single-node", "child-tree-pss")
 # The record field that says how a measure was taken. Memory is also held
 # to PSS (MEMORY_SCOPES) so it means the same on every machine.
 SCOPE_FIELDS = {
+    # Staged runs (--stage-dir, #267) leave out writing output: a history of
+    # their own, so a staged Shaheen time is not read against unstaged ones.
+    "execution_time": "output_staged",
     "cpu_seconds": "cpu_measurement_scope",
     "memory_usage_mb": "memory_measurement_scope",
     "energy_joules": "energy_scope",

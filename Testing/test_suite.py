@@ -156,6 +156,24 @@ def write_run_result_file(testing_dir, payload):
         json.dump(payload, handle, indent=4)
 
 
+def stop_process_group(process, grace=10):
+    """SIGTERM a child's whole process group, then SIGKILL what is left."""
+    import signal
+
+    if not hasattr(os, "killpg"):  # Windows: no process groups to signal
+        process.kill()
+        process.wait()
+        return
+    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, None)):
+        with contextlib.suppress(OSError):
+            os.killpg(process.pid, sig)
+        try:
+            process.wait(timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
 def run_local_test(test_dir, args):
     """Run one vignette locally and return run_tests.py's recorded result."""
     cmd, run_tests_path = build_run_command(test_dir, args)
@@ -176,7 +194,16 @@ def run_local_test(test_dir, args):
     env.pop("VV_BASELINE_DIR", None)
     if BASELINE_REF_ROOT is not None:
         env["VV_BASELINE_DIR"] = baseline_root(test_dir)
-    completed = subprocess.run(cmd, env=env)
+    # Its own process group, so that on SIGTERM or Ctrl-C the whole tree
+    # (run_tests.py, pvbatch, srun) is stopped before output moves back from
+    # the stage, not only run_tests.py (re-review of #267).
+    process = subprocess.Popen(cmd, env=env, start_new_session=hasattr(os, "killpg"))
+    try:
+        process.wait()
+    except BaseException:
+        stop_process_group(process)
+        raise
+    completed = process
 
     testing_dir = os.path.join(test_dir, "Testing")
     payload = read_run_result(testing_dir)
@@ -1874,34 +1901,86 @@ def is_staging_link(link):
     return os.readlink(link).endswith(os.sep + tail)
 
 
+STAGE_OWNER = ".vv-stage-owner"  # in Testing/: host, PID and job of the staging run
+
+
+def _owner_file(test_dir):
+    return os.path.join(test_dir, "Testing", STAGE_OWNER)
+
+
+def _write_owner(test_dir):
+    with open(_owner_file(test_dir), "w") as handle:
+        handle.write(
+            "{0} {1} {2}\n".format(
+                platform.node(), os.getpid(), os.environ.get("SLURM_JOB_ID", "-")
+            )
+        )
+
+
+def _owner_gone(test_dir):
+    """None when the staging run that made the links is known to be gone,
+    else why it might not be. Without an owner file nothing is known."""
+    try:
+        with open(_owner_file(test_dir)) as handle:
+            host, pid, job = (handle.read().split() + ["", "", ""])[:3]
+    except OSError:
+        return "no {0} says which run made them".format(STAGE_OWNER)
+    if host != platform.node():
+        # Another node's /tmp: its links dangle here even while it runs.
+        return "they were made on {0} (job {1}), whose stage cannot be seen from here".format(
+            host, job
+        )
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return None
+    except (ValueError, OSError):
+        pass
+    return "process {0} on this host, which made them, is still running".format(pid)
+
+
 def reclaim_staging_links(test_dir):
     """Clear what a killed staged run left, before this vignette runs.
 
-    Returns None, or why the vignette must not run: a link whose target
-    still exists belongs to a run that may still be writing to it.
+    Returns None, or why the vignette must not run. Nothing that may hold a
+    run's files is ever deleted here (re-review of #267): a holding path from
+    an interrupted move back, a link whose target exists, or links whose
+    run may be alive on another node all refuse the vignette instead, and
+    say what to do.
     """
+    links = [link for link, _ in stage_links(test_dir) if is_staging_link(link)]
     for link, _ in stage_links(test_dir):
         holding = link + UNSTAGE_SUFFIX
         if os.path.lexists(holding):
-            print("  removing {0}, left by an interrupted move back".format(holding))
-            if os.path.isdir(holding) and not os.path.islink(holding):
-                shutil.rmtree(holding, ignore_errors=True)
-            else:
-                with contextlib.suppress(OSError):
-                    os.remove(holding)
-        if not is_staging_link(link):
-            continue
-        target = os.readlink(link)
+            return (
+                "{0} holds files from a move back that did not finish; move "
+                "them to {1} (or remove it) and run again".format(holding, link)
+            )
+    for link in links:
         if os.path.exists(link):
             return (
                 "{0} links to {1}, which still exists: another run is staging "
                 "this vignette, or an earlier run's files were not moved back. "
-                "Move them back or remove the link.".format(link, target)
+                "Move them back or remove the link.".format(link, os.readlink(link))
             )
-        print(
-            "  removing {0}, a link left by a killed run (to {1})".format(link, target)
-        )
-        os.remove(link)
+    if links:
+        why = _owner_gone(test_dir)
+        if why:
+            return (
+                "{0} link(s) into a stage that cannot be reached, and {1}; "
+                "remove them (and Testing/{2}) once that run is over".format(
+                    len(links), why, STAGE_OWNER
+                )
+            )
+        for link in links:
+            print(
+                "  removing {0}, a link left by a killed run (to {1})".format(
+                    link, os.readlink(link)
+                )
+            )
+            os.remove(link)
+    with contextlib.suppress(OSError):
+        os.remove(_owner_file(test_dir))
     return None
 
 
@@ -1911,6 +1990,8 @@ def stage_begin(test_dir, stage_root):
     staged = stage_location(test_dir, stage_root)
     shutil.rmtree(staged, ignore_errors=True)
     os.makedirs(os.path.join(staged, "output"))
+    os.makedirs(os.path.join(test_dir, "Testing"), exist_ok=True)
+    _write_owner(test_dir)
     output_dir = os.path.join(test_dir, "output")
     if os.path.islink(output_dir):
         os.remove(output_dir)
@@ -1989,6 +2070,8 @@ def stage_end(test_dir, stage_root):
         print("  STAGING: kept {0}; {1}".format(staged, "; ".join(problems)))
         return problems
     shutil.rmtree(staged, ignore_errors=True)
+    with contextlib.suppress(OSError):
+        os.remove(_owner_file(test_dir))
     # Drop the empty <stage>/<suite> this made. The stage directory itself
     # belongs to whoever gave --stage-dir (the job script removes its own).
     with contextlib.suppress(OSError):
