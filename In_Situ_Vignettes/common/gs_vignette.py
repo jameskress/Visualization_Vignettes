@@ -174,17 +174,24 @@ def _git(directory, *args):
     return proc.stdout if proc.returncode == 0 else None
 
 
+def _exported_commit(checkout):
+    """The commit a git archive export of the tree carries, or None: a
+    checkout keeps the unexpanded placeholder."""
+    try:
+        with open(os.path.join(checkout, ARCHIVE_COMMIT)) as handle:
+            exported = handle.readline().strip()
+    except OSError:
+        return None
+    return exported if re.fullmatch(r"[0-9a-f]+", exported) else None
+
+
 def checkout_commit(checkout=REPO_ROOT):
     """The commit of the checkout the verdict runs from, found as
     cmake/gs_build_info.cmake finds the build's: an exported tree's
     git_archive_commit.txt, else git, else GS_SOURCE_COMMIT. None when none
     of them says."""
-    try:
-        with open(os.path.join(checkout, ARCHIVE_COMMIT)) as handle:
-            exported = handle.readline().strip()
-    except OSError:
-        exported = ""
-    if re.fullmatch(r"[0-9a-f]+", exported):
+    exported = _exported_commit(checkout)
+    if exported:
         return exported
     head = (_git(os.path.join(checkout, GS_DIR), "rev-parse", "HEAD") or "").strip()
     if head:
@@ -250,16 +257,21 @@ def check_build(meta, checkout=REPO_ROOT):
             )
         )
     # Tracked files only, as the build decides "dirty"; and only what is
-    # compiled: not the site scripts or the documents.
-    edited = _git(
-        os.path.join(checkout, GS_DIR),
-        "status",
-        "--porcelain",
-        "--untracked-files=no",
-        "--",
-        ".",
-        ":(exclude)sites",
-        ":(exclude)*.md",
+    # compiled: not the site scripts or the documents. An export has no git
+    # of its own: any git found is an enclosing checkout's.
+    edited = (
+        None
+        if _exported_commit(checkout)
+        else _git(
+            os.path.join(checkout, GS_DIR),
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--",
+            ".",
+            ":(exclude)sites",
+            ":(exclude)*.md",
+        )
     )
     if edited and edited.strip():
         notes.append(

@@ -941,6 +941,11 @@ class BuildCheck(Temp):
         with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "w") as h:
             h.write(exported + "\n")
         self.assertEqual(gs_vignette.checkout_commit(self.tree), exported)
+        # The enclosing checkout's git status is not the export's: no
+        # warning about edits (here the export's own commit file).
+        ok, detail, notes = self.check(self.meta(exported))
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
 
     def test_source_commit_variable_only_without_git(self):
         os.environ["GS_SOURCE_COMMIT"] = "cd" * 20
