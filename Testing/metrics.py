@@ -79,12 +79,12 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
 # 10 adds output_staged (test_suite.py --stage-dir, #267): the vignette ran
 # from a copy of its directory on node-local storage and what it wrote was
 # copied back afterwards, so a staged execution_time leaves out writing to
-# the shared file system; its data reads are still in it. output_staged is
-# execution_time's measurement scope: the gate and drift compare a
-# machine's staged runs only with its staged runs, and so do the dashboard's
-# run charts and upgrade table. Across machines (the speed index, the
-# latest-run bars) staged and unstaged times are compared on purpose, and
-# staged ones are marked. storage_probe_write_staged says the write probe
+# the shared file system; its data reads are still in it. Staging changes
+# the whole run (drift.staged): the gate, drift, the run charts and the
+# upgrade table compare a machine's staged runs only with its staged runs,
+# for every figure. Across machines (the speed index, the latest-run bars)
+# staged and unstaged runs are compared on purpose, and staged ones are
+# marked. storage_probe_write_staged says the write probe
 # measured a write to the stage. Every other figure means what it did at 9.
 METRICS_SCHEMA = 10
 MIN_COMPARABLE_SCHEMA = 5
@@ -586,9 +586,8 @@ MEASUREMENT_SCOPE = {
 
 
 def same_scope(column, latest):
-    """Rows measured as the latest row was. A missing scope is a scope of its
-    own: an unstaged run (no output_staged) is never compared with a staged
-    one, in either order (re-review of #267)."""
+    """Rows measured as the latest row was. A missing value is a scope of its
+    own (an unstaged run has no output_staged)."""
     if latest is None or (isinstance(latest, float) and math.isnan(latest)):
         return column.isna()
     return column == latest
@@ -641,6 +640,14 @@ def detect_significant_changes(df, threshold=10, require_same_schema=True):
         "cpu_usage_percent",
         "disk_usage_percent",
     ]
+
+    # Staging changes the whole run (drift.staged): every metric is compared
+    # only between runs staged as the latest was, in either order (re-review
+    # of #267: a first staged run's CPU percentage rose 25% against the
+    # unstaged one before it and failed the gate).
+    if drift.STAGING_FIELD in frame.columns:
+        column = frame[drift.STAGING_FIELD].eq(True)  # absent is unstaged
+        frame = frame[column == column.iloc[-1]]
 
     versions = _tool_versions(frame)
     version_changes = []

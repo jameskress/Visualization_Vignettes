@@ -57,14 +57,12 @@ MEMORY_SCOPES = ("srun-step-pss-single-node", "child-tree-pss")
 
 # The record field that says how a measure was taken. Memory is also held
 # to PSS (MEMORY_SCOPES) so it means the same on every machine.
+# Staging (--stage-dir, #267) is a way of measuring for every measure
+# (drift.staged): within one machine and vignette staged and unstaged runs
+# are never mixed, the latest record's way is kept. Across machines they are
+# compared on purpose: staging is what lets Shaheen, whose shared /scratch
+# was slow to write, be compared with the rest. Staged cells say so.
 SCOPE_FIELDS = {
-    # Staged runs (--stage-dir, #267) write their output to node-local
-    # storage while timed. Within one machine and vignette staged and
-    # unstaged times are never mixed (the latest record's way is kept). Across
-    # machines they are compared on purpose: staging is what lets Shaheen,
-    # whose shared /scratch was slow to write, be compared with machines that
-    # write to a local disk. Its cells say they are staged.
-    "execution_time": "output_staged",
     "cpu_seconds": "cpu_measurement_scope",
     "memory_usage_mb": "memory_measurement_scope",
     "energy_joules": "energy_scope",
@@ -92,6 +90,12 @@ def _value(measure, record):
     elif not drift.comparable(measure, record):
         return None
     return float(value)
+
+
+def _way(record, scope_field):
+    """How a record measured: its scope field's value, and whether staged."""
+    scope = record.get(scope_field) if scope_field else None
+    return scope, drift.staged(record)
 
 
 def _when(ts):
@@ -129,23 +133,24 @@ def collect(histories, tool, retired, run_ok, measure, scope_before=None, staged
                 if rec.get("_rev", 0) == newest[vignette] and run_ok(rec)
             ]
             kept = [k for k in kept if k[2] and k[3] is not None]
-            if scope_field and kept:
+            if kept:
                 # One way of measuring per machine and vignette: its latest
-                # record's, so a change of method is never read as a change
-                # between versions (the run charts fade the others the same way).
+                # record's scope and staging, so a change of method is never
+                # read as a change between versions (the run charts fade the
+                # others the same way).
                 pool = kept
                 if scope_before is not None:
                     early = [
                         k for k in kept if (_when(k[0]) or scope_before) < scope_before
                     ]
                     pool = early or kept
-                latest = pool[-1][1].get(scope_field)
-                kept = [k for k in kept if k[1].get(scope_field) == latest]
+                latest = _way(pool[-1][1], scope_field)
+                kept = [k for k in kept if _way(k[1], scope_field) == latest]
             for ts, rec, version, value in kept:
                 out.setdefault((config, vignette, version), []).append(
                     (_when(ts), value)
                 )
-                if staged is not None and rec.get("output_staged"):
+                if staged is not None and drift.staged(rec):
                     staged.add((config, vignette, version))
     return out
 

@@ -259,6 +259,57 @@ class StagedRun(StagingBase):
         self.assertEqual(args.stage_dir, "/tmp/x")
 
 
+class BaselinesFromTheCheckout(StagingBase):
+    """Pre-review of #267: with --baseline-ref the baselines are found from
+    the checkout's path, not the stage's, which is outside the repository."""
+
+    def test_baseline_ref_with_a_stage(self):
+        seen = {}
+
+        def popen(cmd, env=None, cwd=None, **kw):
+            seen.update(env=env, cwd=cwd, cmd=cmd)
+            proc = mock.Mock(returncode=0, pid=1)
+            proc.wait.return_value = 0
+            return proc
+
+        ref_root = os.path.join(self.root, "ref")
+        run_dir, _ = test_suite.stage_copy(self.vignette, self.stage)
+        with mock.patch.object(test_suite, "REPO_ROOT", self.repo), mock.patch.object(
+            test_suite, "BASELINE_REF_ROOT", ref_root
+        ), mock.patch.object(test_suite.subprocess, "Popen", popen), mock.patch.object(
+            test_suite, "build_run_command", lambda d, a: (["x", d], __file__)
+        ):
+            test_suite.run_local_test(self.vignette, mock.Mock(), run_dir)
+        self.assertEqual(
+            seen["env"]["VV_BASELINE_DIR"],
+            os.path.join(
+                ref_root, "ParaView_Vignettes", "ex99_demo", "Testing", "Baseline"
+            ),
+        )
+        self.assertEqual(seen["cmd"][1], run_dir)  # run from the stage
+        # In the stage's own top directory, off the shared file system.
+        self.assertEqual(seen["cwd"], os.path.dirname(os.path.dirname(run_dir)))
+
+    def test_unstaged_runs_where_it_always_did(self):
+        seen = {}
+
+        def popen(cmd, env=None, cwd=None, **kw):
+            seen.update(cwd=cwd)
+            proc = mock.Mock(returncode=0, pid=1)
+            proc.wait.return_value = 0
+            return proc
+
+        with mock.patch.object(
+            test_suite.subprocess, "Popen", popen
+        ), mock.patch.object(
+            test_suite, "build_run_command", lambda d, a: (["x"], __file__)
+        ), mock.patch.object(
+            test_suite, "BASELINE_REF_ROOT", None
+        ):
+            test_suite.run_local_test(self.vignette, mock.Mock())
+        self.assertIsNone(seen["cwd"])
+
+
 class StagedWriteFlag(unittest.TestCase):
     """storage_probe_write_staged says a staged write was measured, so it is
     set only when one was (CodeRabbit on #267)."""
@@ -328,6 +379,14 @@ class StageDirChecks(unittest.TestCase):
     def test_more_than_one_node_is_refused(self):
         self.main("--stage-dir", os.path.join(self.root, "stage"), "--nodes", "2")
 
+    def test_outside_an_allocation_a_cluster_run_is_refused(self):
+        # Pre-review of #267: srun or VisIt's engine would run elsewhere.
+        stage = os.path.join(self.root, "stage")
+        env = {k: v for k, v in os.environ.items() if k != "SLURM_JOB_ID"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.main("--stage-dir", stage, "--launcher", "srun")
+            self.main("--stage-dir", stage, "--machine", "shaheen")
+
     def test_windows_is_refused(self):
         with mock.patch.object(test_suite.os, "name", "nt"):
             self.main("--stage-dir", os.path.join(self.root, "stage"))
@@ -355,8 +414,9 @@ class RunTestStaging(StagingBase):
             tick(500)
             return list(problems) or real_back(run_dir, test_dir, snapshot)
 
-        def local(test_dir, args):
-            captured["ran_in"] = test_dir
+        def local(test_dir, args, run_dir=None):
+            captured["ran_in"] = run_dir
+            captured["checkout"] = test_dir
             tick(7)
             return dict(run_result)
 
@@ -391,6 +451,7 @@ class RunTestStaging(StagingBase):
         captured = self.run_test({"succeeded": True})
         self.assertEqual(captured["elapsed"], 7)
         self.assertNotEqual(captured["ran_in"], self.vignette)
+        self.assertEqual(captured["checkout"], self.vignette)
 
     def test_a_failed_copy_back_fails_only_this_vignette(self):
         captured = self.run_test({"succeeded": True}, problems=["disk full"])
@@ -479,6 +540,72 @@ class JobScriptCleanup(unittest.TestCase):
                 )
 
 
+class JobScriptStop(unittest.TestCase):
+    """Pre-review of #267: on scancel the job script's EXIT trap ran while
+    the suite was still copying back. It must wait for the suite first."""
+
+    def blocks(self, script):
+        with open(os.path.join(HERE, script)) as fh:
+            text = fh.read()
+        start = text.index("stage_cleanup() {")
+        cleanup = text[start : text.index("\n}\n", start) + 3]
+        start = text.index("SUITE_PID=\n")
+        end = text.index("\n}\n", text.index("run_suite() {", start)) + 3
+        return cleanup, text[start:end]
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX signals")
+    def test_the_stage_is_cleaned_only_after_the_suite_stopped(self):
+        import signal
+
+        for script in JobScriptCleanup.SCRIPTS:
+            with self.subTest(script=script):
+                root = os.path.realpath(tempfile.mkdtemp())
+                self.addCleanup(shutil.rmtree, root, True)
+                stage = os.path.join(root, "stage")
+                os.makedirs(stage)
+                ready = os.path.join(root, "ready")
+                cleanup, helper = self.blocks(script)
+                # The "suite" takes a second to stop, then leaves a run
+                # directory behind, as a copy back cut short would.
+                suite = os.path.join(root, "suite.sh")
+                with open(suite, "w") as fh:
+                    fh.write(
+                        "sleep 30 >/dev/null 2>&1 & child=$!\n"
+                        "trap 'kill $child; sleep 1; "
+                        'mkdir -p "$STAGE_OWNED/vv-run-late"; exit 143\' TERM\n'
+                        "touch {0}\nwait\n".format(ready)
+                    )
+                body = (
+                    "set -o pipefail\n"
+                    + cleanup
+                    + "trap stage_cleanup EXIT\n"
+                    + helper
+                    + "run_suite bash {0}\necho after-suite\n".format(suite)
+                )
+                env = dict(
+                    os.environ,
+                    STAGE_OWNED=stage,
+                    STAGE_REPO=os.path.join(root, "repo"),
+                    SLURM_SUBMIT_DIR=root,
+                    SLURM_JOB_ID="78",
+                )
+                proc = subprocess.Popen(
+                    ["bash", "-c", body], env=env, stdout=subprocess.PIPE, text=True
+                )
+                for _ in range(200):
+                    if os.path.exists(ready):
+                        break
+                    time.sleep(0.05)
+                proc.send_signal(signal.SIGTERM)
+                out, _ = proc.communicate(timeout=30)
+                self.assertEqual(proc.returncode, 143)
+                self.assertNotIn("after-suite", out)
+                # The leftover was made before the cleanup ran, so it was kept.
+                kept = os.path.join(root, "vv-stage-kept-78", "vv-run-late")
+                self.assertTrue(os.path.isdir(kept))
+                self.assertFalse(os.path.exists(stage))
+
+
 class GroupStop(unittest.TestCase):
     """Re-review of #267: SIGTERM stops run_tests.py's children too (pvbatch,
     srun), before output moves back."""
@@ -505,7 +632,7 @@ class GroupStop(unittest.TestCase):
         test_suite.install_sigterm_handler()
 
         def kill_when_started():
-            for _ in range(100):
+            for _ in range(600):  # up to 30 s on a loaded runner
                 if os.path.exists(pidfile) and open(pidfile).read().strip():
                     break
                 time.sleep(0.05)
@@ -649,7 +776,7 @@ class StagingErrorPrecedence(StagingBase):
         )
         args.stage_dir = self.stage
         with mock.patch.object(
-            test_suite, "run_local_test", lambda d, a: {"succeeded": True}
+            test_suite, "run_local_test", lambda *a: {"succeeded": True}
         ), mock.patch.object(
             test_suite, "copy_back", lambda *a: ["disk full"]
         ), mock.patch.object(
@@ -760,12 +887,80 @@ class GateScope(unittest.TestCase):
         self.assertEqual(len(axis.barh.call_args[0][1]), 3)
         texts = [c[0][2] for c in axis.text.call_args_list]
         self.assertEqual(sum("staged" in t for t in texts), 1)
-        self.assertIn("staged: output written", axis.set_title.call_args[0][0])
+        self.assertIn("staged: the run wrote", axis.set_title.call_args[0][0])
 
-    def test_speed_index_scopes_time(self):
-        import speed_index
+    def test_a_first_staged_run_does_not_fail_the_gate_on_cpu(self):
+        # Pre-review of #267: staging takes out the wait for /scratch, so CPU
+        # percentage (CPU seconds over wall time) rose 25% against the
+        # unstaged run before it and failed the gate. Every metric is
+        # compared only between runs staged alike.
+        import metrics
+        import pandas as pd
 
-        self.assertEqual(speed_index.SCOPE_FIELDS["execution_time"], "output_staged")
+        def row(day, t, staged):
+            r = {
+                "timestamp": "2026-12-1{0}".format(day),
+                "metrics_schema": 10,
+                "execution_time": t,
+                "cpu_usage_percent": 8000.0 / t,
+                "cpu_measurement_scope": "child-tree-sampled",
+                "machine_info": {"paraview_version": "6.2.1"},
+            }
+            if staged:
+                r["output_staged"] = True
+            return r
+
+        for flags in ([False, True], [True, False]):
+            frame = pd.DataFrame([row(1, 100.0, flags[0]), row(2, 80.0, flags[1])])
+            with mock.patch("sys.stdout"):
+                result = metrics.detect_significant_changes(frame)
+            self.assertFalse(result and result.get("Performance_stable") is False)
+        # Positive control: the same pair, both unstaged, fails.
+        frame = pd.DataFrame([row(1, 100.0, False), row(2, 80.0, False)])
+        with mock.patch("sys.stdout"):
+            result = metrics.detect_significant_changes(frame)
+        self.assertIs(result.get("Performance_stable"), False)
+
+    def test_every_figure_has_a_history_per_staging(self):
+        import drift
+
+        staged = {"test_name": "ex01", "output_staged": True, "io_scope": "proc"}
+        plain = {"test_name": "ex01", "io_scope": "proc"}
+        for metric in drift.METRICS:
+            self.assertNotEqual(
+                drift.history_key(metric, staged), drift.history_key(metric, plain)
+            )
+
+    def test_the_run_charts_fade_every_figure_staged_otherwise(self):
+        import json
+
+        import dashboard
+        import plot_metrics
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        runs = {
+            "2026-12-10T00:00:00": {"metrics_schema": 10, "cpu_usage_percent": 80.0},
+            "2026-12-11T00:00:00": {
+                "metrics_schema": 10,
+                "cpu_usage_percent": 100.0,
+                "output_staged": True,
+            },
+        }
+        with open(os.path.join(root, "performance_metrics_site-a.json"), "w") as fh:
+            json.dump(runs, fh)
+        rows = plot_metrics.load_history(root)["site-a"]
+        self.assertTrue(plot_metrics._not_comparable(rows[0], "cpu_usage_percent"))
+        self.assertFalse(plot_metrics._not_comparable(rows[1], "cpu_usage_percent"))
+        why = dashboard.comparable_rows(sorted(runs.items()), "io_write_mb")
+        self.assertEqual(why, [])  # no such figure recorded
+        runs_io = [
+            (ts, dict(r, io_write_mb=w))
+            for (ts, r), w in zip(sorted(runs.items()), (32.0, 0.0))
+        ]
+        why = dashboard.comparable_rows(runs_io, "io_write_mb")
+        self.assertIn("not staged", why[0][3])
+        self.assertEqual(why[1][3], "")
 
 
 if __name__ == "__main__":

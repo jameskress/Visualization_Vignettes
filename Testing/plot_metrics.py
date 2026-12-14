@@ -74,6 +74,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
+import drift  # noqa: E402  - the one staging rule (drift.staged)
+
 try:
     from metrics import METRICS_SCHEMA, MIN_COMPARABLE_SCHEMA
 except ImportError:  # pragma: no cover - plotting standalone
@@ -101,13 +103,9 @@ SCHEMA_SENSITIVE = ("memory_usage_mb", "cpu_usage_percent")
 # latest run is drawn like a pre-schema one: hollow, shaded, and left out of
 # the latest-run bars.
 MEASUREMENT_SCOPE = {
-    "execution_time": "output_staged",
     "cpu_usage_percent": "cpu_measurement_scope",
     "memory_usage_mb": "memory_measurement_scope",
 }
-
-# Scope fields whose absence is itself a scope rather than "not recorded".
-ABSENT_IS_A_SCOPE = {"output_staged"}
 
 METRICS = (
     ("execution_time", "Execution time (s)"),
@@ -160,19 +158,17 @@ def load_history(testing_dir):
             )
             rows.append(record)
         if rows:
+            # Staging changes the whole run (drift.staged): a run staged
+            # otherwise than the latest is history for every figure.
+            latest_staged = drift.staged(rows[-1])
+            for record in rows:
+                record.setdefault("other_scope", set())
+                if drift.staged(record) != latest_staged:
+                    record["other_scope"].update(metric for metric, _ in METRICS)
             for metric, field in MEASUREMENT_SCOPE.items():
                 # The latest run sets the scope even when it has no value: a
                 # run that could not measure this makes the older figures
                 # history, not current.
-                if field in ABSENT_IS_A_SCOPE:
-                    # No output_staged is a way of measuring too (unstaged),
-                    # not an unknown one: compare with the latest run's.
-                    latest = rows[-1].get(field)
-                    for record in rows:
-                        record.setdefault("other_scope", set())
-                        if record.get(field) != latest:
-                            record["other_scope"].add(metric)
-                    continue
                 scopes = [r.get(field) for r in rows if r.get(field)]
                 latest = scopes[-1] if scopes else None
                 for record in rows:
@@ -504,12 +500,10 @@ def _latest_figure(history, metric, ylabel, vignette, path):
     # configurations can still disagree: one measured by RUSAGE_CHILDREN,
     # another by whole-tree sampling. Bars on one axis must be the same
     # quantity, so keep the scope most configurations used.
+    # Staging is compared across machines on purpose: it is what lets a
+    # machine with a slow shared file system be compared with the rest. Each
+    # machine keeps to its latest staging (above); staged bars say so.
     field = MEASUREMENT_SCOPE.get(metric)
-    if field in ABSENT_IS_A_SCOPE:
-        # Staging is compared across machines on purpose: it is what lets a
-        # machine with a slow shared file system be compared with the rest.
-        # Each machine keeps to its latest way (above); staged bars say so.
-        field = None
     if field and entries:
         # One vote per configuration, however many versions it has.
         counts = collections.Counter(
@@ -556,7 +550,7 @@ def _latest_figure(history, metric, ylabel, vignette, path):
                 value,
                 record["version"],
                 str(record["timestamp"])[:10],
-                "   staged" if record.get("output_staged") else "",
+                "   staged" if drift.staged(record) else "",
             ),
             va="center",
             fontsize=8.5,
@@ -565,12 +559,10 @@ def _latest_figure(history, metric, ylabel, vignette, path):
     axis.set_xlim(0, span * 1.38)
 
     note = "\nruns of older vignette code are omitted; colour is the site"
-    if MEASUREMENT_SCOPE.get(metric) in ABSENT_IS_A_SCOPE and any(
-        e[2].get("output_staged") for e in entries
-    ):
+    if any(drift.staged(e[2]) for e in entries):
         note += (
-            "\nstaged: output written to node-local storage while timed"
-            "\n(a machine's runs staged otherwise than its latest are omitted)"
+            "\nstaged: the run wrote to node-local storage, not the shared"
+            "\nfile system; each machine shows only runs staged as its latest"
         )
     if metric in SCHEMA_SENSITIVE:
         # Short lines rather than one long one: this subtitle is drawn at

@@ -84,6 +84,26 @@ stage_cleanup() {
     fi
 }
 trap 'rm -rf "$PVBIN"; stage_cleanup' EXIT
+# scancel and the time limit send SIGTERM to this script and to the suite
+# together. bash would run the EXIT trap (stage_cleanup) at once, while the
+# suite is still stopping its vignette and copying its files back: run the
+# suite in the background and wait for it to finish before stopping
+# (pre-review of #267).
+SUITE_PID=
+STOPPED=
+trap 'STOPPED=1; [ -n "$SUITE_PID" ] && kill -TERM "$SUITE_PID" 2>/dev/null' TERM
+run_suite() {
+    "$@" &
+    SUITE_PID=$!
+    local rc=0
+    wait "$SUITE_PID" || rc=$?
+    while kill -0 "$SUITE_PID" 2>/dev/null; do
+        wait "$SUITE_PID" && rc=0 || rc=$?
+    done
+    SUITE_PID=
+    [ -n "$STOPPED" ] && exit 143
+    return $rc
+}
 for tool in pvbatch pvpython; do
     cat > "$PVBIN/$tool" <<WRAP
 #!/bin/bash
@@ -102,7 +122,7 @@ cd Testing || exit 1
 # Build the generated fixtures with this ParaView (a fresh clone has none, and
 # fixtures from another major.minor are stale), as the Ibex suite does.
 python prepare_machine.py --tool ParaView || { echo "prepare_machine failed"; exit 1; }
-python test_suite.py ../ --test_type ParaView --paraview_version "$PV_VERSION" \
+run_suite python test_suite.py ../ --test_type ParaView --paraview_version "$PV_VERSION" \
   --stage-dir "$STAGE" \
   --machine_name "$MACHINE" --machine shaheen --launcher srun \
   $TOL ${EXTRA:---no-metrics} --ranks ${RANKS:-1} \

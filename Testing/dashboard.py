@@ -690,6 +690,7 @@ def comparable_rows(rows, metric):
         # The latest run sets the scope even when it has no value.
         latest_scope = current[-1][1].get(scope_field)
     latest_rev = rows[-1][1].get("_rev", 0) if rows else 0
+    latest_staged = drift.staged(rows[-1][1]) if rows else False
     out = []
     for ts, rec in rows:
         value = rec.get(metric)
@@ -698,6 +699,15 @@ def comparable_rows(rows, metric):
         if rec.get("_rev", 0) != latest_rev:
             why = "an older revision of the vignette, {0}".format(
                 rec.get("_rev_label") or "?"
+            )
+        elif drift.staged(rec) != latest_staged:
+            # Staging changes the whole run, every figure (drift.staged).
+            why = (
+                "staged (written to node-local storage, not the shared file "
+                "system), unlike the latest run"
+                if drift.staged(rec)
+                else "not staged, unlike the latest run (which wrote to "
+                "node-local storage, not the shared file system)"
             )
         elif not drift.comparable(metric, rec) or (
             scope_field and rec.get(scope_field) != latest_scope
@@ -728,7 +738,7 @@ def version_times(rows):
             key = (
                 drift.tool_version(rec) or "unknown",
                 rec.get("_rev", 0),
-                bool(rec.get("output_staged")),
+                drift.staged(rec),
             )
             out.setdefault(key, []).append(float(seconds))
     return out
@@ -758,7 +768,7 @@ def like_for_like(rows, new, old):
     }
     if not common:
         return None
-    latest_staged = bool(rows[-1][1].get("output_staged")) if rows else False
+    latest_staged = drift.staged(rows[-1][1]) if rows else False
     rev, staged = max(common, key=lambda k: (k[0], k[1] == latest_staged))
     label = next(
         (rec.get("_rev_label") for _, rec in rows if rec.get("_rev", 0) == rev), ""
@@ -2008,7 +2018,8 @@ def render_upgrade_table(tool, old, cells, states, configs):
                     "&middot;</span></td>".format(
                         esc(
                             "{0}: no runs of the same vignette code at both "
-                            "versions, timed the same way (staged or not)".format(c)
+                            "versions timed the same way (both or neither staged, i.e. "
+                            "writing to node-local storage while timed)".format(c)
                         )
                     )
                 )
@@ -2233,7 +2244,7 @@ def svg_latest_bars(runs, unit="s"):
     row_h, left, right, top = 26, 190, 190, 8
     width = 1000
     height = top + row_h * len(runs) + 44
-    top_value = max(t for _, t, _ in runs)
+    top_value = max(run[1] for run in runs)
     scale = (width - left - right) / top_value if top_value > 0 else 1.0
     out = [
         "<svg class='chart wide' viewBox='0 0 {0} {1}' role='img' "
@@ -2261,11 +2272,17 @@ def svg_latest_bars(runs, unit="s"):
             left + (width - left - right) / 2.0, height - 4
         )
     )
-    for i, (config, seconds, ts) in enumerate(runs):
+    for i, run in enumerate(runs):
+        config, seconds, ts = run[:3]
+        staged = len(run) > 3 and run[3]
         y = top + i * row_h
         slot = SITE_SLOT[site_of(config)]
-        tip = "{0}: {1} {2}, run {3}".format(
-            config, fmt(seconds, 2), unit, long_date(ts)
+        tip = "{0}: {1} {2}, run {3}{4}".format(
+            config,
+            fmt(seconds, 2),
+            unit,
+            long_date(ts),
+            STAGED_TIP if staged else "",
         )
         out.append(
             "<text x='{0}' y='{1}' text-anchor='end' class='dlabel'>{2}</text>"
@@ -2310,18 +2327,19 @@ def render_latest_bars(tool, vignette, histories, states):
     runs = fastest_runs(tool, vignette, histories, fastest_configs(tool, states))
     if not runs:
         return ""
-    sites = sorted({site_of(c) for c, _, _ in runs}, key=SITES.index)
+    sites = sorted({site_of(r[0]) for r in runs}, key=SITES.index)
     return (
         "<h2>Which machine is fastest at this vignette?</h2><p class='note'>Each "
         "active machine's latest run at {0} {1} (the version the suite tests by "
         "default): the median of that run's repeats, from runs of the same "
         "vignette code, fastest at the top. Bars "
-        "start at zero; colour is the site.</p><div class='card'>{2}"
+        "start at zero; colour is the site.{4}</p><div class='card'>{2}"
         "<div class='scroll'>{3}</div></div>".format(
             esc(tool),
             esc(CURRENT_PINS[tool]),
             legend([(SITE_SLOT[s], s) for s in sites]),
             svg_latest_bars(runs),
+            staged_note([r[0] for r in runs if r[3]]),
         )
     )
 
@@ -2945,13 +2963,40 @@ def fastest_configs(tool, states):
     )
 
 
+STAGED_TIP = (
+    " · staged: it wrote to node-local storage while timed, not the shared "
+    "file system (reading data is still timed)"
+)
+
+
+def staged_note(configs, tag=None):
+    """' Staged: …' naming the machines whose runs here were staged, or ''."""
+    configs = sorted(set(configs))
+    if not configs:
+        return ""
+    text = (
+        " Staged ({0}): these runs wrote to node-local storage while timed and "
+        "copied it to the shared file system afterwards, so writing to a slow "
+        "shared file system is not in their time; reading data is.".format(
+            ", ".join(configs)
+        )
+    )
+    return (
+        "<{0} class='note'>{1}</{0}>".format(tag, esc(text.strip()))
+        if tag
+        else esc(text)
+    )
+
+
 def fastest_runs(tool, vignette, histories, configs):
-    """[(config, seconds, timestamp)]: each configuration's latest run of
+    """[(config, seconds, timestamp, staged)]: each configuration's latest run of
     `vignette` at the version the suite tests by default, from one revision
     of the vignette's code (the newest known; uncertain ones never take
     part), so machines that ran different code are not set side by side.
     seconds is the median over that run's repeats (records sharing its
-    run_id), so one disturbed repeat does not stand for the run."""
+    run_id, staged alike), so one disturbed repeat does not stand for the run.
+    staged: the run wrote to node-local storage (--stage-dir), so it is
+    labelled where machines are set side by side."""
     pin = CURRENT_PINS[tool]
     runs = []
     for c in configs:
@@ -2973,13 +3018,16 @@ def fastest_runs(tool, vignette, histories, configs):
             and r.get("run_id") == run_id
             and drift.tool_version(r) == pin
             and r.get("_rev", 0) == rec.get("_rev", 0)
+            and drift.staged(r) == drift.staged(rec)
             and run_ok(r)
             and is_number(r.get("execution_time"))
         ] or [float(rec["execution_time"])]
-        runs.append((c, statistics.median(repeats), ts, rec.get("_rev", 0)))
-    known = [r for _, _, _, r in runs if r >= 0]
+        runs.append(
+            (c, statistics.median(repeats), ts, rec.get("_rev", 0), drift.staged(rec))
+        )
+    known = [r for _, _, _, r, _ in runs if r >= 0]
     rev = max(known) if known else None
-    return [(c, t, ts) for c, t, ts, r in runs if r == rev]
+    return [(c, t, ts, st) for c, t, ts, r, st in runs if r == rev]
 
 
 def render_dot_plot(tool, histories, states):
@@ -2990,15 +3038,17 @@ def render_dot_plot(tool, histories, states):
     )
     rows, table = [], []
     for v in vignettes:
-        dots = [(c, t) for c, t, _ in fastest_runs(tool, v, histories, configs)]
-        table.extend((v, c, t) for c, t in dots)
+        runs = fastest_runs(tool, v, histories, configs)
+        dots = [(c, t) for c, t, _, _ in runs]
+        table.extend((v, c, t, st) for c, t, _, st in runs)
         rows.append((v, dots))
     svg = svg_dot_plot(tool, rows)
     if not svg:
         return ""
-    sites = sorted({site_of(c) for _, c, _ in table}, key=SITES.index)
+    sites = sorted({site_of(c) for _, c, _, _ in table}, key=SITES.index)
+    staged = sorted({c for _, c, _, st in table if st})
     return (
-        "<div class='card'><h3>{0} v{1}</h3>{2}<div class='scroll'>{3}</div>"
+        "<div class='card'><h3>{0} v{1}</h3>{2}{5}<div class='scroll'>{3}</div>"
         "<details><summary>table</summary><div class='scroll tall'><table><thead><tr>"
         "<th>Vignette</th><th>Configuration</th><th class='num'>Seconds</th></tr>"
         "</thead><tbody>{4}</tbody></table></div></details></div>".format(
@@ -3007,11 +3057,12 @@ def render_dot_plot(tool, histories, states):
             legend([(SITE_SLOT[s], s) for s in sites]),
             svg,
             "".join(
-                "<tr><td>{0}</td><td>{1}</td><td class='num'>{2}</td></tr>".format(
-                    esc(v), esc(c), fmt(s)
+                "<tr><td>{0}</td><td>{1}{3}</td><td class='num'>{2}</td></tr>".format(
+                    esc(v), esc(c), fmt(s), " (staged)" if st else ""
                 )
-                for v, c, s in table
+                for v, c, s, st in table
             ),
+            staged_note(staged, tag="p"),
         )
     )
 

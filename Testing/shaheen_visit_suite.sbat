@@ -59,15 +59,35 @@ stage_cleanup() {
     fi
 }
 trap stage_cleanup EXIT
+# scancel and the time limit send SIGTERM to this script and to the suite
+# together. bash would run the EXIT trap (stage_cleanup) at once, while the
+# suite is still stopping its vignette and copying its files back: run the
+# suite in the background and wait for it to finish before stopping
+# (pre-review of #267).
+SUITE_PID=
+STOPPED=
+trap 'STOPPED=1; [ -n "$SUITE_PID" ] && kill -TERM "$SUITE_PID" 2>/dev/null' TERM
+run_suite() {
+    "$@" &
+    SUITE_PID=$!
+    local rc=0
+    wait "$SUITE_PID" || rc=$?
+    while kill -0 "$SUITE_PID" 2>/dev/null; do
+        wait "$SUITE_PID" && rc=0 || rc=$?
+    done
+    SUITE_PID=
+    [ -n "$STOPPED" ] && exit 143
+    return $rc
+}
 COMMON="../ --test_type VisIt --visit_version $VISIT_VERSION --machine_name shaheen3-cpu --machine shaheen --launcher srun --nodes 1 --ranks $RANKS --image-tolerance 0.0075 ${EXTRA:---no-metrics} --timeout 1800"
 if [ -n "${TESTS:-}" ]; then
-    python test_suite.py $COMMON --stage-dir "$STAGE" --test_number $TESTS
+    run_suite python test_suite.py $COMMON --stage-dir "$STAGE" --test_number $TESTS
     echo "suite exit=$? end=$(date)"
 else
-    python test_suite.py $COMMON --stage-dir "$STAGE" --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15
+    run_suite python test_suite.py $COMMON --stage-dir "$STAGE" --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15
     echo "suite exit=$? (every test but 11)"
     if command -v Xvfb >/dev/null; then
-        XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh python test_suite.py $COMMON --stage-dir "$STAGE" --test_number 11
+        XVFB_SCREEN=1024x1024x24 run_suite ../Scripts/run_with_display.sh python test_suite.py $COMMON --stage-dir "$STAGE" --test_number 11
         echo "ex11 exit=$? (under Xvfb) end=$(date)"
     else
         echo "ex11 skipped: no Xvfb on $(hostname)"

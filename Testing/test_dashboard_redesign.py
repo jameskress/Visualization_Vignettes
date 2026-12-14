@@ -271,7 +271,34 @@ class FastestRuns(unittest.TestCase):
             ("b", "ParaView"): {"ex01_x": [("2026-11-23T02:00:00", rec("x", 5.0, 2))]},
         }
         runs = dashboard.fastest_runs("ParaView", "ex01_x", histories, ["a", "b"])
-        self.assertEqual([(c, t) for c, t, _ in runs], [("a", 11.0)])
+        self.assertEqual([(c, t) for c, t, _, _ in runs], [("a", 11.0)])
+
+    def test_repeats_fold_only_staged_alike_and_staged_runs_are_marked(self):
+        # Pre-review of #267: a --run-id reused for a staged and an unstaged
+        # invocation is two runs here too.
+        pin = dashboard.CURRENT_PINS["ParaView"]
+
+        def rec(seconds, staged):
+            r = record("same", "6.4", version=pin, seconds=seconds)
+            r["_rev"] = 1
+            if staged:
+                r["output_staged"] = True
+            return r
+
+        histories = {
+            ("a", "ParaView"): {
+                "ex01_x": [
+                    ("2026-11-23T01:00:00", rec(50.0, False)),
+                    ("2026-11-23T01:01:00", rec(52.0, False)),
+                    ("2026-11-23T02:00:00", rec(10.0, True)),
+                ]
+            }
+        }
+        runs = dashboard.fastest_runs("ParaView", "ex01_x", histories, ["a"])
+        self.assertEqual([(c, t, st) for c, t, _, st in runs], [("a", 10.0, True)])
+        svg = dashboard.svg_latest_bars(runs)
+        self.assertIn("staged: it wrote to node-local storage", svg)
+        self.assertIn("Staged (a)", dashboard.staged_note(["a"]))
 
     def test_the_bars_start_at_zero_and_sort_fastest_first(self):
         svg = dashboard.svg_latest_bars(

@@ -130,7 +130,8 @@ def build_run_command(test_dir, args):
     if args.account:
         cmd += ["--account", args.account]
     if args.data_dir:
-        cmd += ["--data-dir", args.data_dir]
+        # Absolute: a staged run starts in the stage, not here.
+        cmd += ["--data-dir", os.path.abspath(args.data_dir)]
     if args.image_width:
         cmd += ["--image-width", str(args.image_width)]
     if args.image_height:
@@ -203,9 +204,16 @@ def stop_process_group(process, grace=None):
     return _group_gone(process.pid, KILL_WAIT, process)
 
 
-def run_local_test(test_dir, args):
-    """Run one vignette locally and return run_tests.py's recorded result."""
-    cmd, run_tests_path = build_run_command(test_dir, args)
+def run_local_test(test_dir, args, run_dir=None):
+    """Run one vignette locally and return run_tests.py's recorded result.
+
+    run_dir: where to run it from, a copy of test_dir on the stage
+    (--stage-dir); test_dir itself by default. Baselines are always read
+    from test_dir, the checkout (pre-review of #267: --baseline-ref resolved
+    the stage path against the repository and stopped the suite).
+    """
+    run_dir = run_dir or test_dir
+    cmd, run_tests_path = build_run_command(run_dir, args)
 
     if not os.path.exists(run_tests_path):
         print("run_tests.py not found at {0}".format(run_tests_path))
@@ -224,9 +232,17 @@ def run_local_test(test_dir, args):
     if BASELINE_REF_ROOT is not None:
         env["VV_BASELINE_DIR"] = baseline_root(test_dir)
     # Its own process group, so that on SIGTERM or Ctrl-C the whole tree
-    # (run_tests.py, pvbatch, srun) is stopped before output moves back from
-    # the stage, not only run_tests.py (re-review of #267).
-    process = subprocess.Popen(cmd, env=env, start_new_session=hasattr(os, "killpg"))
+    # (run_tests.py, pvbatch, srun) is stopped before output is copied back
+    # from the stage, not only run_tests.py (re-review of #267). Staged, it
+    # runs in the stage's top directory, so anything written to the working
+    # directory (VisIt's visitlog.py) stays off the shared file system and
+    # goes with the stage.
+    cwd = None
+    if run_dir != test_dir:
+        cwd = os.path.dirname(os.path.dirname(run_dir))
+    process = subprocess.Popen(
+        cmd, env=env, cwd=cwd, start_new_session=hasattr(os, "killpg")
+    )
     try:
         process.wait()
     except BaseException as exc:
@@ -241,7 +257,7 @@ def run_local_test(test_dir, args):
         raise
     completed = process
 
-    testing_dir = os.path.join(test_dir, "Testing")
+    testing_dir = os.path.join(run_dir, "Testing")
     payload = read_run_result(testing_dir)
     if payload is None:
         # run_tests.py always writes this file; its absence means the launch
@@ -2247,7 +2263,7 @@ def run_test(test_dir, dir_name, args):
                     "timed_out": False,
                 }
             else:
-                run_result = run_local_test(run_dir, args)
+                run_result = run_local_test(test_dir, args, run_dir)
             if (
                 run_result
                 and not run_result.get("skipped")
@@ -2754,6 +2770,18 @@ def main(argv=None):
         if args.nodes > 1:
             # Ranks on the other nodes cannot see this node's storage.
             parser.error("--stage-dir needs --nodes 1: the stage is node-local")
+        if not os.environ.get("SLURM_JOB_ID") and (
+            args.launcher == "srun" or args.machine != "local"
+        ):
+            # Outside an allocation srun, or VisIt's engine launcher, starts
+            # the vignette on a compute node, which cannot see this node's
+            # stage (pre-review of #267).
+            parser.error(
+                "--stage-dir with --machine {0} --launcher {1} needs to run "
+                "inside the job's allocation: the stage is node-local".format(
+                    args.machine, args.launcher
+                )
+            )
         try:
             args.stage_dir = check_stage_dir(args.stage_dir, args.root_directory)
         except ValueError as exc:

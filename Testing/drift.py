@@ -64,9 +64,7 @@ WINDOW = 20
 # measured; two scopes are two different quantities and never share a
 # history. None means the metric has a single definition.
 METRICS = {
-    # Staged runs (test_suite.py --stage-dir) write their output to
-    # node-local storage while timed, so their times form their own history.
-    "execution_time": ("execution time", "s", 0.25, 2.0, "output_staged"),
+    "execution_time": ("execution time", "s", 0.25, 2.0, None),
     "cpu_seconds": ("CPU", "s", 0.25, 2.0, "cpu_measurement_scope"),
     "memory_usage_mb": ("peak memory", "MB", 0.25, 64.0, "memory_measurement_scope"),
     "disk_read_mb": ("disk read", "MB", 0.5, 16.0, "cpu_measurement_scope"),
@@ -97,6 +95,20 @@ def comparable(metric, record):
         return False
 
 
+# Staging (test_suite.py --stage-dir, #267) changes the whole run, not one
+# figure: the vignette writes to node-local storage while timed, so its wall
+# time, CPU percentage, write bytes (none on a tmpfs stage) and energy all
+# move. Within one machine every figure is compared only between runs staged
+# alike; an absent field is unstaged. Across machines (the speed index, the
+# latest-run bars) staged and unstaged runs are compared on purpose, marked.
+STAGING_FIELD = "output_staged"
+
+
+def staged(record):
+    """True for a run made with --stage-dir."""
+    return isinstance(record, dict) and bool(record.get(STAGING_FIELD))
+
+
 def history_key(metric, record):
     """Everything two runs must share for one to be judged against the other."""
     scope_field = METRICS[metric][4]
@@ -104,6 +116,7 @@ def history_key(metric, record):
         record.get("test_name"),
         tool_version(record),
         record.get(scope_field) if scope_field else None,
+        staged(record),
     )
 
 
@@ -212,17 +225,17 @@ def _repeat_key(record):
 
     The test name too: one run id covers every vignette of an invocation,
     and a history passed in may hold more than one vignette. Staged or not
-    (--stage-dir) too: it is fixed for an invocation, so a --run-id reused
-    across a staged and an unstaged invocation is two runs, each with its
-    own execution-time scope, never one median that keeps only the last
-    scope (CodeRabbit on #267).
+    (--stage-dir, staged()) too: it is fixed for an invocation, so a
+    --run-id reused across a staged and an unstaged invocation is two runs,
+    never one median that keeps only the last one's staging (CodeRabbit on
+    #267).
     """
     if isinstance(record, dict) and record.get("repeat") and record.get("run_id"):
         return (
             record["run_id"],
             record.get("test_name"),
             tool_version(record),
-            bool(record.get("output_staged")),
+            staged(record),
         )
     return None
 
