@@ -59,8 +59,6 @@ public:
     }
 
     void set(Mark m) { t_[m] = unix_now_s(); }
-    // The same time as an earlier mark (a step this run does not have).
-    void setEqual(Mark m, Mark as) { t_[m] = t_[as]; }
     double get(Mark m) const { return t_[m]; }
 
     // Collective over comm: the min and max of every mark across its ranks,

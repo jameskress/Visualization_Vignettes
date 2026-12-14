@@ -98,8 +98,9 @@ public:
     // Rank 0's wall-clock marks after the loop has started (Unix seconds),
     // written to summary.json "startup_after_loop". A declared mark never
     // set is written as null (a run with no output step has no first
-    // output; a restart at or past the last step has no first step). Other ranks ignore both: no collective is needed. Kept with
-    // timers on or off.
+    // output; a restart at or past the last step has no first step).
+    // Other ranks ignore both: no collective is needed. Kept with timers on
+    // or off.
     void declareMark(const std::string &name);
     void setMark(const std::string &name, double unix_s);
 
