@@ -691,7 +691,7 @@ def left_out(rows, metric):
     n = sum(1 for _, rec in rows if drift.steps_all_sampled(rec) is False)
     if not n:
         return ""
-    return "{0} run{1} left out: the srun step was not sampled, so the figure held only the harness's own processes".format(
+    return "{0} run{1} left out: an srun step was not sampled, so the figure lacks its processes".format(
         n, "" if n == 1 else "s"
     )
 
