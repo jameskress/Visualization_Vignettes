@@ -164,8 +164,8 @@ def _same_commit(a, b):
 # Variables that point git at a repository or its objects from anywhere (a
 # git hook, a dotfiles wrapper): git's answers would be that repository's,
 # not the tree's (`git rev-parse --local-env-vars`, less the two that only
-# carry configuration such as safe.directory: GIT_CONFIG_COUNT and
-# GIT_CONFIG_PARAMETERS).
+# carry configuration, such as a CI container's safe.directory where git
+# honours it from there: GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS).
 GIT_LOCATING = (
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_COMMON_DIR",
@@ -239,6 +239,7 @@ def _git_has_no_say(said):
     # "not a git repository (or any of the parent directories)" is git
     # finding none; "not a git repository: <path>" is a .git link to a
     # repository that is gone, which git knows of and cannot read.
+    said = said.lower()  # git 1.8 says "Not a git repository"
     return (
         said.startswith("cannot run git")
         or "not a git repository (or any" in said
@@ -318,7 +319,7 @@ def check_build(meta, checkout=REPO_ROOT):
             how = "fix what git reports"
             if "dubious ownership" in said:
                 how += " (git config --global --add safe.directory {0})".format(
-                    top.group(1) if top else os.path.abspath(checkout)
+                    shlex.quote(top.group(1) if top else os.path.abspath(checkout))
                 )
         if "did not match" in said:
             said = (

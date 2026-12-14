@@ -1174,7 +1174,7 @@ class BuildCheck(Temp):
         real = gs_vignette._git_run
 
         def refusing(directory, *args):
-            return None, "fatal: detected dubious ownership in repository at '/x'"
+            return None, "fatal: detected dubious ownership in repository at '/x y'"
 
         gs_vignette._git_run = refusing
         try:
@@ -1185,14 +1185,19 @@ class BuildCheck(Temp):
             gs_vignette._git_run = real
         self.assertFalse(ok)
         self.assertIn("dubious ownership", detail)
-        self.assertIn("safe.directory", detail)
+        # The path as git names it, quoted to paste into a shell.
+        self.assertIn("safe.directory '/x y')", detail)
         self.assertNotIn("set GS_SOURCE_COMMIT", detail)
 
     def test_the_safe_directory_hint_is_the_one_git_honours(self):
         # A real refusal (git's own test knob stands in for another owner):
         # the hint names the repository's top, the only path safe.directory
         # takes, and following it lets git answer again.
-        self.addCleanup(self.restore_env, "GIT_TEST_ASSUME_DIFFERENT_OWNER", None)
+        self.addCleanup(
+            self.restore_env,
+            "GIT_TEST_ASSUME_DIFFERENT_OWNER",
+            os.environ.get("GIT_TEST_ASSUME_DIFFERENT_OWNER"),
+        )
         os.environ["GIT_TEST_ASSUME_DIFFERENT_OWNER"] = "1"
         os.environ["GS_SOURCE_COMMIT"] = self.head
         if "dubious ownership" not in gs_vignette._git_run(self.gs, "status")[1]:
@@ -1200,18 +1205,33 @@ class BuildCheck(Temp):
         self.assertIsNone(gs_vignette.checkout_commit(self.tree))
         ok, detail, _ = self.check(self.meta(self.head))
         self.assertFalse(ok)
-        hint = re.search(r"safe\.directory (\S+?)\)", detail)
+        hint = re.search(r"safe\.directory (.+)\) and run", detail)
         self.assertIsNotNone(hint, detail)
-        self.assertEqual(os.path.realpath(hint.group(1)), os.path.realpath(self.tree))
+        path = shlex.split(hint.group(1))  # quoted for the shell
+        self.assertEqual(len(path), 1, hint.group(1))
+        self.assertEqual(os.path.realpath(path[0]), os.path.realpath(self.tree))
         # Passed as configuration, as a CI container would: not dropped.
         for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
             self.addCleanup(self.restore_env, name, os.environ.get(name))
         os.environ.update(
             GIT_CONFIG_COUNT="1",
             GIT_CONFIG_KEY_0="safe.directory",
-            GIT_CONFIG_VALUE_0=hint.group(1),
+            GIT_CONFIG_VALUE_0=path[0],
         )
+        if "dubious ownership" in gs_vignette._git_run(self.gs, "status")[1]:
+            self.skipTest("this git takes safe.directory from config files only")
         self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+
+    def test_an_old_git_s_no_repository_is_no_git(self):
+        # git 1.8 (RHEL 7) capitalises its message.
+        self.assertTrue(
+            gs_vignette._git_has_no_say(
+                "fatal: Not a git repository (or any of the parent directories): .git"
+            )
+        )
+        self.assertFalse(
+            gs_vignette._git_has_no_say("fatal: not a git repository: /gone/.git")
+        )
 
     def test_a_broken_git_link_is_not_no_git(self):
         # A .git file naming a repository that is gone (a worktree whose

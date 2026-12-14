@@ -190,7 +190,7 @@ nothing of the tree; when git refuses it (a clone another account owns:
 check fails with git's reason, so a value left over from an export build
 cannot pass a stale build. (The build takes the variable whenever git
 gives no commit; a stale value there makes the commits differ, and the
-check fails.) A run built from another commit
+check fails, unless the checkout is later moved to that very commit.) A run built from another commit
 fails the check "the build matches the checkout", and the message names
 both commits: rebuild with your site's script in `Miniapps/gray-scott/sites/`
 (or, on your own machine, the CMake presets;
