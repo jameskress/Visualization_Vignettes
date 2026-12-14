@@ -1164,6 +1164,9 @@ class StartupMarksTimeout(Temp):
     # the launch, its directory, then "nohup" to start with SIGHUP ignored.
     DRIVER = (
         "import importlib.util, os, signal, sys; "
+        "signal.signal(signal.SIGINT, signal.default_int_handler); "
+        "signal.signal(signal.SIGTERM, signal.SIG_DFL); "
+        "signal.signal(signal.SIGHUP, signal.SIG_DFL); "
         "sys.argv[4:] and signal.signal(signal.SIGHUP, signal.SIG_IGN); "
         "spec = importlib.util.spec_from_file_location('m', sys.argv[1]); "
         "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
@@ -1224,7 +1227,7 @@ class StartupMarksTimeout(Temp):
 
     def test_a_signal_during_clean_up(self):
         # The launch times out; its clean-up sends SIGTERM, which ends the
-        # sleep rank at once, then waits 3 s for the Python rank, which
+        # sleep rank at once, then waits 5 s for the Python rank, which
         # ignores it. A signal in that time is kept and ends the script
         # after the clean-up, unless the script started with it ignored.
         import signal
@@ -1236,7 +1239,7 @@ class StartupMarksTimeout(Temp):
         )
         for sig, extra, code in cases:
             script = self.start_script(
-                *extra, GS_TEST_LAUNCH_S="4", GS_TEST_GRACE_S="3"
+                *extra, GS_TEST_LAUNCH_S="8", GS_TEST_GRACE_S="5"
             )
             sleeper = [p for p in self.listed("rank") if self.comm(p) == "sleep"]
             self.assertEqual(len(sleeper), 1)
@@ -1251,6 +1254,7 @@ class StartupMarksTimeout(Temp):
         # launch_and_wait holds it, must still stop the launch.
         import signal
         import threading
+        import time
 
         if threading.current_thread() is not threading.main_thread():
             self.skipTest("signal handlers need the main thread")
@@ -1270,13 +1274,36 @@ class StartupMarksTimeout(Temp):
         fake.Popen = popen
         self.module.subprocess = fake
         self.module.LAUNCH_TIMEOUT_S = 30
+        started = time.monotonic()
         with self.assertRaises(SystemExit) as caught:
             self.module.launch_and_wait(
                 ["sh", "-c", self.SLEEPER + "wait"], "launch", self.dir
             )
+        # Acted on once the launch is held, not left for the timeout.
+        self.assertLess(time.monotonic() - started, 15)
         self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
         self.assertEqual(len(self.listed("rank")), 1)
         self.assertEqual(self.left_running(), [])
+
+    def test_a_signal_before_popen_fails(self):
+        # A signal recorded while Popen runs, which then fails (no such
+        # launcher), still ends the script as that signal.
+        import signal
+        import threading
+
+        if threading.current_thread() is not threading.main_thread():
+            self.skipTest("signal handlers need the main thread")
+
+        def popen(*args, **kwargs):
+            os.kill(os.getpid(), signal.SIGTERM)
+            raise FileNotFoundError("no such launcher")
+
+        fake = types.SimpleNamespace(**vars(self.module.subprocess))
+        fake.Popen = popen
+        self.module.subprocess = fake
+        with self.assertRaises(SystemExit) as caught:
+            self.module.launch_and_wait(["mpiexec"], "launch", self.dir)
+        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
 
     def test_a_signal_as_the_launch_ends(self):
         # A signal recorded after the launch exited, before the handlers

@@ -226,8 +226,11 @@ def _launch_and_wait(cmd, what, cwd, signals):
             # Stopped during the clean-up: report, then end as that signal.
             print(message, file=sys.stderr)
             raise _exit_for(signals.pending[0])
-        # Stopped by a signal (or an error): that ends the script, and any
-        # later signal recorded in the clean-up adds nothing.
+        # Stopped by a signal: that ends the script, and any later signal
+        # recorded in the clean-up adds nothing. An error (Popen failing,
+        # say) with a signal recorded ends the script as that signal.
+        if signals.pending and not isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            raise _exit_for(signals.pending[0]) from exc
         raise
     signals.running = False
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
