@@ -139,6 +139,7 @@ expected. ParaView 6.1 dropped that writer, the generator falls through to
 export PARAVIEW_PATH=$HOME/packages/ParaView-6.2.1-MPI-Linux-Python3.12-x86_64/bin
 source ~/testing_paraview_env/bin/activate
 cd Testing
+export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 call merges into this report
 python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
   --machine_name $(hostname) \
   --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
@@ -146,12 +147,13 @@ python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
 
 ex11 separately, because it verifies the on-display path a GUI user takes and
 fails when forced offscreen, and `--no-offscreen` applies to the whole
-invocation:
+invocation. `--merge-summary` adds ex11 to the summary report the first call
+wrote (same `VV_SUMMARY_RUN`) instead of replacing it:
 
 ```bash
 XVFB_SCREEN=1280x1280x24 ../Scripts/run_with_display.sh \
   python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
-    --machine_name $(hostname) --test_number 11 --no-offscreen --timeout 1800
+    --machine_name $(hostname) --test_number 11 --no-offscreen --merge-summary --timeout 1800
 ```
 
 VisIt, same split. After a change of VisIt version, regenerate ex11's
@@ -161,13 +163,14 @@ session first, since it is version-locked to the VisIt that wrote it:
 export VISIT_PATH=$HOME/packages/visit3_5_0.linux-x86_64/bin
 source ~/testing_visit_env/bin/activate
 python3 prepare_machine.py --tool VisIt --force   # after a VisIt version change
+export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 call merges into this report
 python test_suite.py ../ --test_type VisIt --visit_version 3.5.0 \
   --machine_name $(hostname) \
   --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
 
 XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh \
   python test_suite.py ../ --test_type VisIt --visit_version 3.5.0 \
-    --machine_name $(hostname) --test_number 11 --timeout 1800
+    --machine_name $(hostname) --test_number 11 --merge-summary --timeout 1800
 ```
 
 No `--image-tolerance` locally: the baselines were blessed on this hardware,
@@ -477,7 +480,8 @@ What the job scripts work around, so you do not rediscover it:
   Xvfb "$DISPLAY" -auth "$XAUTHORITY" -screen 0 1280x1280x24 -nolisten tcp &
   XVFB_PID=$!
   # then the modules, the venv, and from Testing/:
-  #   python -E test_suite.py ../ --test_type ParaView ... --test_number 11 --no-offscreen
+  #   python -E test_suite.py ../ --test_type ParaView ... --test_number 11 --no-offscreen \
+  #     --merge-summary   # with the first call's VV_SUMMARY_RUN exported
   kill "$XVFB_PID"; rm -f "$XAUTHORITY"
   ```
 

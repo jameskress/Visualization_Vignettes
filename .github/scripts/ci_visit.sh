@@ -79,8 +79,9 @@ python3 prepare_machine.py --tool VisIt --tests 0 1 3 6 7 8 10 11 13 14 15
 # installed beside VisIt. Putting ParaView into this image to satisfy them
 # would add an 866 MB download to a job whose whole point is to be quick.
 # The ex11 call below merges into this run's summary report (--merge-summary);
-# a report written before this time is an older run's and is replaced.
-export VV_RUN_STARTED=${VV_RUN_STARTED:-$(date +%s)}
+# it merges only into a report carrying this run's token, set here for every job.
+VV_SUMMARY_RUN="${SLURM_JOB_ID:-${GITHUB_RUN_ID:-local}}-$(date +%s)-$$"
+export VV_SUMMARY_RUN
 python3 test_suite.py ../ --test_type VisIt \
     --visit_version "${VISIT_VERSION}" \
     --image-tolerance 0.0075 \

@@ -33,8 +33,9 @@ echo "machine=$MACHINE run_id=$RUN_ID repeat=$REPEAT paraview=$PV_VERSION visit=
 python3 manage_metrics.py --remove-run "$RUN_ID" -y >/dev/null 2>&1 && echo "removed an earlier record with this id"
 echo "=== ParaView $(date)"
 # The ex11 call below merges into this run's summary report (--merge-summary);
-# a report written before this time is an older run's and is replaced.
-export VV_RUN_STARTED=${VV_RUN_STARTED:-$(date +%s)}
+# it merges only into a report carrying this run's token, set here for every job.
+VV_SUMMARY_RUN="${SLURM_JOB_ID:-${GITHUB_RUN_ID:-local}}-$(date +%s)-$$"
+export VV_SUMMARY_RUN
 python3 test_suite.py ../ --test_type ParaView --paraview_version "$PV_VERSION" --machine_name "$MACHINE" --run-id "$RUN_ID" --repeat "$REPEAT" --timeout 1800 > "record_${RUN_ID}_paraview.log" 2>&1
 echo "ParaView exit=$?"
 echo "=== VisIt $(date)"

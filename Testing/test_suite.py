@@ -1439,8 +1439,15 @@ def _entry_name(entry):
 
 
 def merge_summary(earlier, later, ran):
-    """`later`, with `earlier`'s entries for every vignette not in `ran`."""
-    merged = dict(later)
+    """`later`, with `earlier`'s entries for every vignette not in `ran`.
+
+    Every summary list holds entries about one vignette each ({name: ...} or
+    the bare name). From `later` only the entries for vignettes it ran are
+    taken: its own entries for the rest only say "not selected in this run"
+    and would contradict the results kept from `earlier`.
+    """
+    merged = dict(earlier)
+    merged.update(later)
     results = {
         name: status
         for name, status in earlier.get("test_results", {}).items()
@@ -1454,15 +1461,22 @@ def merge_summary(earlier, later, ran):
         }
     )
     merged["test_results"] = dict(sorted(results.items()))
-    for key, value in later.items():
-        if not isinstance(value, list) or key == "baseline_refs":
+    for key in set(earlier) | set(later):
+        if key == "baseline_refs":
             continue
-        kept = [e for e in earlier.get(key, []) if _entry_name(e) not in ran]
-        merged[key] = kept + [e for e in value if e not in kept]
-    merged["baseline_refs"] = list(earlier.get("baseline_refs", []))
-    for ref in later.get("baseline_refs", []):
-        if ref not in merged["baseline_refs"]:
-            merged["baseline_refs"].append(ref)
+        old = earlier.get(key)
+        new = later.get(key)
+        if not isinstance(old, list) and not isinstance(new, list):
+            continue
+        kept = [e for e in (old or []) if _entry_name(e) not in ran]
+        taken = [e for e in (new or []) if _entry_name(e) in ran and e not in kept]
+        merged[key] = sorted(kept + taken, key=lambda e: str(_entry_name(e)))
+    refs = []
+    for status in merged["test_results"].values():
+        ref = status.get("baseline_ref") if isinstance(status, dict) else None
+        if ref is not None and ref not in refs:
+            refs.append(ref)
+    merged["baseline_refs"] = refs
     merged["any_tests_failed"] = bool(later.get("any_tests_failed")) or any(
         merged.get(key)
         for key in (
@@ -1477,17 +1491,49 @@ def merge_summary(earlier, later, ran):
     return merged
 
 
-def report_is_fresh(mtime, started):
-    """An earlier report is this job's only if written after it started
-    (VV_RUN_STARTED, seconds since the epoch); with no start, trust it."""
-    return started is None or mtime >= started
+# The run a report belongs to. Each suite script sets VV_SUMMARY_RUN once,
+# before its first test_suite.py call, and every call stores it in the report
+# it writes. --merge-summary merges only into a report carrying the same
+# token: a report's age cannot tell this job's first call from an earlier
+# job's, or from another job writing the same report on a shared checkout.
+SUMMARY_RUN_ENV = "VV_SUMMARY_RUN"
 
 
-def run_started():
+def summary_run_token():
+    return os.environ.get(SUMMARY_RUN_ENV) or None
+
+
+def read_earlier_report(path):
+    """The report at `path` as a dict, or (None, why not)."""
     try:
-        return float(os.environ["VV_RUN_STARTED"])
-    except (KeyError, ValueError):
-        return None
+        with open(path) as handle:
+            earlier = json.load(handle)
+    except (OSError, ValueError) as err:
+        return None, "unreadable ({0})".format(type(err).__name__)
+    if not isinstance(earlier, dict):
+        return None, "not a JSON object"
+    return earlier, None
+
+
+def merge_decision(earlier, token, ran):
+    """Why `earlier` must not be merged into, or None if it may be."""
+    if token is None:
+        return "${0} is not set".format(SUMMARY_RUN_ENV)
+    if not ran:
+        return "this call ran no vignettes"
+    if earlier.get("summary_run") != token:
+        return "it belongs to another run (summary_run {0!r}, this run {1!r})".format(
+            earlier.get("summary_run"), token
+        )
+    return None
+
+
+def write_json_atomic(path, payload):
+    """Write `payload` to `path` so a reader never sees half a file."""
+    tmp = "{0}.{1}.tmp".format(path, os.getpid())
+    with open(tmp, "w") as handle:
+        json.dump(payload, handle, indent=4)
+    os.replace(tmp, path)
 
 
 def create_summary_report(
@@ -1844,17 +1890,19 @@ def create_summary_report(
 
     report_name = test_type + "_" + machine_name + "_summary_report.json"
     summary_report_path = os.path.join(os.path.dirname(__file__), report_name)
+    token = summary_run_token()
+    if token is not None:
+        summary_report["summary_run"] = token
     if merge and os.path.isfile(summary_report_path):
-        if report_is_fresh(os.path.getmtime(summary_report_path), run_started()):
-            with open(summary_report_path) as handle:
-                earlier = json.load(handle)
-            ran = {os.path.basename(os.path.dirname(t)) for t in SELECTED_THIS_RUN}
+        earlier, unreadable = read_earlier_report(summary_report_path)
+        ran = {os.path.basename(os.path.dirname(t)) for t in SELECTED_THIS_RUN}
+        why_not = unreadable or merge_decision(earlier, token, ran)
+        if why_not is None:
             summary_report = merge_summary(earlier, summary_report, ran)
             print("  merged into the earlier report of this run")
         else:
-            print("  the existing report predates VV_RUN_STARTED: not merged")
-    with open(summary_report_path, "w") as handle:
-        json.dump(summary_report, handle, indent=4)
+            print("  WARNING: the existing report was replaced, not merged: " + why_not)
+    write_json_atomic(summary_report_path, summary_report)
 
     print("\nSummary report saved at: {0}".format(summary_report_path))
     return summary_report
@@ -2202,7 +2250,8 @@ def build_parser():
         action="store_true",
         help="Merge this call's results into the summary report an earlier "
         "call of the same run wrote (e.g. the separate ex11 call), instead "
-        "of replacing it. A report older than $VV_RUN_STARTED is replaced.",
+        "of replacing it. It merges only into a report written by the same run, "
+        "the one whose $VV_SUMMARY_RUN matches; any other report is replaced.",
     )
 
     history_group = parser.add_argument_group("performance history")

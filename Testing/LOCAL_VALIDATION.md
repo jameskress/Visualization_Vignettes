@@ -272,6 +272,7 @@ export PARAVIEW_PATH=/home/kressjm/packages/ParaView-6.2.0-MPI-Linux-Python3.12-
 source ~/testing_paraview_env/bin/activate
 cd Testing
 
+export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 call merges into this report
 python test_suite.py ../ \
   --test_type ParaView \
   --paraview_version 6.2.0 \
@@ -292,11 +293,13 @@ XVFB_SCREEN=1280x1280x24 ../Scripts/run_with_display.sh \
   python test_suite.py ../ \
     --test_type ParaView --paraview_version 6.2.0 \
     --machine_name KW61316.kaust.edu.sa --run-id <same id as above> \
-    --test_number 11 --no-offscreen --timeout 1800
+    --test_number 11 --no-offscreen --merge-summary --timeout 1800
 ```
 
 Pass the **same `--run-id`** to both so `manage_metrics.py --remove-run` can
-undo the pair as one unit.
+undo the pair as one unit. Run both in the same shell: `--merge-summary` adds
+ex11 to the summary report the first call wrote only when `VV_SUMMARY_RUN` is
+the same; otherwise it replaces the report and says so.
 
 ### VisIt
 
@@ -305,6 +308,7 @@ export VISIT_PATH=/home/kressjm/packages/visit3_4_2.linux-x86_64/bin
 source ~/testing_visit_env/bin/activate
 cd Testing
 
+export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 call merges into this report
 python test_suite.py ../ --test_type VisIt --visit_version 3.4.2 \
   --machine_name KW61316.kaust.edu.sa \
   --run-id visit342-local-$(date +%Y-%m-%d) \
@@ -323,7 +327,8 @@ under one run id, which is what `--test_number` above avoids:
 ```bash
 XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh \
   python test_suite.py ../ --test_type VisIt --visit_version 3.4.2 \
-    --machine_name KW61316.kaust.edu.sa --run-id <same id> --test_number 11
+    --machine_name KW61316.kaust.edu.sa --run-id <same id> --test_number 11 \
+    --merge-summary
 ```
 
 The confirmation is written by the vignette, not the harness, so look for it in
