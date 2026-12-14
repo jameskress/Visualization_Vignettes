@@ -180,10 +180,18 @@ VIGNETTE_GROUPS = (
     ),
     (
         "GPU",
-        "From <code>nvidia-smi</code> once a second during the vignette. "
-        "Peak memory (MiB) and peak power (W) are the busiest GPU's; GPU energy "
-        "(J) is every GPU the job can see, idle ones included, and is part of "
-        "the node's energy where both are recorded, not extra to it.",
+        (
+            "From <code>nvidia-smi</code> during the vignette, five samples a "
+            "second where the record says so (<code>gpu_sample_period_ms</code>), "
+            "otherwise once a second. Runs sampled at another rate than the "
+            "latest are drawn hollow. Peak memory and energy need at least {0} "
+            "samples of every GPU; peak power needs {1:g} s of samples, since the "
+            "power reading is a 1 s average on Ampere and newer GPUs. A run "
+            "short of that is left out of that chart. Peak memory (MiB) and peak power (W) "
+            "are the busiest GPU's; GPU energy (J) is every GPU the job can see, "
+            "idle ones included, and is part of the node's energy where both are "
+            "recorded, not extra to it."
+        ).format(drift.MIN_GPU_SAMPLES, drift.MIN_GPU_POWER_S),
         ("gpu_memory_peak_mib", "gpu_energy_joules", "gpu_power_peak_w"),
     ),
 )
@@ -680,19 +688,46 @@ def status_of(record):
 STEP_SAMPLED_ONLY = {"tool_tree_pss_peak_mb"}
 
 
+def not_measured(rec, metric):
+    """Why a recorded `metric` is not a measurement of the run, or None.
+
+    Records from before the harness stopped recording these figures carry
+    them anyway, so the rules read the evidence (step counts, GPU samples),
+    not the flags the harness now writes (step_pss_missed,
+    gpu_figures_left_out).
+    """
+    if metric in STEP_SAMPLED_ONLY and drift.steps_all_sampled(rec) is False:
+        # #279: an srun step was missed, so the "whole tool tree" lacks its
+        # processes (with one step, it held only the harness's own).
+        return "an srun step was not sampled, so the figure lacks its processes"
+    if metric in drift.GPU_SAMPLED and drift.gpu_measured(rec, metric) is False:
+        # #280: two samples of a 2-3 s run read 1 MiB beside 71 MiB.
+        if metric == "gpu_power_peak_w":
+            return "under {0:g} s of GPU samples, too short for a peak power".format(
+                drift.MIN_GPU_POWER_S
+            )
+        return "fewer than {0} samples of a GPU, too few for {1}".format(
+            drift.MIN_GPU_SAMPLES,
+            "a peak" if metric == "gpu_memory_peak_mib" else "an energy",
+        )
+    return None
+
+
+def left_out_reasons(rows, metric):
+    """[reason] for every run comparable_rows leaves out of `metric`'s chart,
+    whether or not the record has the figure: since #279 and #280 such a run
+    records none, and before that it recorded the wrong one."""
+    return [r for r in (not_measured(rec, metric) for _, rec in rows) if r]
+
+
 def left_out(rows, metric):
-    """How many runs comparable_rows leaves out of `metric`'s chart because
-    their srun step was missed, as text for the chart, or "". The machine
-    page charts these figures; the vignette page does not."""
-    if metric not in STEP_SAMPLED_ONLY:
+    """How many runs comparable_rows leaves out of `metric`'s chart, and why,
+    as text for the chart, or "" when none."""
+    reasons = left_out_reasons(rows, metric)
+    if not reasons:
         return ""
-    # Counted whether or not the record has the figure: since #279 a missed
-    # run records none, and before that it recorded the wrong one.
-    n = sum(1 for _, rec in rows if drift.steps_all_sampled(rec) is False)
-    if not n:
-        return ""
-    return "{0} run{1} left out: an srun step was not sampled, so the figure lacks its processes".format(
-        n, "" if n == 1 else "s"
+    return "{0} run{1} left out: {2}".format(
+        len(reasons), "" if len(reasons) == 1 else "s", "; ".join(sorted(set(reasons)))
     )
 
 
@@ -718,8 +753,7 @@ def comparable_rows(rows, metric):
         value = rec.get(metric)
         if not is_number(value):
             continue
-        if metric in STEP_SAMPLED_ONLY and drift.steps_all_sampled(rec) is False:
-            # Not a measurement of the run: the srun step was missed (#279).
+        if not_measured(rec, metric):
             continue
         if rec.get("_rev", 0) != latest_rev:
             why = "an older revision of the vignette, {0}".format(
@@ -2393,12 +2427,17 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
     }
 
     def metric_panels(metric, title, unit, floor=0.0):
-        """One run-history panel per machine with values of `metric`."""
-        panels = []
+        """One run-history panel per machine with values of `metric`, and a
+        note naming the machines whose every run was left out, and why."""
+        panels, unmeasured = [], {}
         for c in configs:
             rows = histories[(c, tool)][vignette]
             series = comparable_rows(rows, metric)
-            if not series or max(value for _, _, value, _ in series) < floor:
+            if not series:
+                for reason in sorted(set(left_out_reasons(rows, metric))):
+                    unmeasured.setdefault(reason, []).append(c)
+                continue
+            if max(value for _, _, value, _ in series) < floor:
                 continue
             drifted = {
                 ts: drift.describe(r)
@@ -2429,6 +2468,13 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                     esc(unit_shown),
                     svg,
                 )
+            )
+        if panels or unmeasured:
+            panels.extend(
+                "<p class='note'>Not charted for {0}: every run left out ({1}).</p>".format(
+                    esc(", ".join(machines)), esc(reason)
+                )
+                for reason, machines in sorted(unmeasured.items())
             )
         return panels
 
@@ -3163,10 +3209,13 @@ def render_vignette_card(tool, vignette, rows, style, system):
         "<div class='scroll'><div class='strip'>{0}</div></div>".format("".join(cells))
     )
 
-    charts, versions_seen, hidden = [], set(), []
+    charts, versions_seen, hidden, unmeasured = [], set(), [], []
     for metric, title, unit, floor in CHARTS:
         series = comparable_rows(rows, metric)
         if not series:
+            reasons = sorted(set(left_out_reasons(rows, metric)))
+            if reasons:  # every run left out: say why there is no chart
+                unmeasured.append(("; ".join(reasons), title))
             continue
         if max(value for _, _, value, _ in series) < floor:
             hidden.append(title)
@@ -3206,6 +3255,18 @@ def render_vignette_card(tool, vignette, rows, style, system):
                     esc(", ".join(hidden))
                 )
                 if hidden
+                else ""
+            )
+            + (
+                "".join(
+                    "<div class='note'>Not charted, every run left out ({0}): "
+                    "{1}.</div>".format(
+                        esc(reason),
+                        esc(", ".join(t for r, t in unmeasured if r == reason)),
+                    )
+                    for reason in sorted({r for r, _ in unmeasured})
+                )
+                if unmeasured
                 else ""
             )
         )

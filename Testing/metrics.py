@@ -213,6 +213,7 @@ TELEMETRY_KEYS = (
     "temp_peak_cpu_c",
     "power_samples",
     "gpu_telemetry",
+    "gpu_sample_period_ms",
     "step_hwm_processes",
     "step_hwm_steps",
     "step_hwm_samples",
@@ -256,10 +257,18 @@ def node_telemetry_fields(run_result):
         if run_result.get(key) and not (missed and key == "tool_tree_pss_peak_bytes"):
             out[field] = run_result[key] / MB
     gpus = run_result.get("gpu_telemetry") or []
+    # Too few samples for a figure (#280, drift.gpu_measured): the per-GPU
+    # detail stays in gpu_telemetry, the figure is not recorded, and the
+    # record names it.
+    short = [f for f in drift.GPU_SAMPLED if drift.gpu_measured(run_result, f) is False]
+    if short:
+        out["gpu_figures_left_out"] = short
     for key, field in (
         ("memory_peak_mib", "gpu_memory_peak_mib"),
         ("power_peak_w", "gpu_power_peak_w"),
     ):
+        if field in short:
+            continue
         values = [g[key] for g in gpus if g.get(key) is not None]
         if values:
             # The busiest GPU: a job can see idle ones too.
@@ -271,7 +280,7 @@ def node_telemetry_fields(run_result):
     # Only when every GPU has a figure: a GPU without power readings would
     # drop out of the sum and the total would look complete.
     energies = [g.get("energy_j") for g in gpus]
-    if energies and None not in energies:
+    if energies and None not in energies and "gpu_energy_joules" not in short:
         out["gpu_energy_joules"] = round(sum(energies), 1)
     # The CPU and memory split of the node's energy, for srun runs too, whose
     # total comes from Slurm's step accounting rather than pm_counters.

@@ -316,6 +316,29 @@ class VignettePagePanels(unittest.TestCase):
         # No machine recorded I/O, so no I/O section at all.
         self.assertNotIn("<h2>Storage I/O</h2>", html)
 
+    def test_a_machine_whose_every_run_is_left_out_is_named(self):
+        # #280: two GPU samples per run, too few for any GPU figure.
+        short = [{"index": 0, "samples": 2}]
+        html = self.page(
+            {"gpu_energy_joules": 900.0, "gpu_memory_peak_mib": 2048.0},
+            {
+                "gpu_energy_joules": 30.0,
+                "gpu_memory_peak_mib": 1.0,
+                "gpu_telemetry": short,
+            },
+        )
+        gpu = html.split("<h2>GPU</h2>")[1].split("<h2>")[0]
+        self.assertIn(
+            "Not charted for shaheen3-cpu: every run left out (fewer than 5 "
+            "samples of a GPU, too few for a peak).",
+            gpu,
+        )
+        self.assertIn(
+            "Not charted for shaheen3-cpu: every run left out (fewer than 5 "
+            "samples of a GPU, too few for an energy).",
+            gpu,
+        )
+
     def test_noise_under_the_floor_is_left_out(self):
         html = self.page({"disk_write_mb": 0.001}, {"disk_write_mb": 0.002})
         self.assertNotIn("<h2>Storage I/O</h2>", html)
