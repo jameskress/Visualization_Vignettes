@@ -26,6 +26,7 @@
 #include "../../gray-scott/common/alloc_count.hpp"
 #include "../../gray-scott/common/reader_done_marker.hpp"
 #include "../../gray-scott/common/teardown_guard.hpp"
+#include "../../gray-scott/common/startup_marks.hpp"
 #include "json.hpp"
 
 int unknownArg = 0;
@@ -270,8 +271,13 @@ void print_simulator_settings(const GrayScott &s)
 
 int main(int argc, char **argv)
 {
+    // Start-up marks (#255): this one before anything else, so the time
+    // from the job's launch to here is srun plus loading the libraries.
+    gs::StartupMarks startup;
+    startup.set(gs::StartupMarks::kProcessStart);
     int provided; // This will store the level of thread support MPI actually gave us
     MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided);
+    startup.set(gs::StartupMarks::kMpiInitDone);
 
     // Logic to get the application's color for splitting
     int mpi_split_color = 13; // Default to 13 for writer
@@ -285,6 +291,7 @@ int main(int argc, char **argv)
 
     MPI_Comm app_comm;
     MPI_Comm_split(MPI_COMM_WORLD, mpi_split_color, 0, &app_comm);
+    startup.set(gs::StartupMarks::kCommSplitDone);
 
     int rank, procs, len;
     char my_hostname[MPI_MAX_PROCESSOR_NAME];
@@ -368,6 +375,13 @@ int main(int argc, char **argv)
             std::cout << "restart read:     " << restart_read_s << " s (slowest rank)" << std::endl;
     }
 #endif
+    // With or without a restart, after the set-up (settings, allocation,
+    // ADIOS2) and the checkpoint read if there is one. Taken in one place,
+    // so comm_split_done -> restart_read_done is always "set-up and read";
+    // the next interval holds the backend's open (plus the logger's run
+    // directory and create_writer, which have their own timers), and
+    // restart_read_s gives the read alone.
+    startup.set(gs::StartupMarks::kRestartReadDone);
 
     // ------------------- PerfLogger -------------------
     // One directory per run under settings.perf_dir; see README.md,
@@ -453,6 +467,7 @@ int main(int argc, char **argv)
         gs::RemoveStaleReaderDoneMarker(settings.output_file_name, rank);
     writer_main->open(settings.output_file_name, (restart_step > 0), rank);
     perf.stop("writer_open");
+    startup.set(gs::StartupMarks::kWriterOpenDone);
 
     perf.start("printSelf");
     writer_main->printSelf();
@@ -461,6 +476,12 @@ int main(int argc, char **argv)
     // ------------------- Run metadata -------------------
     {
         nlohmann::json meta = collect_run_metadata(app_comm);
+        // loop_start is taken here, not at loop_t0, so that metadata.json
+        // can hold the marks; what lies between is the marks' own
+        // MPI_Allreduce (all ranks, the one collective of the marks), rank 0
+        // writing that file, the settings print and two barriers.
+        startup.set(gs::StartupMarks::kLoopStart);
+        const std::string startup_json = startup.toJson(app_comm);
         if (rank == 0)
         {
             std::ifstream sf(fileName);
@@ -520,6 +541,8 @@ int main(int argc, char **argv)
             meta["halo_bytes_per_step_rank0"] = sim.halo_bytes_per_step();
             meta["command_line"] = std::vector<std::string>(argv, argv + argc);
             meta["allocation_counter"] = gs_alloc_counting_enabled();
+            const nlohmann::json marks = nlohmann::json::parse(startup_json, nullptr, false);
+            meta["startup"] = marks.is_discarded() ? nlohmann::json() : marks;
         }
         // replace: a non-UTF-8 path must not make rank 0 throw here.
         perf.writeMetadata(meta.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
@@ -534,6 +557,12 @@ int main(int argc, char **argv)
     }
 
     // ------------------- Main simulation loop -------------------
+    // Rank 0's marks after the loop starts (summary.json); no first output
+    // stays null.
+    perf.declareMark("first_step_done");
+    perf.declareMark("first_output_done");
+    bool first_output = true;
+
     MPI_Barrier(app_comm);
     const double loop_t0 = MPI_Wtime();
     for (int it = restart_step; it < settings.steps; it++)
@@ -577,6 +606,9 @@ int main(int argc, char **argv)
             writer_main->write(it, sim, rank, procs);
             const std::uint64_t write_allocs = write_alloc.delta_calls();
             perf.stop("write_step");
+            if (first_output && rank == 0)
+                perf.setMark("first_output_done", gs::unix_now_s());
+            first_output = false;
             perf.setCounter("allocs_write", static_cast<double>(write_allocs));
             const Writer::Phases &ph = writer_main->lastPhases();
             if (ph.split)
@@ -613,6 +645,8 @@ int main(int argc, char **argv)
         // The setup timers (create_writer, writer_open, printSelf) land in
         // the first step's record only: logStep zeroes every timer.
         perf.logStep(it);
+        if (it == restart_step && rank == 0)
+            perf.setMark("first_step_done", gs::unix_now_s());
     }
     MPI_Barrier(app_comm);
     perf.setRunTotals(MPI_Wtime() - loop_t0, settings.steps - restart_step);
