@@ -1720,11 +1720,25 @@ def svg_marker(shape, x, y, r, cls, tip=""):
     )
 
 
-def version_legend(style, extra=True, versions=None):
+# The classes svg_run_chart gives a mark that is not comparable and a system
+# change line; the legend keys each only where one is drawn (#281).
+HOLLOW_MARK = 'class="hollow vh'
+SYSTEM_LINE = '<line class="sys"'
+
+
+def drawn_marks(svg):
+    """(any hollow mark, any system-change line) in the charts' SVG."""
+    return HOLLOW_MARK in svg, SYSTEM_LINE in svg
+
+
+def version_legend(style, versions=None, hollow=True, system=True):
     """The legend of a chart drawn with `style`; versions: the ones it shows.
 
     The encodings always come from the tool's whole style, so a chart that
-    shows only some versions draws them exactly as its legend does.
+    shows only some versions draws them exactly as its legend does. The
+    hollow and system-change keys appear only when the charts the legend
+    covers draw that mark (drawn_marks): every key names something on the
+    page, and none names nothing (#281).
     """
     shown = [v for v in style.versions if versions is None or v in versions]
     keys = []
@@ -1738,11 +1752,14 @@ def version_legend(style, extra=True, versions=None):
                 esc(version),
             )
         )
-    if extra:
+    if hollow:
         keys.append(
             '<span class="key"><svg class="mk" viewBox="0 0 14 14" aria-hidden="true">'
             '<circle class="hollow" cx="7" cy="7" r="4.5"/></svg>not comparable '
             "(older vignette code or measured differently)</span>"
+        )
+    if system:
+        keys.append(
             '<span class="key"><svg class="mk" viewBox="0 0 14 14" aria-hidden="true">'
             '<line class="sys" x1="7" x2="7" y1="0" y2="14"/></svg>system changed</span>'
         )
@@ -2445,6 +2462,7 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                     "".join(parts),
                 )
             )
+    hollow, system_line = drawn_marks("".join(sections))
     body = (
         "<p class='crumbs'><a href='index.html'>Results</a> &rsaquo; {0}</p>"
         "<h1>{0} {1}</h1><p class='lede'>{2}</p>{10}"
@@ -2460,7 +2478,7 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
             esc(vignette_title(vignette)),
             esc(about),
             "".join(latest),
-            version_legend(style, versions=shown),
+            version_legend(style, versions=shown, hollow=hollow, system=system_line),
             "".join(sections),
             "{0}-ex{1:02d}".format(tool.lower(), n if n is not None else 0),
             "https://github.com/jameskress/Visualization_Vignettes",
@@ -3163,7 +3181,12 @@ def render_vignette_card(tool, vignette, rows, style, system):
             "{2}</div>".format(esc(title), esc(unit_shown), svg)
         )
     if charts:
-        out.append(version_legend(style, versions=versions_seen))
+        hollow, system_line = drawn_marks("".join(charts))
+        out.append(
+            version_legend(
+                style, versions=versions_seen, hollow=hollow, system=system_line
+            )
+        )
         out.append("<div class='grid-charts'>{0}</div>".format("".join(charts)))
         out.append(
             "<div class='note'>x is this machine's run number, colour and shape the "
