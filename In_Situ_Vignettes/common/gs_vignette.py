@@ -258,6 +258,8 @@ def check_build(meta, checkout=REPO_ROOT):
         owns, said = _git_owns(os.path.join(checkout, GS_DIR))
         if owns:
             said = _git_run(os.path.join(checkout, GS_DIR), "rev-parse", "HEAD")[1]
+        elif "did not match" in said:
+            said = "the git checkout around this tree tracks none of its files"
         return (
             False,
             "cannot tell which commit this checkout is (git: {0}; and {1} is "
@@ -460,7 +462,9 @@ def catalyst_library_dir(gs_bin, explicit=None):
         or os.environ.get("GS_CATALYST_LIB_PATH", "")
     )
     if not path:
-        cmake_dir = _cmake_cache_value(os.path.dirname(gs_bin), "catalyst_DIR")
+        cmake_dir = _cmake_cache_value(
+            os.path.dirname(os.path.realpath(gs_bin)), "catalyst_DIR"
+        )
         if cmake_dir:
             path = os.path.normpath(os.path.join(cmake_dir, "..", "..", "catalyst"))
     if not path or not os.path.isdir(path):
@@ -485,7 +489,9 @@ def paraview_tool(gs_bin, tool="pvbatch", explicit=None):
     """
     path = explicit or os.environ.get("GS_PVBATCH", "")
     if not path:
-        vtk_dir = _cmake_cache_value(os.path.dirname(gs_bin), "VTK_DIR")
+        vtk_dir = _cmake_cache_value(
+            os.path.dirname(os.path.realpath(gs_bin)), "VTK_DIR"
+        )
         if vtk_dir:
             path = os.path.normpath(
                 os.path.join(vtk_dir, "..", "..", "..", "..", "bin", tool)

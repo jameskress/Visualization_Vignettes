@@ -553,6 +553,17 @@ class CatalystLibrary(Temp):
         with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH"):
             found = gs_vignette.catalyst_library_dir(os.path.join(build, "gray-scott"))
         self.assertEqual(found, os.path.join(install, "catalyst"))
+        # GS_BIN may be a symlink to the build's binary: the cache beside
+        # the binary itself is read, as the launcher runs the binary (#182).
+        open(os.path.join(build, "gray-scott"), "w").close()
+        link = os.path.join(self.dir, "bin", "gray-scott")
+        os.makedirs(os.path.dirname(link))
+        os.symlink(os.path.join(build, "gray-scott"), link)
+        with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH"):
+            self.assertEqual(
+                gs_vignette.catalyst_library_dir(link),
+                os.path.join(install, "catalyst"),
+            )
 
     def test_no_library_stops(self):
         with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH"):
@@ -999,6 +1010,7 @@ class BuildCheck(Temp):
         self.assertIsNone(gs_vignette.checkout_commit(copy))
         ok, detail, _ = gs_vignette.check_build(self.meta(outer_head), copy)
         self.assertFalse(ok)
+        self.assertIn("tracks none of its files", detail)
         os.environ["GS_SOURCE_COMMIT"] = self.head
         self.assertEqual(gs_vignette.checkout_commit(copy), self.head)
         # Nor are the enclosing checkout's edits the copy's.
