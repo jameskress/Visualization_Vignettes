@@ -132,7 +132,7 @@ def gs_binary(explicit=None, variant=None):
 
 # The build check (#182). Every run's metadata.json records the commit its
 # gray-scott was built from (cmake/gs_build_info.cmake); the verdict compares
-# it with the checkout it runs from, found the same way, so a run of a build
+# it with the checkout it runs from, found much the same way, so a run of a build
 # made from another commit fails instead of being judged against baselines
 # it was not made for. Uncommitted edits, in the build or in the checkout's
 # miniapp, are noted, not failed: a developer's run of their own edits is
@@ -236,9 +236,12 @@ def _git_has_no_say(said):
     GS_SOURCE_COMMIT may name the commit. A refusal (such as "dubious
     ownership") is not: git knows the repository and will not say, and a
     GS_SOURCE_COMMIT left over from an export build must not stand in."""
+    # "not a git repository (or any of the parent directories)" is git
+    # finding none; "not a git repository: <path>" is a .git link to a
+    # repository that is gone, which git knows of and cannot read.
     return (
         said.startswith("cannot run git")
-        or "not a git repository" in said
+        or "not a git repository (or any" in said
         or "did not match" in said
     )
 
@@ -257,11 +260,13 @@ def _exported_commit(checkout):
 
 
 def checkout_commit(checkout=REPO_ROOT):
-    """The commit of the checkout the verdict runs from, found as
+    """The commit of the checkout the verdict runs from, found much as
     cmake/gs_build_info.cmake finds the build's: an exported tree's
     git_archive_commit.txt, else git (when it tracks the miniapp's
     cmake/gs_build_info.cmake), else, when git knows nothing of the tree,
-    GS_SOURCE_COMMIT. None when none of them says, or git refuses."""
+    GS_SOURCE_COMMIT. None when none of them says, or git refuses: unlike
+    the build, which takes GS_SOURCE_COMMIT whenever git gives no commit,
+    so that a stale value cannot stand in for the checkout as well."""
     exported = _exported_commit(checkout)
     if exported:
         return exported
@@ -308,12 +313,13 @@ def check_build(meta, checkout=REPO_ROOT):
         elif _git_has_no_say(said):
             how = "set GS_SOURCE_COMMIT to it"
         else:
-            how = (
-                "let git read this checkout (for dubious ownership, git config "
-                "--global --add safe.directory {0})".format(
-                    os.path.abspath(os.path.join(checkout, GS_DIR))
+            # safe.directory takes the repository's top, the path git names.
+            top = re.search(r"repository at '(.*)'", said)
+            how = "fix what git reports"
+            if "dubious ownership" in said:
+                how += " (git config --global --add safe.directory {0})".format(
+                    top.group(1) if top else os.path.abspath(checkout)
                 )
-            )
         if "did not match" in said:
             said = (
                 "the git checkout around this tree does not track this tree's "

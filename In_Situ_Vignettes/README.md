@@ -179,15 +179,18 @@ GS_BIN=/path/to/gray-scott ./run_local.sh
 
 The build must match the checkout. Every run's `metadata.json` records the
 commit its gray-scott was built from, and each verdict compares it with the
-checkout's commit, found the same way: the commit a `git archive` export
+checkout's commit, found much the same way: the commit a `git archive` export
 carries, else git (asked from the tree alone, so `GIT_DIR` and its kin
 are ignored, and only when git tracks the miniapp's
 `cmake/gs_build_info.cmake`: a copy inside another, unrelated checkout is
 not that checkout's commit), else the `GS_SOURCE_COMMIT` environment
-variable. That variable stands in only when git knows nothing of the tree;
-when git refuses it (a clone another account owns: "dubious ownership"),
-the check fails with git's reason, so a value left over from an export
-build cannot pass a stale build. A run built from another commit
+variable. For the checkout, that variable stands in only when git knows
+nothing of the tree; when git refuses it (a clone another account owns:
+"dubious ownership", or a `.git` link to a repository that is gone), the
+check fails with git's reason, so a value left over from an export build
+cannot pass a stale build. (The build takes the variable whenever git
+gives no commit; a stale value there makes the commits differ, and the
+check fails.) A run built from another commit
 fails the check "the build matches the checkout", and the message names
 both commits: rebuild with your site's script in `Miniapps/gray-scott/sites/`
 (or, on your own machine, the CMake presets;
@@ -219,8 +222,8 @@ and its `programs` object gives the binary's SHA-256 under the binary's
 file name (the Shaheen build script's records do). A record without that
 object, as older records are, never counts: another install of the same
 commit could have written it. A binary whose contents changed while the
-run was on (rebuilt in place, say) gets no record; a `chmod` or a new hard
-link changes nothing. Without a record that counts,
+run was on (rebuilt in place, say) gets no record, and so does one that
+cannot be read; a `chmod` or a new hard link changes nothing. Without a record that counts,
 `provenance` and `modules` are null.
 
 ---

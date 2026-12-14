@@ -1188,12 +1188,49 @@ class BuildCheck(Temp):
         self.assertIn("safe.directory", detail)
         self.assertNotIn("set GS_SOURCE_COMMIT", detail)
 
+    def test_the_safe_directory_hint_is_the_one_git_honours(self):
+        # A real refusal (git's own test knob stands in for another owner):
+        # the hint names the repository's top, the only path safe.directory
+        # takes, and following it lets git answer again.
+        self.addCleanup(self.restore_env, "GIT_TEST_ASSUME_DIFFERENT_OWNER", None)
+        os.environ["GIT_TEST_ASSUME_DIFFERENT_OWNER"] = "1"
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        if "dubious ownership" not in gs_vignette._git_run(self.gs, "status")[1]:
+            self.skipTest("this git has no ownership check to test")
+        self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+        ok, detail, _ = self.check(self.meta(self.head))
+        self.assertFalse(ok)
+        hint = re.search(r"safe\.directory (\S+?)\)", detail)
+        self.assertIsNotNone(hint, detail)
+        self.assertEqual(os.path.realpath(hint.group(1)), os.path.realpath(self.tree))
+        # Passed as configuration, as a CI container would: not dropped.
+        for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
+            self.addCleanup(self.restore_env, name, os.environ.get(name))
+        os.environ.update(
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0="safe.directory",
+            GIT_CONFIG_VALUE_0=hint.group(1),
+        )
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+
+    def test_a_broken_git_link_is_not_no_git(self):
+        # A .git file naming a repository that is gone (a worktree whose
+        # main clone moved): git knows of a repository and cannot read it,
+        # which is not "no git", so GS_SOURCE_COMMIT does not stand in.
+        shutil.rmtree(os.path.join(self.tree, ".git"))
+        with open(os.path.join(self.tree, ".git"), "w") as h:
+            h.write("gitdir: {0}\n".format(os.path.join(self.dir, "gone", ".git")))
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+
     def test_a_tree_git_tracks_without_a_commit(self):
         # git tracks the sources but has no commit yet: GS_SOURCE_COMMIT is
         # not asked for (git's answer wins), so the advice is to commit.
         shutil.rmtree(os.path.join(self.tree, ".git"))
         git_in(self.tree, "init", "-q")
         git_in(self.tree, "add", "-A")
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        self.assertIsNone(gs_vignette.checkout_commit(self.tree))
         ok, detail, _ = self.check(self.meta(self.head))
         self.assertFalse(ok)
         self.assertNotIn("set GS_SOURCE_COMMIT", detail)
