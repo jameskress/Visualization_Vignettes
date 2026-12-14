@@ -156,7 +156,10 @@ def write_run_result_file(testing_dir, payload):
         json.dump(payload, handle, indent=4)
 
 
-def stop_process_group(process, grace=10):
+STOP_GRACE = 10  # seconds a stopped vignette's processes get to exit
+
+
+def stop_process_group(process, grace=None):
     """SIGTERM a child's whole process group, then SIGKILL what is left."""
     import signal
 
@@ -164,14 +167,22 @@ def stop_process_group(process, grace=10):
         process.kill()
         process.wait()
         return
-    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, None)):
-        with contextlib.suppress(OSError):
-            os.killpg(process.pid, sig)
+    # The leader (run_tests.py) can exit at once while srun or pvbatch are
+    # still tearing down and writing; wait for the whole group, then kill
+    # what is left (round 3 of the #267 review).
+    with contextlib.suppress(OSError):
+        os.killpg(process.pid, signal.SIGTERM)
+    deadline = time.time() + (STOP_GRACE if grace is None else grace)
+    while time.time() < deadline:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=0.1)
         try:
-            process.wait(timeout=wait)
-            return
-        except subprocess.TimeoutExpired:
-            continue
+            os.killpg(process.pid, 0)
+        except OSError:
+            return  # the group is gone
+    with contextlib.suppress(OSError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
 
 
 def run_local_test(test_dir, args):
@@ -1908,13 +1919,45 @@ def _owner_file(test_dir):
     return os.path.join(test_dir, "Testing", STAGE_OWNER)
 
 
+def _start_time(pid):
+    """A process's start time in clock ticks (Linux), so a reused PID is not
+    taken for the run that wrote the marker; None where unknown."""
+    try:
+        with open("/proc/{0}/stat".format(pid)) as handle:
+            return handle.read().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
 def _write_owner(test_dir):
+    pid = os.getpid()
     with open(_owner_file(test_dir), "w") as handle:
         handle.write(
-            "{0} {1} {2}\n".format(
-                platform.node(), os.getpid(), os.environ.get("SLURM_JOB_ID", "-")
+            "{0} {1} {2} {3}\n".format(
+                platform.node(),
+                pid,
+                os.environ.get("SLURM_JOB_ID", "-"),
+                _start_time(pid) or "-",
             )
         )
+
+
+def _job_gone(job):
+    """True when Slurm no longer lists the job; False when it does or when
+    that cannot be asked (no squeue, or no job)."""
+    if not job.isdigit() or not shutil.which("squeue"):
+        return False
+    try:
+        listed = subprocess.run(
+            ["squeue", "-h", "-j", job, "-o", "%i"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    # squeue exits nonzero with "Invalid job id" for a job long finished.
+    return listed.returncode != 0 or not listed.stdout.strip()
 
 
 def _owner_gone(test_dir):
@@ -1922,9 +1965,11 @@ def _owner_gone(test_dir):
     else why it might not be. Without an owner file nothing is known."""
     try:
         with open(_owner_file(test_dir)) as handle:
-            host, pid, job = (handle.read().split() + ["", "", ""])[:3]
+            host, pid, job, started = (handle.read().split() + ["", "", "", ""])[:4]
     except OSError:
         return "no {0} says which run made them".format(STAGE_OWNER)
+    if job != "-" and _job_gone(job):
+        return None  # Slurm has finished with the job that staged them
     if host != platform.node():
         # Another node's /tmp: its links dangle here even while it runs.
         return "they were made on {0} (job {1}), whose stage cannot be seen from here".format(
@@ -1936,6 +1981,8 @@ def _owner_gone(test_dir):
         return None
     except (ValueError, OSError):
         pass
+    if started not in ("", "-") and _start_time(pid) not in (None, started):
+        return None  # the PID now belongs to another process
     return "process {0} on this host, which made them, is still running".format(pid)
 
 

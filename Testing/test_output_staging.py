@@ -233,6 +233,18 @@ class Leftovers(StagingBase):
             test_suite.STAGE_OWNER, test_suite.reclaim_staging_links(self.vignette)
         )
 
+    def test_a_reused_pid_is_not_the_owner(self):
+        import platform
+
+        self.dangling_links("{0} {1} - 1\n".format(platform.node(), os.getpid()))
+        self.assertIsNone(test_suite.reclaim_staging_links(self.vignette))
+
+    def test_links_from_a_finished_slurm_job_are_removed(self):
+        self.dangling_links("other-node 4242 99 -\n")
+        with mock.patch.object(test_suite, "_job_gone", lambda job: job == "99"):
+            self.assertIsNone(test_suite.reclaim_staging_links(self.vignette))
+        self.assertFalse(os.path.lexists(self.output()))
+
     def test_links_of_a_live_process_here_are_refused(self):
         import platform
 
@@ -482,7 +494,11 @@ class GroupStop(unittest.TestCase):
         root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, root, True)
         pidfile = os.path.join(root, "pid")
-        script = "sleep 300 & echo $! > {0}; wait".format(pidfile)
+        # The grandchild ignores SIGTERM, like srun or pvbatch tearing down;
+        # the leader exits at once (round 3 of the #267 review).
+        script = "bash -c 'trap \"\" TERM; sleep 300' & echo $! > {0}; wait".format(
+            pidfile
+        )
         old = signal.getsignal(signal.SIGTERM)
         self.addCleanup(signal.signal, signal.SIGTERM, old)
         test_suite.install_sigterm_handler()
@@ -499,7 +515,9 @@ class GroupStop(unittest.TestCase):
             test_suite,
             "build_run_command",
             lambda d, a: (["bash", "-c", script], __file__),
-        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None):
+        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None), mock.patch.object(
+            test_suite, "STOP_GRACE", 1
+        ):
             with self.assertRaises(SystemExit):
                 test_suite.run_local_test(root, mock.Mock())
         pid = int(open(pidfile).read())

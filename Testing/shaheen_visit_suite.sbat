@@ -50,8 +50,13 @@ stage_cleanup() {
         # A compute node's /tmp is gone after the job: keep a copy where it
         # can be reached, beside the clone. The links still name the node.
         kept="${SLURM_SUBMIT_DIR:-$STAGE_REPO}/vv-stage-kept-${SLURM_JOB_ID:-$$}"
-        cp -a "$STAGE_OWNED" "$kept" 2>/dev/null && rm -rf "$STAGE_OWNED"
-        echo "output in $STAGE_REPO still links into $STAGE_OWNED; a copy is in $kept" >&2
+        if cp -a "$STAGE_OWNED" "$kept" 2>/dev/null; then
+            rm -rf "$STAGE_OWNED"
+            echo "output in $STAGE_REPO still links into $STAGE_OWNED; a copy is in $kept" >&2
+        else
+            echo "output in $STAGE_REPO still links into $STAGE_OWNED, and copying it" \
+                 "to $kept failed (quota?): it stays on this node" >&2
+        fi
     else
         rm -rf "$STAGE_OWNED"
     fi
