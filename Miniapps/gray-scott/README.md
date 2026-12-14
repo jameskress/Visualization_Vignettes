@@ -363,12 +363,18 @@ depend on it. Change it only by bumping the version and updating this
 section. Version 2 added the allocation counters (#25); version 3 added
 `problem.restart_read_s` (#78) and `backend.overwrite_last_step` (#85);
 version 4 writes the step records one file per node instead of one per
-rank (the lines are the same, each carrying its rank); version 5 adds the
+rank (the lines are the same, each carrying its rank; a node whose
+records pass 256 MB still writes one file per rank); version 5 adds the
 start-up marks, `startup` in `metadata.json` and `startup_after_loop` in
-`summary.json` (#255). Versions 2, 3 and 5 only added keys, so a reader
-of the version before still works and finds the newer keys missing;
-version 4 changed the step-file layout, so a reader of version 3 or older
-finds no step files in a version 4 or 5 record.
+`summary.json` (#255). Versions 2, 3 and 5 only added keys: a reader
+written for the version before ignores them in a newer record, and a
+reader of the newer version finds them missing in an older record
+(`scripts/perf_report.py` from before version 5 warns that it does not
+know schema 5, then reads the record anyway). Version 4 changed the
+step-file layout: a reader of version 3 or older looks for
+`steps/rank_NNNNN.jsonl`, which a version 4 or 5 record has only for the
+ranks of a node whose records passed 256 MB (below), so it finds no step
+files or a partial set.
 
 The record is written once the last step is done and before the output is
 closed, so a shutdown that hangs (ADIOS2 SST over RDMA can) cannot lose it

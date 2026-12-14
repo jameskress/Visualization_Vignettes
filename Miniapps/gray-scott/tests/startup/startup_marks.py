@@ -21,7 +21,9 @@ FindMPI MPIEXEC_PREFLAGS item kept whole, --mpiexec-preflags is
 GS_TEST_MPIEXEC_PREFLAGS split like a shell would.
 """
 import json
+import os
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -61,16 +63,57 @@ def check(cond, msg):
 LAUNCH_TIMEOUT_S = 60
 
 
-def launch_and_wait(cmd, what, cwd):
+def kill_session(sid):
+    """SIGKILL every process in session sid. Open MPI gives each rank a
+    process group of its own, so killing mpiexec's group misses the ranks;
+    they stay in its session. Without /proc, the group is all there is."""
     try:
-        return subprocess.run(
-            cmd, cwd=cwd, capture_output=True, text=True, timeout=LAUNCH_TIMEOUT_S
-        )
-    except subprocess.TimeoutExpired as exc:
-        sys.exit(
-            f"FAIL: {what} did not exit within {LAUNCH_TIMEOUT_S} s\n"
-            f"{exc.stdout or ''}{exc.stderr or ''}"
-        )
+        os.killpg(sid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass  # the group is gone; ranks in groups of their own may not be
+    if not os.path.isdir("/proc/self"):
+        return
+    for _ in range(3):  # a rank forking as it dies gets a second pass
+        found = False
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            try:
+                with open(f"/proc/{entry}/stat") as handle:
+                    fields = handle.read().rsplit(")", 1)[1].split()
+                if int(fields[3]) == sid and fields[0] != "Z":
+                    os.kill(int(entry), signal.SIGKILL)
+                    found = True
+            except (OSError, IndexError, ValueError):
+                pass  # gone already
+        if not found:
+            return
+        time.sleep(0.1)
+
+
+def launch_and_wait(cmd, what, cwd):
+    """Run one launch in its own session. If it does not exit in time, or
+    this script is stopped, kill the whole session: mpiexec and the ranks it
+    started, which would otherwise run on into later tests."""
+    p = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        out, err = p.communicate(timeout=LAUNCH_TIMEOUT_S)
+    except BaseException as exc:
+        kill_session(p.pid)
+        out, err = p.communicate()
+        if isinstance(exc, subprocess.TimeoutExpired):
+            sys.exit(
+                f"FAIL: {what} did not exit within {LAUNCH_TIMEOUT_S} s\n{out}{err}"
+            )
+        raise
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 
 def run(exe, template, launch, tmp, name, **settings):

@@ -2,9 +2,10 @@
 """Turn Gray-Scott run directories into tables and plots.
 
 Each run directory is what the miniapp writes under settings.perf_dir
-(metadata.json, summary.json and, with timers on, steps/node_*.jsonl; see
-README.md, Performance). Pass run directories or any directories above
-them:
+(metadata.json, summary.json and, with timers on, steps/node_*.jsonl, or
+steps/rank_*.jsonl for a node past the logger's size budget; see README.md,
+Performance). The report reads only metadata.json and summary.json. Pass
+run directories or any directories above them:
 
     python3 scripts/perf_report.py perf/ --out perf_report
 

@@ -1016,6 +1016,67 @@ class PerfReportSchema(unittest.TestCase):
         self.assertEqual(module.SCHEMA_VERSIONS, set(range(1, version + 1)))
 
 
+class StartupMarksTimeout(Temp):
+    """A launch that runs past the start-up test's timeout leaves no process
+    behind (CodeRabbit on #266: killing mpiexec alone left its ranks running
+    into later tests)."""
+
+    @staticmethod
+    def alive(pid):
+        try:
+            with open("/proc/{0}/stat".format(pid)) as handle:
+                return handle.read().split(")")[-1].split()[0] != "Z"
+        except OSError:
+            return False
+
+    def test_timeout_kills_the_whole_launch(self):
+        if not os.path.isdir("/proc/self"):
+            self.skipTest("needs /proc")
+        import importlib.util
+        import time
+
+        spec = importlib.util.spec_from_file_location(
+            "startup_marks",
+            os.path.join(
+                ROOT, "Miniapps", "gray-scott", "tests", "startup", "startup_marks.py"
+            ),
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.LAUNCH_TIMEOUT_S = 1
+        # The shell stands in for mpiexec, its background children for the
+        # ranks. Open MPI puts each rank in a process group of its own (in
+        # the launcher's session), so the second rank does the same.
+        rank = (
+            "import os, time; os.setpgid(0, 0); "
+            "print('rank', os.getpid(), flush=True); time.sleep(30)"
+        )
+        launch = [
+            "sh",
+            "-c",
+            "sleep 30 & echo rank $!; '{0}' -c \"{1}\" & echo said >&2; wait".format(
+                sys.executable, rank
+            ),
+        ]
+        started = time.time()
+        with self.assertRaises(SystemExit) as caught:
+            module.launch_and_wait(launch, "launch", self.dir)
+        # A rank left running holds the output pipes open until it exits.
+        self.assertLess(time.time() - started, 10, "the timeout waited for a rank")
+        message = str(caught.exception.code)
+        self.assertIn("launch did not exit within 1 s", message)
+        self.assertIn("said", message)
+        pids = [int(pid) for pid in re.findall(r"rank (\d+)", message)]
+        self.assertEqual(len(pids), 2, message)
+        deadline = time.time() + 5
+        while any(map(self.alive, pids)) and time.time() < deadline:
+            time.sleep(0.05)
+        left = [pid for pid in pids if self.alive(pid)]
+        for pid in left:
+            os.kill(pid, 9)
+        self.assertEqual(left, [], "the launch's children still run after the timeout")
+
+
 class SiteScriptModules(Temp):
     """A site script must stop when its build's MODULES.sh refuses (the
     Ibex one returns 1 for the wrong ParaView install), before run_local.sh
