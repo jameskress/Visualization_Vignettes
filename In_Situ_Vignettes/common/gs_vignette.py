@@ -189,6 +189,18 @@ def _git(directory, *args):
     return _git_run(directory, *args)[0]
 
 
+def _git_owns(directory):
+    """(True, "") when git tracks the files in directory, so that git's
+    answers there are this tree's; else (False, git's reason). A tree copied
+    into another, unrelated checkout is found by git, but none of its files
+    is tracked there: that checkout's commit and status are not the copy's.
+    cmake/gs_build_info.cmake applies the same rule to the build."""
+    out, err = _git_run(directory, "ls-files", "--error-unmatch", "--", ".")
+    if out is None:
+        return False, err
+    return True, ""
+
+
 def _exported_commit(checkout):
     """The commit a git archive export of the tree carries, or None: a
     checkout keeps the unexpanded placeholder."""
@@ -203,12 +215,13 @@ def _exported_commit(checkout):
 def checkout_commit(checkout=REPO_ROOT):
     """The commit of the checkout the verdict runs from, found as
     cmake/gs_build_info.cmake finds the build's: an exported tree's
-    git_archive_commit.txt, else git, else GS_SOURCE_COMMIT. None when none
-    of them says."""
+    git_archive_commit.txt, else git (when it tracks the miniapp's files),
+    else GS_SOURCE_COMMIT. None when none of them says."""
     exported = _exported_commit(checkout)
     if exported:
         return exported
-    head = (_git(os.path.join(checkout, GS_DIR), "rev-parse", "HEAD") or "").strip()
+    gs = os.path.join(checkout, GS_DIR)
+    head = (_git(gs, "rev-parse", "HEAD") or "").strip() if _git_owns(gs)[0] else ""
     if head:
         return head
     return os.environ.get("GS_SOURCE_COMMIT") or None
@@ -239,9 +252,12 @@ def check_build(meta, checkout=REPO_ROOT):
             )
         else:
             how = "set GS_SOURCE_COMMIT to it"
-        # git's own reason: "not a git repository", or a refusal such as
-        # "dubious ownership" for a clone another account owns.
-        said = _git_run(os.path.join(checkout, GS_DIR), "rev-parse", "HEAD")[1]
+        # git's own reason: "not a git repository", a refusal such as
+        # "dubious ownership" for a clone another account owns, or that the
+        # tree is not one git tracks (a copy inside another checkout).
+        owns, said = _git_owns(os.path.join(checkout, GS_DIR))
+        if owns:
+            said = _git_run(os.path.join(checkout, GS_DIR), "rev-parse", "HEAD")[1]
         return (
             False,
             "cannot tell which commit this checkout is (git: {0}; and {1} is "
@@ -272,11 +288,13 @@ def check_build(meta, checkout=REPO_ROOT):
             )
         )
     # Tracked files only, as the build decides "dirty"; and only what is
-    # compiled: not the site scripts or the documents. An export has no git
-    # of its own: any git found is an enclosing checkout's.
+    # compiled: not the site scripts or the documents. An export, or a copy
+    # git does not track, has no git of its own: any git found is an
+    # enclosing checkout's.
     edited = (
         None
         if _exported_commit(checkout)
+        or not _git_owns(os.path.join(checkout, GS_DIR))[0]
         else _git(
             os.path.join(checkout, GS_DIR),
             "status",
@@ -316,14 +334,16 @@ def _is_this_build(path, data, binary, commit, installed_at):
     recorded = source.get("commit") if isinstance(source, dict) else None
     if not _same_commit(commit, recorded):
         return False
-    programs = data.get("programs")
-    if isinstance(programs, dict):
+    if "programs" in data:
+        programs = data["programs"]
+        if not isinstance(programs, dict):
+            return False  # lists nothing this binary could be found in
         # The record lists what it installed: the binary's own digest
         # decides, whatever was copied or chmodded since.
         # An unreadable binary has no digest, and matches nothing.
         digest = _file_sha256(binary)
         return digest is not None and programs.get(os.path.basename(binary)) == digest
-    # An older record, without digests: one written before the binary was
+    # An older record, without the field: one written before the binary was
     # installed is an earlier install's, and its modules may not be this
     # one's.
     try:
@@ -354,12 +374,24 @@ def _build_record(binary, commit, installed_at):
     return None, {}
 
 
-def build_facts(gs_bin, work):
+def binary_identity(path):
+    """What tells one binary file from another at the same path: device,
+    inode, size and modification time; None if it cannot be read."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns]
+
+
+def build_facts(gs_bin, work, launched=None):
     """gs_build.json's contents: the commit, describe and dirty state the
     run's metadata.json records (null when the simulation wrote none), the
     binary's directory, and the module set of the build's own
     build-provenance.json (its path in "provenance"), null where it has
-    none."""
+    none. gs_bin is the path that was launched (resolved before the launch);
+    launched is its binary_identity() then: a binary changed in place since
+    is not the one that ran, and no record is claimed for it."""
     binary = os.path.realpath(gs_bin)
     try:
         meta = read_json(os.path.join(perf_record(work), "metadata.json"))
@@ -374,7 +406,10 @@ def build_facts(gs_bin, work):
     except OSError:
         installed_at = float("inf")  # no binary: no record can be its
     install = os.path.dirname(binary)
-    provenance, data = _build_record(binary, git.get("commit"), installed_at)
+    if launched is not None and binary_identity(binary) != launched:
+        provenance, data = None, {}
+    else:
+        provenance, data = _build_record(binary, git.get("commit"), installed_at)
     return {
         "commit": git.get("commit"),
         "describe": git.get("describe"),
@@ -570,8 +605,12 @@ def prepare_and_run(args):
             )
     write_settings(template, os.path.join(work, "settings.json"), overrides)
 
+    # The binary is resolved once, here: a symlink repointed while the run
+    # is on must not change which build the record describes (#182).
+    ran = os.path.realpath(gs_bin)
+    launched = binary_identity(ran)
     command = launcher_command(args.launcher, args.ranks) + [
-        gs_bin,
+        ran,
         "--settings-file=settings.json",
     ]
     print(
@@ -594,7 +633,9 @@ def prepare_and_run(args):
     # The build behind the run, for the record (#182); the verdict checks
     # the commit, the regression suite copies these fields (#184).
     try:
-        write_json(os.path.join(work, BUILD_RECORD), build_facts(gs_bin, work), 1)
+        write_json(
+            os.path.join(work, BUILD_RECORD), build_facts(ran, work, launched), 1
+        )
     except OSError as exc:
         # The run itself is good: say so, and let the verdict go on (the
         # suite's record then has no build fields).
@@ -749,22 +790,36 @@ def validator_args(name, description, argv=None, extend=None):
 
 
 def perf_record(run_dir):
-    """The run's performance log directory: the one directory under
-    <run_dir>/perf that holds metadata.json. More than one means the run
-    directory was reused, and its numbers cannot be told apart."""
-    found = sorted(glob.glob(os.path.join(run_dir, "perf", "*", "metadata.json")))
+    """The run's performance log directory: the one directory under the
+    run's perf_dir (its settings.json's, relative to the run directory, else
+    "perf") that holds metadata.json. More than one means the run directory
+    was reused, and its numbers cannot be told apart."""
+    perf_dir = "perf"
+    try:
+        settings = read_json(os.path.join(run_dir, "settings.json"))
+        if isinstance(settings, dict) and isinstance(settings.get("perf_dir"), str):
+            perf_dir = settings["perf_dir"] or "perf"
+    except (OSError, ValueError):
+        pass
+    base = os.path.join(run_dir, perf_dir)
+    found = sorted(glob.glob(os.path.join(glob.escape(base), "*", "metadata.json")))
     if len(found) != 1:
         raise RuntimeError(
-            "expected one performance record under {0}/perf, found {1}".format(
-                run_dir, len(found)
+            "expected one performance record under {0}, found {1}".format(
+                base, len(found)
             )
         )
     return os.path.dirname(found[0])
 
 
 def read_json(path):
+    """A JSON file's contents. Nesting deeper than Python's recursion limit
+    is unreadable like invalid JSON: ValueError, not RecursionError."""
     with open(path) as handle:
-        return json.load(handle)
+        try:
+            return json.load(handle)
+        except RecursionError:
+            raise ValueError("{0}: nested too deeply to read".format(path))
 
 
 def step_maxima(perf_dir, timers=("compute_step", "write_step")):

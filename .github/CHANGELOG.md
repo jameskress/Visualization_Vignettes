@@ -62,8 +62,11 @@ after this one keep the detailed notes from the local validation work.
 - The gsNN verdicts check the build: a run whose gray-scott was built from
   another commit than the checkout's fails, uncommitted edits are warned
   about, and each run directory gets `gs_build.json` with the build's
-  commit, install and module set. The Shaheen build record now takes a
-  `git archive` export's commit, as the miniapp does (#182).
+  commit and install, and its module set when the build's own
+  `build-provenance.json` is found (null otherwise). The Shaheen build
+  record now takes a `git archive` export's commit, or `GS_SOURCE_COMMIT`,
+  as the miniapp does; neither takes the commit of an unrelated checkout
+  around a copied tree (#182).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on

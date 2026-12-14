@@ -354,6 +354,68 @@ class CompiledObjects(unittest.TestCase):
         with open(os.path.join(inst, "build-provenance.json")) as f:
             self.assertIsNone(json.load(f)["source"]["commit"])
 
+    def test_a_copied_source_takes_gs_source_commit(self):
+        # A source copied another way (no .git, the placeholder unexpanded)
+        # gets its commit as cmake/gs_build_info.cmake does: from
+        # GS_SOURCE_COMMIT, after the archive file and git. Inside another,
+        # unrelated checkout git's commit is that checkout's, not the
+        # copy's (#182).
+        outer = os.path.join(self.t, "outer")
+        src = os.path.join(outer, "vendor", "gray-scott")
+        os.makedirs(os.path.join(src, "cmake"))
+        with open(os.path.join(src, "cmake", "git_archive_commit.txt"), "w") as f:
+            f.write("$Format:%H$\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        for args in (
+            ["init", "-q"],
+            [
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
+        ):
+            subprocess.run(
+                ["git", "-C", outer] + args,
+                check=True,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+        inst = os.path.join(self.t, "install")
+        os.makedirs(inst)
+        write_stub(os.path.join(inst, "gray-scott"), "exit 0")
+        ceiling = "export GIT_CEILING_DIRECTORIES=%s; " % self.t
+
+        def source(component, commit=None):
+            set_commit = (
+                "export GS_SOURCE_COMMIT=%s; " % commit
+                if commit
+                else "unset GS_SOURCE_COMMIT; "
+            )
+            r = self.run_bp(
+                ceiling + set_commit + "bp_write %s %s %s --" % (inst, component, src)
+            )
+            self.assertEqual(r.returncode, 0, r.stdout)
+            with open(os.path.join(inst, "build-provenance.json")) as f:
+                return json.load(f)["source"]
+
+        self.assertIsNone(source("gray-scott")["commit"])
+        got = source("gray-scott", "6" * 40)
+        self.assertEqual(
+            (got["commit"], got["describe"]), ("6" * 40, "GS_SOURCE_COMMIT")
+        )
+        # GS_SOURCE_COMMIT is gray-scott's: another component's copy has none.
+        self.assertIsNone(source("adios2", "6" * 40)["commit"])
+
     def test_install_check_stops_on_a_cce_object(self):
         self.lib(
             "cce",

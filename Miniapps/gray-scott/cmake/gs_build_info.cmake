@@ -26,9 +26,19 @@ if(_archived MATCHES "^[0-9a-f]+$")
   set(GS_GIT_COMMIT "${_archived}")
   set(GS_GIT_DESCRIBE "archive")
 elseif(GIT_FOUND)
-  execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
-    WORKING_DIRECTORY ${SRC_DIR} OUTPUT_VARIABLE _commit
-    RESULT_VARIABLE _rc OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  # git's answers are this tree's only when git tracks its files: a tree
+  # copied into another, unrelated checkout is found by git, but that
+  # checkout's commit and status are not the copy's (the verdict in
+  # In_Situ_Vignettes/common/gs_vignette.py applies the same rule).
+  execute_process(COMMAND ${GIT_EXECUTABLE} ls-files --error-unmatch -- .
+    WORKING_DIRECTORY ${SRC_DIR} RESULT_VARIABLE _tracked
+    OUTPUT_QUIET ERROR_QUIET)
+  set(_rc 1)
+  if(_tracked EQUAL 0)
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
+      WORKING_DIRECTORY ${SRC_DIR} OUTPUT_VARIABLE _commit
+      RESULT_VARIABLE _rc OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  endif()
   if(_rc EQUAL 0)
     set(GS_GIT_COMMIT "${_commit}")
     execute_process(COMMAND ${GIT_EXECUTABLE} describe --always --tags --dirty
@@ -45,10 +55,8 @@ elseif(GIT_FOUND)
   endif()
 endif()
 
-# Neither an export nor a checkout (copied another way): the
-# GS_SOURCE_COMMIT environment variable, if set. Such a tree copied inside
-# another checkout records that checkout's commit instead; use git archive
-# (or GS_SOURCE_COMMIT outside any checkout) for builds that need it.
+# Neither an export nor a checkout (copied another way, inside another
+# checkout or not): the GS_SOURCE_COMMIT environment variable, if set.
 if(GS_GIT_COMMIT STREQUAL "unknown" AND DEFINED ENV{GS_SOURCE_COMMIT}
    AND NOT "$ENV{GS_SOURCE_COMMIT}" STREQUAL "")
   set(GS_GIT_COMMIT "$ENV{GS_SOURCE_COMMIT}")

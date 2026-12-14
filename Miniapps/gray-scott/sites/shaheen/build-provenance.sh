@@ -121,6 +121,12 @@ def git(*args):
     except (OSError, subprocess.CalledProcessError):
         return None
 
+# git's answers are the source's only when git tracks its files: a source
+# copied into another, unrelated checkout is found by git, but that
+# checkout's commit is not the copy's (as in gray-scott's
+# cmake/gs_build_info.cmake).
+tracked = git("ls-files", "--error-unmatch", "--", ".") is not None
+
 def sha256(path):
     try:
         with open(path, "rb") as f:
@@ -144,6 +150,12 @@ if e["BP_SRC"]:
         pass
     if not re.fullmatch(r"[0-9a-f]+", exported or ""):
         exported = None
+# A gray-scott source copied another way: GS_SOURCE_COMMIT, after the
+# archive file and git, as cmake/gs_build_info.cmake takes it.
+head = git("rev-parse", "HEAD") if tracked else None
+given = None
+if not exported and not head and e["BP_COMP"] == "gray-scott":
+    given = e.get("GS_SOURCE_COMMIT") or None
 # The SHA-256 of each program installed at the top of DIR (gray-scott and
 # analysis-reader for build-gray-scott.sh): a run's gs_build.json is matched
 # to this record by its binary's digest, which survives a copy or a chmod.
@@ -174,9 +186,11 @@ record = {
     "modules": [m for m in e["BP_MODULES"].splitlines() if m and not m.endswith(":")],
     "source": {
         "dir": e["BP_SRC"] or None,
-        "commit": exported or git("rev-parse", "HEAD"),
-        "describe": "archive" if exported else git("describe", "--tags", "--always", "--dirty"),
-        "diff_stat": None if exported else git("diff", "--stat", "HEAD"),
+        "commit": exported or head or given,
+        "describe": "archive" if exported else (
+            git("describe", "--tags", "--always", "--dirty") if head
+            else ("GS_SOURCE_COMMIT" if given else None)),
+        "diff_stat": git("diff", "--stat", "HEAD") if head else None,
     },
     "configure": sys.argv[1:],
     "programs": programs,
