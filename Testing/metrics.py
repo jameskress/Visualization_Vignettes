@@ -256,6 +256,12 @@ def node_telemetry_fields(run_result):
         if run_result.get(key) and not (missed and key == "tool_tree_pss_peak_bytes"):
             out[field] = run_result[key] / MB
     gpus = run_result.get("gpu_telemetry") or []
+    # Too few samples for a peak or an integral (#280): the per-GPU detail
+    # stays in gpu_telemetry, the figures are not recorded, and the record
+    # says why.
+    if drift.gpu_samples_enough(run_result) is False:
+        out["gpu_too_few_samples"] = True
+        gpus = []
     for key, field in (
         ("memory_peak_mib", "gpu_memory_peak_mib"),
         ("power_peak_w", "gpu_power_peak_w"),

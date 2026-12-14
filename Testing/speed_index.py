@@ -79,6 +79,8 @@ def _value(measure, record):
         return None
     if not math.isfinite(value) or value <= 0:
         return None
+    if measure in drift.GPU_SAMPLED and drift.gpu_samples_enough(record) is False:
+        return None  # too few GPU samples to be a measurement (#280)
     if measure == "memory_usage_mb":
         if record.get("memory_measurement_scope") not in MEMORY_SCOPES:
             return None

@@ -354,3 +354,24 @@ def steps_all_sampled(fields):
     return (fields.get("step_pss_steps") or 0) >= max(
         fields.get("step_hwm_steps") or 1, expected
     )
+
+
+# The fewest nvidia-smi samples per GPU a run's GPU peak and energy are taken
+# from. A 2-3 s vignette sampled once a second got about 2, and read 1 MiB
+# beside 71 MiB for the same vignette (#280); at five a second a 1 s run
+# gets 5.
+MIN_GPU_SAMPLES = 5
+
+
+def gpu_samples_enough(fields):
+    """True when every GPU in gpu_telemetry has MIN_GPU_SAMPLES samples or
+    more, False when one has fewer, None without GPU telemetry. `fields` is a
+    run_result or a recorded record: both carry gpu_telemetry."""
+    gpus = [g for g in fields.get("gpu_telemetry") or [] if isinstance(g, dict)]
+    if not gpus:
+        return None
+    return min(g.get("samples") or 0 for g in gpus) >= MIN_GPU_SAMPLES
+
+
+# The figures taken from the GPU samples (metrics.node_telemetry_fields).
+GPU_SAMPLED = ("gpu_memory_peak_mib", "gpu_power_peak_w", "gpu_energy_joules")

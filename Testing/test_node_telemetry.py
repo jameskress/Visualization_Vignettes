@@ -256,6 +256,117 @@ class FirstScan(unittest.TestCase):
                 )
 
 
+class GpuSamples(unittest.TestCase):
+    """#280: once a second, a 2-3 s vignette got about 2 GPU samples, and its
+    peak GPU memory read 1 MiB beside 71 MiB for the same vignette."""
+
+    def gpus(self, samples):
+        return [
+            {
+                "index": i,
+                "samples": n,
+                "memory_peak_mib": 70.0 + i,
+                "power_peak_w": 60.0,
+                "energy_j": 100.0,
+            }
+            for i, n in enumerate(samples)
+        ]
+
+    def test_nvidia_smi_samples_five_times_a_second(self):
+        telemetry = node_telemetry.NodeTelemetry(step_name=None, gpu=True)
+        with mock.patch.object(
+            node_telemetry.shutil, "which", return_value="/x/nvidia-smi"
+        ), mock.patch.object(node_telemetry.subprocess, "Popen") as popen:
+            telemetry._start_smi()
+        args = popen.call_args[0][0]
+        self.assertEqual(args[args.index("-lms") + 1], "200")
+
+    def test_the_rule(self):
+        import drift
+
+        self.assertIs(
+            drift.gpu_samples_enough({"gpu_telemetry": self.gpus([2, 2])}), False
+        )
+        self.assertIs(
+            drift.gpu_samples_enough({"gpu_telemetry": self.gpus([20, 4])}), False
+        )
+        self.assertIs(
+            drift.gpu_samples_enough({"gpu_telemetry": self.gpus([5, 21])}), True
+        )
+        self.assertIsNone(drift.gpu_samples_enough({}))
+
+    def test_too_few_samples_record_no_gpu_figures(self):
+        import metrics
+
+        fields = metrics.node_telemetry_fields({"gpu_telemetry": self.gpus([2, 3])})
+        self.assertTrue(fields["gpu_too_few_samples"])
+        for key in ("gpu_memory_peak_mib", "gpu_power_peak_w", "gpu_energy_joules"):
+            self.assertNotIn(key, fields)
+        self.assertEqual(len(fields["gpu_telemetry"]), 2)  # the detail stays
+        fields = metrics.node_telemetry_fields({"gpu_telemetry": self.gpus([20, 20])})
+        self.assertNotIn("gpu_too_few_samples", fields)
+        self.assertEqual(fields["gpu_memory_peak_mib"], 71.0)
+        self.assertEqual(fields["gpu_energy_joules"], 200.0)
+
+    def test_the_dashboard_and_the_speed_index_leave_out_older_records(self):
+        import dashboard
+        import speed_index
+
+        def rec(samples, peak):
+            return {
+                "metrics_schema": 9,
+                "gpu_telemetry": self.gpus(samples),
+                "gpu_memory_peak_mib": peak,
+                "gpu_energy_joules": 150.0,
+                "memory_usage_mb": 400.0,
+            }
+
+        rows = [
+            ("2026-12-10T09:00:00", rec([2], 30.0)),  # recorded before #280
+            ("2026-12-10T10:00:00", rec([20], 71.0)),
+        ]
+        peaks = [
+            v for _, _, v, _ in dashboard.comparable_rows(rows, "gpu_memory_peak_mib")
+        ]
+        self.assertEqual(peaks, [71.0])
+        self.assertEqual(len(dashboard.comparable_rows(rows, "memory_usage_mb")), 2)
+        self.assertIn(
+            "fewer than 5 GPU samples", dashboard.left_out(rows, "gpu_memory_peak_mib")
+        )
+        # Recorded since #280: the detail and no figure; still counted.
+        rows.append(
+            (
+                "2026-12-15T10:00:00",
+                {
+                    "metrics_schema": 9,
+                    "gpu_telemetry": self.gpus([3]),
+                    "gpu_too_few_samples": True,
+                },
+            )
+        )
+        self.assertTrue(
+            dashboard.left_out(rows, "gpu_memory_peak_mib").startswith(
+                "2 runs left out"
+            )
+        )
+        self.assertIsNone(speed_index._value("gpu_energy_joules", rows[0][1]))
+        # A card whose every run is left out says so instead of dropping the chart.
+        style = dashboard.VersionStyle({"6.2.1"})
+        few = [
+            (
+                "2026-12-1{0}T00:00:00".format(i),
+                dict(rec([2], 30.0), execution_time=3.0, test_name="ex01_x"),
+            )
+            for i in range(3)
+        ]
+        html = dashboard.render_vignette_card("ParaView", "ex01_x", few, style, [])
+        self.assertIn(
+            "Not charted, no run measured: Peak GPU memory, GPU energy (the GPUs only, every one the job sees): 3 runs left out: fewer than 5",
+            html,
+        )
+        self.assertEqual(speed_index._value("gpu_energy_joules", rows[1][1]), 150.0)
+
+
 class SequentialSteps(unittest.TestCase):
     """CodeRabbit on #140: VisIt's engines run one after another."""
 

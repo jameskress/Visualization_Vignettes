@@ -15,7 +15,8 @@
 #            Energy is not integrated from these: run_tests.py subtracts the
 #            cumulative energy counters at start and end, which is exact.
 #   gpu      nvidia-smi, run once for the vignette's whole duration with
-#            -lms, so there is one process and no start-up cost per sample:
+#            -lms 200 (five samples a second; once a second before #280),
+#            so there is one process and no start-up cost per sample:
 #            peak memory used, mean and peak utilisation and power, over the
 #            GPUs this job can see, and each GPU's energy: its power samples
 #            integrated over the vignette's time (gpu_energy_j). The driver
@@ -229,7 +230,7 @@ def gpu_energy_j(samples, began=None, ended=None):
     """Joules from (time s, power W) samples, over [began, ended].
 
     Trapezoids between samples; before the first sample and after the last,
-    the nearest sample's power is held, so a vignette shorter than the 1 s
+    the nearest sample's power is held, so a vignette shorter than the
     sampling period still gets its whole duration. Samples without a power
     reading are skipped. None when there is no power reading at all.
     """
@@ -676,6 +677,12 @@ class NodeTelemetry(object):
                 self._power.append(reading)
             self._stop.wait(self.POWER_PERIOD_S)
 
+    # nvidia-smi's sampling period. Once a second gave a 2-3 s vignette about
+    # 2 samples, and its peak GPU memory and energy were noise (#280). Five a
+    # second cost nothing measurable (workstation, 2 x RTX A5000, ex01 six
+    # interleaved pairs: 4.04 s at 1000 ms, 3.99 s at 200 ms).
+    GPU_PERIOD_MS = 200
+
     def _start_smi(self):
         """Start nvidia-smi here, before any thread, so stop() always sees it.
 
@@ -689,7 +696,7 @@ class NodeTelemetry(object):
                     "--query-gpu=" + NVIDIA_FIELDS,
                     "--format=csv,noheader,nounits",
                     "-lms",
-                    "1000",
+                    str(self.GPU_PERIOD_MS),
                 ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
