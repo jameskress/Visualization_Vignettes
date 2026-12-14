@@ -338,7 +338,7 @@ the work hold, which means the same on every machine. Slurm-sampled memory is le
 out.</dd>
 <dt>Energy</dt><dd>Node energy where the node's own counters are readable (Shaheen
 CPU nodes); GPU energy, the GPUs alone, wherever nvidia-smi is, from runs with
-at least 5 s of GPU samples (a shorter run is left out); CPU package energy
+at least 5 samples of every GPU (a run with fewer is left out); CPU package energy
 (RAPL), the CPU packages of the whole machine, where the run has the machine to itself
 and the counters are readable. Three different things: never added together.</dd>
 </dl></details>

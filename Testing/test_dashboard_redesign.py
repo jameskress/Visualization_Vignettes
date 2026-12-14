@@ -317,7 +317,7 @@ class VignettePagePanels(unittest.TestCase):
         self.assertNotIn("<h2>Storage I/O</h2>", html)
 
     def test_a_machine_whose_every_run_is_left_out_is_named(self):
-        # #280: two GPU samples per run, too few for a peak or a power figure.
+        # #280: two GPU samples per run, too few for any GPU figure.
         short = [{"index": 0, "samples": 2}]
         html = self.page(
             {"gpu_energy_joules": 900.0, "gpu_memory_peak_mib": 2048.0},
@@ -334,8 +334,8 @@ class VignettePagePanels(unittest.TestCase):
             gpu,
         )
         self.assertIn(
-            "Not charted for shaheen3-cpu: every run left out (under 5 s of GPU "
-            "samples",
+            "Not charted for shaheen3-cpu: every run left out (fewer than 5 "
+            "samples of a GPU, too few for an energy).",
             gpu,
         )
 

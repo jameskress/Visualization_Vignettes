@@ -184,10 +184,10 @@ VIGNETTE_GROUPS = (
             "From <code>nvidia-smi</code> during the vignette, five samples a "
             "second where the record says so (<code>gpu_sample_period_ms</code>), "
             "otherwise once a second. Runs sampled at another rate than the "
-            "latest are drawn hollow. Peak memory needs at least {0} samples of "
-            "every GPU; peak power and energy need {1:g} s of samples, since the "
+            "latest are drawn hollow. Peak memory and energy need at least {0} "
+            "samples of every GPU; peak power needs {1:g} s of samples, since the "
             "power reading is a 1 s average on Ampere and newer GPUs. A run "
-            "short of that is left out. Peak memory (MiB) and peak power (W) "
+            "short of that is left out of that chart. Peak memory (MiB) and peak power (W) "
             "are the busiest GPU's; GPU energy (J) is every GPU the job can see, "
             "idle ones included, and is part of the node's energy where both are "
             "recorded, not extra to it."
@@ -702,12 +702,13 @@ def not_measured(rec, metric):
         return "an srun step was not sampled, so the figure lacks its processes"
     if metric in drift.GPU_SAMPLED and drift.gpu_measured(rec, metric) is False:
         # #280: two samples of a 2-3 s run read 1 MiB beside 71 MiB.
-        if metric == "gpu_memory_peak_mib":
-            return "fewer than {0} samples of a GPU, too few for a peak".format(
-                drift.MIN_GPU_SAMPLES
+        if metric == "gpu_power_peak_w":
+            return "under {0:g} s of GPU samples, too short for a peak power".format(
+                drift.MIN_GPU_POWER_S
             )
-        return "under {0:g} s of GPU samples, too short for a power figure".format(
-            drift.MIN_GPU_POWER_S
+        return "fewer than {0} samples of a GPU, too few for {1}".format(
+            drift.MIN_GPU_SAMPLES,
+            "a peak" if metric == "gpu_memory_peak_mib" else "an energy",
         )
     return None
 
