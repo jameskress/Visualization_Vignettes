@@ -129,6 +129,190 @@ def gs_binary(explicit=None, variant=None):
     return path
 
 
+# The build check (#182). Every run's metadata.json records the commit its
+# gray-scott was built from (cmake/gs_build_info.cmake); the verdict compares
+# it with the checkout it runs from, found the same way, so a run of a build
+# made from another commit fails instead of being judged against baselines
+# it was not made for. Uncommitted edits, in the build or in the checkout's
+# miniapp, are noted, not failed: a developer's run of their own edits is
+# the point of a local build.
+GS_DIR = os.path.join("Miniapps", "gray-scott")
+ARCHIVE_COMMIT = os.path.join(GS_DIR, "cmake", "git_archive_commit.txt")
+# A commit as a build can record it: a full hash, or a GS_SOURCE_COMMIT
+# that is at least git's shortest abbreviation.
+COMMIT = re.compile(r"[0-9a-f]{7,64}")
+# Written by the launcher after the simulation: what the record says about
+# the build. The regression suite copies commit, modules and install (#184).
+BUILD_RECORD = "gs_build.json"
+
+
+def _commit(value):
+    """A recorded commit, lower case, or None for anything that is not one
+    ("unknown", empty, missing, a tag name)."""
+    value = str(value or "").strip().lower()
+    return value if COMMIT.fullmatch(value) else None
+
+
+def _same_commit(a, b):
+    """Whether two recorded commits are the same; never for an unknown one.
+    A short hash matches the full one it starts."""
+    a, b = _commit(a), _commit(b)
+    return bool(a and b) and (a.startswith(b) or b.startswith(a))
+
+
+def _git(directory, *args):
+    """git's output in a directory, or None when git fails or is missing."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", directory, *args], capture_output=True, text=True
+        )
+    except OSError:
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def checkout_commit(checkout=REPO_ROOT):
+    """The commit of the checkout the verdict runs from, found as
+    cmake/gs_build_info.cmake finds the build's: an exported tree's
+    git_archive_commit.txt, else git, else GS_SOURCE_COMMIT. None when none
+    of them says."""
+    try:
+        with open(os.path.join(checkout, ARCHIVE_COMMIT)) as handle:
+            exported = handle.readline().strip()
+    except OSError:
+        exported = ""
+    if re.fullmatch(r"[0-9a-f]+", exported):
+        return exported
+    head = (_git(os.path.join(checkout, GS_DIR), "rev-parse", "HEAD") or "").strip()
+    if head:
+        return head
+    return os.environ.get("GS_SOURCE_COMMIT") or None
+
+
+def check_build(meta, checkout=REPO_ROOT):
+    """(ok, detail, notes) for one run: ok when its metadata.json records
+    the checkout's commit; detail says why not; notes name uncommitted edits,
+    which do not fail the check."""
+    git = meta.get("git") if isinstance(meta, dict) else None
+    git = git if isinstance(git, dict) else {}
+    built = git.get("commit")
+    if not _commit(built):
+        return (
+            False,
+            "the run's metadata.json does not record which commit gray-scott "
+            "was built from (commit {0!r}), so it cannot be checked against "
+            "this checkout. Build it from a git checkout or a git archive "
+            "export (or set GS_SOURCE_COMMIT when building), then run "
+            "again.".format(built),
+            [],
+        )
+    head = checkout_commit(checkout)
+    if not _commit(head):
+        return (
+            False,
+            "cannot tell which commit this checkout is (no git, and {0} is "
+            "not filled in): set GS_SOURCE_COMMIT to it and run the verdict "
+            "again.".format(ARCHIVE_COMMIT),
+            [],
+        )
+    rebuild = (
+        " Rebuild gray-scott from this checkout with your site's build script "
+        "(Miniapps/gray-scott/sites/<site>/) and run again."
+    )
+    if not _same_commit(built, head):
+        return (
+            False,
+            "gray-scott was built from {0}, but this checkout is at {1}.".format(
+                _commit(built)[:12], _commit(head)[:12]
+            )
+            + rebuild,
+            [],
+        )
+    notes = []
+    if git.get("dirty"):
+        notes.append(
+            "the build has uncommitted edits ({0}): this run is of those "
+            "edits, not of commit {1} alone".format(
+                git.get("describe"), _commit(built)[:12]
+            )
+        )
+    # Tracked files only, as the build decides "dirty".
+    edited = _git(
+        os.path.join(checkout, GS_DIR),
+        "status",
+        "--porcelain",
+        "--untracked-files=no",
+        "--",
+        ".",
+    )
+    if edited and edited.strip():
+        notes.append(
+            "this checkout has uncommitted edits in {0}, which the build may "
+            "not have".format(GS_DIR.replace(os.sep, "/"))
+        )
+    return True, "built from {0}".format(_commit(built)[:12]), notes
+
+
+def _nearest_provenance(directory, commit, built_at):
+    """The nearest build-provenance.json at or above a directory that is
+    this build's, with its contents; (None, {}) when there is none. A record
+    is this build's when it names gray-scott (or no component, as older ones
+    do), records the same source commit, and was written no earlier than
+    the binary: a record older than the binary is an earlier install's, and
+    its modules may not be this one's. A build that does not know its
+    commit has no record."""
+    if not _commit(commit):
+        return None, {}
+    d = directory
+    while True:
+        path = os.path.join(d, "build-provenance.json")
+        try:
+            if os.path.getmtime(path) >= built_at:
+                data = read_json(path)
+            else:
+                data = None
+        except (OSError, ValueError):
+            data = None
+        if isinstance(data, dict) and data.get("component") in (None, "gray-scott"):
+            source = data.get("source")
+            recorded = source.get("commit") if isinstance(source, dict) else None
+            if _same_commit(commit, recorded):
+                return path, data
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None, {}
+        d = parent
+
+
+def build_facts(gs_bin, work):
+    """gs_build.json's contents: the commit, describe and dirty state the
+    run's metadata.json records (null when the simulation wrote none), the
+    binary's directory, and the module set and spec_hash of the build's own
+    build-provenance.json, null where it has none."""
+    binary = os.path.realpath(gs_bin)
+    try:
+        meta = read_json(os.path.join(perf_record(work), "metadata.json"))
+    except (RuntimeError, OSError, ValueError):
+        meta = {}
+    git = meta.get("git") if isinstance(meta, dict) else None
+    git = git if isinstance(git, dict) else {}
+    try:
+        built_at = os.path.getmtime(binary)
+    except OSError:
+        built_at = float("inf")  # no binary: no record can be its
+    install = os.path.dirname(binary)
+    provenance, data = _nearest_provenance(install, git.get("commit"), built_at)
+    return {
+        "commit": git.get("commit"),
+        "describe": git.get("describe"),
+        "dirty": git.get("dirty"),
+        "install": install,
+        "provenance": provenance,
+        "modules": data.get("modules"),
+        "spec_hash": data.get("spec_hash"),
+    }
+
+
 def _cmake_cache_value(build_dir, key):
     """One value from the CMakeCache.txt beside the binary, or None."""
     cache = os.path.join(build_dir, "CMakeCache.txt")
@@ -328,6 +512,10 @@ def prepare_and_run(args):
     # can fail in teardown after writing every image, and that must not pass.
     with open(os.path.join(work, LAUNCH_RECORD), "w") as handle:
         json.dump({"status": status}, handle)
+    # The build behind the run, for the record (#182); the verdict checks
+    # the commit, the regression suite copies these fields (#184).
+    with open(os.path.join(work, BUILD_RECORD), "w") as handle:
+        json.dump(build_facts(gs_bin, work), handle, indent=1)
 
     # A post hoc step, for a vignette that has one (gs02): read the files the
     # simulation wrote and draw from them, on the same ranks. Its exit status
@@ -667,6 +855,13 @@ def judge_run(ctx, args, variant):
     perf = perf_record(run_dir)
     meta = read_json(os.path.join(perf, "metadata.json"))
     record_run_facts(ctx, meta, perf, variant)
+    # A build from another commit than the checkout's (#182).
+    matches, detail, notes = check_build(meta)
+    ctx.assert_true(
+        "{0}: the build matches the checkout".format(variant), matches, detail
+    )
+    for note in notes:
+        ctx.notes.append("{0}: {1}".format(variant, note))
     ranks = meta["mpi"]["ranks"]
     ctx.assert_true(
         "{0}: ran on the requested rank count".format(variant),

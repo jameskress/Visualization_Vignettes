@@ -177,6 +177,22 @@ cd In_Situ_Vignettes/gs01_firstInSituImage
 GS_BIN=/path/to/gray-scott ./run_local.sh
 ```
 
+The build must match the checkout. Every run's `metadata.json` records the
+commit its gray-scott was built from, and each verdict compares it with the
+checkout's commit, found the same way (git, or the commit a `git archive`
+export carries). A run built from another commit fails the check "the build
+matches the checkout", and the message names both commits: rebuild with
+your site's script in `Miniapps/gray-scott/sites/` (or, on your own machine,
+the CMake presets; [Build](../Miniapps/gray-scott/README.md#build)) and run
+again. The check comes after the run, so a stale build costs one short run.
+Uncommitted edits do not fail it: a build with them, and a checkout with
+edits under `Miniapps/gray-scott` that the build may not have, are noted in
+the results. After the simulation the launcher writes `gs_build.json` in the
+run directory: the commit, `describe` and dirty state from `metadata.json`,
+the binary's directory (`install`), and the `modules` and `spec_hash` of the
+nearest `build-provenance.json` of the same build (same commit, written no
+earlier than the binary), null where there is none.
+
 ---
 
 ## Adding a vignette

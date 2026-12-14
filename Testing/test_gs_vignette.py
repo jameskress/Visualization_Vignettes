@@ -868,6 +868,260 @@ class ExitStatus(Temp):
         self.assertTrue(self.run_judge(0, None, numbers=(0, 1), check=check))
 
 
+def git_in(path, *args):
+    """git in a test repository, with no user or system configuration."""
+    env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", HOME=path)
+    return subprocess.run(
+        ["git", "-C", path, "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    ).stdout.strip()
+
+
+class BuildCheck(Temp):
+    """#182: the run's metadata.json names the commit the binary was built
+    from; the verdict fails a run built from another commit than the
+    checkout's, and notes uncommitted edits without failing on them."""
+
+    def setUp(self):
+        super(BuildCheck, self).setUp()
+        self.saved = os.environ.pop("GS_SOURCE_COMMIT", None)
+        self.tree = os.path.join(self.dir, "checkout")
+        self.gs = os.path.join(self.tree, "Miniapps", "gray-scott")
+        os.makedirs(os.path.join(self.gs, "cmake"))
+        with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "w") as h:
+            h.write("$Format:%H$\n")  # a checkout keeps the placeholder
+        with open(os.path.join(self.gs, "main.cpp"), "w") as h:
+            h.write("int main() {}\n")
+        git_in(self.tree, "init", "-q")
+        git_in(self.tree, "add", "-A")
+        git_in(self.tree, "commit", "-q", "-m", "one")
+        self.head = git_in(self.tree, "rev-parse", "HEAD")
+
+    def tearDown(self):
+        os.environ.pop("GS_SOURCE_COMMIT", None)
+        if self.saved is not None:
+            os.environ["GS_SOURCE_COMMIT"] = self.saved
+        super(BuildCheck, self).tearDown()
+
+    def meta(self, commit, dirty=False):
+        return {"git": {"commit": commit, "describe": "d", "dirty": dirty}}
+
+    def check(self, meta):
+        return gs_vignette.check_build(meta, self.tree)
+
+    def test_checkout_commit_from_git(self):
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+
+    def test_checkout_commit_of_this_repository(self):
+        head = subprocess.run(
+            ["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True
+        ).stdout.strip()
+        if not head:
+            self.skipTest("not a git checkout")
+        self.assertEqual(gs_vignette.checkout_commit(), head)
+
+    def test_an_export_names_its_commit_over_git(self):
+        # As cmake/gs_build_info.cmake does: an exported tree unpacked
+        # inside another checkout is the export's commit, not the checkout's.
+        exported = "ab" * 20
+        with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "w") as h:
+            h.write(exported + "\n")
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), exported)
+
+    def test_source_commit_variable_only_without_git(self):
+        os.environ["GS_SOURCE_COMMIT"] = "cd" * 20
+        # A checkout's own commit wins, as in the build.
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+        shutil.rmtree(os.path.join(self.tree, ".git"))
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), "cd" * 20)
+        os.environ.pop("GS_SOURCE_COMMIT")
+        self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+
+    def test_same_commit_passes(self):
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
+
+    def test_another_commit_fails_and_names_both(self):
+        other = "1" * 40
+        ok, detail, _ = self.check(self.meta(other))
+        self.assertFalse(ok)
+        self.assertIn(other[:12], detail)
+        self.assertIn(self.head[:12], detail)
+        self.assertIn("Rebuild", detail)
+
+    def test_unknown_commits_fail(self):
+        for meta in (self.meta("unknown"), self.meta(None), self.meta(""), {}):
+            ok, detail, _ = self.check(meta)
+            self.assertFalse(ok, meta)
+            self.assertIn("record", detail)
+        shutil.rmtree(os.path.join(self.tree, ".git"))
+        ok, detail, _ = self.check(self.meta(self.head))
+        self.assertFalse(ok)
+        self.assertIn("this checkout", detail)
+
+    def test_short_commit(self):
+        # GS_SOURCE_COMMIT may be a short hash: 7 or more characters match
+        # the commit they start; fewer stand for nothing.
+        self.assertTrue(self.check(self.meta(self.head[:7].upper()))[0])
+        self.assertFalse(self.check(self.meta(self.head[:6]))[0])
+        self.assertFalse(self.check(self.meta(self.head[:7] + "zz"))[0])
+
+    def test_uncommitted_edits_are_noted_not_failed(self):
+        ok, detail, notes = self.check(self.meta(self.head, dirty=True))
+        self.assertTrue(ok, detail)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("uncommitted", notes[0])
+        # The checkout's own miniapp edits: the build may not have them.
+        with open(os.path.join(self.gs, "main.cpp"), "a") as h:
+            h.write("// edit\n")
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("Miniapps/gray-scott", notes[0])
+        # Edits elsewhere in the checkout are not the miniapp's.
+        git_in(self.tree, "checkout", "-q", "--", ".")
+        with open(os.path.join(self.tree, "README"), "w") as h:
+            h.write("x\n")
+        git_in(self.tree, "add", "README")
+        self.assertEqual(self.check(self.meta(self.head))[2], [])
+
+    def test_judge_run_asserts_the_check(self):
+        perf = os.path.join(self.dir, "run", "perf", "r")
+        os.makedirs(os.path.join(perf, "steps"))
+        with open(os.path.join(perf, "summary.json"), "w") as h:
+            json.dump({"loop_wall_s": 1.0}, h)
+        with open(os.path.join(perf, "steps", "node_00000.jsonl"), "w") as h:
+            h.write(json.dumps(step(0, 0, 0.001, 0.1, 10)) + "\n")
+        args = types.SimpleNamespace(
+            runs={"ascent": os.path.join(self.dir, "run")},
+            sim_status={"ascent": 0},
+            ranks=1,
+        )
+        name = "ascent: the build matches the checkout"
+        head = gs_vignette.checkout_commit()
+        for commit, expected in ((head, True), ("2" * 40, False)):
+            meta = {"mpi": {"ranks": 1}, "problem": {"steps": 1, "plotgap": 1}}
+            meta.update(self.meta(commit))
+            with open(os.path.join(perf, "metadata.json"), "w") as h:
+                json.dump(meta, h)
+            ctx = FakeContext()
+            gs_vignette.judge_run(ctx, args, "ascent")
+            found = {n: ok for n, ok, _ in ctx.assertions}
+            self.assertIs(found.get(name), expected and head is not None)
+
+
+class BuildRecord(Temp):
+    """gs_build.json: written by the launcher after the simulation, from the
+    run's metadata.json and the nearest build-provenance.json of the same
+    build (#182). #184's suite record reads commit, modules and install."""
+
+    COMMIT = "3" * 40
+
+    def setUp(self):
+        super(BuildRecord, self).setUp()
+        self.vignette = os.path.join(self.dir, "gs99_demo")
+        os.makedirs(self.vignette)
+        with open(os.path.join(self.vignette, "gs99_ascent.json"), "w") as handle:
+            json.dump({"L": 8, "perf_dir": "x", "output_file_name": ""}, handle)
+        open(os.path.join(self.vignette, "gs99_actions.yaml"), "w").close()
+        self.install = os.path.join(self.dir, "prefix", "bin")
+        os.makedirs(self.install)
+        self.binary = os.path.join(self.install, "gray-scott")
+        self.write_binary(self.COMMIT)
+        self.work = os.path.join(self.dir, "run")
+
+    def write_binary(self, commit):
+        # A stand-in gray-scott: writes the metadata.json the real one does.
+        meta = json.dumps({"git": {"commit": commit, "describe": "x", "dirty": True}})
+        with open(self.binary, "w") as handle:
+            handle.write(
+                "#!/bin/sh\nmkdir -p perf/r\ncat > perf/r/metadata.json <<'EOF'\n"
+                + meta
+                + "\nEOF\n"
+            )
+        os.chmod(self.binary, 0o755)
+        # Built before any provenance record the test writes.
+        os.utime(self.binary, (1000000000, 1000000000))
+
+    def provenance(self, where, **fields):
+        record = {
+            "component": "gray-scott",
+            "modules": ["PrgEnv-gnu", "paraview/6.2.1"],
+            "source": {"commit": self.COMMIT},
+        }
+        record.update(fields)
+        path = os.path.join(where, "build-provenance.json")
+        with open(path, "w") as handle:
+            json.dump(record, handle)
+        return path
+
+    def launch(self):
+        args = types.SimpleNamespace(
+            vignette_dir=self.vignette,
+            variant="ascent",
+            ranks=1,
+            work=self.work,
+            launcher="env",
+            gs_bin=self.binary,
+            catalyst_lib=None,
+            pvbatch=None,
+            set=None,
+        )
+        self.assertEqual(gs_vignette.prepare_and_run(args), 0)
+        return gs_vignette.read_json(os.path.join(self.work, gs_vignette.BUILD_RECORD))
+
+    def test_fields(self):
+        path = self.provenance(os.path.dirname(self.install))
+        facts = self.launch()
+        self.assertEqual(facts["commit"], self.COMMIT)
+        self.assertIs(facts["dirty"], True)
+        self.assertEqual(facts["install"], os.path.realpath(self.install))
+        self.assertEqual(facts["provenance"], os.path.realpath(path))
+        self.assertEqual(facts["modules"], ["PrgEnv-gnu", "paraview/6.2.1"])
+
+    def test_record_of_another_build_is_passed_over(self):
+        # Nearest first; one of another commit or component, one that is not
+        # a JSON object, and one older than the binary are not this build's.
+        far = os.path.realpath(self.provenance(self.dir, modules=["far"]))
+        self.provenance(os.path.dirname(self.install), source={"commit": "4" * 40})
+        self.assertEqual(self.launch()["provenance"], far)
+        self.provenance(os.path.dirname(self.install), component="paraview")
+        self.assertEqual(self.launch()["provenance"], far)
+        with open(os.path.join(self.install, "build-provenance.json"), "w") as h:
+            h.write("[]")
+        self.assertEqual(self.launch()["provenance"], far)
+        os.utime(far, (999999999, 999999999))  # an earlier install's record
+        facts = self.launch()
+        self.assertIsNone(facts["provenance"])
+        self.assertIsNone(facts["modules"])
+
+    def test_unknown_commit_matches_no_record(self):
+        # A build that does not know its commit cannot be tied to a record,
+        # not even one that records no commit either.
+        self.write_binary("unknown")
+        self.provenance(os.path.dirname(self.install))
+        self.provenance(self.dir, source={})
+        facts = self.launch()
+        self.assertEqual(facts["commit"], "unknown")
+        self.assertIsNone(facts["provenance"])
+        self.assertIsNone(facts["modules"])
+
+    def test_no_metadata(self):
+        # A simulation that wrote no metadata.json: the install is still
+        # known, its commit is not.
+        with open(self.binary, "w") as handle:
+            handle.write("#!/bin/sh\n")
+        self.provenance(os.path.dirname(self.install))
+        facts = self.launch()
+        self.assertIsNone(facts["commit"])
+        self.assertEqual(facts["install"], os.path.realpath(self.install))
+        self.assertIsNone(facts["provenance"])
+
+
 class TimingCsv(unittest.TestCase):
     def test_columns_and_missing_average(self):
         run = {
