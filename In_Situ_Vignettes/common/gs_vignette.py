@@ -43,8 +43,12 @@ REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 TESTING_DIR = os.path.join(REPO_ROOT, "Testing")
 
 # ascent and catalyst draw in situ; pvti writes ParaView image files for a
-# post hoc step (gs02).
-VARIANTS = ("ascent", "catalyst", "pvti")
+# post hoc step (gs02); export is Catalyst with a script ParaView exports
+# from the vignette's saved state just before the run (gs03).
+VARIANTS = ("ascent", "catalyst", "pvti", "export")
+# The backend each variant runs, which picks its binary (GS_BIN_<BACKEND>)
+# and its settings template (<prefix>_<backend>.json).
+VARIANT_BACKEND = {"export": "catalyst"}
 
 # Where each backend looks for its actions. Ascent reads ascent_actions.yaml
 # from the working directory unless told otherwise; Catalyst is given the
@@ -55,6 +59,13 @@ ASCENT_ACTIONS_NAME = "ascent_actions.yaml"
 RUN_MARKER = ".gs_vignette_run"
 # The simulation's exit status, written by the launcher when it ends.
 LAUNCH_RECORD = "launch.json"
+# The export step's status, time and script (the export variant).
+EXPORT_RECORD = "export_launch.json"
+
+
+def backend(variant):
+    """The backend a variant runs: itself, unless VARIANT_BACKEND says."""
+    return VARIANT_BACKEND.get(variant, variant)
 
 
 def run_owner(work):
@@ -92,8 +103,8 @@ def run_owner(work):
 # ---------------------------------------------------------------------------
 def gs_binary(explicit=None, variant=None):
     """The gray-scott executable for one variant: --gs-bin, then
-    $GS_BIN_ASCENT / $GS_BIN_CATALYST / $GS_BIN_PVTI for the variant being
-    run, then $GS_BIN.
+    $GS_BIN_ASCENT / $GS_BIN_CATALYST / $GS_BIN_PVTI for the variant's
+    backend (the export variant runs Catalyst), then $GS_BIN.
 
     One binary usually has every backend. The per-variant variables are for
     a site where two backends cannot share a process: on Shaheen the site
@@ -107,7 +118,7 @@ def gs_binary(explicit=None, variant=None):
     """
     names = ["GS_BIN"]
     if variant:
-        names.insert(0, "GS_BIN_" + variant.upper())
+        names.insert(0, "GS_BIN_" + backend(variant).upper())
     source, path = "--gs-bin", explicit
     for name in names:
         if path:
@@ -243,7 +254,8 @@ def launcher_command(launcher, ranks):
 
 def prepare_and_run(args):
     """Set up one run directory and run the simulation in it. Returns the
-    simulation's exit status."""
+    simulation's exit status, or for the export variant the export's when it
+    wrote no script (then the simulation does not run)."""
     vignette_dir = os.path.abspath(args.vignette_dir)
     name = os.path.basename(vignette_dir)
     prefix = name.split("_")[0]
@@ -283,7 +295,9 @@ def prepare_and_run(args):
             marker,
         )
 
-    template = os.path.join(vignette_dir, "{0}_{1}.json".format(prefix, args.variant))
+    template = os.path.join(
+        vignette_dir, "{0}_{1}.json".format(prefix, backend(args.variant))
+    )
     overrides = {"perf_dir": "perf"}
     if args.variant == "ascent":
         shutil.copy(
@@ -295,6 +309,20 @@ def prepare_and_run(args):
             vignette_dir, "{0}_catalyst.py".format(prefix)
         )
         overrides["catalyst_lib_path"] = catalyst_library_dir(gs_bin, args.catalyst_lib)
+    elif args.variant == "export":
+        # The library first: found missing after the export, it would leave
+        # a successful export record and a simulation that never started.
+        try:
+            catalyst_lib = catalyst_library_dir(gs_bin, args.catalyst_lib)
+        except SystemExit as exc:
+            record_export_failure(work, exc)
+            raise
+        script, status = export_catalyst_script(args, vignette_dir, prefix, work)
+        if script is None:
+            # No script, nothing to run: the verdict reads export_launch.json.
+            return status or 1
+        overrides["catalyst_script_path"] = script
+        overrides["catalyst_lib_path"] = catalyst_lib
     for item in args.set or ():
         key, _, value = item.partition("=")
         try:
@@ -367,6 +395,85 @@ def prepare_and_run(args):
     return status
 
 
+def record_export_failure(work, error, state=None):
+    """An export that could not start, in export_launch.json, so the verdict
+    can say why there is no script."""
+    with open(os.path.join(work, EXPORT_RECORD), "w") as handle:
+        json.dump(
+            {"status": None, "script": None, "state": state, "error": str(error)},
+            handle,
+        )
+
+
+def export_catalyst_script(args, vignette_dir, prefix, work):
+    """The export variant's first step: <prefix>_export.py in pvbatch loads
+    the vignette's saved ParaView state (<prefix>_pipeline.pvsm) and writes a
+    Catalyst script into the run directory, through the same function the
+    GUI's File > Save Catalyst State calls. One rank, through the site
+    launcher: pvbatch started bare on a compute node may not start MPI.
+
+    Returns (script path or None, pvbatch exit status). The status, wall
+    time and script go to export_launch.json for the verdict; a pvbatch that
+    exits 0 without writing the script counts as no script.
+    """
+    name = os.path.basename(vignette_dir)
+    exporter = os.path.join(vignette_dir, "{0}_export.py".format(prefix))
+    state = os.path.join(vignette_dir, "{0}_pipeline.pvsm".format(prefix))
+    output = os.path.join(work, "{0}_catalyst.py".format(prefix))
+    record = os.path.join(work, EXPORT_RECORD)
+    try:
+        missing = [p for p in (exporter, state) if not os.path.isfile(p)]
+        if missing:
+            raise SystemExit(
+                "error: the export variant needs {0}; {1} has no export "
+                "step".format(" and ".join(missing), name)
+            )
+        pvbatch = paraview_tool(
+            gs_binary(args.gs_bin, args.variant), "pvbatch", args.pvbatch
+        )
+    except SystemExit as exc:
+        record_export_failure(work, exc, state)
+        raise
+    # One rank through the site launcher. The cluster scripts' launchers pin
+    # one node today; a multi-node configuration (#188) needs its own
+    # one-node launcher here, or srun is asked for 1 task on several nodes.
+    command = launcher_command(args.launcher, 1) + [
+        pvbatch,
+        "--force-offscreen-rendering",
+        exporter,
+        "--state",
+        state,
+        "--output",
+        output,
+    ]
+    print("[{0}] export: {1}".format(name, " ".join(shlex.quote(c) for c in command)))
+    sys.stdout.flush()
+    start = time.time()
+    with open(os.path.join(work, "export.log"), "w") as log:
+        status = subprocess.call(
+            command, cwd=work, stdout=log, stderr=subprocess.STDOUT
+        )
+    wall = time.time() - start
+    script = output if status == 0 and os.path.isfile(output) else None
+    with open(record, "w") as handle:
+        json.dump(
+            {
+                "status": status,
+                "wall_s": wall,
+                "pvbatch": pvbatch,
+                "state": state,
+                "script": script,
+            },
+            handle,
+        )
+    print(
+        "[{0}] export exit status {1}, {2:.1f} s, script {3}".format(
+            name, status, wall, script or "not written"
+        )
+    )
+    return script, status
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Run one gsNN vignette's simulation in a fresh directory."
@@ -382,7 +489,7 @@ def main(argv=None):
     )
     parser.add_argument("--gs-bin", default=None)
     parser.add_argument("--catalyst-lib", default=None)
-    parser.add_argument("--pvbatch", default=None, help="for a post hoc step")
+    parser.add_argument("--pvbatch", default=None, help="for a post hoc or export step")
     parser.add_argument(
         "--set",
         action="append",
@@ -795,21 +902,39 @@ def judge_final_image(ctx, verify, vignette_dir, args, variant, last, pattern):
     check_baseline(ctx, verify, vignette_dir, args, image, variant)
     reference_dir = args.reference_runs.get(variant)
     if reference_dir:
-        compare_final(
-            ctx,
-            verify,
-            "{0}: final image matches the other rank count".format(variant),
-            final_image(sorted_images(reference_dir, pattern)),
-            last,
-        )
+        check_reference_run(ctx, verify, variant, reference_dir, last, pattern)
     return image
+
+
+def check_reference_run(ctx, verify, variant, reference_dir, last, pattern):
+    """The seam check: this run's final picture against the same variant's
+    on another rank count. A reference run that drew nothing is a note, not
+    a failure here: its own verdict fails for it, and failing every later
+    rank count too would point at the wrong problem. A reference directory
+    that does not exist is a mistake in the command, and fails."""
+    name = "{0}: final image matches the other rank count".format(variant)
+    if not os.path.isdir(reference_dir):
+        return ctx.assert_true(
+            name, False, "no reference run directory {0}".format(reference_dir)
+        )
+    reference = final_image(sorted_images(reference_dir, pattern))
+    if reference is None:
+        ctx.notes.append(
+            "{0}: no seam check: the reference run {1} drew no picture".format(
+                variant, reference_dir
+            )
+        )
+        return None
+    return compare_final(ctx, verify, name, reference, last)
 
 
 def compare_final(ctx, verify, name, reference, image):
     """Assert two final pictures agree within the suite's image tolerance."""
     if reference is None or image is None:
         return ctx.assert_true(
-            name, False, "missing image: {0}".format(reference or image)
+            name,
+            False,
+            "no reference picture" if reference is None else "no picture from this run",
         )
     result = verify.compare_single_image(
         reference, image, verify.DEFAULT_IMAGE_TOLERANCE
@@ -883,11 +1008,11 @@ def log_cost(ctx, run):
 def record_run_facts(ctx, meta, perf, variant):
     """Notes that say what ran, so a record can be traced to a build.
     Environment facts belong in notes, not metrics (AGENTS.md)."""
-    backend = meta.get("backend", {})
+    backend_meta = meta.get("backend", {})
     git = meta.get("git", {})
     mpi = meta.get("mpi", {})
     note = ctx.notes.append
-    note("{0}: backend: {1}".format(variant, backend.get("version")))
+    note("{0}: backend: {1}".format(variant, backend_meta.get("version")))
     note(
         "{0}: gray-scott: {1} ({2})".format(
             variant, git.get("commit"), git.get("describe")
@@ -895,10 +1020,10 @@ def record_run_facts(ctx, meta, perf, variant):
     )
     note("{0}: decomposition: {1}".format(variant, mpi.get("decomposition")))
     note("{0}: performance log: {1}".format(variant, perf))
-    if backend.get("implementation_library"):
+    if backend_meta.get("implementation_library"):
         note(
             "{0}: catalyst library: {1}".format(
-                variant, backend["implementation_library"]
+                variant, backend_meta["implementation_library"]
             )
         )
 
