@@ -16,6 +16,7 @@
 #
 # Needs Pillow for the image tests, as the harness does.
 #
+import hashlib
 import json
 import os
 import re
@@ -876,9 +877,12 @@ class ExitStatus(Temp):
 
 def git_in(path, *args):
     """git in a test repository, with no user or system configuration."""
-    env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", HOME=path)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, HOME=path)
+    env.pop("XDG_CONFIG_HOME", None)
+    config = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
     return subprocess.run(
-        ["git", "-C", path, "-c", "user.name=t", "-c", "user.email=t@t"] + list(args),
+        ["git", "-C", path] + config + list(args),
         check=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -908,6 +912,20 @@ class BuildCheck(Temp):
         git_in(self.tree, "add", "-A")
         git_in(self.tree, "commit", "-q", "-m", "one")
         self.head = git_in(self.tree, "rev-parse", "HEAD")
+        # The temporary directory may sit inside a git repository (a $HOME
+        # kept in git): git must not find it once a test removes .git. One
+        # is made here, so the tests prove they never see it.
+        git_in(self.dir, "init", "-q")
+        git_in(self.dir, "commit", "-q", "--allow-empty", "-m", "outer")
+        saved = os.environ.get("GIT_CEILING_DIRECTORIES")
+        os.environ["GIT_CEILING_DIRECTORIES"] = self.dir
+        self.addCleanup(self.restore_env, "GIT_CEILING_DIRECTORIES", saved)
+
+    @staticmethod
+    def restore_env(name, saved):
+        os.environ.pop(name, None)
+        if saved is not None:
+            os.environ[name] = saved
 
     @staticmethod
     def restore(saved):
@@ -941,6 +959,12 @@ class BuildCheck(Temp):
         with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "w") as h:
             h.write(exported + "\n")
         self.assertEqual(gs_vignette.checkout_commit(self.tree), exported)
+        # A value too short to be a commit is not an export's.
+        with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "w") as h:
+            h.write("abc\n")
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+        with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "w") as h:
+            h.write(exported + "\n")
         # The enclosing checkout's git status is not the export's: no
         # warning about edits (here the export's own commit file).
         ok, detail, notes = self.check(self.meta(exported))
@@ -968,6 +992,8 @@ class BuildCheck(Temp):
         self.assertIn(other[:12], detail)
         self.assertIn(self.head[:12], detail)
         self.assertIn("Rebuild", detail)
+        # Or run the checkout the build was made from (a site install).
+        self.assertIn("git checkout " + other[:12], detail)
 
     def test_unknown_commits_fail(self):
         for meta in (self.meta("unknown"), self.meta(None), self.meta(""), {}):
@@ -978,10 +1004,32 @@ class BuildCheck(Temp):
         ok, detail, _ = self.check(self.meta(self.head))
         self.assertFalse(ok)
         self.assertIn("this checkout", detail)
+        # git's own words, which may be "dubious ownership" rather than
+        # "no repository".
+        self.assertIn("not a git repository", detail)
         os.environ["GS_SOURCE_COMMIT"] = "v1.2"
         ok, detail, _ = self.check(self.meta(self.head))
         self.assertFalse(ok)
         self.assertIn("GS_SOURCE_COMMIT='v1.2' is not a commit", detail)
+
+    def test_git_takes_no_optional_locks(self):
+        # git status refreshes the index under .git/index.lock unless told
+        # not to; many verdicts in a clone someone is committing in would
+        # make their git commands fail.
+        seen = []
+        real = subprocess.run
+
+        def spy(cmd, **kwargs):
+            seen.append(kwargs.get("env") or {})
+            return real(cmd, **kwargs)
+
+        gs_vignette.subprocess.run = spy
+        try:
+            self.check(self.meta(self.head))
+        finally:
+            gs_vignette.subprocess.run = real
+        self.assertTrue(seen)
+        self.assertTrue(all(env.get("GIT_OPTIONAL_LOCKS") == "0" for env in seen))
 
     def test_short_commit(self):
         # GS_SOURCE_COMMIT may be a short hash: 7 or more characters match
@@ -1156,6 +1204,22 @@ class BuildRecord(Temp):
         facts = self.launch()
         self.assertIsNone(facts["provenance"])
         self.assertIsNone(facts["modules"])
+
+    def test_record_with_the_binary_digest(self):
+        # A record that lists the installed programs' SHA-256 (the Shaheen
+        # build script's) is matched by the binary's digest, not by time:
+        # a copy (cp -a, rsync) or a chmod after the record keeps it.
+        digest = hashlib.sha256(open(self.binary, "rb").read()).hexdigest()
+        path = self.provenance(
+            os.path.dirname(self.install), programs={"gray-scott": digest}
+        )
+        os.utime(path, (1000000000, 1000000000))
+        self.assertEqual(self.launch()["provenance"], os.path.realpath(path))
+        # Another binary's digest: not this build's record, however new.
+        self.provenance(
+            os.path.dirname(self.install), programs={"gray-scott": "0" * 64}
+        )
+        self.assertIsNone(self.launch()["provenance"])
 
     def test_record_older_than_the_install_is_passed_over(self):
         # cmake --install keeps the build tree's mtime on the binary, so a

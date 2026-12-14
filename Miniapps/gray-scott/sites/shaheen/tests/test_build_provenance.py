@@ -21,6 +21,7 @@ Only Python, bash and (for the compiled cases) gcc are needed; the Cray
     python -m unittest -v Miniapps/gray-scott/sites/shaheen/tests/test_build_provenance.py
 """
 import glob
+import hashlib
 import json
 import os
 import re
@@ -328,16 +329,27 @@ class CompiledObjects(unittest.TestCase):
         with open(os.path.join(src, "cmake", "git_archive_commit.txt"), "w") as f:
             f.write(commit + "\n")
         inst = os.path.join(self.t, "install")
-        r = self.run_bp("bp_write %s gray-scott %s --" % (inst, src))
+        os.makedirs(inst)
+        write_stub(os.path.join(inst, "gray-scott"), "exit 0")
+        with open(os.path.join(inst, "README.md"), "w") as f:
+            f.write("not a program\n")
+        # The tree may sit inside some git repository; git must not find it.
+        ceiling = "export GIT_CEILING_DIRECTORIES=%s; " % self.t
+        r = self.run_bp(ceiling + "bp_write %s gray-scott %s --" % (inst, src))
         self.assertEqual(r.returncode, 0, r.stdout)
         with open(os.path.join(inst, "build-provenance.json")) as f:
             p = json.load(f)
         self.assertEqual(p["source"]["commit"], commit)
         self.assertEqual(p["source"]["describe"], "archive")
+        # The installed programs' SHA-256, which a run's gs_build.json
+        # matches the record by (a copy or chmod keeps it, unlike a time).
+        with open(os.path.join(inst, "gray-scott"), "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        self.assertEqual(p["programs"], {"gray-scott": digest})
         # A checkout keeps the placeholder: git is asked, as before.
         with open(os.path.join(src, "cmake", "git_archive_commit.txt"), "w") as f:
             f.write("$Format:%H$\n")
-        r = self.run_bp("bp_write %s gray-scott %s --" % (inst, src))
+        r = self.run_bp(ceiling + "bp_write %s gray-scott %s --" % (inst, src))
         self.assertEqual(r.returncode, 0, r.stdout)
         with open(os.path.join(inst, "build-provenance.json")) as f:
             self.assertIsNone(json.load(f)["source"]["commit"])

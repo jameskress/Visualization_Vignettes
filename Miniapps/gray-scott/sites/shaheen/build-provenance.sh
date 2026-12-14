@@ -144,6 +144,14 @@ if e["BP_SRC"]:
         pass
     if not re.fullmatch(r"[0-9a-f]+", exported or ""):
         exported = None
+# The SHA-256 of each program installed at the top of DIR (gray-scott and
+# analysis-reader for build-gray-scott.sh): a run's gs_build.json is matched
+# to this record by its binary's digest, which survives a copy or a chmod.
+programs = {}
+for name in sorted(os.listdir(e["BP_DIR"])):
+    path = os.path.join(e["BP_DIR"], name)
+    if os.path.isfile(path) and os.access(path, os.X_OK):
+        programs[name] = sha256(path)
 check = os.path.join(e["BP_DIR"], "build-check.json")
 record = {
     "schema": 1,
@@ -171,6 +179,7 @@ record = {
         "diff_stat": None if exported else git("diff", "--stat", "HEAD"),
     },
     "configure": sys.argv[1:],
+    "programs": programs,
 }
 if os.path.exists(check):
     with open(check) as f:

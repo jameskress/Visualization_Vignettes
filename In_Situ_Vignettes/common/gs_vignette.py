@@ -28,6 +28,7 @@
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import re
@@ -160,18 +161,32 @@ def _same_commit(a, b):
     return bool(a and b) and (a.startswith(b) or b.startswith(a))
 
 
-def _git(directory, *args):
-    """git's output in a directory, or None when git fails or is missing."""
+def _git_run(directory, *args):
+    """(output, error) of git in a directory: output is None when git fails
+    or is missing, and error is git's own first line about it. No optional
+    locks: a verdict must never hold .git/index.lock in a clone someone is
+    committing in."""
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
     try:
         proc = subprocess.run(
             ["git", "-C", directory] + list(args),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            universal_newlines=True,
+            env=env,
+            encoding="utf-8",
+            errors="replace",
         )
-    except OSError:
-        return None
-    return proc.stdout if proc.returncode == 0 else None
+    except OSError as exc:
+        return None, str(exc)
+    if proc.returncode != 0:
+        lines = proc.stderr.strip().splitlines()
+        return None, lines[0] if lines else "git exited {0}".format(proc.returncode)
+    return proc.stdout, ""
+
+
+def _git(directory, *args):
+    """git's output in a directory, or None when git fails or is missing."""
+    return _git_run(directory, *args)[0]
 
 
 def _exported_commit(checkout):
@@ -182,7 +197,7 @@ def _exported_commit(checkout):
             exported = handle.readline().strip()
     except OSError:
         return None
-    return exported if re.fullmatch(r"[0-9a-f]+", exported) else None
+    return exported if COMMIT.fullmatch(exported) else None
 
 
 def checkout_commit(checkout=REPO_ROOT):
@@ -224,25 +239,25 @@ def check_build(meta, checkout=REPO_ROOT):
             )
         else:
             how = "set GS_SOURCE_COMMIT to it"
+        # git's own reason: "not a git repository", or a refusal such as
+        # "dubious ownership" for a clone another account owns.
+        said = _git_run(os.path.join(checkout, GS_DIR), "rev-parse", "HEAD")[1]
         return (
             False,
-            "cannot tell which commit this checkout is (no git, and {0} is "
-            "not filled in): {1} and run the verdict again.".format(
-                ARCHIVE_COMMIT, how
+            "cannot tell which commit this checkout is (git: {0}; and {1} is "
+            "not filled in): {2} and run the verdict again.".format(
+                said or "no commit", ARCHIVE_COMMIT, how
             ),
             [],
         )
-    rebuild = (
-        " Rebuild gray-scott from this checkout with your site's build script "
-        "(Miniapps/gray-scott/sites/<site>/) and run again."
-    )
     if not _same_commit(built, head):
         return (
             False,
-            "gray-scott was built from {0}, but this checkout is at {1}.".format(
-                _commit(built)[:12], _commit(head)[:12]
-            )
-            + rebuild,
+            "gray-scott was built from {0}, but this checkout is at {1}. "
+            "Rebuild gray-scott from this checkout with your site's build "
+            "script (Miniapps/gray-scott/sites/<site>/), or run from a "
+            "checkout of the build's commit (git checkout {0}), and run "
+            "again.".format(_commit(built)[:12], _commit(head)[:12]),
             [],
         )
     notes = []
@@ -281,30 +296,59 @@ def check_build(meta, checkout=REPO_ROOT):
     return True, "built from {0}".format(_commit(built)[:12]), notes
 
 
-def _build_record(directory, commit, installed_at):
+def _file_sha256(path):
+    """The SHA-256 of a file, or None if it cannot be read."""
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as handle:
+            for block in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(block)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
+def _is_this_build(path, data, binary, commit, installed_at):
+    """Whether one build-provenance.json describes this binary's build."""
+    if not isinstance(data, dict) or data.get("component") not in (None, "gray-scott"):
+        return False
+    source = data.get("source")
+    recorded = source.get("commit") if isinstance(source, dict) else None
+    if not _same_commit(commit, recorded):
+        return False
+    programs = data.get("programs")
+    if isinstance(programs, dict):
+        # The record lists what it installed: the binary's own digest
+        # decides, whatever was copied or chmodded since.
+        return programs.get(os.path.basename(binary)) == _file_sha256(binary)
+    # An older record, without digests: one written before the binary was
+    # installed is an earlier install's, and its modules may not be this
+    # one's.
+    try:
+        return os.path.getmtime(path) >= installed_at
+    except OSError:
+        return False
+
+
+def _build_record(binary, commit, installed_at):
     """The build-provenance.json in the binary's directory or its parent
     (where the site build scripts write it) that is this build's, with its
     contents; (None, {}) when there is none. A record is this build's when
     it names gray-scott (or no component, as older ones do), records the
-    same source commit, and was written no earlier than the binary was
-    installed: an older one is an earlier install's, and its modules may
-    not be this one's. A build that does not know its commit has none."""
+    same source commit, and lists this binary's SHA-256 among its programs,
+    or, for a record without that list, was written no earlier than the
+    binary was installed. A build that does not know its commit has none."""
     if not _commit(commit):
         return None, {}
+    directory = os.path.dirname(binary)
     for d in (directory, os.path.dirname(directory)):
         path = os.path.join(d, "build-provenance.json")
         try:
-            if os.path.getmtime(path) >= installed_at:
-                data = read_json(path)
-            else:
-                data = None
+            data = read_json(path)
         except (OSError, ValueError):
-            data = None
-        if isinstance(data, dict) and data.get("component") in (None, "gray-scott"):
-            source = data.get("source")
-            recorded = source.get("commit") if isinstance(source, dict) else None
-            if _same_commit(commit, recorded):
-                return path, data
+            continue
+        if _is_this_build(path, data, binary, commit, installed_at):
+            return path, data
     return None, {}
 
 
@@ -328,7 +372,7 @@ def build_facts(gs_bin, work):
     except OSError:
         installed_at = float("inf")  # no binary: no record can be its
     install = os.path.dirname(binary)
-    provenance, data = _build_record(install, git.get("commit"), installed_at)
+    provenance, data = _build_record(binary, git.get("commit"), installed_at)
     return {
         "commit": git.get("commit"),
         "describe": git.get("describe"),
@@ -547,7 +591,15 @@ def prepare_and_run(args):
     write_json(os.path.join(work, LAUNCH_RECORD), {"status": status})
     # The build behind the run, for the record (#182); the verdict checks
     # the commit, the regression suite copies these fields (#184).
-    write_json(os.path.join(work, BUILD_RECORD), build_facts(gs_bin, work), 1)
+    try:
+        write_json(os.path.join(work, BUILD_RECORD), build_facts(gs_bin, work), 1)
+    except OSError as exc:
+        # The run itself is good: say so, and let the verdict go on (the
+        # suite's record then has no build fields).
+        print(
+            "[{0}] warning: could not write {1}: {2}".format(name, BUILD_RECORD, exc),
+            file=sys.stderr,
+        )
 
     # A post hoc step, for a vignette that has one (gs02): read the files the
     # simulation wrote and draw from them, on the same ranks. Its exit status

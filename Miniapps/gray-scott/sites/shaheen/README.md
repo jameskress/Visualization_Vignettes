@@ -441,7 +441,9 @@ versions), the loaded modules, the source commit and `describe` with any
 local diff (the patch; for a `git archive` export, as gray-scott is built,
 the commit that `git archive` wrote into `cmake/git_archive_commit.txt` and
 `describe` "archive", which is how the gs vignettes tie a run's
-`gs_build.json` to the record), the configure arguments, the script and its
+`gs_build.json` to the record), the configure arguments, the SHA-256 of
+each program installed at the top of the install directory (`programs`,
+which a run's `gs_build.json` is matched by), the script and its
 checksum, the log, the host, the user, the date and the install check's
 result. `build-gray-scott.sh` also runs the library check below on the
 installed programs and stops if they mix builds, so the CCE-built Ascent

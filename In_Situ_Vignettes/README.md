@@ -184,7 +184,8 @@ carries, else git, else the `GS_SOURCE_COMMIT` environment variable. A run
 built from another commit fails the check "the build matches the
 checkout", and the message names both commits: rebuild with your site's
 script in `Miniapps/gray-scott/sites/` (or, on your own machine, the CMake
-presets; [Build](../Miniapps/gray-scott/README.md#build)) and run again.
+presets; [Build](../Miniapps/gray-scott/README.md#build)), or run from a
+checkout of the build's commit, and run again.
 The check reads the finished runs, so a stale build is found after the
 launches, not before them. Every new commit, documents included, needs a
 new build. Uncommitted edits do not fail the check; they are warnings in
@@ -195,9 +196,12 @@ build may not have. After the simulation the launcher writes
 `gs_build.json` in the run directory: the commit, `describe` and dirty state
 from `metadata.json`, the binary's directory (`install`), and the `modules`
 of the build's `build-provenance.json` (`provenance`, its path). That record
-is looked for in the binary's directory and its parent, and it counts only
-when it records the same commit and was written no earlier than the binary
-was installed. Where there is none, those fields are null.
+is looked for in the binary's directory and its parent. It counts only when
+it is gray-scott's (or names no component), records the same commit, and
+lists the binary's SHA-256 among the programs it installed (the Shaheen
+build script's records do); a record without that list counts when it was
+written no earlier than the binary was installed. Where there is none,
+those fields are null.
 
 ---
 
