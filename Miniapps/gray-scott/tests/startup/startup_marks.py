@@ -63,37 +63,73 @@ def check(cond, msg):
 LAUNCH_TIMEOUT_S = 60
 
 
-def kill_session(sid):
-    """SIGKILL every process in session sid. Open MPI gives each rank a
-    process group of its own, so killing mpiexec's group misses the ranks;
+# After the timeout: how long the launch has to stop on SIGTERM before
+# SIGKILL, and how long its output pipes are read after that.
+TERM_GRACE_S = 5
+PIPE_WAIT_S = 10
+
+
+def session_members(sid):
+    """Pids of the live processes in session sid, or None without /proc."""
+    if not os.path.isdir("/proc/self"):
+        return None
+    pids = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat") as handle:
+                fields = handle.read().rsplit(")", 1)[1].split()
+            if int(fields[3]) == sid and fields[0] != "Z":
+                pids.append(int(entry))
+        except (OSError, IndexError, ValueError):
+            pass  # gone already
+    return pids
+
+
+def signal_session(sid, sig):
+    """Send sig to every process in session sid. Open MPI gives each rank a
+    process group of its own, so the launcher's group alone misses them;
     they stay in its session. Without /proc, the group is all there is."""
     try:
-        os.killpg(sid, signal.SIGKILL)
+        os.killpg(sid, sig)
     except ProcessLookupError:
         pass  # the group is gone; ranks in groups of their own may not be
-    if not os.path.isdir("/proc/self"):
-        return
-    for _ in range(3):  # a rank forking as it dies gets a second pass
-        found = False
-        for entry in os.listdir("/proc"):
-            if not entry.isdigit():
-                continue
-            try:
-                with open(f"/proc/{entry}/stat") as handle:
-                    fields = handle.read().rsplit(")", 1)[1].split()
-                if int(fields[3]) == sid and fields[0] != "Z":
-                    os.kill(int(entry), signal.SIGKILL)
-                    found = True
-            except (OSError, IndexError, ValueError):
-                pass  # gone already
-        if not found:
+    for pid in session_members(sid) or []:
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            pass
+
+
+def kill_session(sid):
+    """Stop the launch in session sid: SIGTERM first, which srun and mpiexec
+    pass on to their ranks (under srun the ranks are not in this session at
+    all), then SIGKILL whatever is left after TERM_GRACE_S."""
+    signal_session(sid, signal.SIGTERM)
+    deadline = time.time() + TERM_GRACE_S
+    while time.time() < deadline:
+        members = session_members(sid)
+        if members == []:
             return
         time.sleep(0.1)
+    for _ in range(3):  # a rank forking as it dies gets a second pass
+        signal_session(sid, signal.SIGKILL)
+        time.sleep(0.1)
+        if not session_members(sid):
+            return
+
+
+def as_text(output):
+    """TimeoutExpired's partial output: bytes, even from a text-mode Popen."""
+    if isinstance(output, bytes):
+        return output.decode(errors="replace")
+    return output or ""
 
 
 def launch_and_wait(cmd, what, cwd):
     """Run one launch in its own session. If it does not exit in time, or
-    this script is stopped, kill the whole session: mpiexec and the ranks it
+    this script is stopped, stop the whole session: mpiexec and the ranks it
     started, which would otherwise run on into later tests."""
     p = subprocess.Popen(
         cmd,
@@ -107,7 +143,16 @@ def launch_and_wait(cmd, what, cwd):
         out, err = p.communicate(timeout=LAUNCH_TIMEOUT_S)
     except BaseException as exc:
         kill_session(p.pid)
-        out, err = p.communicate()
+        try:
+            out, err = p.communicate(timeout=PIPE_WAIT_S)
+        except subprocess.TimeoutExpired as held:
+            # Something outside the session (a helper that called setsid)
+            # still holds the output open: keep what was read, stop reading.
+            p.stdout.close()
+            p.stderr.close()
+            p.wait()
+            out, err = as_text(held.stdout), as_text(held.stderr)
+            err += "(output read so far only: its pipes are still held open)\n"
         if isinstance(exc, subprocess.TimeoutExpired):
             sys.exit(
                 f"FAIL: {what} did not exit within {LAUNCH_TIMEOUT_S} s\n{out}{err}"
