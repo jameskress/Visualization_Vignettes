@@ -49,6 +49,7 @@
 #
 import argparse
 import atexit
+import contextlib
 import datetime
 import glob
 import hashlib
@@ -1471,11 +1472,13 @@ def merge_summary(earlier, later, ran):
         kept = [e for e in (old or []) if _entry_name(e) not in ran]
         taken = [e for e in (new or []) if _entry_name(e) in ran and e not in kept]
         merged[key] = sorted(kept + taken, key=lambda e: str(_entry_name(e)))
+    # As create_summary_report fills it: each result's baseline_ref once,
+    # None (the working tree's baselines) included.
     refs = []
     for status in merged["test_results"].values():
-        ref = status.get("baseline_ref") if isinstance(status, dict) else None
-        if ref is not None and ref not in refs:
-            refs.append(ref)
+        if isinstance(status, dict) and "baseline_ref" in status:
+            if status["baseline_ref"] not in refs:
+                refs.append(status["baseline_ref"])
     merged["baseline_refs"] = refs
     merged["any_tests_failed"] = bool(later.get("any_tests_failed")) or any(
         merged.get(key)
@@ -1515,6 +1518,17 @@ def read_earlier_report(path):
     return earlier, None
 
 
+def shape_problem(earlier, later):
+    """Why `earlier` does not have the shape of a summary report, or None:
+    test_results must be an object and every list `later` has a list."""
+    if not isinstance(earlier.get("test_results", {}), dict):
+        return "malformed (test_results is not an object)"
+    for key, value in later.items():
+        if isinstance(value, list) and not isinstance(earlier.get(key, []), list):
+            return "malformed ({0} is not a list)".format(key)
+    return None
+
+
 def merge_decision(earlier, token, ran):
     """Why `earlier` must not be merged into, or None if it may be."""
     if token is None:
@@ -1531,9 +1545,14 @@ def merge_decision(earlier, token, ran):
 def write_json_atomic(path, payload):
     """Write `payload` to `path` so a reader never sees half a file."""
     tmp = "{0}.{1}.tmp".format(path, os.getpid())
-    with open(tmp, "w") as handle:
-        json.dump(payload, handle, indent=4)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w") as handle:
+            json.dump(payload, handle, indent=4)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
 
 
 def create_summary_report(
@@ -1896,7 +1915,11 @@ def create_summary_report(
     if merge and os.path.isfile(summary_report_path):
         earlier, unreadable = read_earlier_report(summary_report_path)
         ran = {os.path.basename(os.path.dirname(t)) for t in SELECTED_THIS_RUN}
-        why_not = unreadable or merge_decision(earlier, token, ran)
+        why_not = (
+            unreadable
+            or merge_decision(earlier, token, ran)
+            or shape_problem(earlier, summary_report)
+        )
         if why_not is None:
             summary_report = merge_summary(earlier, summary_report, ran)
             print("  merged into the earlier report of this run")
@@ -1951,6 +1974,7 @@ def clean_test_files(test_directory):
         "cpu_usage_*.png",
         "memory_usage_*.png",
         "*_summary_report.json",
+        "*_summary_report.json.*.tmp",
         "visitlog.py",
     ]
 

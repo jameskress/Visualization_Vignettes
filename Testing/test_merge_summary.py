@@ -18,6 +18,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -172,6 +173,7 @@ def call(suite, selected, merge, token):
 class TwoCalls(unittest.TestCase):
     def setUp(self):
         self.suite = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.suite, True)
         self.addCleanup(lambda: os.path.exists(REPORT) and os.remove(REPORT))
         self.ex00 = write_result(self.suite, "ex00_demo")
         self.ex11 = write_result(self.suite, "ex11_slice")
@@ -207,6 +209,34 @@ class TwoCalls(unittest.TestCase):
         _, printed = call(self.suite, {self.ex11}, True, "job7")
         self.assertIn("unreadable", printed)
         self.assertEqual(self.read()["summary_run"], "job7")
+
+    def test_a_wrong_shape_report_is_replaced_not_fatal(self):
+        # Valid JSON, wrong shape: test_results a list crashed the merge, a
+        # string where a list belongs was merged character by character
+        # (re-review of #268, 14 Dec 2026).
+        for bad in (
+            {"summary_run": "job7", "test_results": [1]},
+            {"summary_run": "job7", "test_results": {}, "failed_runs": "oops"},
+        ):
+            with open(REPORT, "w") as f:
+                json.dump(bad, f)
+            _, printed = call(self.suite, {self.ex11}, True, "job7")
+            self.assertIn("malformed", printed)
+            self.assertIsInstance(self.read()["failed_runs"], list)
+
+    def test_working_tree_baselines_survive_a_merge(self):
+        call(self.suite, {self.ex00}, False, "job7")
+        call(self.suite, {self.ex11}, True, "job7")
+        self.assertEqual(self.read()["baseline_refs"], [None])
+
+    def test_a_failed_write_leaves_no_temporary_file(self):
+        with mock.patch.object(test_suite.os, "replace", side_effect=OSError("full")):
+            with self.assertRaises(OSError):
+                test_suite.write_json_atomic(REPORT, {"a": 1})
+        leftovers = [
+            n for n in os.listdir(HERE) if n.startswith(os.path.basename(REPORT) + ".")
+        ]
+        self.assertEqual(leftovers, [])
 
     def test_a_non_object_report_is_replaced_not_fatal(self):
         with open(REPORT, "w") as f:
