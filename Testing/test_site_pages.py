@@ -349,7 +349,7 @@ class LandingInside(unittest.TestCase):
 
     def test_a_small_repository_reads_true(self):
         # No ex07-ex12 and a number in one tool only: no empty checks card,
-        # and no claim that every number is in both tools (re-review, #271).
+        # and no claim that every number, or most, is in both tools (#271 reviews).
         root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, root, True)
         make_repo(os.path.join(root, "repo"))
@@ -359,7 +359,8 @@ class LandingInside(unittest.TestCase):
         ) as fh:
             inside = fh.read().split("What's inside")[1].split("</section>")[0]
         self.assertNotIn("Checks that it still works", inside)
-        self.assertIn("Most numbers are the same exercise", inside)
+        self.assertIn("A number found in both tools is the same exercise", inside)
+        self.assertNotIn("Most numbers", inside)
 
     @classmethod
     def setUpClass(cls):

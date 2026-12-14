@@ -787,7 +787,7 @@ compared against, ParaView then VisIt. Select one to open it in the gallery.</p>
         same=(
             "Each number is the same exercise in ParaView and in VisIt,"
             if all(len(found[n]["dir"]) == len(SUITES) for n in found)
-            else "Most numbers are the same exercise in ParaView and in VisIt,"
+            else "A number found in both tools is the same exercise in each,"
         ),
         how_card=card("How to do a thing", how_numbers),
         checks_card=card("Checks that it still works", check_numbers),
