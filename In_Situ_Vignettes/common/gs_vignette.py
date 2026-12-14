@@ -303,7 +303,9 @@ def check_build(meta, checkout=REPO_ROOT):
             how = "GS_SOURCE_COMMIT={0!r} is not a commit hash: set it to the commit".format(
                 head
             )
-        elif owns or _git_has_no_say(said):
+        elif owns:
+            how = "git tracks this tree but names no commit: commit it"
+        elif _git_has_no_say(said):
             how = "set GS_SOURCE_COMMIT to it"
         else:
             how = (

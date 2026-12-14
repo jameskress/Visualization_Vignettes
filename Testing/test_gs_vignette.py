@@ -1188,6 +1188,17 @@ class BuildCheck(Temp):
         self.assertIn("safe.directory", detail)
         self.assertNotIn("set GS_SOURCE_COMMIT", detail)
 
+    def test_a_tree_git_tracks_without_a_commit(self):
+        # git tracks the sources but has no commit yet: GS_SOURCE_COMMIT is
+        # not asked for (git's answer wins), so the advice is to commit.
+        shutil.rmtree(os.path.join(self.tree, ".git"))
+        git_in(self.tree, "init", "-q")
+        git_in(self.tree, "add", "-A")
+        ok, detail, _ = self.check(self.meta(self.head))
+        self.assertFalse(ok)
+        self.assertNotIn("set GS_SOURCE_COMMIT", detail)
+        self.assertIn("commit", detail)
+
     def test_git_takes_no_optional_locks(self):
         # git status refreshes the index under .git/index.lock unless told
         # not to; many verdicts in a clone someone is committing in would
