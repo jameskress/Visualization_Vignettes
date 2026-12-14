@@ -3,7 +3,7 @@
 
 Each run directory is what the miniapp writes under settings.perf_dir
 (metadata.json, summary.json and, with timers on, steps/node_*.jsonl, or
-steps/rank_*.jsonl for a node past the logger's size budget; see README.md,
+steps/rank_*.jsonl in the cases README.md lists; see README.md,
 Performance). The report reads only metadata.json and summary.json. Pass
 run directories or any directories above them:
 

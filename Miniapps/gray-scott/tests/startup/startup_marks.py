@@ -27,6 +27,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -93,7 +94,7 @@ def signal_session(sid, sig):
     they stay in its session. Without /proc, the group is all there is."""
     try:
         os.killpg(sid, sig)
-    except ProcessLookupError:
+    except OSError:
         pass  # the group is gone; ranks in groups of their own may not be
     for pid in session_members(sid) or []:
         try:
@@ -107,8 +108,8 @@ def kill_session(sid):
     pass on to their ranks (under srun the ranks are not in this session at
     all), then SIGKILL whatever is left after TERM_GRACE_S."""
     signal_session(sid, signal.SIGTERM)
-    deadline = time.time() + TERM_GRACE_S
-    while time.time() < deadline:
+    deadline = time.monotonic() + TERM_GRACE_S
+    while time.monotonic() < deadline:
         members = session_members(sid)
         if members == []:
             return
@@ -127,10 +128,37 @@ def as_text(output):
     return output or ""
 
 
+# Signals that end this script (timeout(1), a cancelled CI job, a closed
+# terminal). Python's default action for them ends the process at once, and
+# the launch, in a session of its own, would not get them: while a launch
+# runs, each becomes SystemExit so the launch is stopped first.
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+
+
+def _stop(signum, frame):
+    raise SystemExit(128 + signum)
+
+
+def _set_handlers(handlers):
+    """Install {signal: handler}; returns the handlers they replace. Only
+    the main thread may set them, so elsewhere this does nothing."""
+    if threading.current_thread() is not threading.main_thread():
+        return {}
+    return {sig: signal.signal(sig, handler) for sig, handler in handlers.items()}
+
+
 def launch_and_wait(cmd, what, cwd):
     """Run one launch in its own session. If it does not exit in time, or
     this script is stopped, stop the whole session: mpiexec and the ranks it
     started, which would otherwise run on into later tests."""
+    previous = _set_handlers({sig: _stop for sig in STOP_SIGNALS})
+    try:
+        return _launch_and_wait(cmd, what, cwd)
+    finally:
+        _set_handlers(previous)
+
+
+def _launch_and_wait(cmd, what, cwd):
     p = subprocess.Popen(
         cmd,
         cwd=cwd,
@@ -142,23 +170,39 @@ def launch_and_wait(cmd, what, cwd):
     try:
         out, err = p.communicate(timeout=LAUNCH_TIMEOUT_S)
     except BaseException as exc:
-        kill_session(p.pid)
+        # A second Ctrl-C or signal must not cut the clean-up short.
+        ignored = _set_handlers(
+            {sig: signal.SIG_IGN for sig in (signal.SIGINT,) + STOP_SIGNALS}
+        )
         try:
-            out, err = p.communicate(timeout=PIPE_WAIT_S)
-        except subprocess.TimeoutExpired as held:
-            # Something outside the session (a helper that called setsid)
-            # still holds the output open: keep what was read, stop reading.
-            p.stdout.close()
-            p.stderr.close()
-            p.wait()
-            out, err = as_text(held.stdout), as_text(held.stderr)
-            err += "(output read so far only: its pipes are still held open)\n"
+            out, err = _stop_launch(p)
+        finally:
+            _set_handlers(ignored)
         if isinstance(exc, subprocess.TimeoutExpired):
             sys.exit(
                 f"FAIL: {what} did not exit within {LAUNCH_TIMEOUT_S} s\n{out}{err}"
             )
         raise
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+
+def _stop_launch(p):
+    """Stop launch p's session; returns the output it wrote."""
+    kill_session(p.pid)
+    try:
+        return p.communicate(timeout=PIPE_WAIT_S)
+    except subprocess.TimeoutExpired as held:
+        # Something outside the session (a helper that called setsid)
+        # still holds the output open: keep what was read, stop reading.
+        p.stdout.close()
+        p.stderr.close()
+        out, err = as_text(held.stdout), as_text(held.stderr)
+        err += "(output read so far only: its pipes are still held open)\n"
+        try:
+            p.wait(timeout=PIPE_WAIT_S)
+        except subprocess.TimeoutExpired:
+            err += "(the launcher did not exit after SIGKILL)\n"
+        return out, err
 
 
 def run(exe, template, launch, tmp, name, **settings):

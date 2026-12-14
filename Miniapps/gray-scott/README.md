@@ -363,8 +363,8 @@ depend on it. Change it only by bumping the version and updating this
 section. Version 2 added the allocation counters (#25); version 3 added
 `problem.restart_read_s` (#78) and `backend.overwrite_last_step` (#85);
 version 4 writes the step records one file per node instead of one per
-rank (the lines are the same, each carrying its rank; a node whose
-records pass 256 MB still writes one file per rank); version 5 adds the
+rank (the lines are the same, each carrying its rank; some runs still
+write one file per rank, see the table below); version 5 adds the
 start-up marks, `startup` in `metadata.json` and `startup_after_loop` in
 `summary.json` (#255). Versions 2, 3 and 5 only added keys: a reader
 written for the version before ignores them in a newer record, and a
@@ -372,9 +372,10 @@ reader of the newer version finds them missing in an older record
 (`scripts/perf_report.py` from before version 5 warns that it does not
 know schema 5, then reads the record anyway). Version 4 changed the
 step-file layout: a reader of version 3 or older looks for
-`steps/rank_NNNNN.jsonl`, which a version 4 or 5 record has only for the
-ranks of a node whose records passed 256 MB (below), so it finds no step
-files or a partial set.
+`steps/rank_NNNNN.jsonl`. A version 4 or 5 simulation record has those
+only in the cases the table below lists, so such a reader usually finds no
+step files, or only some ranks' files. The analysis reader's
+`reader_timers/` always has one file per rank.
 
 The record is written once the last step is done and before the output is
 closed, so a shutdown that hangs (ADIOS2 SST over RDMA can) cannot lose it
@@ -384,7 +385,7 @@ closed, so a shutdown that hangs (ADIOS2 SST over RDMA can) cannot lose it
 | :--- | :--- | :--- |
 | `metadata.json` | always, rank 0 | what ran, where and how it was built (below) |
 | `summary.json` | always, rank 0 | loop wall time and ms/step; rank 0's `startup_after_loop` marks (below); with timers on, per-timer totals across ranks |
-| `steps/node_NNNNN.jsonl` | timers on, one per node (named after its lowest rank) | one JSON object per step per rank on that node; `steps/rank_NNNNN.jsonl`, one per rank, before version 4 or when a node's records exceed 256 MB; readers (`reader_timers/`) always write one file per rank |
+| `steps/node_NNNNN.jsonl` | timers on, one per node (named after its lowest rank) | one JSON object per step per rank on that node; `steps/rank_NNNNN.jsonl`, one per rank, instead: before version 4, for a node whose records exceed 256 MiB, and when the logger cannot gather at the end (a run stopped by an exception before the logger finished, or one finished after `MPI_Finalize`); readers (`reader_timers/`) always write one file per rank |
 
 The in transit reader writes the same record (build, host, platform, libraries) as `reader_timers/metadata.json`, with its options and settings. `metadata.json` records:
 
