@@ -185,19 +185,21 @@ kin are ignored, and only when the commit git checks out holds the miniapp's
 `cmake/gs_build_info.cmake` at its path, not merely staged: a copy inside
 another, unrelated checkout is not that checkout's commit), else the
 `GS_SOURCE_COMMIT` environment variable. For the checkout, that variable
-stands in only when git knows nothing of the tree (no repository, or one
-that does not hold the tree, with or without a commit of its own); when git
-refuses it (the tree staged in a repository with no commit yet, a clone
-another account owns: "dubious ownership", or a `.git` link to a repository
-that is gone), the check fails with git's reason, so a value left over from
-an export build cannot pass a stale build. (The build takes the variable
-whenever git gives no commit; a stale value there makes the commits differ,
-and the check fails, unless the checkout is later moved to that very
-commit.) A run built from another commit fails the check "the build matches
-the checkout", and the message names both commits: rebuild with your site's
-script in `Miniapps/gray-scott/sites/` (or, on your own machine, the CMake
-presets; [Build](../Miniapps/gray-scott/README.md#build)), or run from a
-checkout of the build's commit, and run again.
+stands in only when git knows nothing of the tree (git not installed, no
+repository, or one that does not hold the tree, with or without a commit of
+its own); when git refuses it (the tree staged in a repository with no
+commit yet, a clone another account owns: "dubious ownership", or a `.git`
+link to a repository that is gone), the check fails with git's reason, so a
+value left over from an export build cannot pass a stale build. (The build
+takes the variable whenever git gives no commit; a stale value there makes
+the commits differ, and the check fails, unless the checkout is later moved
+to that very commit or the verdict also takes the same value, from a tree
+git knows nothing of.) A run built from another commit fails the check "the
+build matches the checkout", and the message names both commits: rebuild
+with your site's script in `Miniapps/gray-scott/sites/` (or, on your own
+machine, the CMake presets;
+[Build](../Miniapps/gray-scott/README.md#build)), or run from a checkout of
+the build's commit, and run again.
 The check reads the finished runs, so a stale build is found after the
 launches, not before them. Every new commit, documents included, needs a
 new build. A matching commit is not proof of a clean tree. Uncommitted

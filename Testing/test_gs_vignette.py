@@ -1044,7 +1044,9 @@ class BuildCheck(Temp):
         self.assertIsNone(gs_vignette.checkout_commit(copy))
         ok, detail, _ = gs_vignette.check_build(self.meta(outer_head), copy)
         self.assertFalse(ok)
-        self.assertIn("does not hold this tree's cmake/gs_build_info.cmake", detail)
+        self.assertIn(
+            "has no commit holding this tree's cmake/gs_build_info.cmake", detail
+        )
         os.environ["GS_SOURCE_COMMIT"] = self.head
         self.assertEqual(gs_vignette.checkout_commit(copy), self.head)
         # Nor are the enclosing checkout's edits the copy's.
@@ -1272,6 +1274,36 @@ class BuildCheck(Temp):
         self.assertFalse(
             gs_vignette._git_has_no_say("fatal: not a git repository: /gone/.git")
         )
+        # The path in a message is the user's, not git's verdict: a refusal
+        # for a clone whose path says "did not match" or "(or any" is still
+        # a refusal.
+        for path in ("/odd did not match", "/x not a git repository (or any"):
+            self.assertFalse(
+                gs_vignette._git_has_no_say(
+                    "fatal: detected dubious ownership in repository at '{0}'".format(
+                        path
+                    )
+                )
+            )
+
+    def test_a_refusal_named_like_no_git_is_still_a_refusal(self):
+        # The same through checkout_commit: git refusing a clone whose path
+        # reads like git's own "no say" words must not let GS_SOURCE_COMMIT
+        # in (pre-review of #286).
+        real = gs_vignette._git_run
+
+        def refusing(directory, *args):
+            return None, (
+                "fatal: detected dubious ownership in repository at "
+                "'/odd did not match any file(s) known to git'"
+            )
+
+        gs_vignette._git_run = refusing
+        try:
+            os.environ["GS_SOURCE_COMMIT"] = "e" * 40
+            self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+        finally:
+            gs_vignette._git_run = real
 
     def test_a_broken_git_link_is_not_no_git(self):
         # A .git file naming a repository that is gone (a worktree whose
@@ -1296,10 +1328,16 @@ class BuildCheck(Temp):
         self.assertFalse(ok)
         self.assertNotIn("set GS_SOURCE_COMMIT", detail)
         self.assertIn("names no commit: commit it", detail)
-        # An index git cannot read is a refusal too, not "untracked".
+        # An index git cannot read is a refusal too, not "untracked", and
+        # the message gives git's own reason about the index.
         with open(os.path.join(self.tree, ".git", "index"), "wb") as h:
             h.write(b"DIRC")
         self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+        ok, detail, _ = self.check(self.meta(self.head))
+        self.assertFalse(ok)
+        self.assertIn("index", detail)
+        self.assertNotIn("Not a valid object name", detail)
+        self.assertNotIn("commit it", detail)
 
     def test_git_takes_no_optional_locks(self):
         # git status refreshes the index under .git/index.lock unless told

@@ -444,8 +444,9 @@ the commit that `git archive` wrote into `cmake/git_archive_commit.txt` and
 `gs_build.json` to the record; git is asked only when the commit it checks
 out holds the source's files (for gray-scott, its own
 `cmake/gs_build_info.cmake`), so a copy inside another checkout does not
-take that checkout's commit; for a gray-scott source copied another way,
-`GS_SOURCE_COMMIT`, `describe` "GS_SOURCE_COMMIT"), the configure
+take that checkout's commit; for a gray-scott source copied another way, or
+one git refuses to read, `GS_SOURCE_COMMIT`, `describe` "GS_SOURCE_COMMIT",
+which the gs verdicts do not take for a checkout git refuses), the configure
 arguments, the SHA-256 of
 each program installed at the top of the install directory (`programs`,
 which a run's `gs_build.json` is matched by), the script and its

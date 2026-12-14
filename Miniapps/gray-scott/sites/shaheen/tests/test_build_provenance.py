@@ -334,7 +334,8 @@ class CompiledObjects(unittest.TestCase):
         with open(os.path.join(inst, "README.md"), "w") as f:
             f.write("not a program\n")
         # The tree may sit inside some git repository; git must not find it.
-        ceiling = "export GIT_CEILING_DIRECTORIES=%s; " % self.t
+        # A GS_SOURCE_COMMIT in the caller's shell must not stand in either.
+        ceiling = "export GIT_CEILING_DIRECTORIES=%s; unset GS_SOURCE_COMMIT; " % self.t
         r = self.run_bp(ceiling + "bp_write %s gray-scott %s --" % (inst, src))
         self.assertEqual(r.returncode, 0, r.stdout)
         with open(os.path.join(inst, "build-provenance.json")) as f:

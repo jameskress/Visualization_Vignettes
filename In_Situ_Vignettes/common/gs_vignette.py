@@ -217,46 +217,58 @@ def _git(directory, *args):
 
 
 def _git_owns(directory):
-    """(True, "") when the commit git checks out holds the miniapp's own
-    build script at this directory's path, so that git's answers there are
-    this tree's; else (False, git's reason). A tree copied into another,
-    unrelated checkout is found by git, but that checkout's HEAD does not
-    hold it: one of its other files committed there, or the script itself
-    only staged, does not make it so. cmake/gs_build_info.cmake and the
-    Shaheen build-provenance.sh apply the same rule to the build."""
-    untracked = "{0} did not match any file in HEAD".format(GS_OWN_FILE)
+    """How git stands to the tree in directory, and why: ("owned", "") when
+    the commit git checks out holds the miniapp's own build script at this
+    directory's path, so that git's answers there are this tree's;
+    ("unknown", reason) when git knows nothing of the tree (git missing, no
+    repository, or one whose HEAD does not hold it, with or without a commit
+    of its own), so that GS_SOURCE_COMMIT may name the commit; ("unborn",
+    reason) when git has the tree staged but no commit yet; ("refused",
+    git's reason) for anything else, such as "dubious ownership" or a .git
+    link to a repository that is gone. A tree copied into another, unrelated
+    checkout is found by git, but that checkout's HEAD does not hold it: one
+    of its other files committed there, or the script itself only staged,
+    does not make it so. cmake/gs_build_info.cmake and the Shaheen
+    build-provenance.sh apply the same rule to the build. git's messages are
+    told apart by how they begin, never by words anywhere in them: they
+    carry the repository's path, which may contain any words."""
+    untracked = (
+        "the git checkout around this tree has no commit holding this "
+        "tree's " + GS_OWN_FILE
+    )
     out, err = _git_run(directory, "ls-tree", "--name-only", "HEAD", "--", GS_OWN_FILE)
     if out is None:
-        # No commit yet: a refusal to name one only for a tree git has
-        # staged; a copy it does not track at all is none of its business.
-        if "not a valid object name head" in err.lower():
-            # Only git's own "did not match": an index it cannot read is a
-            # refusal, not an untracked tree.
+        if err.lower().startswith("fatal: not a valid object name head"):
+            # No commit yet: git has the tree staged (a refusal to name a
+            # commit), or does not track it at all (none of its business),
+            # or cannot read its index (a refusal, in git's own words).
             staged, said = _git_run(
                 directory, "ls-files", "--error-unmatch", "--", GS_OWN_FILE
             )
-            if staged is None and "did not match" in said:
-                return False, untracked
-        return False, err
+            if staged is not None:
+                return "unborn", err
+            if said.startswith(
+                "error: pathspec '{0}' did not match".format(GS_OWN_FILE)
+            ):
+                return "unknown", untracked
+            return "refused", said
+        return ("unknown" if _git_has_no_say(err) else "refused"), err
     if not out.strip():
-        return False, untracked
-    return True, ""
+        return "unknown", untracked
+    return "owned", ""
 
 
 def _git_has_no_say(said):
-    """Whether git's reason for not answering means it knows nothing of the
-    tree (no git, no repository, or a tree it does not track), so that
-    GS_SOURCE_COMMIT may name the commit. A refusal (such as "dubious
-    ownership") is not: git knows the repository and will not say, and a
-    GS_SOURCE_COMMIT left over from an export build must not stand in."""
-    # "not a git repository (or any of the parent directories)" is git
-    # finding none; "not a git repository: <path>" is a .git link to a
-    # repository that is gone, which git knows of and cannot read.
-    said = said.lower()  # git 1.8 says "Not a git repository"
-    return (
-        said.startswith("cannot run git")
-        or "not a git repository (or any" in said
-        or "did not match" in said
+    """Whether git's message, by how it begins, means it found no
+    repository at all (or could not be run), so that GS_SOURCE_COMMIT may
+    name the commit. "not a git repository (or any of the parent
+    directories)" is git finding none; "not a git repository: <path>" is a
+    .git link to a repository that is gone, which git knows of and cannot
+    read. A refusal (such as "dubious ownership") is not: git knows the
+    repository and will not say, and a GS_SOURCE_COMMIT left over from an
+    export build must not stand in."""
+    return said.startswith("cannot run git") or said.lower().startswith(
+        "fatal: not a git repository (or any"  # git 1.8 says "Not a git ..."
     )
 
 
@@ -285,10 +297,10 @@ def checkout_commit(checkout=REPO_ROOT):
     if exported:
         return exported
     gs = os.path.join(checkout, GS_DIR)
-    owns, said = _git_owns(gs)
-    if owns:
+    kind, _ = _git_owns(gs)
+    if kind == "owned":
         return (_git(gs, "rev-parse", "HEAD") or "").strip() or None
-    if _git_has_no_say(said):
+    if kind == "unknown":
         return os.environ.get("GS_SOURCE_COMMIT") or None
     return None
 
@@ -315,30 +327,28 @@ def check_build(meta, checkout=REPO_ROOT):
         # git's own reason: "not a git repository", a refusal such as
         # "dubious ownership" for a clone another account owns, or that the
         # tree is not one git's HEAD holds (a copy inside another checkout).
-        owns, said = _git_owns(os.path.join(checkout, GS_DIR))
-        if owns:
+        kind, said = _git_owns(os.path.join(checkout, GS_DIR))
+        if kind == "owned":
             said = _git_run(os.path.join(checkout, GS_DIR), "rev-parse", "HEAD")[1]
         if head:
             how = "GS_SOURCE_COMMIT={0!r} is not a commit hash: set it to the commit".format(
                 head
             )
-        elif owns or "not a valid object name head" in said.lower():
+        elif kind in ("owned", "unborn"):
             how = "git tracks this tree but names no commit: commit it"
-        elif _git_has_no_say(said):
+        elif kind == "unknown":
             how = "set GS_SOURCE_COMMIT to it"
         else:
-            # safe.directory takes the repository's top, the path git names.
-            top = re.search(r"repository at '(.*)'", said)
             how = "fix what git reports"
-            if "dubious ownership" in said:
+            if said.startswith("fatal: detected dubious ownership"):
+                # safe.directory takes the repository's top, the path git
+                # names.
+                top = re.match(
+                    r"fatal: detected dubious ownership in repository at '(.*)'", said
+                )
                 how += " (git config --global --add safe.directory {0})".format(
                     shlex.quote(top.group(1) if top else os.path.abspath(checkout))
                 )
-        if "did not match" in said:
-            said = (
-                "the HEAD of the git checkout around this tree does not hold "
-                "this tree's " + GS_OWN_FILE
-            )
         return (
             False,
             "cannot tell which commit this checkout is (git: {0}; and {1} is "
@@ -375,7 +385,7 @@ def check_build(meta, checkout=REPO_ROOT):
     edited = (
         None
         if _exported_commit(checkout)
-        or not _git_owns(os.path.join(checkout, GS_DIR))[0]
+        or _git_owns(os.path.join(checkout, GS_DIR))[0] != "owned"
         else _git(
             os.path.join(checkout, GS_DIR),
             "status",
