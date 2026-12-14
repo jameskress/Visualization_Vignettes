@@ -2,6 +2,7 @@
 
 import os
 import sys
+import re
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -33,8 +34,34 @@ class PValue(unittest.TestCase):
     """The biggest-changes table printed p = 0.000."""
 
     def test_small_p_is_bounded_not_zero(self):
-        self.assertEqual(dashboard.p_text(0.00004), "&lt;0.001")
+        self.assertEqual(dashboard.p_text(0.00004), "< 0.001")
         self.assertEqual(dashboard.p_text(0.0431), "0.043")
+        self.assertEqual(dashboard.p_text(0.001), "0.001")
+        self.assertEqual(dashboard.p_phrase(0.0), "p < 0.001")
+        self.assertEqual(dashboard.p_phrase(0.0431), "p = 0.043")
+
+    def test_the_row_tooltip_never_says_zero(self):
+        # The table cell said <0.001 while the same row's tooltip still said
+        # "p = 0.000" (pre-review of #271, 14 Dec 2026).
+        cell = {
+            "cls": "real",
+            "p": 0.0,
+            "agree": True,
+            "config": "render01-gpu-A6000",
+            "vignette": "ex13_x",
+            "old_s": 10.0,
+            "new_s": 13.4,
+            "n_old": 3,
+            "n_new": 3,
+            "change": 0.34,
+        }
+        tip = dashboard.cell_tip(cell, "6.2.0", "6.2.1")
+        self.assertNotIn("0.000", tip)
+        self.assertIn("p < 0.001", tip)
+        for cls in ("noise",):
+            for agree in (True, False):
+                tip = dashboard.cell_tip(dict(cell, cls=cls, agree=agree), "a", "b")
+                self.assertNotIn("0.000", tip)
 
 
 class SpeedIndexKey(unittest.TestCase):
@@ -43,6 +70,31 @@ class SpeedIndexKey(unittest.TestCase):
     def test_key_names_no_fixed_vignette_count(self):
         self.assertNotIn("12 of 13", speed_index.BLOCK)
         self.assertNotIn("13 vignettes", speed_index.BLOCK)
+
+
+class ExemptVerdicts(unittest.TestCase):
+    """Only FAIL got the exempt label; ERROR, MISSING OUTPUT and NO BASELINE
+    beside "pass" contradicted it the same way."""
+
+    def test_other_verdicts_keep_the_raw_value_after_the_label(self):
+        for raw in ("ERROR", "MISSING OUTPUT", "NO BASELINE"):
+            text = dashboard.verdict_text(
+                {"numeric": raw, "passed": True, "gpu_exempt": True}, "numeric"
+            )
+            self.assertIn("exempt (no GPU)", text)
+            self.assertIn(raw, text)
+
+    def test_pass_and_unexempt_failures_are_unchanged(self):
+        self.assertEqual(
+            dashboard.verdict_text(
+                {"numeric": "PASS", "passed": True, "gpu_exempt": True}, "numeric"
+            ),
+            "PASS",
+        )
+        self.assertEqual(
+            dashboard.verdict_text({"numeric": "ERROR", "passed": False}, "numeric"),
+            "ERROR",
+        )
 
 
 class SharedUnit(unittest.TestCase):
@@ -64,6 +116,18 @@ class SharedUnit(unittest.TestCase):
         )
         self.assertEqual(alone, "MB")
         self.assertEqual(shared, "GB")
+
+    def test_a_vignette_page_row_uses_one_unit(self):
+        # The wiring, not just the chart: metric_panels must pass the whole
+        # row's values to every panel.
+        import test_dashboard_redesign as redesign
+
+        html = redesign.VignettePagePanels().page(
+            {"memory_usage_mb": 600.0}, {"memory_usage_mb": 3000.0}
+        )
+        row = html.split("<h2>Peak memory</h2>")[1].split("<h2>")[0]
+        units = re.findall(r"<div class='sub'>[^<]*&middot; (\w+)</div>", row)
+        self.assertEqual(units, ["GB", "GB"])
 
 
 class LatestBars(unittest.TestCase):

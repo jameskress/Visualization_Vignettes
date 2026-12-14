@@ -1938,15 +1938,15 @@ def cell_tip(cell, old, new):
     if cls == "one":
         why = "one run at a version: no way to tell a change from noise yet"
     elif cls == "noise" and not cell.get("agree", True):
-        why = "not confirmed: the mean moved the other way (p = {0:.3f})".format(
-            cell["p"]
+        why = "not confirmed: the mean moved the other way ({0})".format(
+            p_phrase(cell["p"])
         )
     elif cls == "noise" and cell["p"] < SIG_P:
-        why = "below the 10% threshold (p = {0:.3f})".format(cell["p"])
+        why = "below the 10% threshold ({0})".format(p_phrase(cell["p"]))
     elif cls == "noise":
-        why = "within the noise (p = {0:.3f})".format(cell["p"])
+        why = "within the noise ({0})".format(p_phrase(cell["p"]))
     else:
-        why = "beyond the noise (p = {0:.3f})".format(cell["p"])
+        why = "beyond the noise ({0})".format(p_phrase(cell["p"]))
     return "{0} | {1} | v{2}: {3:,.3g} s ({4} run{5}) | v{6}: {7:,.3g} s ({8} run{9}) | {10}, {11}".format(
         cell["config"],
         vignette_title(cell["vignette"]),
@@ -2063,7 +2063,7 @@ def render_biggest(tool, old, cells, limit=12):
                 c["new_s"],
                 c["n_old"],
                 c["n_new"],
-                p_text(c["p"]),
+                esc(p_text(c["p"])),
             )
         )
     out.append("</tbody></table></div>")
@@ -2233,7 +2233,7 @@ def svg_latest_bars(runs, unit="s"):
         "<svg class='chart wide' viewBox='0 0 {0} {1}' role='img' "
         "aria-label='Latest time on each machine, fastest first'>".format(width, height)
     ]
-    # Four to seven gridlines at round values, labelled, from zero.
+    # Three to seven gridlines at round values, labelled, from zero.
     step = nice_step(top_value / 6.0)
     tick = 0.0
     while tick <= top_value * 1.001:
@@ -3118,17 +3118,32 @@ def verdict_text(verdicts, key):
     value = verdicts.get(key) or ""
     # A GPU-only check run on a CPU machine passes as exempt; its failed gate
     # is expected there, and a bare FAIL beside "pass" read as a contradiction.
-    if value == "FAIL" and verdicts.get("passed") and verdicts.get("gpu_exempt"):
-        return (
+    # Any verdict other than PASS gets the label: ERROR, MISSING OUTPUT or NO
+    # BASELINE beside "pass" contradict it the same way. Those keep the raw
+    # verdict after the label, so a crash on a CPU machine stays visible.
+    if (
+        value not in ("", "PASS")
+        and verdicts.get("passed")
+        and verdicts.get("gpu_exempt")
+    ):
+        label = (
             "<span class='muted' title='needs a GPU; this machine has none, "
             "so the vignette passes as exempt'>exempt (no GPU)</span>"
         )
+        return label if value == "FAIL" else "{0}: {1}".format(label, esc(value))
     return esc(value)
 
 
 def p_text(p):
-    """A p-value for a table: three decimals, never a bare 0.000."""
-    return "&lt;0.001" if p < 0.001 else "{0:.3f}".format(p)
+    """A p-value as plain text: three decimals, never a bare 0.000. Escape it
+    where it goes into HTML."""
+    return "< 0.001" if p < 0.001 else "{0:.3f}".format(p)
+
+
+def p_phrase(p):
+    """ "p < 0.001" or "p = 0.043", for a sentence."""
+    text = p_text(p)
+    return "p " + text if text.startswith("<") else "p = " + text
 
 
 def render_vignette_card(tool, vignette, rows, style, system):

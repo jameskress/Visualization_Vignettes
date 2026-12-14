@@ -545,7 +545,6 @@ def headline(repo):
     )
     return {
         "with_results": {v for vs in histories.values() for v in vs},
-        "vignettes": len({v for vs in histories.values() for v in vs}),
         "configurations": len(active),
         "sites": len({dashboard.site_of(c) for c in active} - {"Other"}),
         "versions": versions,
@@ -587,6 +586,60 @@ def vignette_stat(found, with_results):
     if missing:
         caption += "; {0} not yet recorded".format(missing)
     return len(names), caption
+
+
+# The vignettes that check a thing still works and fail the suite when it
+# changes; every other number shows how to do a thing. The one fact written in.
+CHECK_NUMBERS = frozenset(range(7, 13))
+
+NUMBER_WORDS = (
+    "Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve "
+    "Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen Twenty"
+).split()
+
+
+def number_ranges(numbers):
+    """[0, 1, 2, 13, 14] -> "ex00 to ex02 and ex13 to ex14"."""
+    runs = []
+    for n in sorted(numbers):
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    parts = [
+        "ex{0:02d}".format(a) if a == b else "ex{0:02d} to ex{1:02d}".format(a, b)
+        for a, b in runs
+    ]
+    if len(parts) < 2:
+        return "".join(parts)
+    return ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def inside_kinds(how_numbers, check_numbers):
+    """The sentence saying which numbers teach and which check."""
+    parts = []
+    if how_numbers:
+        parts.append("{0} show how to do a thing".format(number_ranges(how_numbers)))
+    if check_numbers:
+        parts.append(
+            "{0} check that a thing still works and fail the suite when it "
+            "changes".format(number_ranges(check_numbers))
+        )
+    return "; ".join(parts) + "." if parts else ""
+
+
+def inside_heading(found):
+    """The "What's inside" heading, counted from the repository."""
+    sizes = {
+        tool: sum(1 for e in found.values() if tool in e["dir"]) for tool, _ in SUITES
+    }
+    if len(set(sizes.values())) == 1:
+        n = next(iter(sizes.values()))
+        word = NUMBER_WORDS[n] if n < len(NUMBER_WORDS) else str(n)
+        return "{0} vignettes in each tool, and in situ examples".format(word)
+    return "Vignettes in {0}, and in situ examples".format(
+        " and ".join("{0} {1}".format(n, tool) for tool, n in sizes.items())
+    )
 
 
 def render_landing(found, placed, numbers):
@@ -635,10 +688,14 @@ def render_landing(found, placed, numbers):
     )
 
     def item(n):
+        title, about = describe(n, found[n])
         return (
             "<li><span class='n'>ex{0:02d}</span><span>{1}<br><span class='d'>{2}"
-            "</span></span></li>".format(n, esc(ABOUT[n][0]), esc(ABOUT[n][1]))
+            "</span></span></li>".format(n, esc(title), esc(about))
         )
+
+    check_numbers = sorted(n for n in found if n in CHECK_NUMBERS)
+    how_numbers = sorted(n for n in found if n not in CHECK_NUMBERS)
 
     body = """
 <section class='hero' style='margin-top:8px'>
@@ -697,11 +754,9 @@ compared against, ParaView then VisIt. Select one to open it in the gallery.</p>
  </div>
 </section>
 <section>
- <p class='eyebrow'>What's inside</p><h2>Sixteen vignettes in each tool, and in situ
- examples</h2>
+ <p class='eyebrow'>What's inside</p><h2>{inside}</h2>
  <p class='note'>Each number is the same exercise in ParaView and in VisIt, with batch
- scripts for Ibex and Shaheen. ex00 to ex06 and ex13 to ex15 show how to do a thing;
- ex07 to ex12 check that a thing still works and fail the suite when it changes.</p>
+ scripts for Ibex and Shaheen. {kinds}</p>
  <div class='inside'>
   <div class='card'><h3>How to do a thing</h3><ol>{how}</ol></div>
   <div class='card'><h3>Checks that it still works</h3><ol>{checks}</ol></div>
@@ -721,8 +776,10 @@ compared against, ParaView then VisIt. Select one to open it in the gallery.</p>
         pin=esc(dashboard.CURRENT_PINS["ParaView"]),
         docker=esc(DOCKER_CMD),
         blob=REPO_URL + "/blob/master/",
-        how="".join(item(n) for n in list(range(0, 7)) + [13, 14, 15]),
-        checks="".join(item(n) for n in range(7, 13)),
+        inside=esc(inside_heading(found)),
+        kinds=esc(inside_kinds(how_numbers, check_numbers)),
+        how="".join(item(n) for n in how_numbers),
+        checks="".join(item(n) for n in check_numbers),
     )
     footer = (
         "Built by Testing/site_pages.py from "

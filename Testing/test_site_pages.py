@@ -12,6 +12,7 @@ import os
 import re
 import sys
 import tempfile
+import shutil
 import unittest
 from unittest import mock
 
@@ -289,6 +290,70 @@ class RealRepository(unittest.TestCase):
         found = site_pages.baselines()
         missing = sorted(set(found) - set(site_pages.ABOUT))
         self.assertEqual(missing, [], "add these to site_pages.ABOUT")
+
+
+class LandingInside(unittest.TestCase):
+    """The "What's inside" heading said "Sixteen vignettes in each tool" and
+    its prose listed ex13 to ex15 by hand: the constant that went stale at
+    ex13 (pre-review of #271, 14 Dec 2026)."""
+
+    def found(self, numbers, visit=None):
+        visit = numbers if visit is None else visit
+        out = {}
+        for n in sorted(set(numbers) | set(visit)):
+            out[n] = {"dir": {}}
+            if n in numbers:
+                out[n]["dir"]["ParaView"] = "ex{0:02d}_pvX".format(n)
+            if n in visit:
+                out[n]["dir"]["VisIt"] = "ex{0:02d}_visitX".format(n)
+        return out
+
+    def test_ranges(self):
+        self.assertEqual(
+            site_pages.number_ranges([0, 1, 2, 3, 4, 5, 6, 13, 14, 15]),
+            "ex00 to ex06 and ex13 to ex15",
+        )
+        self.assertEqual(site_pages.number_ranges([7]), "ex07")
+        self.assertEqual(
+            site_pages.number_ranges([0, 2, 4, 5]), "ex00, ex02 and ex04 to ex05"
+        )
+        self.assertEqual(site_pages.number_ranges([]), "")
+        self.assertEqual(
+            site_pages.inside_kinds([0, 1], []), "ex00 to ex01 show how to do a thing."
+        )
+
+    def test_heading_counts_the_repository(self):
+        self.assertEqual(
+            site_pages.inside_heading(self.found(range(17))),
+            "Seventeen vignettes in each tool, and in situ examples",
+        )
+        self.assertEqual(
+            site_pages.inside_heading(self.found(range(16), visit=range(15))),
+            "Vignettes in 16 ParaView and 15 VisIt, and in situ examples",
+        )
+
+    def test_the_built_page_has_no_written_in_count(self):
+        with open(os.path.join(self.out, "root", "index.html"), encoding="utf-8") as fh:
+            html = fh.read()
+        inside = html.split("What's inside")[1].split("</section>")[0]
+        found = site_pages.baselines()
+        n = sum(1 for e in found.values() if "ParaView" in e["dir"])
+        self.assertIn(site_pages.NUMBER_WORDS[n], inside)
+        self.assertIn(
+            site_pages.number_ranges(
+                [k for k in found if k not in site_pages.CHECK_NUMBERS]
+            ),
+            inside,
+        )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.out = tempfile.mkdtemp()
+        site_pages.build(cls.out)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.out, ignore_errors=True)
 
 
 class LandingCounts(unittest.TestCase):
