@@ -997,6 +997,25 @@ class Gs02Costs(Temp):
             self.assertIn("catalyst", json.dumps(json.load(handle)))
 
 
+class PerfReportSchema(unittest.TestCase):
+    """The report script reads every schema the logger writes (CodeRabbit
+    on #266: version 5 was "not understood")."""
+
+    def test_report_knows_the_loggers_schema(self):
+        import importlib.util
+        import re
+
+        gs = os.path.join(ROOT, "Miniapps", "gray-scott")
+        with open(os.path.join(gs, "common", "perf_logger.hpp")) as handle:
+            version = int(re.search(r"kSchemaVersion = (\d+);", handle.read()).group(1))
+        spec = importlib.util.spec_from_file_location(
+            "perf_report", os.path.join(gs, "scripts", "perf_report.py")
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(module.SCHEMA_VERSIONS, set(range(1, version + 1)))
+
+
 class SiteScriptModules(Temp):
     """A site script must stop when its build's MODULES.sh refuses (the
     Ibex one returns 1 for the wrong ParaView install), before run_local.sh

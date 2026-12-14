@@ -39,7 +39,9 @@ public:
     // 2: allocation counters (#25) added to step and summary records.
     // 2: allocation counters (#25). 3: metadata problem.restart_read_s (#78)
     // and backend.overwrite_last_step, the setting in effect (#85).
-    static constexpr int kSchemaVersion = 4;
+    // 5: start-up marks, metadata "startup" (startup_marks.hpp) and summary
+    // "startup_after_loop" (setMark) (#255).
+    static constexpr int kSchemaVersion = 5;
 
     // run_dir: directory for this run's files (created if missing).
     // timers: per-step timer names, in record order.
@@ -93,6 +95,14 @@ public:
     // Wall time of the step loop and the number of steps it ran.
     void setRunTotals(double loop_wall_s, int steps_run);
 
+    // Rank 0's wall-clock marks after the loop has started (Unix seconds),
+    // written to summary.json "startup_after_loop". A declared mark never
+    // set is written as null (a run with no output step has no first
+    // output). Other ranks ignore both: no collective is needed. Kept with
+    // timers on or off.
+    void declareMark(const std::string &name);
+    void setMark(const std::string &name, double unix_s);
+
     // Write step files and summary.json; rank 0 prints the summary when
     // timers are on. Collective over comm. Idempotent.
     void finalize();
@@ -128,6 +138,7 @@ private:
     std::vector<double> cur_counters_;
     std::vector<std::chrono::steady_clock::time_point> started_;
     std::vector<Record> records_;
+    std::vector<std::pair<std::string, double>> marks_; // NaN: declared, not set
     double loop_wall_s_ = 0.0;
     int steps_run_ = 0;
     bool finalized_ = false;

@@ -27,8 +27,10 @@ from collections import defaultdict
 from pathlib import Path
 
 # Performance log versions this report reads: 2 added the allocation counters
-# (#25); 3 added problem.restart_read_s and backend.overwrite_last_step.
-SCHEMA_VERSIONS = {1, 2, 3, 4}
+# (#25); 3 added problem.restart_read_s and backend.overwrite_last_step; 5
+# added the start-up marks (#255). Testing/test_gs_vignette.py checks this
+# set reaches PerfLogger::kSchemaVersion.
+SCHEMA_VERSIONS = {1, 2, 3, 4, 5}
 
 # Phases stacked in the bar chart, bottom to top. "other" is total_step minus
 # their sum: barriers, logging and anything not yet timed.
