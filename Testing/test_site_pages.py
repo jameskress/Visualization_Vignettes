@@ -338,13 +338,28 @@ class LandingInside(unittest.TestCase):
         inside = html.split("What's inside")[1].split("</section>")[0]
         found = site_pages.baselines()
         n = sum(1 for e in found.values() if "ParaView" in e["dir"])
-        self.assertIn(site_pages.NUMBER_WORDS[n], inside)
+        words = site_pages.NUMBER_WORDS
+        self.assertIn(words[n] if n < len(words) else str(n), inside)
         self.assertIn(
             site_pages.number_ranges(
                 [k for k in found if k not in site_pages.CHECK_NUMBERS]
             ),
             inside,
         )
+
+    def test_a_small_repository_reads_true(self):
+        # No ex07-ex12 and a number in one tool only: no empty checks card,
+        # and no claim that every number is in both tools (re-review, #271).
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        make_repo(os.path.join(root, "repo"))
+        site_pages.build(os.path.join(root, "out"), os.path.join(root, "repo"))
+        with open(
+            os.path.join(root, "out", "root", "index.html"), encoding="utf-8"
+        ) as fh:
+            inside = fh.read().split("What's inside")[1].split("</section>")[0]
+        self.assertNotIn("Checks that it still works", inside)
+        self.assertIn("Most numbers are the same exercise", inside)
 
     @classmethod
     def setUpClass(cls):

@@ -694,6 +694,13 @@ def render_landing(found, placed, numbers):
             "</span></span></li>".format(n, esc(title), esc(about))
         )
 
+    def card(title, numbers):
+        if not numbers:
+            return ""
+        return "<div class='card'><h3>{0}</h3><ol>{1}</ol></div>".format(
+            esc(title), "".join(item(n) for n in numbers)
+        )
+
     check_numbers = sorted(n for n in found if n in CHECK_NUMBERS)
     how_numbers = sorted(n for n in found if n not in CHECK_NUMBERS)
 
@@ -755,11 +762,10 @@ compared against, ParaView then VisIt. Select one to open it in the gallery.</p>
 </section>
 <section>
  <p class='eyebrow'>What's inside</p><h2>{inside}</h2>
- <p class='note'>Each number is the same exercise in ParaView and in VisIt, with batch
- scripts for Ibex and Shaheen. {kinds}</p>
+ <p class='note'>{same} with batch scripts for Ibex and Shaheen. {kinds}</p>
  <div class='inside'>
-  <div class='card'><h3>How to do a thing</h3><ol>{how}</ol></div>
-  <div class='card'><h3>Checks that it still works</h3><ol>{checks}</ol></div>
+  {how_card}
+  {checks_card}
   <div class='card'><h3>In situ</h3>
    <div class='kind'>Miniapp</div><p class='note'>Gray-Scott reaction-diffusion, C++
    and MPI, rendering in situ or in transit.</p>
@@ -778,8 +784,13 @@ compared against, ParaView then VisIt. Select one to open it in the gallery.</p>
         blob=REPO_URL + "/blob/master/",
         inside=esc(inside_heading(found)),
         kinds=esc(inside_kinds(how_numbers, check_numbers)),
-        how="".join(item(n) for n in how_numbers),
-        checks="".join(item(n) for n in check_numbers),
+        same=(
+            "Each number is the same exercise in ParaView and in VisIt,"
+            if all(len(found[n]["dir"]) == len(SUITES) for n in found)
+            else "Most numbers are the same exercise in ParaView and in VisIt,"
+        ),
+        how_card=card("How to do a thing", how_numbers),
+        checks_card=card("Checks that it still works", check_numbers),
     )
     footer = (
         "Built by Testing/site_pages.py from "
