@@ -164,7 +164,10 @@ def _git(directory, *args):
     """git's output in a directory, or None when git fails or is missing."""
     try:
         proc = subprocess.run(
-            ["git", "-C", directory, *args], capture_output=True, text=True
+            ["git", "-C", directory] + list(args),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
         )
     except OSError:
         return None
@@ -208,11 +211,18 @@ def check_build(meta, checkout=REPO_ROOT):
         )
     head = checkout_commit(checkout)
     if not _commit(head):
+        if head:
+            how = "GS_SOURCE_COMMIT={0!r} is not a commit hash: set it to the commit".format(
+                head
+            )
+        else:
+            how = "set GS_SOURCE_COMMIT to it"
         return (
             False,
             "cannot tell which commit this checkout is (no git, and {0} is "
-            "not filled in): set GS_SOURCE_COMMIT to it and run the verdict "
-            "again.".format(ARCHIVE_COMMIT),
+            "not filled in): {1} and run the verdict again.".format(
+                ARCHIVE_COMMIT, how
+            ),
             [],
         )
     rebuild = (
@@ -230,13 +240,17 @@ def check_build(meta, checkout=REPO_ROOT):
         )
     notes = []
     if git.get("dirty"):
+        # The build's git status has no path (cmake/gs_build_info.cmake), so
+        # the edits may be anywhere, the miniapp's sources or not.
         notes.append(
-            "the build has uncommitted edits ({0}): this run is of those "
-            "edits, not of commit {1} alone".format(
+            "gray-scott was built with uncommitted edits somewhere in the "
+            "repository ({0}): if any were to the miniapp, this run is of "
+            "those edits, not of commit {1} alone".format(
                 git.get("describe"), _commit(built)[:12]
             )
         )
-    # Tracked files only, as the build decides "dirty".
+    # Tracked files only, as the build decides "dirty"; and only what is
+    # compiled: not the site scripts or the documents.
     edited = _git(
         os.path.join(checkout, GS_DIR),
         "status",
@@ -244,30 +258,31 @@ def check_build(meta, checkout=REPO_ROOT):
         "--untracked-files=no",
         "--",
         ".",
+        ":(exclude)sites",
+        ":(exclude)*.md",
     )
     if edited and edited.strip():
         notes.append(
-            "this checkout has uncommitted edits in {0}, which the build may "
-            "not have".format(GS_DIR.replace(os.sep, "/"))
+            "this checkout has uncommitted edits to {0} sources, which the "
+            "build may not have".format(GS_DIR.replace(os.sep, "/"))
         )
     return True, "built from {0}".format(_commit(built)[:12]), notes
 
 
-def _nearest_provenance(directory, commit, built_at):
-    """The nearest build-provenance.json at or above a directory that is
-    this build's, with its contents; (None, {}) when there is none. A record
-    is this build's when it names gray-scott (or no component, as older ones
-    do), records the same source commit, and was written no earlier than
-    the binary: a record older than the binary is an earlier install's, and
-    its modules may not be this one's. A build that does not know its
-    commit has no record."""
+def _build_record(directory, commit, installed_at):
+    """The build-provenance.json in the binary's directory or its parent
+    (where the site build scripts write it) that is this build's, with its
+    contents; (None, {}) when there is none. A record is this build's when
+    it names gray-scott (or no component, as older ones do), records the
+    same source commit, and was written no earlier than the binary was
+    installed: an older one is an earlier install's, and its modules may
+    not be this one's. A build that does not know its commit has none."""
     if not _commit(commit):
         return None, {}
-    d = directory
-    while True:
+    for d in (directory, os.path.dirname(directory)):
         path = os.path.join(d, "build-provenance.json")
         try:
-            if os.path.getmtime(path) >= built_at:
+            if os.path.getmtime(path) >= installed_at:
                 data = read_json(path)
             else:
                 data = None
@@ -278,17 +293,15 @@ def _nearest_provenance(directory, commit, built_at):
             recorded = source.get("commit") if isinstance(source, dict) else None
             if _same_commit(commit, recorded):
                 return path, data
-        parent = os.path.dirname(d)
-        if parent == d:
-            return None, {}
-        d = parent
+    return None, {}
 
 
 def build_facts(gs_bin, work):
     """gs_build.json's contents: the commit, describe and dirty state the
     run's metadata.json records (null when the simulation wrote none), the
-    binary's directory, and the module set and spec_hash of the build's own
-    build-provenance.json, null where it has none."""
+    binary's directory, and the module set of the build's own
+    build-provenance.json (its path in "provenance"), null where it has
+    none."""
     binary = os.path.realpath(gs_bin)
     try:
         meta = read_json(os.path.join(perf_record(work), "metadata.json"))
@@ -297,11 +310,13 @@ def build_facts(gs_bin, work):
     git = meta.get("git") if isinstance(meta, dict) else None
     git = git if isinstance(git, dict) else {}
     try:
-        built_at = os.path.getmtime(binary)
+        # The inode change time: when the binary was installed. Its mtime
+        # is when it was linked, which cmake --install keeps.
+        installed_at = os.stat(binary).st_ctime
     except OSError:
-        built_at = float("inf")  # no binary: no record can be its
+        installed_at = float("inf")  # no binary: no record can be its
     install = os.path.dirname(binary)
-    provenance, data = _nearest_provenance(install, git.get("commit"), built_at)
+    provenance, data = _build_record(install, git.get("commit"), installed_at)
     return {
         "commit": git.get("commit"),
         "describe": git.get("describe"),
@@ -309,8 +324,15 @@ def build_facts(gs_bin, work):
         "install": install,
         "provenance": provenance,
         "modules": data.get("modules"),
-        "spec_hash": data.get("spec_hash"),
     }
+
+
+def write_json(path, value, indent=None):
+    """Write JSON through a temporary file, so a reader (or a launch killed
+    mid-write) never sees half a file."""
+    with open(path + ".tmp", "w") as handle:
+        json.dump(value, handle, indent=indent)
+    os.replace(path + ".tmp", path)
 
 
 def _cmake_cache_value(build_dir, key):
@@ -510,12 +532,10 @@ def prepare_and_run(args):
     )
     # The exit status, for a verdict run without --sim-status: a simulation
     # can fail in teardown after writing every image, and that must not pass.
-    with open(os.path.join(work, LAUNCH_RECORD), "w") as handle:
-        json.dump({"status": status}, handle)
+    write_json(os.path.join(work, LAUNCH_RECORD), {"status": status})
     # The build behind the run, for the record (#182); the verdict checks
     # the commit, the regression suite copies these fields (#184).
-    with open(os.path.join(work, BUILD_RECORD), "w") as handle:
-        json.dump(build_facts(gs_bin, work), handle, indent=1)
+    write_json(os.path.join(work, BUILD_RECORD), build_facts(gs_bin, work), 1)
 
     # A post hoc step, for a vignette that has one (gs02): read the files the
     # simulation wrote and draw from them, on the same ranks. Its exit status
@@ -861,7 +881,7 @@ def judge_run(ctx, args, variant):
         "{0}: the build matches the checkout".format(variant), matches, detail
     )
     for note in notes:
-        ctx.notes.append("{0}: {1}".format(variant, note))
+        ctx.warn("{0}: {1}".format(variant, note))
     ranks = meta["mpi"]["ranks"]
     ctx.assert_true(
         "{0}: ran on the requested rank count".format(variant),

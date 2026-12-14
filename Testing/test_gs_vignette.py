@@ -24,6 +24,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 
@@ -648,9 +649,14 @@ class FakeContext(object):
 
     def __init__(self):
         self.notes, self.metrics, self.assertions = [], {}, []
+        self.warnings = []
 
     def log(self, message):
         pass
+
+    def warn(self, message):
+        self.warnings.append(message)
+        self.notes.append(message)
 
     def add_metric(self, key, value):
         self.metrics[key] = value
@@ -872,10 +878,11 @@ def git_in(path, *args):
     """git in a test repository, with no user or system configuration."""
     env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", HOME=path)
     return subprocess.run(
-        ["git", "-C", path, "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        ["git", "-C", path, "-c", "user.name=t", "-c", "user.email=t@t"] + list(args),
         check=True,
-        capture_output=True,
-        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        universal_newlines=True,
         env=env,
     ).stdout.strip()
 
@@ -886,8 +893,10 @@ class BuildCheck(Temp):
     checkout's, and notes uncommitted edits without failing on them."""
 
     def setUp(self):
+        if shutil.which("git") is None:
+            self.skipTest("needs git")
         super(BuildCheck, self).setUp()
-        self.saved = os.environ.pop("GS_SOURCE_COMMIT", None)
+        self.addCleanup(self.restore, os.environ.pop("GS_SOURCE_COMMIT", None))
         self.tree = os.path.join(self.dir, "checkout")
         self.gs = os.path.join(self.tree, "Miniapps", "gray-scott")
         os.makedirs(os.path.join(self.gs, "cmake"))
@@ -900,11 +909,11 @@ class BuildCheck(Temp):
         git_in(self.tree, "commit", "-q", "-m", "one")
         self.head = git_in(self.tree, "rev-parse", "HEAD")
 
-    def tearDown(self):
+    @staticmethod
+    def restore(saved):
         os.environ.pop("GS_SOURCE_COMMIT", None)
-        if self.saved is not None:
-            os.environ["GS_SOURCE_COMMIT"] = self.saved
-        super(BuildCheck, self).tearDown()
+        if saved is not None:
+            os.environ["GS_SOURCE_COMMIT"] = saved
 
     def meta(self, commit, dirty=False):
         return {"git": {"commit": commit, "describe": "d", "dirty": dirty}}
@@ -917,7 +926,9 @@ class BuildCheck(Temp):
 
     def test_checkout_commit_of_this_repository(self):
         head = subprocess.run(
-            ["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True
+            ["git", "-C", ROOT, "rev-parse", "HEAD"],
+            stdout=subprocess.PIPE,
+            universal_newlines=True,
         ).stdout.strip()
         if not head:
             self.skipTest("not a git checkout")
@@ -962,6 +973,10 @@ class BuildCheck(Temp):
         ok, detail, _ = self.check(self.meta(self.head))
         self.assertFalse(ok)
         self.assertIn("this checkout", detail)
+        os.environ["GS_SOURCE_COMMIT"] = "v1.2"
+        ok, detail, _ = self.check(self.meta(self.head))
+        self.assertFalse(ok)
+        self.assertIn("GS_SOURCE_COMMIT='v1.2' is not a commit", detail)
 
     def test_short_commit(self):
         # GS_SOURCE_COMMIT may be a short hash: 7 or more characters match
@@ -974,7 +989,9 @@ class BuildCheck(Temp):
         ok, detail, notes = self.check(self.meta(self.head, dirty=True))
         self.assertTrue(ok, detail)
         self.assertEqual(len(notes), 1)
-        self.assertIn("uncommitted", notes[0])
+        # The build's dirty state covers the whole repository (git status
+        # in gs_build_info.cmake has no path), so the note cannot say more.
+        self.assertIn("uncommitted edits somewhere in the repository", notes[0])
         # The checkout's own miniapp edits: the build may not have them.
         with open(os.path.join(self.gs, "main.cpp"), "a") as h:
             h.write("// edit\n")
@@ -982,8 +999,21 @@ class BuildCheck(Temp):
         self.assertTrue(ok, detail)
         self.assertEqual(len(notes), 1)
         self.assertIn("Miniapps/gray-scott", notes[0])
-        # Edits elsewhere in the checkout are not the miniapp's.
+        # Edits elsewhere in the checkout are not the miniapp's, and nor
+        # are its site scripts and documents: none is compiled.
         git_in(self.tree, "checkout", "-q", "--", ".")
+        os.makedirs(os.path.join(self.gs, "sites", "x"))
+        for name in ("sites/x/build.sh", "README.md"):
+            with open(os.path.join(self.gs, name), "w") as h:
+                h.write("x\n")
+        git_in(self.tree, "add", "-A")
+        git_in(self.tree, "commit", "-q", "-m", "two")
+        for name in ("sites/x/build.sh", "README.md"):
+            with open(os.path.join(self.gs, name), "a") as h:
+                h.write("edit\n")
+        self.assertEqual(
+            self.check(self.meta(git_in(self.tree, "rev-parse", "HEAD")))[2], []
+        )
         with open(os.path.join(self.tree, "README"), "w") as h:
             h.write("x\n")
         git_in(self.tree, "add", "README")
@@ -1012,6 +1042,24 @@ class BuildCheck(Temp):
             gs_vignette.judge_run(ctx, args, "ascent")
             found = {n: ok for n, ok, _ in ctx.assertions}
             self.assertIs(found.get(name), expected and head is not None)
+        # Edit notes are printed, not only stored.
+        meta.update(self.meta(head, dirty=True))
+        with open(os.path.join(perf, "metadata.json"), "w") as h:
+            json.dump(meta, h)
+        ctx = FakeContext()
+        gs_vignette.judge_run(ctx, args, "ascent")
+        self.assertTrue(any("uncommitted" in w for w in ctx.warnings))
+
+
+class Python36(unittest.TestCase):
+    """The verdict runs under the site's GS_PYTHON, which may be 3.6
+    (vignette_common.py targets 3.6+): no subprocess arguments from 3.7."""
+
+    def test_no_37_subprocess_arguments(self):
+        with open(gs_vignette.__file__) as handle:
+            source = handle.read()
+        for word in ("capture_output=", "text=True"):
+            self.assertNotIn(word, source)
 
 
 class BuildRecord(Temp):
@@ -1044,8 +1092,6 @@ class BuildRecord(Temp):
                 + "\nEOF\n"
             )
         os.chmod(self.binary, 0o755)
-        # Built before any provenance record the test writes.
-        os.utime(self.binary, (1000000000, 1000000000))
 
     def provenance(self, where, **fields):
         record = {
@@ -1077,6 +1123,7 @@ class BuildRecord(Temp):
     def test_fields(self):
         path = self.provenance(os.path.dirname(self.install))
         facts = self.launch()
+        self.assertNotIn("spec_hash", facts)  # no build record has one
         self.assertEqual(facts["commit"], self.COMMIT)
         self.assertIs(facts["dirty"], True)
         self.assertEqual(facts["install"], os.path.realpath(self.install))
@@ -1086,10 +1133,16 @@ class BuildRecord(Temp):
     def test_record_of_another_build_is_passed_over(self):
         # Nearest first; one of another commit or component, one that is not
         # a JSON object, and one older than the binary are not this build's.
-        far = os.path.realpath(self.provenance(self.dir, modules=["far"]))
-        self.provenance(os.path.dirname(self.install), source={"commit": "4" * 40})
+        # Only the binary's directory and its parent are looked in: a
+        # record further up is another build's.
+        self.provenance(self.dir, modules=["far"])
+        self.assertIsNone(self.launch()["provenance"])
+        far = os.path.realpath(
+            self.provenance(os.path.dirname(self.install), modules=["far"])
+        )
+        self.provenance(self.install, source={"commit": "4" * 40})
         self.assertEqual(self.launch()["provenance"], far)
-        self.provenance(os.path.dirname(self.install), component="paraview")
+        self.provenance(self.install, component="paraview")
         self.assertEqual(self.launch()["provenance"], far)
         with open(os.path.join(self.install, "build-provenance.json"), "w") as h:
             h.write("[]")
@@ -1099,12 +1152,23 @@ class BuildRecord(Temp):
         self.assertIsNone(facts["provenance"])
         self.assertIsNone(facts["modules"])
 
+    def test_record_older_than_the_install_is_passed_over(self):
+        # cmake --install keeps the build tree's mtime on the binary, so a
+        # binary linked before an earlier install's record was written can
+        # be installed over it. The install itself (the inode change) is
+        # what the record must not predate.
+        path = self.provenance(os.path.dirname(self.install))
+        os.utime(path, (time.time() - 60, time.time() - 60))
+        self.write_binary(self.COMMIT)  # installed now ...
+        os.utime(self.binary, (1000000000, 1000000000))  # ... linked long ago
+        self.assertIsNone(self.launch()["provenance"])
+
     def test_unknown_commit_matches_no_record(self):
         # A build that does not know its commit cannot be tied to a record,
         # not even one that records no commit either.
         self.write_binary("unknown")
         self.provenance(os.path.dirname(self.install))
-        self.provenance(self.dir, source={})
+        self.provenance(self.install, source={})
         facts = self.launch()
         self.assertEqual(facts["commit"], "unknown")
         self.assertIsNone(facts["provenance"])

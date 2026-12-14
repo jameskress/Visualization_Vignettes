@@ -317,6 +317,31 @@ class CompiledObjects(unittest.TestCase):
             os.path.join(inst, "build-provenance.json"),
         )
 
+    def test_an_exported_source_records_its_commit(self):
+        # gray-scott is built from a git archive export (README, "Build"),
+        # which has no .git: its commit is in cmake/git_archive_commit.txt,
+        # as cmake/gs_build_info.cmake reads it. Without it the record's
+        # commit is null and no run can be tied to it (#182).
+        src = os.path.join(self.t, "export")
+        os.makedirs(os.path.join(src, "cmake"))
+        commit = "5" * 40
+        with open(os.path.join(src, "cmake", "git_archive_commit.txt"), "w") as f:
+            f.write(commit + "\n")
+        inst = os.path.join(self.t, "install")
+        r = self.run_bp("bp_write %s gray-scott %s --" % (inst, src))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        with open(os.path.join(inst, "build-provenance.json")) as f:
+            p = json.load(f)
+        self.assertEqual(p["source"]["commit"], commit)
+        self.assertEqual(p["source"]["describe"], "archive")
+        # A checkout keeps the placeholder: git is asked, as before.
+        with open(os.path.join(src, "cmake", "git_archive_commit.txt"), "w") as f:
+            f.write("$Format:%H$\n")
+        r = self.run_bp("bp_write %s gray-scott %s --" % (inst, src))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        with open(os.path.join(inst, "build-provenance.json")) as f:
+            self.assertIsNone(json.load(f)["source"]["commit"])
+
     def test_install_check_stops_on_a_cce_object(self):
         self.lib(
             "cce",

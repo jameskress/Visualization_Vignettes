@@ -108,7 +108,7 @@ bp_write() {
     BP_CC=$(cc --version 2>&1 | head -1) BP_CXX=$(CC --version 2>&1 | head -1) \
     BP_MODULES=$(module -t list 2>&1) BP_LOG=${BP_LOG:-} BP_GCC_MAJOR=$BP_GCC_MAJOR \
     bp_python - "$@" <<'EOF'
-import datetime, getpass, hashlib, json, os, socket, subprocess, sys
+import datetime, getpass, hashlib, json, os, re, socket, subprocess, sys
 
 def git(*args):
     src = os.environ["BP_SRC"]
@@ -130,6 +130,20 @@ def sha256(path):
 
 e = os.environ
 script = e["BP_SCRIPT"]
+
+# A git archive export (as gray-scott is built here) has no .git: git
+# archive writes its commit into cmake/git_archive_commit.txt, and a hex
+# value there wins over git, as in gray-scott's cmake/gs_build_info.cmake.
+# A run's gs_build.json is matched to this record by that commit (#182).
+exported = None
+if e["BP_SRC"]:
+    try:
+        with open(os.path.join(e["BP_SRC"], "cmake", "git_archive_commit.txt")) as f:
+            exported = f.readline().strip()
+    except OSError:
+        pass
+    if not re.fullmatch(r"[0-9a-f]+", exported or ""):
+        exported = None
 check = os.path.join(e["BP_DIR"], "build-check.json")
 record = {
     "schema": 1,
@@ -152,9 +166,9 @@ record = {
     "modules": [m for m in e["BP_MODULES"].splitlines() if m and not m.endswith(":")],
     "source": {
         "dir": e["BP_SRC"] or None,
-        "commit": git("rev-parse", "HEAD"),
-        "describe": git("describe", "--tags", "--always", "--dirty"),
-        "diff_stat": git("diff", "--stat", "HEAD"),
+        "commit": exported or git("rev-parse", "HEAD"),
+        "describe": "archive" if exported else git("describe", "--tags", "--always", "--dirty"),
+        "diff_stat": None if exported else git("diff", "--stat", "HEAD"),
     },
     "configure": sys.argv[1:],
 }

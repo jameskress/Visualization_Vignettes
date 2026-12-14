@@ -438,7 +438,10 @@ build downloads are listed instead (the superbuild's ISPC and uv, built
 with GCC 7 and 10). `build-provenance.json` then records the component,
 the compiler (`cc`/`CC --version`, `PE_ENV`, craype and cray-mpich
 versions), the loaded modules, the source commit and `describe` with any
-local diff (the patch), the configure arguments, the script and its
+local diff (the patch; for a `git archive` export, as gray-scott is built,
+the commit that `git archive` wrote into `cmake/git_archive_commit.txt` and
+`describe` "archive", which is how the gs vignettes tie a run's
+`gs_build.json` to the record), the configure arguments, the script and its
 checksum, the log, the host, the user, the date and the install check's
 result. `build-gray-scott.sh` also runs the library check below on the
 installed programs and stops if they mix builds, so the CCE-built Ascent

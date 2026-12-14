@@ -179,19 +179,25 @@ GS_BIN=/path/to/gray-scott ./run_local.sh
 
 The build must match the checkout. Every run's `metadata.json` records the
 commit its gray-scott was built from, and each verdict compares it with the
-checkout's commit, found the same way (git, or the commit a `git archive`
-export carries). A run built from another commit fails the check "the build
-matches the checkout", and the message names both commits: rebuild with
-your site's script in `Miniapps/gray-scott/sites/` (or, on your own machine,
-the CMake presets; [Build](../Miniapps/gray-scott/README.md#build)) and run
-again. The check comes after the run, so a stale build costs one short run.
-Uncommitted edits do not fail it: a build with them, and a checkout with
-edits under `Miniapps/gray-scott` that the build may not have, are noted in
-the results. After the simulation the launcher writes `gs_build.json` in the
-run directory: the commit, `describe` and dirty state from `metadata.json`,
-the binary's directory (`install`), and the `modules` and `spec_hash` of the
-nearest `build-provenance.json` of the same build (same commit, written no
-earlier than the binary), null where there is none.
+checkout's commit, found the same way: the commit a `git archive` export
+carries, else git, else the `GS_SOURCE_COMMIT` environment variable. A run
+built from another commit fails the check "the build matches the
+checkout", and the message names both commits: rebuild with your site's
+script in `Miniapps/gray-scott/sites/` (or, on your own machine, the CMake
+presets; [Build](../Miniapps/gray-scott/README.md#build)) and run again.
+The check reads the finished runs, so a stale build is found after the
+launches, not before them. Every new commit, documents included, needs a
+new build. Uncommitted edits do not fail the check; they are warnings in
+the verdict's output and its results. Either gray-scott was built with
+uncommitted edits somewhere in the repository, or this checkout has edits
+to the miniapp's sources (its site scripts and documents aside) that the
+build may not have. After the simulation the launcher writes
+`gs_build.json` in the run directory: the commit, `describe` and dirty state
+from `metadata.json`, the binary's directory (`install`), and the `modules`
+of the build's `build-provenance.json` (`provenance`, its path). That record
+is looked for in the binary's directory and its parent, and it counts only
+when it records the same commit and was written no earlier than the binary
+was installed. Where there is none, those fields are null.
 
 ---
 
