@@ -36,9 +36,9 @@
 class PerfLogger
 {
 public:
-    // 2: allocation counters (#25) added to step and summary records.
     // 2: allocation counters (#25). 3: metadata problem.restart_read_s (#78)
     // and backend.overwrite_last_step, the setting in effect (#85).
+    // 4: step records one file per node, not one per rank.
     // 5: start-up marks, metadata "startup" (startup_marks.hpp) and summary
     // "startup_after_loop" (setMark) (#255).
     static constexpr int kSchemaVersion = 5;
@@ -98,7 +98,7 @@ public:
     // Rank 0's wall-clock marks after the loop has started (Unix seconds),
     // written to summary.json "startup_after_loop". A declared mark never
     // set is written as null (a run with no output step has no first
-    // output). Other ranks ignore both: no collective is needed. Kept with
+    // output; a restart at or past the last step has no first step). Other ranks ignore both: no collective is needed. Kept with
     // timers on or off.
     void declareMark(const std::string &name);
     void setMark(const std::string &name, double unix_s);

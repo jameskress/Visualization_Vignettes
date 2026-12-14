@@ -56,6 +56,23 @@ def check(cond, msg):
     return cond
 
 
+# Four launches at most, so a hang fails here, with a FAIL line, before
+# CTest's TIMEOUT 300 kills the test.
+LAUNCH_TIMEOUT_S = 60
+
+
+def launch_and_wait(cmd, what, cwd):
+    try:
+        return subprocess.run(
+            cmd, cwd=cwd, capture_output=True, text=True, timeout=LAUNCH_TIMEOUT_S
+        )
+    except subprocess.TimeoutExpired as exc:
+        sys.exit(
+            f"FAIL: {what} did not exit within {LAUNCH_TIMEOUT_S} s\n"
+            f"{exc.stdout or ''}{exc.stderr or ''}"
+        )
+
+
 def run(exe, template, launch, tmp, name, **settings):
     s = json.loads(Path(template).read_text())
     s.update(L=16, steps=20, plotgap=5, perf_dir=str(tmp / name))
@@ -63,13 +80,7 @@ def run(exe, template, launch, tmp, name, **settings):
     path = tmp / f"{name}.json"
     path.write_text(json.dumps(s))
     t0 = time.time()
-    p = subprocess.run(
-        [*launch, exe, f"--settings-file={path}"],
-        cwd=tmp,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    p = launch_and_wait([*launch, exe, f"--settings-file={path}"], name, tmp)
     t1 = time.time()
     if p.returncode != 0:
         sys.exit(
@@ -105,25 +116,19 @@ def run_reader(exe, reader, template, launch, tmp):
         perf_dir=str(tmp / "reader_sim"),
     )
     (tmp / "reader_sim.json").write_text(json.dumps(s))
-    p = subprocess.run(
-        [*launch, exe, "--settings-file=reader_sim.json"],
-        cwd=tmp,
-        capture_output=True,
-        text=True,
-        timeout=120,
+    p = launch_and_wait(
+        [*launch, exe, "--settings-file=reader_sim.json"], "reader input", tmp
     )
     if p.returncode != 0:
         sys.exit(
             f"FAIL: reader input: gray-scott exited {p.returncode}\n{p.stdout}{p.stderr}"
         )
     t0 = time.time()
-    p = subprocess.run(
+    p = launch_and_wait(
         [*launch, reader, "--file", "in.bp", "--settings", "reader_sim.json"]
         + ["--output-type", "readonly"],
-        cwd=tmp,
-        capture_output=True,
-        text=True,
-        timeout=120,
+        "analysis-reader",
+        tmp,
     )
     t1 = time.time()
     if p.returncode != 0:
@@ -131,7 +136,7 @@ def run_reader(exe, reader, template, launch, tmp):
     return json.loads((tmp / "reader_timers" / "metadata.json").read_text()), t0, t1
 
 
-def check_startup(name, meta, t0, t1, schema=True, reader=False):
+def check_startup(name, meta, t0, t1, schema=True):
     if schema:
         check(
             meta.get("schema_version") == 5, f"{name}: metadata schema_version is not 5"
@@ -166,22 +171,15 @@ def check_startup(name, meta, t0, t1, schema=True, reader=False):
                 f"{name}: startup.{m} comes before {prev[0]}",
             )
         prev = (m, v)
-    if reader:
-        # The reader reads no checkpoint: its restart mark is its comm
-        # split mark, on every rank.
-        check(
-            st["restart_read_done"] == st["comm_split_done"],
-            f"{name}: the reader's restart_read_done should equal comm_split_done",
-        )
-    else:
-        # The simulation takes restart_read_done after its set-up (settings,
-        # allocation, ADIOS2) with or without a restart, so that set-up is
-        # never counted as opening the backend.
-        check(
-            st["restart_read_done"]["max"] > st["comm_split_done"]["max"],
-            f"{name}: restart_read_done should come after the set-up, not at "
-            "comm_split_done",
-        )
+    # Both programs take restart_read_done after their set-up (the
+    # simulation's settings, allocation, ADIOS2 and any checkpoint read; the
+    # reader's options and settings file), so that set-up is never counted
+    # as opening the backend.
+    check(
+        st["restart_read_done"]["max"] > st["comm_split_done"]["max"],
+        f"{name}: restart_read_done should come after the set-up, not at "
+        "comm_split_done",
+    )
     return st
 
 
@@ -260,7 +258,7 @@ def main():
         if reader:
             # The reader's record has no schema_version of its own.
             meta, t0, t1 = run_reader(exe, reader, template, launch, tmp)
-            check_startup("reader", meta, t0, t1, schema=False, reader=True)
+            check_startup("reader", meta, t0, t1, schema=False)
     if failures:
         sys.exit("FAIL:\n  " + "\n  ".join(failures))
     print(

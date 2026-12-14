@@ -377,9 +377,10 @@ int main(int argc, char **argv)
 #endif
     // With or without a restart, after the set-up (settings, allocation,
     // ADIOS2) and the checkpoint read if there is one. Taken in one place,
-    // so comm_split_done -> restart_read_done is always "set-up and read"
-    // and the next interval always the backend's open; restart_read_s
-    // gives the read alone.
+    // so comm_split_done -> restart_read_done is always "set-up and read";
+    // the next interval holds the backend's open (plus the logger's run
+    // directory and create_writer, which have their own timers), and
+    // restart_read_s gives the read alone.
     startup.set(gs::StartupMarks::kRestartReadDone);
 
     // ------------------- PerfLogger -------------------
@@ -476,9 +477,9 @@ int main(int argc, char **argv)
     {
         nlohmann::json meta = collect_run_metadata(app_comm);
         // loop_start is taken here, not at loop_t0, so that metadata.json
-        // can hold the marks; what lies between is rank 0 writing that
-        // file, the settings print and one barrier. The one collective of
-        // the marks, all ranks.
+        // can hold the marks; what lies between is the marks' own
+        // MPI_Allreduce (all ranks, the one collective of the marks), rank 0
+        // writing that file, the settings print and two barriers.
         startup.set(gs::StartupMarks::kLoopStart);
         const std::string startup_json = startup.toJson(app_comm);
         if (rank == 0)
@@ -540,7 +541,8 @@ int main(int argc, char **argv)
             meta["halo_bytes_per_step_rank0"] = sim.halo_bytes_per_step();
             meta["command_line"] = std::vector<std::string>(argv, argv + argc);
             meta["allocation_counter"] = gs_alloc_counting_enabled();
-            meta["startup"] = nlohmann::json::parse(startup_json, nullptr, false);
+            const nlohmann::json marks = nlohmann::json::parse(startup_json, nullptr, false);
+            meta["startup"] = marks.is_discarded() ? nlohmann::json() : marks;
         }
         // replace: a non-UTF-8 path must not make rank 0 throw here.
         perf.writeMetadata(meta.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));

@@ -148,7 +148,6 @@ int main(int argc, char **argv)
             MPI_Comm_split(MPI_COMM_WORLD, mpi_split_color_arg, global_rank, &app_comm);
         }
         startup.set(gs::StartupMarks::kCommSplitDone);
-        startup.setEqual(gs::StartupMarks::kRestartReadDone, gs::StartupMarks::kCommSplitDone);
 
         int rank, procs;
         MPI_Comm_rank(app_comm, &rank);
@@ -250,6 +249,10 @@ int main(int argc, char **argv)
             std::cout << "======================================================\n\n";
         }
 
+        // As in the simulation, the end of the set-up (options, the settings
+        // file); the reader reads no checkpoint. The next interval is the
+        // backend's creation alone.
+        startup.set(gs::StartupMarks::kRestartReadDone);
         auto backend = CreateBackend(opts.output_type, opts);
         startup.set(gs::StartupMarks::kWriterOpenDone);
         // The reader's own run record, as the simulation writes one, taken
@@ -295,7 +298,8 @@ int main(int argc, char **argv)
                                    // the setting in effect (adios_writer ignores it)
                                    {"overwrite_last_step", OverwritesLastStep(opts)}};
                 meta["command_line"] = std::vector<std::string>(argv, argv + argc);
-                meta["startup"] = nlohmann::json::parse(startup_json, nullptr, false);
+                const nlohmann::json marks = nlohmann::json::parse(startup_json, nullptr, false);
+                meta["startup"] = marks.is_discarded() ? nlohmann::json() : marks;
                 std::error_code ec;
                 std::filesystem::create_directories("reader_timers", ec);
                 std::ofstream out("reader_timers/metadata.json");

@@ -12,8 +12,9 @@
 // The simulation and the reader take the same marks, in this order:
 //   process_start      first line of main(), before MPI_Init_thread
 //   mpi_init_done      MPI_Init_thread returned
-//   comm_split_done    the MPMD split (the reader's dup) returned
-//   restart_read_done  the checkpoint read, or comm_split_done without one
+//   comm_split_done    the communicator split (the reader's dup) returned
+//   restart_read_done  the set-up done, with the checkpoint read if there is
+//                      one; taken with or without a restart, in both programs
 //   writer_open_done   the backend is open (Catalyst, Ascent, ADIOS2)
 //   loop_start         just before metadata.json is written
 // See README.md, Performance.
