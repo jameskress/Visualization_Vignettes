@@ -125,7 +125,10 @@ def parse_nvidia_line(line):
 # forks each rank as root, sets its user, then execs it with the step's
 # environment; a scan in between saw root's process or slurmstepd's
 # environment. Cached as not ours for good, the rank was never found and a
-# single-rank step was missed (#279). The fork-to-exec gap is milliseconds.
+# single-rank step was missed (#279). The gap is the time slurmstepd takes
+# to set the task up (not measured here; a task prolog would lengthen it).
+# Processes already there at the first scan cannot be a rank of this run's
+# steps, which start after it, and are never read again.
 RECHECK_S = 2.0
 
 
@@ -145,6 +148,7 @@ def step_hwm_kb(step_name, proc="/proc", uid=None, cache=None, groups=None):
     cache = {} if cache is None else cache
     marker = ("VV_SLURM_STEP_NAME=" + step_name).encode("utf-8")
     now = time.monotonic()
+    first_scan = not cache
     found = {}
     try:
         pids = {int(name) for name in os.listdir(proc) if name.isdigit()}
@@ -160,7 +164,7 @@ def step_hwm_kb(step_name, proc="/proc", uid=None, cache=None, groups=None):
             first_seen = matches[1]
             matches = None if now - first_seen < RECHECK_S else False
         else:
-            first_seen = now
+            first_seen = now - RECHECK_S if first_scan else now
         if matches is None:
             try:
                 if os.stat(base).st_uid != uid:

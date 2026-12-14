@@ -680,6 +680,24 @@ def status_of(record):
 STEP_SAMPLED_ONLY = {"tool_tree_pss_peak_mb"}
 
 
+def left_out(rows, metric):
+    """How many runs comparable_rows leaves out of `metric`'s chart because
+    their srun step was missed, as text for the chart, or "". The machine
+    page charts these figures; the vignette page does not."""
+    if metric not in STEP_SAMPLED_ONLY:
+        return ""
+    n = sum(
+        1
+        for _, rec in rows
+        if is_number(rec.get(metric)) and drift.steps_all_sampled(rec) is False
+    )
+    if not n:
+        return ""
+    return "{0} run{1} left out: the srun step was not sampled, so the figure held only the harness's own processes".format(
+        n, "" if n == 1 else "s"
+    )
+
+
 def comparable_rows(rows, metric):
     """[(ts, record, value, why)] for every row that has `metric`.
 
@@ -3168,9 +3186,15 @@ def render_vignette_card(tool, vignette, rows, style, system):
         svg, unit_shown = svg_run_chart(
             title, unit, points, style, drifted, system, [ts for ts, _ in rows]
         )
+        omitted = left_out(rows, metric)
         charts.append(
             "<div class='chart-box'><h4>{0} <span class='unit'>({1})</span></h4>"
-            "{2}</div>".format(esc(title), esc(unit_shown), svg)
+            "{3}{2}</div>".format(
+                esc(title),
+                esc(unit_shown),
+                svg,
+                "<div class='sub'>{0}</div>".format(esc(omitted)) if omitted else "",
+            )
         )
     if charts:
         out.append(version_legend(style, versions=versions_seen))

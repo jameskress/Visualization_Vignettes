@@ -80,7 +80,6 @@ class LateStartingRanks(unittest.TestCase):
 
     def test_a_process_seen_before_it_execs_is_found_after(self):
         import subprocess
-        import sys
 
         env = dict(os.environ)
         env.pop("VV_SLURM_STEP_NAME", None)
@@ -96,7 +95,8 @@ class LateStartingRanks(unittest.TestCase):
         )
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
-        cache, groups = {}, {}
+        # A scan has run before (the telemetry starts before any rank).
+        cache, groups = {-1: (False, 0.0)}, {}
         self.assertEqual(node_telemetry.step_hwm_kb("vv-late", cache=cache), {})
         found = {}
         for _ in range(40):
@@ -110,7 +110,7 @@ class LateStartingRanks(unittest.TestCase):
     def test_a_process_that_becomes_ours_is_found(self):
         with tempfile.TemporaryDirectory() as root:
             FakeProc(root).add(10, 1000, "vv-a")
-            cache = {}
+            cache = {-1: (False, 0.0)}  # not the first scan
             # Still root's when first seen (slurmstepd before setuid).
             other = os.getuid() + 1
             self.assertEqual(
@@ -215,6 +215,27 @@ class MissedStep(unittest.TestCase):
         self.assertEqual(tree, [503.6, 517.0])
         memory = dashboard.comparable_rows(rows, "memory_usage_mb")
         self.assertEqual(len(memory), 3)
+        # The reader is told why a run is missing from the chart.
+        self.assertTrue(
+            dashboard.left_out(rows, "tool_tree_pss_peak_mb").startswith(
+                "1 run left out"
+            )
+        )
+        self.assertEqual(dashboard.left_out(rows, "memory_usage_mb"), "")
+
+
+class FirstScan(unittest.TestCase):
+    def test_processes_there_at_the_first_scan_are_not_read_again(self):
+        # Review of #279: re-reading every process of the node for 2 s
+        # tripled a scan's cost on a short vignette.
+        with tempfile.TemporaryDirectory() as root:
+            FakeProc(root).add(10, 1000)
+            cache = {}
+            node_telemetry.step_hwm_kb("vv-a", proc=root, cache=cache)
+            with mock.patch("builtins.open", side_effect=AssertionError("read again")):
+                self.assertEqual(
+                    node_telemetry.step_hwm_kb("vv-a", proc=root, cache=cache), {}
+                )
 
 
 class SequentialSteps(unittest.TestCase):
