@@ -91,7 +91,7 @@ HISTORY_RE = re.compile(
     r"^" + re.escape(HISTORY_GLOB_PREFIX) + r"(?P<machine>.+)" + r"\.json$"
 )
 
-# Mirrors test_suite.VIGNETTE_DIR_RE. Duplicated rather than imported so this
+# test_suite.VIGNETTE_DIR_RE and INSITU_DIR_RE together (ex and gs). Duplicated rather than imported so this
 # tool stays runnable on a login node where pandas -- which test_suite.py
 # imports at module scope -- is not installed.
 VIGNETTE_DIR_RE = re.compile(r"^(?:ex|gs)(\d+)_")
@@ -659,7 +659,7 @@ def build_parser():
         "--test-type",
         "--test_type",
         dest="test_type",
-        choices=("ParaView", "VisIt"),
+        choices=("ParaView", "VisIt", "insitu"),
         default=None,
         help="Only touch one suite's histories.",
     )

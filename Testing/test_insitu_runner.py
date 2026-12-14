@@ -96,6 +96,9 @@ class Runner(unittest.TestCase):
             "FAKE_NO_BUILD",
             "VARIANTS",
             "OMP_NUM_THREADS",
+            "GS_LAUNCHER",
+            "SLURM_CPUS_PER_TASK",
+            "SLURM_JOB_ID",
         ):
             os.environ.pop(name, None)
 
@@ -212,7 +215,9 @@ class Runner(unittest.TestCase):
         with mock.patch.object(
             run_tests, "find_executable", lambda name, var: "/usr/bin/" + name
         ):
-            self.assertEqual(run_tests.resolve_insitu_launcher("auto"), "srun")
+            self.assertTrue(
+                run_tests.resolve_insitu_launcher("auto").startswith("srun ")
+            )
         os.environ.pop("SLURM_JOB_ID")
         with mock.patch.object(
             run_tests, "find_executable", lambda name, var: "/usr/bin/" + name
@@ -237,8 +242,10 @@ class Runner(unittest.TestCase):
             timeout,
             announce_verdict=True,
             ranks_outside_tree=None,
+            own_group=False,
         ):
             seen["outside"] = ranks_outside_tree
+            seen["own_group"] = own_group
             return {"returncode": 0, "timed_out": False}
 
         with mock.patch.object(run_tests, "_execute", execute):
@@ -299,8 +306,66 @@ class Runner(unittest.TestCase):
         self.assertIsNone(problem)
         self.assertEqual(cmd, ["bash", os.path.join(self.vignette, "run_local.sh")])
         self.assertEqual(env["RANKS"], "4")
-        self.assertEqual(env["GS_LAUNCHER"], "srun")
+        # srun ends the step when a rank crashes, and spans the nodes asked.
+        self.assertEqual(
+            env["GS_LAUNCHER"], "srun --kill-on-bad-exit=1 --nodes=1 --ntasks={ranks}"
+        )
         self.assertEqual(env["GS_OUTPUT"], os.path.join(self.vignette, "output"))
+
+    # Second review of #269 (14 Dec 2026).
+    def test_auto_keeps_the_sites_launcher_spec(self):
+        os.environ["GS_LAUNCHER"] = "srun --cpu-bind=cores --ntasks={ranks}"
+        _, env, _ = run_tests.build_insitu_command(
+            self.vignette, self.parsed("--launcher", "auto")
+        )
+        self.assertEqual(env["GS_LAUNCHER"], "srun --cpu-bind=cores --ntasks={ranks}")
+        os.environ.pop("GS_LAUNCHER")
+
+    def test_threads_follow_the_jobs_cpus_per_task(self):
+        os.environ["SLURM_CPUS_PER_TASK"] = "4"
+        self.addCleanup(os.environ.pop, "SLURM_CPUS_PER_TASK", None)
+        _, env, _ = run_tests.build_insitu_command(
+            self.vignette, self.parsed("--launcher", "srun")
+        )
+        self.assertEqual(env["OMP_NUM_THREADS"], "4")
+        self.assertIn("--cpus-per-task=4", env["GS_LAUNCHER"])
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_timeout_stops_the_ranks_and_frees_the_lock(self):
+        script = os.path.join(self.vignette, "run_local.sh")
+        with open(script, "w") as fh:
+            fh.write(
+                "#!/bin/bash\n"
+                'OUT="$GS_OUTPUT"; mkdir -p "$OUT"; LOCK="$OUT/.run_local.lock"\n'
+                "mkdir \"$LOCK\"; trap 'rm -rf \"$LOCK\"' EXIT; trap 'exit 143' TERM\n"
+                "bash -c 'trap \"\" TERM; sleep 300' &\n"
+                'echo $! > "$OUT/rank.pid"\n'
+                "wait\n"
+            )
+        code, result = self.run_it("--tool", "insitu", "--timeout", "2")
+        self.assertEqual(code, 1)
+        self.assertIn("timed out", result["error"])
+        out = os.path.join(self.vignette, "output")
+        self.assertFalse(os.path.exists(os.path.join(out, ".run_local.lock")))
+        pid = int(open(os.path.join(out, "rank.pid")).read())
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            os.kill(pid, 9)
+            self.fail("a rank was left running after the timeout")
+
+    def test_the_baseline_assertion_name_is_the_validators(self):
+        source = os.path.join(
+            os.path.dirname(HERE), "In_Situ_Vignettes", "common", "gs_vignette.py"
+        )
+        with open(source) as fh:
+            self.assertIn(
+                '"{0}' + run_tests.BASELINE_ASSERTION + '".format(label)', fh.read()
+            )
 
 
 if __name__ == "__main__":

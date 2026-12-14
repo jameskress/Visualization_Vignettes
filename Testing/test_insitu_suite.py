@@ -185,6 +185,23 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(ran, ["gs05_b"])
         self.assertNotEqual(self.main("insitu", "--test_number", "3"), 0)
 
+    def test_a_stale_lock_of_this_user_here_does_not_refuse(self):
+        import getpass
+        import socket
+        import subprocess
+
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        lock = os.path.join(self.vignette, "output", test_suite.INSITU_LOCK)
+        os.makedirs(lock)
+        with open(os.path.join(lock, "owner"), "w") as fh:
+            fh.write(
+                "{0} {1} {2}\n".format(
+                    socket.gethostname(), dead.pid, getpass.getuser()
+                )
+            )
+        self.assertEqual(self.main(), 0)
+
     def test_bless_and_submit_are_refused(self):
         for flag in ("--bless", "--submit"):
             with self.subTest(flag=flag):
@@ -223,6 +240,16 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(
             sorted(e["variant"] for e in record["insitu"]), ["ascent", "catalyst"]
         )
+        # The record can be submitted (second review of #269).
+        import datetime
+
+        import check_submission
+
+        stamp = max(records)
+        problems = check_submission.check_new_record(
+            self.MACHINE, stamp, record, datetime.datetime.now()
+        )
+        self.assertEqual(problems, [])
         with open(self.report) as fh:
             summary = json.load(fh)
         self.assertFalse(summary["any_tests_failed"], summary)
@@ -249,6 +276,43 @@ class ManageMetrics(unittest.TestCase):
         )
         args = mock.Mock(machine_name=None, test_type="insitu", vignette=None)
         self.assertEqual(len(manage_metrics.filter_history_files(files, args)), 1)
+
+
+class Submission(unittest.TestCase):
+    def test_an_in_situ_history_is_in_a_place_that_is_read(self):
+        import check_submission
+
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo)
+        for vignette in ("gs01_first", "is00_adapter"):
+            testing = os.path.join(repo, "In_Situ_Vignettes", vignette, "Testing")
+            os.makedirs(testing)
+            with open(
+                os.path.join(testing, "performance_metrics_site-a.json"), "w"
+            ) as fh:
+                fh.write("{}")
+        ok = os.path.join(
+            "In_Situ_Vignettes",
+            "gs01_first",
+            "Testing",
+            "performance_metrics_site-a.json",
+        )
+        bad = os.path.join(
+            "In_Situ_Vignettes",
+            "is00_adapter",
+            "Testing",
+            "performance_metrics_site-a.json",
+        )
+        self.assertEqual(check_submission.check_file(repo, ok), [])
+        self.assertTrue(check_submission.check_file(repo, bad))
+
+    def test_manage_metrics_takes_insitu_on_the_command_line(self):
+        import manage_metrics
+
+        args = manage_metrics.build_parser().parse_args(["--test-type", "insitu"])
+        self.assertEqual(
+            manage_metrics.suite_dir_for(args.test_type), "In_Situ_Vignettes"
+        )
 
 
 if __name__ == "__main__":

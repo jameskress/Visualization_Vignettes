@@ -40,6 +40,7 @@
 # Author: James Kress, <james@jameskress.com>
 #
 import argparse
+import contextlib
 import csv
 import json
 import math
@@ -710,8 +711,36 @@ def pm_energy(before, after):
     return used
 
 
+def _stop_group(process, grace=10):
+    """SIGTERM a launch's whole process group (run_local.sh, its Python and
+    mpiexec or srun, and the ranks), give it `grace` seconds, then SIGKILL.
+    run_local.sh's TERM trap removes its sweep lock on the way out; killing
+    only bash left the ranks spinning and the lock behind (#269 review)."""
+    import signal
+
+    with contextlib.suppress(OSError):
+        os.killpg(process.pid, signal.SIGTERM)
+    deadline = time.time() + grace
+    while time.time() < deadline:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=0.1)
+        try:
+            os.killpg(process.pid, 0)
+        except OSError:
+            return
+    with contextlib.suppress(OSError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
 def _execute(
-    cmd, output_dir, env, timeout, announce_verdict=True, ranks_outside_tree=None
+    cmd,
+    output_dir,
+    env,
+    timeout,
+    announce_verdict=True,
+    ranks_outside_tree=None,
+    own_group=False,
 ):
     """Run a vignette, tee its streams to disk, and report the outcome."""
 
@@ -789,6 +818,7 @@ def _execute(
                 stderr=stderr_file,
                 env=env,
                 stdin=subprocess.PIPE if windows else None,
+                start_new_session=own_group and not windows,
             )
             if windows:
                 try:
@@ -818,8 +848,11 @@ def _execute(
                 if telemetry is not None:
                     telemetry.stop()
     except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
+        if own_group and hasattr(os, "killpg"):
+            _stop_group(process)
+        else:
+            process.kill()
+            process.wait()
         sampler.stop()
         if telemetry is not None:
             telemetry.stop()
@@ -907,7 +940,10 @@ def _execute(
             # can show that an answer is stable but not that it is complete,
             # and a partial list would total to a small number that looks
             # real. Record no figures instead.
-            print("Step count unknown (no results JSON); no step accounting")
+            print(
+                "Step count unknown (the run did not say how many srun steps it "
+                "made); no step accounting"
+            )
         else:
             # How many srun steps the vignette says it started: the PSS
             # figure covers the run only if it sampled every one of them.
@@ -1602,28 +1638,50 @@ GS_BUILD_FILE = "gs_build.json"  # gs_vignette.BUILD_INFO_FILE
 INSITU_LAUNCHERS = ("mpiexec", "mpirun", "srun")
 
 
-def resolve_insitu_launcher(launcher):
-    """The MPI launcher run_local.sh passes to the simulation, or None.
+def resolve_insitu_launcher(launcher, nodes=1, threads=None):
+    """The GS_LAUNCHER run_local.sh passes to the simulation, or None.
 
-    auto: srun inside a Slurm allocation, else mpiexec, else mpirun. The
+    auto: a GS_LAUNCHER the site's job script exported is kept (it carries
+    the site's binding and kill-on-bad-exit, as gs01_shaheen_runScript.sbat
+    sets them); else srun inside a Slurm allocation, else mpiexec, else
+    mpirun. srun always gets --kill-on-bad-exit, so one crashed rank ends
+    the step instead of hanging to the timeout, and the node count. The
     simulation always starts under a launcher, even on one rank.
     """
+    if launcher == "auto" and os.environ.get("GS_LAUNCHER"):
+        return os.environ["GS_LAUNCHER"]
+    if launcher == "auto":
+        if os.environ.get("SLURM_JOB_ID") and find_executable("srun", "SRUN_PATH"):
+            launcher = "srun"
+        else:
+            launcher = next(
+                (
+                    n
+                    for n in ("mpiexec", "mpirun")
+                    if find_executable(n, "MPI_EXEC_PATH")
+                ),
+                None,
+            )
+    if launcher == "srun":
+        spec = "srun --kill-on-bad-exit=1 --nodes={0} --ntasks={{ranks}}".format(nodes)
+        if threads:
+            spec += " --cpus-per-task={0}".format(threads)
+        return spec
     if launcher in INSITU_LAUNCHERS:
         return launcher
-    if launcher != "auto":
-        return None
-    if os.environ.get("SLURM_JOB_ID") and find_executable("srun", "SRUN_PATH"):
-        return "srun"
-    for name in ("mpiexec", "mpirun"):
-        if find_executable(name, "MPI_EXEC_PATH"):
-            return name
     return None
+
+
+def _slurm_cpus_per_task():
+    value = os.environ.get("SLURM_CPUS_PER_TASK", "")
+    return int(value) if value.isdigit() and int(value) > 0 else None
 
 
 def build_insitu_command(test_dir, args):
     """run_local.sh for this rank count and the environment it reads, or
     (None, None, why) when it cannot run."""
-    launcher = resolve_insitu_launcher(args.launcher)
+    threads = getattr(args, "threads_requested", None) or _slurm_cpus_per_task()
+    launcher = resolve_insitu_launcher(args.launcher, args.nodes, threads)
     if launcher is None:
         return (
             None,
@@ -1639,11 +1697,12 @@ def build_insitu_command(test_dir, args):
     # Every backend, the vignette's own list: a VARIANTS left in the shell
     # would otherwise drop one silently.
     env.pop("VARIANTS", None)
-    # Threads per rank only when asked for (--threads, or the suite's
-    # $SLURM_CPUS_PER_TASK); otherwise one. Ascent and Catalyst start a thread
-    # per core on every rank, and the host's core count (run_tests.py's
-    # default for ParaView) made 4 ranks 100x slower on a workstation.
-    env["OMP_NUM_THREADS"] = str(getattr(args, "threads_requested", None) or 1)
+    # Threads per rank only when asked for (--threads, or the job's
+    # --cpus-per-task); otherwise one, whatever a site module left in
+    # OMP_NUM_THREADS. Ascent and Catalyst start a thread per core on every
+    # rank, and the host's core count (run_tests.py's default for ParaView)
+    # made 4 ranks 100x slower on a workstation.
+    env["OMP_NUM_THREADS"] = str(threads or 1)
     env["GS_LAUNCHER"] = launcher
     env.setdefault("GS_PYTHON", sys.executable)
     if not args.write_metrics:
@@ -1765,6 +1824,9 @@ def _apply_insitu_verdict(payload, output_root, ranks, started_at):
     if payload.get("timed_out"):
         payload["verdict_source"] = "timeout"
         payload["succeeded"] = False
+        payload["error"] = "{0} timed out; its whole process group was stopped".format(
+            INSITU_RUNNER
+        )
         return payload
     np_dir = os.path.join(output_root, "np{0}".format(ranks))
     document = (
@@ -1836,7 +1898,8 @@ def run_local_insitu(test_dir, output_dir, args):
         env,
         args.timeout,
         announce_verdict=False,
-        ranks_outside_tree=env["GS_LAUNCHER"] == "srun",
+        ranks_outside_tree=env["GS_LAUNCHER"].split()[0] == "srun",
+        own_group=True,
     )
     payload["launcher"] = env["GS_LAUNCHER"]
     payload = _apply_insitu_verdict(payload, env["GS_OUTPUT"], args.ranks, started_at)

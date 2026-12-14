@@ -167,7 +167,12 @@ python test_suite.py <base_directory> --test_type <type> --machine_name <name> .
 ```
 
 * **`<base_directory>`** (Positional): The path to the root `Visualization_Vignettes` directory. The script uses this to find all the sub-folders (e.g., `ParaView_Vignettes`, `VisIt_Vignettes`).
-* **`--test_type`** (Required): `ParaView` or `VisIt`. Tells the script which set of tests to run.
+* **`--test_type`** (Required): `ParaView`, `VisIt` or `insitu`. Tells the script which set of tests to run.
+* **The in situ suite (`--test_type insitu`)** runs the gray-scott vignettes in `In_Situ_Vignettes/gsNN_*/` through each one's `run_local.sh`, one rank count (`--ranks`) per call, every backend the vignette has. Set `GS_BIN` (or `GS_BIN_ASCENT`/`GS_BIN_CATALYST`) and, for Catalyst, `CATALYST_LIB` as `run_local.sh` describes. Differences from the other suites:
+    * `--test_number` is the gs number (`1` runs gs01; the numbers have gaps).
+    * The validator judges each final image against `Testing/Baseline/` (this configuration's per-machine directory first); a backend with no baseline image fails. There is no `--bless` or `--submit` yet; copy a checked image to `Testing/Baseline/` by hand.
+    * `--launcher auto` keeps a `GS_LAUNCHER` the job script exported (the site's binding), else uses `srun --kill-on-bad-exit=1` in an allocation, else `mpiexec`. Threads per rank are `--threads`, else the job's `--cpus-per-task`, else 1.
+    * Each record carries an `insitu` list, one entry per backend (seconds per step for the simulation and the visualization, bytes written, the image verdict, the backend and its version, the build), and `build.tool` `insitu` (metrics schema 10). The dashboard shows these once #189 adds its pages; until then they are kept, and `check_submission.py` accepts them.
 * **`--machine_name`** (Required): A **critical** string used to:
     1. Name the output JSON and plot files (e.g., `performance_metrics_ibex-cpu.json`).
     2. Allow the plotting script to correctly group runs from the same machine.

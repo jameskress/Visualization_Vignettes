@@ -228,6 +228,10 @@ def machine_notes(repo, path, base):
     return notes
 
 
+INSITU_SUITE = "In_Situ_Vignettes"
+INSITU_RE = re.compile(r"^gs\d+_")  # test_suite.INSITU_DIR_RE
+
+
 def check_file(repo, path, base=None, now=None):
     """[problem, ...] for one history file, each prefixed with where."""
     now = now or datetime.datetime.now()
@@ -236,7 +240,15 @@ def check_file(repo, path, base=None, now=None):
     config = os.path.basename(path)[len(PREFIX) : -len(".json")]
     problems = []
     suites = {suite for _tool, suite in SUITES}
-    if (
+    # The in situ suite (#184) records its runs too; the dashboard reads them
+    # once #189 adds its pages, and the records must be kept until then.
+    insitu = (
+        len(parts) == 4
+        and parts[0] == INSITU_SUITE
+        and parts[2] == "Testing"
+        and INSITU_RE.match(vignette)
+    )
+    if not insitu and (
         len(parts) != 4
         or parts[0] not in suites
         or parts[2] != "Testing"

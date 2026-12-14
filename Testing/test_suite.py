@@ -242,6 +242,29 @@ INSITU_TEST_TYPES = ("insitu", "in_situ")
 INSITU_LOCK = ".run_local.lock"  # run_local.sh's one-sweep-at-a-time lock
 
 
+def insitu_lock_stale(lock):
+    """run_local.sh's own test: a lock is stale only when its owner was a
+    sweep by this user on this host whose process is gone. Then run_local.sh
+    breaks it itself, so the suite need not refuse (#269 review)."""
+    import getpass
+    import socket
+
+    try:
+        with open(os.path.join(lock, "owner")) as handle:
+            host, pid, user = (handle.read().split() + ["", "", ""])[:3]
+    except OSError:
+        return False
+    if host != socket.gethostname() or user != getpass.getuser() or not pid.isdigit():
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def is_insitu(test_type):
     """True for the in situ suite, however --test_type spells it."""
     return str(test_type or "").lower() in INSITU_TEST_TYPES
@@ -1975,7 +1998,11 @@ def run_test(test_dir, dir_name, args):
         # exists precisely to work from outputs already on disk, and --submit
         # has not produced any yet.
         lock = os.path.join(test_dir, "output", INSITU_LOCK)
-        if is_insitu(args.test_type) and os.path.isdir(lock):
+        if (
+            is_insitu(args.test_type)
+            and os.path.isdir(lock)
+            and not insitu_lock_stale(lock)
+        ):
             # run_local.sh's sweep lock: another sweep may be writing here,
             # and clearing would delete its runs (the runner then refuses
             # too). This vignette fails; the rest of the suite runs on.
@@ -2527,6 +2554,14 @@ def main(argv=None):
             "output images before committing them. ***\n"
         )
 
+    if (
+        is_insitu(args.test_type)
+        and args.image_tolerance != verify.DEFAULT_IMAGE_TOLERANCE
+    ):
+        print(
+            "Note: --image-tolerance does not reach the in situ validator, which "
+            "judges its images with its own tolerance."
+        )
     if is_insitu(args.test_type) and (args.bless or args.submit):
         # Neither is built yet for the in situ suite: --bless would copy
         # nothing (its images are under output/np<R>/), and --submit would
