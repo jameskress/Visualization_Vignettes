@@ -24,7 +24,8 @@ chemical's concentration from 0.15 (blue) to 0.5 (red), at step 900 of a
   in situ, ParaView replaces the source with that name by the simulation's
   data, so every filter below it runs on the live data instead of the file.
 - What one file in the GUI cannot show you: rank boundaries. Without the
-  Ghost Cells filter the GUI picture looks right and the in situ one cracks.
+  Ghost Cells filter the GUI picture looks right, and the in situ one is
+  shaded wrongly in thin lines along the boundaries between ranks.
 - That an exported script is an ordinary Python script, and how it differs
   from gs01's hand-written one.
 
@@ -97,14 +98,16 @@ never asks for:
   inside a running simulation, ParaView gives it the simulation's data
   instead of opening the file, so the file name in the script is never
   used.
-- **Ghost cells.** The miniapp splits the grid between ranks. The layer of
-  cells between two ranks' blocks is sent with the upper block only, marked
-  there as ghosts because the lower rank owns it, and a filter that makes a
-  surface leaves ghost cells out. The lower rank does not have those cells
-  and the upper rank skips them, so no rank draws the surface through that
-  layer. The Ghost Cells filter fetches the missing layers from the
-  neighbouring ranks. One file opened in the GUI is read as one block, so
-  nothing looks wrong there; see [the trap](#the-trap-ghost-cells) below.
+- **Ghost cells.** The miniapp splits the grid between ranks and gives each
+  rank's block one layer of ghost cells (copies of the neighbour's
+  cells), on its low side only. Contour shades the surface with normals
+  worked out from the data on both sides of each point. At the high face
+  of a block there is nothing beyond it on that rank, so the normals there
+  come from one side only and the shading changes along the face. The Ghost
+  Cells filter adds the missing layers on every side from the neighbouring
+  ranks, and the surface is shaded as on one rank. One file opened in the
+  GUI is read as one block, so nothing looks wrong there; see
+  [the trap](#the-trap-ghost-cells) below.
 - **The extractor.** Without one the script runs and writes nothing.
   `{timestep:06d}` becomes the simulation's step (000000, 000100, ...).
 
@@ -163,20 +166,20 @@ editing: change the picture in the GUI and export again.
 
 Leave out the Ghost Cells filter and nothing changes in the GUI, or in the
 simulation on 1 rank: the picture is gs01's, pixel for pixel. On 4 ranks the
-surface cracks where it crosses a boundary between two ranks' blocks, and
-the background shows through. Exported without the filter, on the
-workstation:
+surface is still whole (no pixel turns to background), but its shading
+changes in thin lines where it crosses a boundary between two ranks' blocks.
+Exported without the filter, on the workstation:
 
 | Ranks | Pixels that differ from gs01's picture (of 786,432) | Verdict |
 | ---: | ---: | :--- |
 | 1 | 0 | passes |
 | 4 | 1,464 (0.19%) | fails: the tolerance is 0.1% |
 
-![A part of step 900 on 4 ranks: with Ghost Cells, without, and the pixels that differ](gs03_cracks.png)
+![A part of step 900 on 4 ranks: with Ghost Cells, without, and the pixels that differ](gs03_seams.png)
 
 A 160 × 120 pixel part of the 4-rank picture, enlarged 3 times: with the
 filter (left), without it (middle), and the pixels that differ by more
-than 16 of 255 in any colour, in yellow (right). The cracks are a pixel or
+than 16 of 255 in any colour, in yellow (right). The seams are a pixel or
 two wide and easy to miss by eye, which is why the verdict compares every
 rank count's picture with the first one's.
 
@@ -191,7 +194,7 @@ rank count's picture with the first one's.
 | `gs03_catalyst.py` | the exported Catalyst script, as ParaView wrote it |
 | `gs03_catalyst.json` | the simulation's settings for both runs: gs01's |
 | `gs03_validate.py` | the verdict (below) |
-| `gs03_cracks.png` | the figure above |
+| `gs03_seams.png` | the figure above |
 
 ## How it is checked
 
@@ -202,9 +205,15 @@ one results JSON, as every other vignette does. It fails when:
 - the simulation exited non-zero, or Catalyst was not called on exactly
   steps 0, 100, ..., 900;
 - a picture is missing or blank;
+- the export run did not run the script exported into its run directory;
 - the two scripts' final pictures differ, or either differs from gs01's
   Catalyst baseline, this vignette's baseline in `Testing/Baseline/`, or the
   first rank count's picture (each by more than 0.1% of pixels).
+
+gs03's baselines are gs01's picture, so where neither vignette has a
+baseline of its own for the machine, the comparisons with gs01's baseline
+and with gs03's use the same file. A machine that needs its own gs03
+baseline needs one for gs01 too, or the comparison with gs01's fails.
 
 It also notes whether the script exported here is the checked-in one line
 for line; on the workstation it is. That is a note and not a failure:

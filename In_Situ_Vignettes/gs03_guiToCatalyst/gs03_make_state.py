@@ -41,7 +41,7 @@ RenameProxy(reader, "sources", "grid")
 
 # Filters > Alphabetical > Ghost Cells, Apply. One file read on one process
 # has no rank boundaries, so the picture looks right without this filter;
-# in situ on several ranks the surface cracks at every boundary.
+# in situ on several ranks the shading changes along every boundary.
 ghosts = GhostCells(registrationName="GhostCells1", Input=reader)
 
 # Filters > Contour: Contour By v, Isosurfaces 0.2, Compute Scalars off,

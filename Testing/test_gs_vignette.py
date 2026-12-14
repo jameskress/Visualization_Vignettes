@@ -446,6 +446,24 @@ class CatalystExport(Temp):
         with self.assertRaisesRegex(SystemExit, "gs99_pipeline.pvsm"):
             self.run_export()
         self.assertEqual(self.calls_made(), [])
+        launch = gs_vignette.read_json(
+            os.path.join(self.dir, "run", gs_vignette.EXPORT_RECORD)
+        )
+        self.assertIsNone(launch["script"])
+        self.assertIn("gs99_pipeline.pvsm", launch["error"])
+
+    def test_no_catalyst_library_stops_before_the_export(self):
+        # Found after a 3 s export, the missing library would leave a
+        # successful export record and a run that never started.
+        self.catalyst_lib = os.path.join(self.dir, "no-such-dir")
+        with self.assertRaisesRegex(SystemExit, "Catalyst"):
+            self.run_export()
+        self.assertEqual(self.calls_made(), [])
+        launch = gs_vignette.read_json(
+            os.path.join(self.dir, "run", gs_vignette.EXPORT_RECORD)
+        )
+        self.assertIsNone(launch["script"])
+        self.assertIn("Catalyst", launch["error"])
 
     def test_no_pvbatch_is_recorded(self):
         os.remove(self.pvbatch)
@@ -569,6 +587,50 @@ class Gs03Export(Temp):
 
     def test_the_real_gs01_baseline_exists(self):
         self.assertTrue(os.path.isfile(self.gs03.gs01_baseline("")))
+
+    def settings(self, script):
+        with open(os.path.join(self.run, "settings.json"), "w") as handle:
+            json.dump({"catalyst_script_path": script}, handle)
+
+    def test_the_export_run_used_the_exported_script(self):
+        self.settings(os.path.join(self.run, "gs03_catalyst.py"))
+        self.assertTrue(self.gs03.judge_script_used(self.ctx, self.run))
+
+    def test_an_export_run_of_the_checked_in_script_fails(self):
+        # Every picture check would pass, comparing a script with itself.
+        self.settings(self.gs03.CHECKED_IN_SCRIPT)
+        self.assertFalse(self.gs03.judge_script_used(self.ctx, self.run))
+
+    def test_one_variant_that_cannot_be_judged_does_not_hide_the_other(self):
+        self.record(status=3, script=False)
+        broken = os.path.join(self.dir, "catalyst_np1")
+        os.makedirs(broken)  # no performance record: judge_run raises
+        out = os.path.join(self.dir, "out")
+        status = self.gs03.main(
+            [
+                "--ranks",
+                "1",
+                "--run",
+                "catalyst=" + broken,
+                "--run",
+                "export=" + self.run,
+                "--sim-status",
+                "catalyst=0",
+                "--sim-status",
+                "export=3",
+                "--output-dir",
+                out,
+                "--testing-dir",
+                out,
+                "--no-metrics",
+            ]
+        )
+        self.assertNotEqual(status, 0)
+        text = json.dumps(
+            gs_vignette.read_json(os.path.join(out, "gs03_guiToCatalyst_results.json"))
+        )
+        self.assertIn("export: ParaView exported a Catalyst script", text)
+        self.assertIn("catalyst: judged", text)
 
     def test_a_failed_export_still_writes_a_verdict(self):
         self.record(status=3, script=False)
@@ -1020,6 +1082,44 @@ class Images(Temp):
         )
         self.assertTrue(found.endswith("gs99_ascent_1000000.png"))
 
+    def test_a_missing_reference_picture_is_named_as_such(self):
+        _, verify = gs_vignette.import_harness()
+        ctx = FakeContext()
+        image = self.image(os.path.join(self.dir, "a.png"), (0, 0, 0), True)
+        self.assertFalse(gs_vignette.compare_final(ctx, verify, "x", None, image))
+        detail = ctx.assertions[0][2]
+        self.assertIn("no reference picture", detail)
+        ctx = FakeContext()
+        gs_vignette.compare_final(ctx, verify, "x", image, None)
+        self.assertIn("no picture from this run", ctx.assertions[0][2])
+
+    def test_a_reference_run_that_drew_nothing_is_a_note(self):
+        # Its own verdict fails for that; failing the seam check here too
+        # would point every later rank count at the wrong problem.
+        _, verify = gs_vignette.import_harness()
+        reference = os.path.join(self.dir, "ref")
+        os.makedirs(reference)
+        image = self.image(os.path.join(self.dir, "a.png"), (0, 0, 0), True)
+        ctx = FakeContext()
+        self.assertIsNone(
+            gs_vignette.check_reference_run(
+                ctx, verify, "ascent", reference, image, "gs99_*.png"
+            )
+        )
+        self.assertEqual(ctx.assertions, [])
+        self.assertTrue(any("no seam check" in n for n in ctx.notes), ctx.notes)
+
+    def test_a_reference_run_that_does_not_exist_fails(self):
+        _, verify = gs_vignette.import_harness()
+        image = self.image(os.path.join(self.dir, "a.png"), (0, 0, 0), True)
+        ctx = FakeContext()
+        self.assertFalse(
+            gs_vignette.check_reference_run(
+                ctx, verify, "ascent", os.path.join(self.dir, "typo"), image, "*.png"
+            )
+        )
+        self.assertIn("typo", ctx.assertions[0][2])
+
     def baseline_args(self, machine=""):
         return types.SimpleNamespace(baseline_machine=machine)
 
@@ -1326,6 +1426,54 @@ class SiteScriptModules(Temp):
                     os.path.exists(marker),
                     "the sweep started with a refused MODULES.sh",
                 )
+
+
+class Gs03SiteScripts(Temp):
+    """gs03 runs only the Catalyst build. With GS_BIN_CATALYST set (gs01's
+    per-backend set-up) the launcher runs that binary, so the site script
+    must load that build's MODULES.sh, not the one beside GS_BIN."""
+
+    def build(self, name, modules):
+        build = os.path.join(self.dir, name)
+        os.makedirs(build)
+        open(os.path.join(build, "gray-scott"), "w").close()
+        with open(os.path.join(build, "MODULES.sh"), "w") as handle:
+            handle.write(modules)
+        return os.path.join(build, "gray-scott")
+
+    def test_the_catalyst_builds_modules_are_loaded(self):
+        vignette = os.path.join(ROOT, "In_Situ_Vignettes", "gs03_guiToCatalyst")
+        other = self.build("other", "true\n")
+        catalyst = self.build("catalyst", "return 1\n")
+        for site in ("ibex", "shaheen"):
+            with self.subTest(site=site):
+                work = tempfile.mkdtemp(dir=self.dir)
+                open(os.path.join(work, "gs03_validate.py"), "w").close()
+                marker = os.path.join(work, "sweep_started")
+                with open(os.path.join(work, "run_local.sh"), "w") as handle:
+                    handle.write("#!/bin/bash\ntouch {0}\n".format(marker))
+                os.chmod(os.path.join(work, "run_local.sh"), 0o755)
+                env = {
+                    k: v
+                    for k, v in os.environ.items()
+                    if not k.startswith(("GS_", "VV_"))
+                }
+                env.update(
+                    GS_BIN=other, GS_BIN_CATALYST=catalyst, SLURM_SUBMIT_DIR=work
+                )
+                proc = subprocess.run(
+                    [
+                        "bash",
+                        os.path.join(vignette, "gs03_{0}_runScript.sbat".format(site)),
+                    ],
+                    cwd=work,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertFalse(os.path.exists(marker))
 
 
 class FileLayout(unittest.TestCase):

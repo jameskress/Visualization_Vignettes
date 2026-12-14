@@ -15,7 +15,8 @@
 #     and every filter below it runs on that data instead of the file.
 #   - What one file in the GUI cannot show: rank boundaries. The pipeline
 #     needs the Ghost Cells filter, though the GUI picture looks the same
-#     without it; in situ on several ranks the surface would crack.
+#     without it; in situ on several ranks the surface is shaded wrongly
+#     along the rank boundaries.
 #   - That an exported script and a hand-written one are the same thing:
 #     this vignette draws gs01's Catalyst picture, and must match it.
 #
@@ -29,7 +30,7 @@
 #   one image per output step; the final pictures must match each other,
 #   gs01's hand-written script's baseline, this vignette's baseline, and
 #   (with --reference-run) the same variant's picture on another rank count,
-#   where a missing Ghost Cells filter shows as cracks.
+#   where a missing Ghost Cells filter shows as seams in the shading.
 #
 # Run by run_local.sh and the site .sbat scripts after the simulations of
 # one rank count, judging both variants at once:
@@ -98,6 +99,22 @@ def judge_export(ctx, run_dir):
     return ctx.assert_true(name, ok, detail)
 
 
+def judge_script_used(ctx, run_dir):
+    """The export run must have run the script exported into its own run
+    directory. Were it handed the checked-in one, every picture check would
+    still pass, comparing that script with itself."""
+    settings = gs_vignette.read_json(os.path.join(run_dir, "settings.json"))
+    used = settings.get("catalyst_script_path") or ""
+    ok = os.path.basename(used) == "gs03_catalyst.py" and os.path.realpath(
+        used
+    ) != os.path.realpath(CHECKED_IN_SCRIPT)
+    return ctx.assert_true(
+        "export: the simulation ran the exported script, not the checked-in one",
+        ok,
+        "" if ok else "catalyst_script_path is {0}".format(used or "not set"),
+    )
+
+
 def note_script_difference(ctx, exported, checked_in):
     """Note whether this site's export is the checked-in script, line for
     line. A note, not an assertion: the pictures are the test, and a newer
@@ -134,49 +151,64 @@ def gs01_baseline(machine, root=GS01_BASELINES):
     return next((c for c in candidates if os.path.isfile(c)), None)
 
 
+def judge_variant(ctx, verify, args, variant):
+    """Judge one variant's run. Returns (final picture, timing row), or None
+    when the export wrote no script, so there is no simulation to judge."""
+    run_dir = args.runs[variant]
+    if variant == "export":
+        if not judge_export(ctx, run_dir):
+            return None
+        judge_script_used(ctx, run_dir)
+        note_script_difference(
+            ctx, os.path.join(run_dir, "gs03_catalyst.py"), CHECKED_IN_SCRIPT
+        )
+    run = gs_vignette.judge_run(ctx, args, variant)
+    images, last = gs_vignette.judge_images(
+        ctx, variant, run["run_dir"], IMAGE_GLOB, run["expected"]
+    )
+    gs_vignette.judge_final_image(ctx, verify, HERE, args, variant, last, IMAGE_GLOB)
+    # The lesson's claim: the GUI-made script draws gs01's picture.
+    reference = gs01_baseline(args.baseline_machine)
+    if reference and last:
+        gs_vignette.compare_final(
+            ctx,
+            verify,
+            "{0}: final image matches gs01's hand-written script".format(variant),
+            reference,
+            last,
+        )
+    elif not reference:
+        ctx.notes.append("no gs01 Catalyst baseline to compare with")
+    gs_vignette.log_cost(ctx, run)
+    return last, gs_vignette.timing_row(
+        run, args.ranks, gs_vignette.files_bytes(images)
+    )
+
+
 def main(argv=None):
     args = gs_vignette.validator_args(NAME, "gs03 verdict", argv)
     vignette_common, verify = gs_vignette.import_harness()
     ctx = vignette_common.VignetteContext(NAME, "In situ", args, script_dir=HERE)
     try:
+        unknown = set(args.runs) - set(VARIANTS)
+        if unknown:
+            raise ValueError("gs03 has a catalyst and an export variant only")
         rows, finals = [], {}
         for variant in sorted(args.runs):
-            if variant not in VARIANTS:
-                raise ValueError("gs03 has a catalyst and an export variant only")
-            if variant == "export":
-                if not judge_export(ctx, args.runs[variant]):
-                    continue  # no script, so no simulation to judge
-                note_script_difference(
-                    ctx,
-                    os.path.join(args.runs[variant], "gs03_catalyst.py"),
-                    CHECKED_IN_SCRIPT,
+            # One variant that cannot be judged (no performance record, say)
+            # fails on its own; the other is still judged and named.
+            try:
+                judged = judge_variant(ctx, verify, args, variant)
+            except Exception as exc:
+                ctx.assert_true(
+                    "{0}: judged".format(variant),
+                    False,
+                    "{0}: {1}".format(type(exc).__name__, exc),
                 )
-            run = gs_vignette.judge_run(ctx, args, variant)
-            images, last = gs_vignette.judge_images(
-                ctx, variant, run["run_dir"], IMAGE_GLOB, run["expected"]
-            )
-            gs_vignette.judge_final_image(
-                ctx, verify, HERE, args, variant, last, IMAGE_GLOB
-            )
-            # The lesson's claim: the GUI-made script draws gs01's picture.
-            reference = gs01_baseline(args.baseline_machine)
-            if reference and last:
-                gs_vignette.compare_final(
-                    ctx,
-                    verify,
-                    "{0}: final image matches gs01's hand-written script".format(
-                        variant
-                    ),
-                    reference,
-                    last,
-                )
-            elif not reference:
-                ctx.notes.append("no gs01 Catalyst baseline to compare with")
-            finals[variant] = last
-            rows.append(
-                gs_vignette.timing_row(run, args.ranks, gs_vignette.files_bytes(images))
-            )
-            gs_vignette.log_cost(ctx, run)
+                continue
+            if judged:
+                finals[variant], row = judged
+                rows.append(row)
         if len(finals) == 2:
             gs_vignette.compare_final(
                 ctx,
