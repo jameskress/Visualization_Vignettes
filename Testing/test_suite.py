@@ -1957,7 +1957,11 @@ def _job_gone(job):
     except (OSError, subprocess.SubprocessError):
         return False
     # squeue exits nonzero with "Invalid job id" for a job long finished.
-    return listed.returncode != 0 or not listed.stdout.strip()
+    # Any other failure (a slurmctld timeout, an RPC error) says nothing
+    # about the job, which may still be running on another node.
+    if listed.returncode != 0:
+        return "invalid job id" in listed.stderr.lower()
+    return not listed.stdout.strip()
 
 
 def _owner_gone(test_dir):
@@ -1975,12 +1979,14 @@ def _owner_gone(test_dir):
         return "they were made on {0} (job {1}), whose stage cannot be seen from here".format(
             host, job
         )
-    try:
-        os.kill(int(pid), 0)
-    except ProcessLookupError:
-        return None
-    except (ValueError, OSError):
-        pass
+    # os.kill(pid, 0) tests a PID on POSIX only; on Windows it ends the process.
+    if os.name != "nt":
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            return None
+        except (ValueError, OSError):
+            pass
     if started not in ("", "-") and _start_time(pid) not in (None, started):
         return None  # the PID now belongs to another process
     return "process {0} on this host, which made them, is still running".format(pid)

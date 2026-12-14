@@ -15,8 +15,10 @@
 #
 # Author: James Kress, <james@jameskress.com>
 
+import contextlib
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -591,6 +593,40 @@ class GateScope(unittest.TestCase):
         import speed_index
 
         self.assertEqual(speed_index.SCOPE_FIELDS["execution_time"], "output_staged")
+
+
+class JobGone(unittest.TestCase):
+    """Only squeue's own "Invalid job id" means the job is finished (#267 review)."""
+
+    def squeue(self, code, out="", err=""):
+        done = subprocess.CompletedProcess([], code, stdout=out, stderr=err)
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch("shutil.which", return_value="/usr/bin/squeue"))
+        stack.enter_context(mock.patch("subprocess.run", return_value=done))
+        return stack
+
+    def test_a_finished_job_is_gone(self):
+        with self.squeue(1, err="slurm_load_jobs error: Invalid job id specified"):
+            self.assertTrue(test_suite._job_gone("123"))
+
+    def test_a_controller_timeout_is_not_a_finished_job(self):
+        with self.squeue(1, err="slurm_load_jobs error: Socket timed out on send/recv"):
+            self.assertFalse(test_suite._job_gone("123"))
+
+    def test_a_listed_job_is_not_gone(self):
+        with self.squeue(0, out="123\n"):
+            self.assertFalse(test_suite._job_gone("123"))
+
+    def test_the_owner_pid_is_never_signalled_on_windows(self):
+        with mock.patch.object(test_suite.os, "name", "nt"), mock.patch.object(
+            test_suite.os, "kill", side_effect=AssertionError("os.kill on Windows")
+        ), mock.patch.object(test_suite, "_owner_file") as owner:
+            path = os.path.join(tempfile.mkdtemp(), "owner")
+            self.addCleanup(shutil.rmtree, os.path.dirname(path))
+            with open(path, "w") as fh:
+                fh.write("{0} 4242 - -\n".format(test_suite.platform.node()))
+            owner.return_value = path
+            self.assertIn("still running", test_suite._owner_gone("x"))
 
 
 if __name__ == "__main__":
