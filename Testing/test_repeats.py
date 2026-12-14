@@ -67,6 +67,26 @@ class CollapseRepeats(unittest.TestCase):
         self.assertEqual(folded["t2"]["execution_time"], 11.0)
         self.assertEqual(folded["t4"]["execution_time"], 21.0)
 
+    def test_staged_and_unstaged_in_one_run_id_fold_separately(self):
+        # CodeRabbit on #267: a --run-id reused for an unstaged and a staged
+        # invocation keeps both execution-time scopes.
+        staged = [record(20.0, "r", (1, 2)), record(22.0, "r", (2, 2))]
+        for rec in staged:
+            rec["output_staged"] = True
+        history = {
+            "t1": record(10.0, "r", (1, 2)),
+            "t2": record(12.0, "r", (2, 2)),
+            "t3": staged[0],
+            "t4": staged[1],
+        }
+        folded = drift.collapse_repeats(history)
+        self.assertEqual(sorted(folded), ["t2", "t4"])
+        self.assertEqual(folded["t2"]["execution_time"], 11.0)
+        self.assertNotIn("output_staged", folded["t2"])
+        self.assertEqual(folded["t4"]["execution_time"], 21.0)
+        verdicts = drift.check_history(sorted(history.items()))
+        self.assertEqual(sorted(verdicts), ["t1", "t2", "t3", "t4"])
+
     def test_drift_does_not_count_a_run_as_its_own_history(self):
         # Three earlier single runs near 10 s, then a repeated run near 30 s.
         history = {

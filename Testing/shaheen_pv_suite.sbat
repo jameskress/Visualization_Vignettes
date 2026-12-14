@@ -36,32 +36,29 @@ PV_VERSION=$(printf '%s\n' "$PV_OUT" | grep -o "paraview version [0-9]\+\.[0-9]\
 # each build in its own clone (Testing/RUNBOOK.md, section 12).
 PVBIN="$IOPS/sw/pvbin.${SLURM_JOB_ID:-$$}"
 mkdir -p "$PVBIN" || exit 1
-# Vignette output and the runner's logs go to node-local /tmp while each
-# vignette is timed and are moved back afterwards (test_suite.py --stage-dir):
-# writing them to /scratch must not enter a timing (James, 9 Dec 2026).
+# Each vignette runs from a copy on node-local /tmp, and what it writes is
+# copied back afterwards (test_suite.py --stage-dir): writing to /scratch
+# must not enter a timing (James, 9 Dec 2026).
 # Only the per-job default is removed on exit: a VV_STAGE_DIR you set is yours.
 STAGE=${VV_STAGE_DIR:-${TMPDIR:-/tmp}/vv-stage-${SLURM_JOB_ID:-$$}}
 STAGE_OWNED=
-# Resolved as test_suite.py resolves it, so the links it makes match below.
-[ -z "${VV_STAGE_DIR:-}" ] && STAGE_OWNED=$(realpath -m "$STAGE")
+[ -z "${VV_STAGE_DIR:-}" ] && STAGE_OWNED=$STAGE
 STAGE_REPO=$PWD
-# The stage is removed on exit only when nothing in the clone links into it:
-# a run killed before moving its output back (scancel, the time limit) leaves
-# links, and the files behind them are the ones needed to see why, so they
-# are copied beside the clone first. The next run on this host removes links
-# that point nowhere; links made on another node it refuses (test_suite.py).
+# Each vignette's run directory on the stage is removed once its files are
+# copied back, so anything left there at exit did not come back (a failed
+# copy, or the job killed mid-run). A compute node's /tmp is gone after the
+# job: such a stage is copied beside the clone first. No link scan: the
+# checkout never links into the stage.
 stage_cleanup() {
     [ -n "$STAGE_OWNED" ] || return 0
-    if find "$STAGE_REPO"/*_Vignettes -maxdepth 3 -lname "$STAGE_OWNED/*" 2>/dev/null | grep -q .; then
-        # A compute node's /tmp is gone after the job: keep a copy where it
-        # can be reached, beside the clone. The links still name the node.
+    if [ -n "$(ls -A "$STAGE_OWNED" 2>/dev/null)" ]; then
         kept="${SLURM_SUBMIT_DIR:-$STAGE_REPO}/vv-stage-kept-${SLURM_JOB_ID:-$$}"
         if cp -a "$STAGE_OWNED" "$kept" 2>/dev/null; then
             rm -rf "$STAGE_OWNED"
-            echo "output in $STAGE_REPO still links into $STAGE_OWNED; a copy is in $kept" >&2
+            echo "the stage held files that were not copied back; a copy is in $kept" >&2
         else
-            echo "output in $STAGE_REPO still links into $STAGE_OWNED, and copying it" \
-                 "to $kept failed (quota?): it stays on this node" >&2
+            echo "the stage $STAGE_OWNED held files that were not copied back, and" \
+                 "copying it to $kept failed (quota?): it stays on this node" >&2
         fi
     else
         rm -rf "$STAGE_OWNED"

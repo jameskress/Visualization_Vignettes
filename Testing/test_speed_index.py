@@ -179,6 +179,28 @@ class RowsAndScopes(unittest.TestCase):
         self.assertEqual(m["refs"]["ex01_x"], 4.0)
         self.assertEqual(m["moving"], [])
 
+    def test_staged_cells_say_so(self):
+        """CodeRabbit on #267: a staged time is marked in its cell, and a
+        machine's staged and unstaged runs are not mixed."""
+        h = {
+            ("shaheen", "ParaView"): {
+                "ex01_x": [
+                    (ts(10), rec(30, "6.2.1")),
+                    (ts(11), rec(10, "6.2.1", output_staged=True)),
+                ]
+            },
+            ("ws", "ParaView"): {"ex01_x": [(ts(10), rec(12, "6.2.1"))]},
+        }
+        cells = {c["c"]: c for c in build(h)["measures"]["execution_time"]["cells"]}
+        self.assertEqual(cells["shaheen"]["st"], ["ex01_x"])
+        self.assertEqual(cells["shaheen"]["per"]["ex01_x"][0], 10)
+        self.assertEqual(cells["ws"]["st"], [])
+        import html
+
+        section, script = speed_index.render({"tools": ["ParaView"]}, html.escape)
+        self.assertIn("<dt>Time</dt>", section)
+        self.assertEqual(script.count("+stagedTip(c,"), 2)  # both tooltips
+
     def test_a_version_outside_the_rows_set_still_shows_per_vignette(self):
         h = {
             ("a", "ParaView"): {

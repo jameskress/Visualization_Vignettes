@@ -58,8 +58,12 @@ MEMORY_SCOPES = ("srun-step-pss-single-node", "child-tree-pss")
 # The record field that says how a measure was taken. Memory is also held
 # to PSS (MEMORY_SCOPES) so it means the same on every machine.
 SCOPE_FIELDS = {
-    # Staged runs (--stage-dir, #267) leave out writing output: a history of
-    # their own, so a staged Shaheen time is not read against unstaged ones.
+    # Staged runs (--stage-dir, #267) write their output to node-local
+    # storage while timed. Within one machine and vignette staged and
+    # unstaged times are never mixed (the latest record's way is kept). Across
+    # machines they are compared on purpose: staging is what lets Shaheen,
+    # whose shared /scratch was slow to write, be compared with machines that
+    # write to a local disk. Its cells say they are staged.
     "execution_time": "output_staged",
     "cpu_seconds": "cpu_measurement_scope",
     "memory_usage_mb": "memory_measurement_scope",
@@ -97,12 +101,14 @@ def _when(ts):
         return None
 
 
-def collect(histories, tool, retired, run_ok, measure, scope_before=None):
+def collect(histories, tool, retired, run_ok, measure, scope_before=None, staged=None):
     """{(config, vignette, version): [(when, value)]} at each vignette's newest code.
 
     scope_before: take each machine's way of measuring from its latest record
     before this time (when it has one), not its latest overall. The fixed
     baseline uses this, so a machine changing method later cannot move it.
+    staged: a set, given the (config, vignette, version) keys whose kept
+    records were staged runs (output_staged).
     """
     newest = {}
     for (config, t), vignettes in histories.items():
@@ -139,6 +145,8 @@ def collect(histories, tool, retired, run_ok, measure, scope_before=None):
                 out.setdefault((config, vignette, version), []).append(
                     (_when(ts), value)
                 )
+                if staged is not None and rec.get("output_staged"):
+                    staged.add((config, vignette, version))
     return out
 
 
@@ -210,7 +218,8 @@ def build(histories, tool, retired, run_ok, version_key, order, until=REFERENCE_
     out = {"measures": {}, "until": last_day(until)}
     configs, versions = set(), set()
     for measure, label, unit in MEASURES:
-        samples = collect(histories, tool, retired, run_ok, measure)
+        staged = set()
+        samples = collect(histories, tool, retired, run_ok, measure, staged=staged)
         if not samples:
             continue
         # Retired configurations stay in the fixed baseline: it is fixed at
@@ -266,6 +275,8 @@ def build(histories, tool, retired, run_ok, version_key, order, until=REFERENCE_
                     "of": len(row_set[config]),
                     "runs": sum(len(r) for r in mine.values()),
                     "per": per,
+                    # Vignettes whose time was staged (--stage-dir).
+                    "st": sorted(v for v in runs_by if (config, v, version) in staged),
                 }
             )
             configs.add(config)
@@ -332,6 +343,11 @@ change of method is never read as a change between versions.</dd>
 vignette's repeated runs 300 times gives a 95% range, and the cell is coloured when
 that range leaves out 1&times; and the cell is at least 5% from it. A dotted number
 had one run per vignette, so its noise is unknown.</dd>
+<dt>Time</dt><dd>The vignette's wall time. Where the suite stages (Shaheen),
+the vignette writes its output to node-local storage while timed and it is copied
+to the shared file system afterwards, so a slow shared file system does not enter
+the time; reading data still does. A machine's staged and unstaged runs are
+never mixed, and the tooltip says when a cell was staged.</dd>
 <dt>Peak memory</dt><dd>Only runs measured as PSS, the memory the processes doing
 the work hold, which means the same on every machine. Slurm-sampled memory is left
 out.</dd>
@@ -414,6 +430,13 @@ document.querySelectorAll('.si').forEach(function(box){
  var M=Object.keys(D.measures)[0],V='all';
  mSel.innerHTML=Object.keys(D.measures).map(function(k){return "<option value='"+k+"'>"+
   esc(D.measures[k].label)+'</option>';}).join('');
+ function stagedTip(c,v){
+  // Staged (--stage-dir): the time leaves out writing to the shared disk.
+  var st=(c.st||[]).filter(function(x){return v===null||x===v;});
+  if(!st.length){return '';}
+  return '\nStaged: '+(v===null?st.length+' of these vignettes wrote':'it wrote')+
+   ' output to node-local storage while timed, so writing to the shared file '+
+   'system is not in this time (reading data is)';}
  function view(c,m){
   // {r: ratio to typical, lo, hi, text, tip} for one cell in the current view.
   var unit=m.unit,mine;
@@ -426,7 +449,7 @@ document.querySelectorAll('.si').forEach(function(box){
    return {r:c.i,k:c.k,text:c.i.toFixed(2)+'×',part:c.n<c.of,
     tip:c.c+' · '+tool+' '+c.v+'\n'+m.label+': '+c.i.toFixed(2)+
      '× the typical run, '+pct(c.i)+'\n'+range+'\n'+c.n+' of the row\'s '+c.of+
-     ' vignettes, '+c.runs+' runs\n'+per};}
+     ' vignettes, '+c.runs+' runs\n'+per+stagedTip(c,null)};}
   var p=c.per[V];if(!p){return null;}
   var ref=m.refs[V],r=p[0]/ref;
   var rng=p[1]===null?'one run, so the noise is unknown':'95% range '+
@@ -434,7 +457,7 @@ document.querySelectorAll('.si').forEach(function(box){
   return {r:r,k:p[4],text:num(p[0],unit),part:false,
    tip:c.c+' · '+tool+' '+c.v+' · '+vname(V)+'\nMedian '+num(p[0],unit)+
     ' over '+p[3]+' runs ('+rng+')\nTypical run of this vignette: '+num(ref,unit)+
-    ', so this is '+pct(r)};}
+    ', so this is '+pct(r)+stagedTip(c,V)};}
  function render(){
   var m=D.measures[M];
   var vigs=Object.keys(m.refs).sort();

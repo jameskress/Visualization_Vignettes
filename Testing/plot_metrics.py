@@ -269,9 +269,15 @@ def _not_comparable(record, metric):
     before the schema change or under another measurement scope."""
     if record.get("old_code"):
         return True
+    if metric in record.get("other_scope", ()):
+        # Every scoped metric, execution time (staging) included: it is not
+        # schema-sensitive, and returning before this check drew a machine's
+        # unstaged times as current beside its staged ones (CodeRabbit on
+        # #267).
+        return True
     if metric not in SCHEMA_SENSITIVE:
         return False
-    return record["legacy"] or metric in record.get("other_scope", ())
+    return record["legacy"]
 
 
 def _marker_map(history):
@@ -499,6 +505,11 @@ def _latest_figure(history, metric, ylabel, vignette, path):
     # another by whole-tree sampling. Bars on one axis must be the same
     # quantity, so keep the scope most configurations used.
     field = MEASUREMENT_SCOPE.get(metric)
+    if field in ABSENT_IS_A_SCOPE:
+        # Staging is compared across machines on purpose: it is what lets a
+        # machine with a slow shared file system be compared with the rest.
+        # Each machine keeps to its latest way (above); staged bars say so.
+        field = None
     if field and entries:
         # One vote per configuration, however many versions it has.
         counts = collections.Counter(
@@ -541,8 +552,11 @@ def _latest_figure(history, metric, ylabel, vignette, path):
         axis.text(
             value + span * 0.012,
             position,
-            "{0:,.2f}   v{1}   {2}".format(
-                value, record["version"], str(record["timestamp"])[:10]
+            "{0:,.2f}   v{1}   {2}{3}".format(
+                value,
+                record["version"],
+                str(record["timestamp"])[:10],
+                "   staged" if record.get("output_staged") else "",
             ),
             va="center",
             fontsize=8.5,
@@ -551,6 +565,13 @@ def _latest_figure(history, metric, ylabel, vignette, path):
     axis.set_xlim(0, span * 1.38)
 
     note = "\nruns of older vignette code are omitted; colour is the site"
+    if MEASUREMENT_SCOPE.get(metric) in ABSENT_IS_A_SCOPE and any(
+        e[2].get("output_staged") for e in entries
+    ):
+        note += (
+            "\nstaged: output written to node-local storage while timed"
+            "\n(a machine's runs staged otherwise than its latest are omitted)"
+        )
     if metric in SCHEMA_SENSITIVE:
         # Short lines rather than one long one: this subtitle is drawn at
         # the figure's width, and a single line of it was being clipped on the

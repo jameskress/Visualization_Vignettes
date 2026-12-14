@@ -2,20 +2,19 @@
 #
 # Visualization Vignettes
 #
-# test_output_staging.py -- vignette output goes to node-local storage while
-# the vignette is timed (--stage-dir)
+# test_output_staging.py -- a vignette runs from a copy on node-local storage
+# while it is timed (--stage-dir)
 #
 # Shaheen's /scratch was slow to write on 7 and 8 Dec 2026 (600-1150 ms per
 # write before vignettes), so most records were held. James chose (9 Dec) to
-# write a vignette's output and the runner's logs to node-local /tmp during
-# the timed run and move them to the vignette directory afterwards, so
-# writing them is not timed. Several vignettes (ex02-ex06) write
-# through a fixed "<script dir>/output" path and are frozen, so output/
-# itself becomes a symlink into the stage, not a --output-dir argument.
+# keep writing to the shared file system out of the timing. Each vignette
+# runs from a copy of its directory on the stage, beside links to the rest
+# of the checkout, and what it wrote is copied back afterwards; the
+# checkout is not changed during the run (re-review of #267, 14 Dec 2026,
+# replacing a design that linked output/ into the stage).
 #
 # Author: James Kress, <james@jameskress.com>
 
-import contextlib
 import os
 import shutil
 import subprocess
@@ -33,83 +32,225 @@ import test_suite  # noqa: E402
 
 class StagingBase(unittest.TestCase):
     def setUp(self):
-        self.root = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.root)
-        self.vignette = os.path.join(self.root, "ParaView_Vignettes", "ex99_demo")
-        os.makedirs(os.path.join(self.vignette, "Testing", "Baseline"))
-        os.makedirs(os.path.join(self.vignette, "output"))
+        self.root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.repo = os.path.join(self.root, "repo")
+        self.vignette = os.path.join(self.repo, "ParaView_Vignettes", "ex99_demo")
+        for path in (
+            os.path.join(self.vignette, "Testing", "Baseline"),
+            os.path.join(self.vignette, "output"),
+            os.path.join(self.repo, "ParaView_Vignettes", "ex98_other"),
+            os.path.join(self.repo, "data"),
+            os.path.join(self.repo, "Testing"),
+            os.path.join(self.repo, ".git"),
+        ):
+            os.makedirs(path)
+        self.write(os.path.join(self.vignette, "ex99_demo.py"), "print('hi')")
+        self.write(os.path.join(self.vignette, "Testing", "Baseline", "a.png"), "base")
+        self.write(os.path.join(self.vignette, "output", "old.png"), "old")
+        self.write(os.path.join(self.vignette, "ex99_demo.mp4"), "old movie")
+        self.write(os.path.join(self.repo, "data", "noise.silo"), "data")
         self.stage = os.path.join(self.root, "node-tmp")
 
-    def output(self, *parts):
-        return os.path.join(self.vignette, "output", *parts)
+    @staticmethod
+    def write(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(text)
+
+    def runs(self):
+        """The run directories now on the stage."""
+        if not os.path.isdir(self.stage):
+            return []
+        return [
+            n for n in os.listdir(self.stage) if n.startswith(test_suite.STAGE_PREFIX)
+        ]
+
+    def checkout_files(self):
+        out = {}
+        for root, _, names in os.walk(self.vignette):
+            for name in names:
+                path = os.path.join(root, name)
+                out[os.path.relpath(path, self.vignette)] = open(path).read()
+        return out
 
 
-class Staging(StagingBase):
-    def test_writes_during_the_run_land_in_the_stage(self):
-        staged = test_suite.stage_begin(self.vignette, self.stage)
-        self.assertTrue(os.path.islink(self.output()))
-        # A frozen vignette writing through its fixed <script dir>/output path.
-        with open(self.output("frame_0001.png"), "w") as fh:
-            fh.write("png")
-        with open(os.path.join(self.vignette, "Testing", "output.log"), "w") as fh:
-            fh.write("log")
+class StageCopy(StagingBase):
+    def test_the_run_directory_is_a_copy_beside_links_to_the_checkout(self):
+        run_dir, _ = test_suite.stage_copy(self.vignette, self.stage)
         self.assertTrue(
-            os.path.isfile(os.path.join(staged, "output", "frame_0001.png"))
+            run_dir.endswith(os.path.join("ParaView_Vignettes", "ex99_demo"))
         )
-        self.assertTrue(os.path.isfile(os.path.join(staged, "output.log")))
+        self.assertFalse(os.path.islink(run_dir))
+        self.assertTrue(os.path.isfile(os.path.join(run_dir, "ex99_demo.py")))
+        self.assertTrue(
+            os.path.isfile(os.path.join(run_dir, "Testing", "Baseline", "a.png"))
+        )
+        # The run makes its own output/; old movies are not copied.
+        self.assertFalse(os.path.exists(os.path.join(run_dir, "output")))
+        self.assertFalse(os.path.exists(os.path.join(run_dir, "ex99_demo.mp4")))
+        # A frozen vignette reads script_dir/../../data: the checkout's.
+        data = os.path.join(run_dir, "..", "..", "data", "noise.silo")
+        self.assertEqual(
+            os.path.realpath(data), os.path.join(self.repo, "data", "noise.silo")
+        )
+        stage = os.path.dirname(os.path.dirname(run_dir))
+        self.assertTrue(os.path.islink(os.path.join(stage, "Testing")))
+        self.assertTrue(
+            os.path.islink(os.path.join(stage, "ParaView_Vignettes", "ex98_other"))
+        )
+        self.assertFalse(os.path.lexists(os.path.join(stage, ".git")))
 
-    def test_afterwards_everything_is_back_as_real_files(self):
-        test_suite.stage_begin(self.vignette, self.stage)
-        os.makedirs(self.output("frames"))
-        with open(self.output("frames", "a.png"), "w") as fh:
-            fh.write("png")
-        with open(os.path.join(self.vignette, "Testing", "error.log"), "w") as fh:
-            fh.write("err")
-        test_suite.stage_end(self.vignette, self.stage)
-        self.assertFalse(os.path.islink(self.output()))
-        self.assertTrue(os.path.isdir(self.output()))
-        self.assertEqual(open(self.output("frames", "a.png")).read(), "png")
-        log = os.path.join(self.vignette, "Testing", "error.log")
-        self.assertFalse(os.path.islink(log))
-        self.assertEqual(open(log).read(), "err")
-        # This vignette's part is removed; the stage directory belongs to
-        # whoever gave --stage-dir (the job script removes its own).
-        self.assertFalse(os.path.exists(os.path.join(self.stage, "ParaView_Vignettes")))
+    def test_each_run_has_its_own_directory(self):
+        # Two checkouts with one --stage-dir never share or delete a stage
+        # (CodeRabbit on #267).
+        first, _ = test_suite.stage_copy(self.vignette, self.stage)
+        second, _ = test_suite.stage_copy(self.vignette, self.stage)
+        self.assertNotEqual(first, second)
+        self.assertTrue(os.path.isdir(first))
+        self.assertEqual(len(self.runs()), 2)
 
-    def test_a_log_the_runner_replaced_is_kept(self):
-        test_suite.stage_begin(self.vignette, self.stage)
-        log = os.path.join(self.vignette, "Testing", "output.log")
-        os.remove(log)
-        with open(log, "w") as fh:
-            fh.write("written directly")
-        test_suite.stage_end(self.vignette, self.stage)
-        self.assertEqual(open(log).read(), "written directly")
+    def test_the_checkout_is_not_changed_during_the_run(self):
+        before = self.checkout_files()
+        run_dir, _ = test_suite.stage_copy(self.vignette, self.stage)
+        self.write(os.path.join(run_dir, "output", "f1.png"), "new")
+        self.write(os.path.join(run_dir, "Testing", "output.log"), "log")
+        self.assertEqual(self.checkout_files(), before)
 
-    def test_staged_output_restores_even_when_the_run_raises(self):
+    def test_new_and_changed_files_are_copied_back_and_the_stage_removed(self):
+        os.remove(
+            os.path.join(self.vignette, "output", "old.png")
+        )  # cleared by the suite
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
+        self.write(os.path.join(run_dir, "output", "frames", "f1.png"), "frame")
+        os.makedirs(os.path.join(run_dir, "output", "empty"))
+        self.write(os.path.join(run_dir, "ex99_demo.mp4"), "new movie")
+        self.write(os.path.join(run_dir, "Testing", "output.log"), "log")
+        copies = []
+        real = shutil.copy2
+        with mock.patch.object(
+            test_suite.shutil,
+            "copy2",
+            side_effect=lambda *a, **k: copies.append(a[0]) or real(*a, **k),
+        ):
+            self.assertEqual(test_suite.copy_back(run_dir, self.vignette, snapshot), [])
+        self.assertEqual(len(copies), 3)  # not the script or the baseline
+        files = self.checkout_files()
+        self.assertEqual(files[os.path.join("output", "frames", "f1.png")], "frame")
+        self.assertEqual(files["ex99_demo.mp4"], "new movie")
+        self.assertEqual(files[os.path.join("Testing", "output.log")], "log")
+        self.assertTrue(os.path.isdir(os.path.join(self.vignette, "output", "empty")))
+        self.assertEqual(self.runs(), [])
+
+    def test_a_failed_copy_keeps_the_stage_and_does_not_raise(self):
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
+        for i in range(3):
+            self.write(os.path.join(run_dir, "output", "f{0}.png".format(i)), str(i))
+        real, calls = shutil.copy2, []
+
+        def copy(src, dst, **kw):
+            calls.append(src)
+            if len(calls) == 2:
+                raise OSError(28, "No space left on device")
+            return real(src, dst, **kw)
+
+        with mock.patch.object(
+            test_suite.shutil, "copy2", side_effect=copy
+        ), mock.patch("sys.stdout"):
+            problems = test_suite.copy_back(run_dir, self.vignette, snapshot)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("No space left", problems[0])
+        self.assertTrue(os.path.isdir(run_dir))  # every frame is still there
+        self.assertEqual(len(os.listdir(os.path.join(run_dir, "output"))), 3)
+        leftovers = [
+            n
+            for n in os.listdir(os.path.join(self.vignette, "output"))
+            if n.endswith(test_suite.COPY_SUFFIX)
+        ]
+        self.assertEqual(leftovers, [])
+
+    def test_a_hand_made_output_link_is_followed_as_before(self):
+        # CodeRabbit on #267: output/ pointed at a bigger disk by hand is not
+        # a staging link, and the vignette runs.
+        bigger = os.path.join(
+            self.root, "bigger", "ParaView_Vignettes", "ex99_demo", "output"
+        )
+        os.makedirs(bigger)
+        shutil.rmtree(os.path.join(self.vignette, "output"))
+        os.symlink(bigger, os.path.join(self.vignette, "output"))
         args = mock.Mock(stage_dir=self.stage)
+        with test_suite.staged_run(self.vignette, args, []) as run_dir:
+            self.write(os.path.join(run_dir, "output", "f.png"), "frame")
+        self.assertEqual(os.listdir(bigger), ["f.png"])
 
-        def boom(test_dir, run_args):
-            with open(self.output("partial.png"), "w") as fh:
-                fh.write("x")
-            raise RuntimeError("runner crashed")
 
+class StagedRun(StagingBase):
+    def test_copied_back_even_when_the_run_raises(self):
+        args = mock.Mock(stage_dir=self.stage)
         with self.assertRaises(RuntimeError):
-            with test_suite.staged_output(self.vignette, args, []):
-                boom(self.vignette, args)
-        self.assertFalse(os.path.islink(self.output()))
-        self.assertTrue(os.path.isfile(self.output("partial.png")))
+            with test_suite.staged_run(self.vignette, args, []) as run_dir:
+                self.write(os.path.join(run_dir, "output", "partial.png"), "x")
+                raise RuntimeError("runner crashed")
+        self.assertTrue(
+            os.path.isfile(os.path.join(self.vignette, "output", "partial.png"))
+        )
+        self.assertEqual(self.runs(), [])
 
-    def test_without_a_stage_dir_nothing_changes(self):
-        args = mock.Mock(stage_dir=None)
-        seen = {}
+    def test_sigterm_copies_back(self):
+        import signal
 
-        def run(test_dir, run_args):
-            seen["link"] = os.path.islink(self.output())
-            return {"succeeded": True}
+        old = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, old)
+        test_suite.install_sigterm_handler()
+        args = mock.Mock(stage_dir=self.stage)
+        with self.assertRaises(SystemExit) as caught:
+            with test_suite.staged_run(self.vignette, args, []) as run_dir:
+                self.write(os.path.join(run_dir, "output", "f0.png"), "0")
+                os.kill(os.getpid(), signal.SIGTERM)
+        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
+        self.assertTrue(os.path.isfile(os.path.join(self.vignette, "output", "f0.png")))
 
-        with test_suite.staged_output(self.vignette, args, []):
-            run(self.vignette, args)
-        self.assertFalse(seen["link"])
+    def test_a_setup_failure_changes_nothing_and_says_why(self):
+        # CodeRabbit on #267: a failed setup fails the vignette, not the
+        # suite, and leaves nothing half made.
+        before = self.checkout_files()
+        args, problems = mock.Mock(stage_dir=self.stage), []
+        with mock.patch.object(
+            test_suite.shutil,
+            "copytree",
+            side_effect=OSError(28, "No space left on device"),
+        ):
+            with test_suite.staged_run(self.vignette, args, problems) as run_dir:
+                self.assertIsNone(run_dir)
+        self.assertIn("No space left", problems[0])
+        self.assertEqual(self.runs(), [])
+        self.assertEqual(self.checkout_files(), before)
+
+    def test_a_stage_dir_that_is_a_file_fails_setup(self):
+        self.write(self.stage, "not a directory")
+        problems = []
+        with test_suite.staged_run(
+            self.vignette, mock.Mock(stage_dir=self.stage), problems
+        ) as run_dir:
+            self.assertIsNone(run_dir)
+        self.assertTrue(problems)
+
+    def test_the_write_probe_targets_the_stage(self):
+        args = mock.Mock(stage_dir=self.stage)
+        with test_suite.staged_run(self.vignette, args, []) as run_dir:
+            self.assertEqual(
+                os.environ[test_suite.STAGE_WRITE_ENV], os.path.join(run_dir, "Testing")
+            )
+            # It exists before the run, so the probe can write there.
+            self.assertTrue(os.path.isdir(os.environ[test_suite.STAGE_WRITE_ENV]))
+        self.assertNotIn(test_suite.STAGE_WRITE_ENV, os.environ)
+
+    def test_without_a_stage_dir_the_run_dir_is_the_checkout(self):
+        with test_suite.staged_run(
+            self.vignette, mock.Mock(stage_dir=None), []
+        ) as run_dir:
+            self.assertEqual(run_dir, self.vignette)
+        self.assertFalse(os.path.exists(self.stage))
 
     def test_the_option_exists(self):
         args = test_suite.build_parser().parse_args(
@@ -118,198 +259,42 @@ class Staging(StagingBase):
         self.assertEqual(args.stage_dir, "/tmp/x")
 
 
-# Pre-review of #267 (14 Dec 2026): staging must never lose output, never
-# break the next run, and never stop the suite.
-class CopyBackFailure(StagingBase):
-    def write_frames(self, n):
-        for i in range(n):
-            with open(self.output("f{0}.png".format(i)), "w") as fh:
-                fh.write(str(i))
+class StagedWriteFlag(unittest.TestCase):
+    """storage_probe_write_staged says a staged write was measured, so it is
+    set only when one was (CodeRabbit on #267)."""
 
-    def failing_second_move(self):
-        real = shutil.move
-        calls = []
+    def execute(self, probe):
+        import run_tests
 
-        def move(src, dst):
-            calls.append(src)
-            if len(calls) == 2:
-                raise OSError(28, "No space left on device")
-            return real(src, dst)
-
-        return mock.patch.object(test_suite.shutil, "move", side_effect=move)
-
-    def test_a_failed_move_back_loses_nothing_and_does_not_raise(self):
-        staged = test_suite.stage_begin(self.vignette, self.stage)
-        self.write_frames(3)
-        with self.failing_second_move():
-            problems = test_suite.stage_end(self.vignette, self.stage)
-        self.assertTrue(problems)
-        self.assertIn("No space left", problems[0])
-        # The link and the stage stay; every frame is reachable somewhere.
-        self.assertTrue(os.path.islink(self.output()))
-        holding = self.output() + test_suite.UNSTAGE_SUFFIX
-        found = set(os.listdir(holding)) | set(
-            os.listdir(os.path.join(staged, "output"))
-        )
-        self.assertEqual(found, {"f0.png", "f1.png", "f2.png"})
-
-    def test_the_runs_own_error_is_not_replaced(self):
-        args = mock.Mock(stage_dir=self.stage)
-        problems = []
-        with self.failing_second_move():
-            with self.assertRaises(RuntimeError):
-                with test_suite.staged_output(self.vignette, args, problems):
-                    self.write_frames(3)
-                    raise RuntimeError("vignette crashed")
-        self.assertTrue(problems)
-
-    def test_sigterm_moves_output_back(self):
-        import signal
-
-        old = signal.getsignal(signal.SIGTERM)
-        self.addCleanup(signal.signal, signal.SIGTERM, old)
-        test_suite.install_sigterm_handler()
-        args = mock.Mock(stage_dir=self.stage)
-        with self.assertRaises(SystemExit) as caught:
-            with test_suite.staged_output(self.vignette, args, []):
-                self.write_frames(2)
-                os.kill(os.getpid(), signal.SIGTERM)
-        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
-        self.assertFalse(os.path.islink(self.output()))
-        self.assertEqual(sorted(os.listdir(self.output())), ["f0.png", "f1.png"])
-
-
-class Leftovers(StagingBase):
-    def dangling_links(self, owner=None):
-        if owner is not None:
-            with open(
-                os.path.join(self.vignette, "Testing", test_suite.STAGE_OWNER), "w"
-            ) as fh:
-                fh.write(owner)
-        shutil.rmtree(self.output())
-        os.symlink(
-            "/nonexistent/vv-stage-1/ParaView_Vignettes/ex99_demo/output", self.output()
-        )
-
-    def dead_pid(self):
-        import subprocess
-
-        child = subprocess.Popen(["true"])
-        child.wait()
-        return child.pid
-
-    def test_a_dangling_link_from_a_killed_run_is_removed(self):
-        import platform
-
-        with open(
-            os.path.join(self.vignette, "Testing", test_suite.STAGE_OWNER), "w"
-        ) as fh:
-            fh.write("{0} {1} 7\n".format(platform.node(), self.dead_pid()))
-        shutil.rmtree(self.output())
-        os.symlink(
-            "/nonexistent/vv-stage-1/ParaView_Vignettes/ex99_demo/output", self.output()
-        )
-        log = os.path.join(self.vignette, "Testing", "output.log")
-        os.symlink(
-            "/nonexistent/vv-stage-1/ParaView_Vignettes/ex99_demo/output.log", log
-        )
-        self.assertIsNone(test_suite.reclaim_staging_links(self.vignette))
-        self.assertFalse(os.path.lexists(self.output()))
-        self.assertFalse(os.path.lexists(log))
-        self.assertFalse(
-            os.path.exists(
-                os.path.join(self.vignette, "Testing", test_suite.STAGE_OWNER)
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out, True)
+        env = dict(os.environ)
+        env.pop("SLURM_JOB_ID", None)
+        # patch.dict restores SLURM_JOB_ID, popped inside so no srun path runs.
+        with mock.patch.dict(
+            os.environ, {"VV_STAGE_WRITE_DIR": out}
+        ), mock.patch.object(
+            run_tests.storage_probe, "probe", return_value=dict(probe)
+        ), mock.patch.object(
+            run_tests, "job_owns_its_nodes", return_value=False
+        ), mock.patch(
+            "sys.stdout"
+        ):
+            os.environ.pop("SLURM_JOB_ID", None)
+            return run_tests._execute(
+                [sys.executable, "-c", "pass"], out, env, 60, announce_verdict=False
             )
+
+    def test_a_failed_probe_is_not_called_staged(self):
+        payload = self.execute(
+            {"storage_probe_error": "no probe file", "storage_probe_s": 0.2}
         )
+        self.assertNotIn("storage_probe_write_staged", payload)
+        self.assertEqual(payload["storage_probe_error"], "no probe file")
 
-    # Re-review of #267: links that only look dangling from here.
-    def test_links_from_another_node_are_refused(self):
-        self.dangling_links("other-node 4242 99\n")
-        why = test_suite.reclaim_staging_links(self.vignette)
-        self.assertIn("other-node", why)
-        self.assertTrue(os.path.islink(self.output()))
-
-    def test_links_with_no_owner_are_refused(self):
-        self.dangling_links()
-        self.assertIn(
-            test_suite.STAGE_OWNER, test_suite.reclaim_staging_links(self.vignette)
-        )
-
-    def test_a_reused_pid_is_not_the_owner(self):
-        import platform
-
-        self.dangling_links("{0} {1} - 1\n".format(platform.node(), os.getpid()))
-        self.assertIsNone(test_suite.reclaim_staging_links(self.vignette))
-
-    def test_links_from_a_finished_slurm_job_are_removed(self):
-        self.dangling_links("other-node 4242 99 -\n")
-        with mock.patch.object(test_suite, "_job_gone", lambda job: job == "99"):
-            self.assertIsNone(test_suite.reclaim_staging_links(self.vignette))
-        self.assertFalse(os.path.lexists(self.output()))
-
-    def test_links_of_a_live_process_here_are_refused(self):
-        import platform
-
-        self.dangling_links("{0} {1} -\n".format(platform.node(), os.getpid()))
-        self.assertIn("still running", test_suite.reclaim_staging_links(self.vignette))
-
-    def test_a_live_link_is_refused_not_cleared(self):
-        other = os.path.join(
-            self.root, "other-job", "ParaView_Vignettes", "ex99_demo", "output"
-        )
-        os.makedirs(other)
-        open(os.path.join(other, "theirs.png"), "w").close()
-        shutil.rmtree(self.output())
-        os.symlink(other, self.output())
-        why = test_suite.reclaim_staging_links(self.vignette)
-        self.assertIn("still exists", why)
-        self.assertTrue(os.path.isfile(os.path.join(other, "theirs.png")))
-
-    def test_a_hand_made_link_is_left_alone(self):
-        disk = os.path.join(self.root, "big-disk", "ex99-out")
-        os.makedirs(disk)
-        open(os.path.join(disk, "old.png"), "w").close()
-        shutil.rmtree(self.output())
-        os.symlink(disk, self.output())
-        self.assertIsNone(test_suite.reclaim_staging_links(self.vignette))
-        self.assertTrue(os.path.islink(self.output()))
-        with mock.patch("sys.stdout"):
-            test_suite.clear_output_directory(self.vignette)
-        self.assertEqual(os.listdir(disk), [])  # cleared through, as before
-
-    def test_a_holding_directory_is_never_deleted(self):
-        # Re-review of #267: it holds the frames a failed move back saved,
-        # and the STAGING message says they are there.
-        holding = self.output() + test_suite.UNSTAGE_SUFFIX
-        os.makedirs(holding)
-        open(os.path.join(holding, "saved.png"), "w").close()
-        why = test_suite.reclaim_staging_links(self.vignette)
-        self.assertIn("did not finish", why)
-        self.assertTrue(os.path.isfile(os.path.join(holding, "saved.png")))
-
-    def test_a_failed_move_back_then_the_next_pass_keeps_every_frame(self):
-        # The --repeat sequence the re-review walked through.
-        staged = test_suite.stage_begin(self.vignette, self.stage)
-        for i in range(3):
-            with open(self.output("f{0}.png".format(i)), "w") as fh:
-                fh.write(str(i))
-        real = shutil.move
-        calls = []
-
-        def move(src, dst):
-            calls.append(src)
-            if len(calls) == 2:
-                raise OSError(28, "No space left on device")
-            return real(src, dst)
-
-        with mock.patch.object(test_suite.shutil, "move", side_effect=move):
-            self.assertTrue(test_suite.stage_end(self.vignette, self.stage))
-        self.assertTrue(test_suite.reclaim_staging_links(self.vignette))
-        holding = self.output() + test_suite.UNSTAGE_SUFFIX
-        found = set(os.listdir(holding)) | set(
-            os.listdir(os.path.join(staged, "output"))
-        )
-        self.assertEqual(found, {"f0.png", "f1.png", "f2.png"})
+    def test_a_measured_write_is(self):
+        payload = self.execute({"storage_probe_write_ms": 3.0, "storage_probe_s": 0.2})
+        self.assertTrue(payload["storage_probe_write_staged"])
 
 
 class StageDirChecks(unittest.TestCase):
@@ -318,6 +303,10 @@ class StageDirChecks(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         self.repo = os.path.join(self.root, "repo")
         os.makedirs(self.repo)
+
+    def main(self, *extra):
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+            test_suite.main([self.repo, "--test_type", "ParaView"] + list(extra))
 
     def test_a_relative_stage_is_made_absolute(self):
         cwd = os.getcwd()
@@ -334,34 +323,40 @@ class StageDirChecks(unittest.TestCase):
                 test_suite.check_stage_dir(stage, self.repo)
 
     def test_main_refuses_it(self):
-        with self.assertRaises(SystemExit):
-            with mock.patch("sys.stderr"):
-                test_suite.main(
-                    [self.repo, "--test_type", "ParaView", "--stage-dir", self.repo]
-                )
+        self.main("--stage-dir", self.repo)
+
+    def test_more_than_one_node_is_refused(self):
+        self.main("--stage-dir", os.path.join(self.root, "stage"), "--nodes", "2")
+
+    def test_windows_is_refused(self):
+        with mock.patch.object(test_suite.os, "name", "nt"):
+            self.main("--stage-dir", os.path.join(self.root, "stage"))
 
 
 class RunTestStaging(StagingBase):
     """run_test with staging: the clock and the failure paths."""
 
-    def run_test(self, run_result, problems=()):
+    def run_test(self, run_result, problems=(), setup_fails=False):
         clock = {"t": 1000.0}
         captured = {}
 
         def tick(seconds):
             clock["t"] += seconds
 
-        real_begin, real_end = test_suite.stage_begin, test_suite.stage_end
+        real_copy, real_back = test_suite.stage_copy, test_suite.copy_back
 
-        def begin(test_dir, root):
+        def copy(test_dir, root):
             tick(500)  # slow shared file system: must not be timed
-            return real_begin(test_dir, root)
+            if setup_fails:
+                raise OSError(13, "Permission denied")
+            return real_copy(test_dir, root)
 
-        def end(test_dir, root):
+        def back(run_dir, test_dir, snapshot):
             tick(500)
-            return list(problems) or real_end(test_dir, root)
+            return list(problems) or real_back(run_dir, test_dir, snapshot)
 
         def local(test_dir, args):
+            captured["ran_in"] = test_dir
             tick(7)
             return dict(run_result)
 
@@ -375,8 +370,8 @@ class RunTestStaging(StagingBase):
         args = mock.Mock(submit=False, generate_metrics=False, stage_dir=self.stage)
         with mock.patch.object(
             test_suite.time, "time", lambda: clock["t"]
-        ), mock.patch.object(test_suite, "stage_begin", begin), mock.patch.object(
-            test_suite, "stage_end", end
+        ), mock.patch.object(test_suite, "stage_copy", copy), mock.patch.object(
+            test_suite, "copy_back", back
         ), mock.patch.object(
             test_suite, "run_local_test", local
         ), mock.patch.object(
@@ -386,37 +381,31 @@ class RunTestStaging(StagingBase):
         ), mock.patch(
             "sys.stdout"
         ):
-            with self.assertRaises(Stop):
+            try:
                 test_suite.run_test(self.vignette, "ex99_demo", args)
+            except Stop:
+                pass
         return captured
 
     def test_the_clock_leaves_out_staging(self):
         captured = self.run_test({"succeeded": True})
         self.assertEqual(captured["elapsed"], 7)
+        self.assertNotEqual(captured["ran_in"], self.vignette)
 
-    def test_a_failed_move_back_fails_only_this_vignette(self):
+    def test_a_failed_copy_back_fails_only_this_vignette(self):
         captured = self.run_test({"succeeded": True}, problems=["disk full"])
         self.assertFalse(captured["run_result"]["succeeded"])
         self.assertEqual(captured["run_result"]["staging_error"], "disk full")
         written = test_suite.read_run_result(os.path.join(self.vignette, "Testing"))
         self.assertFalse(written["succeeded"])
 
-    def test_a_live_foreign_link_stops_the_vignette_not_the_suite(self):
-        other = os.path.join(
-            self.root, "other-job", "ParaView_Vignettes", "ex99_demo", "output"
-        )
-        os.makedirs(other)
-        shutil.rmtree(self.output())
-        os.symlink(other, self.output())
-        args = mock.Mock(submit=False, generate_metrics=False, stage_dir=self.stage)
-        with mock.patch.object(test_suite, "run_local_test") as local, mock.patch(
-            "sys.stdout"
-        ):
-            test_suite.run_test(self.vignette, "ex99_demo", args)
-        local.assert_not_called()
+    def test_a_failed_setup_runs_nothing_and_records_nothing(self):
+        captured = self.run_test({"succeeded": True}, setup_fails=True)
+        self.assertNotIn("ran_in", captured)
+        self.assertNotIn("elapsed", captured)  # no record appended
         written = test_suite.read_run_result(os.path.join(self.vignette, "Testing"))
         self.assertFalse(written["succeeded"])
-        self.assertIn("still exists", written["error"])
+        self.assertIn("Permission denied", written["staging_error"])
 
 
 class Scope(unittest.TestCase):
@@ -432,8 +421,10 @@ class Scope(unittest.TestCase):
 
 
 class JobScriptCleanup(unittest.TestCase):
-    """The Shaheen suites remove their stage on exit only when nothing in the
-    clone links into it (a killed run's files are behind those links)."""
+    """The Shaheen suites keep, beside the clone, a stage that still holds a
+    run directory at exit (its files did not come back), and remove an empty
+    one. Run under pipefail, as the job scripts are (CodeRabbit on #267: a
+    find | grep -q scan could pick deletion on SIGPIPE)."""
 
     SCRIPTS = (
         "shaheen_pv_suite.sbat",
@@ -445,24 +436,27 @@ class JobScriptCleanup(unittest.TestCase):
     def cleanup_function(self, script):
         with open(os.path.join(HERE, script)) as fh:
             text = fh.read()
+        self.assertIn("set -o pipefail", text)
         start = text.index("stage_cleanup() {")
         return text[start : text.index("\n}\n", start) + 3]
 
-    def run_cleanup(self, script, link):
-        import subprocess
-
+    def run_cleanup(self, script, leftover):
         root = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
         stage = os.path.join(root, "stage")
-        repo = os.path.join(root, "repo", "ParaView_Vignettes", "ex01", "Testing")
-        os.makedirs(os.path.join(stage, "ParaView_Vignettes", "ex01", "output"))
-        os.makedirs(repo)
-        if link:
-            os.symlink(
-                os.path.join(stage, "ParaView_Vignettes", "ex01", "output.log"),
-                os.path.join(repo, "output.log"),
-            )
-        body = self.cleanup_function(script) + "stage_cleanup\n"
+        os.makedirs(stage)
+        if leftover:
+            for i in range(50):
+                os.makedirs(
+                    os.path.join(
+                        stage,
+                        "vv-run-{0}".format(i),
+                        "ParaView_Vignettes",
+                        "ex01",
+                        "output",
+                    )
+                )
+        body = "set -euo pipefail\n" + self.cleanup_function(script) + "stage_cleanup\n"
         env = dict(
             os.environ,
             STAGE_OWNED=stage,
@@ -472,16 +466,17 @@ class JobScriptCleanup(unittest.TestCase):
         )
         subprocess.run(["bash", "-c", body], env=env, check=True, capture_output=True)
         kept = os.path.join(
-            root, "vv-stage-kept-77", "ParaView_Vignettes", "ex01", "output"
+            root, "vv-stage-kept-77", "vv-run-0", "ParaView_Vignettes", "ex01", "output"
         )
         return os.path.exists(stage), os.path.isdir(kept)
 
-    def test_a_linked_stage_is_kept_and_a_free_one_removed(self):
+    def test_a_stage_with_leftovers_is_kept_and_an_empty_one_removed(self):
         for script in self.SCRIPTS:
             with self.subTest(script=script):
-                # Linked: the node's stage is copied beside the clone.
-                self.assertEqual(self.run_cleanup(script, link=True), (False, True))
-                self.assertEqual(self.run_cleanup(script, link=False), (False, False))
+                self.assertEqual(self.run_cleanup(script, leftover=True), (False, True))
+                self.assertEqual(
+                    self.run_cleanup(script, leftover=False), (False, False)
+                )
 
 
 class GroupStop(unittest.TestCase):
@@ -497,9 +492,13 @@ class GroupStop(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, True)
         pidfile = os.path.join(root, "pid")
         # The grandchild ignores SIGTERM, like srun or pvbatch tearing down;
-        # the leader exits at once (round 3 of the #267 review).
-        script = "bash -c 'trap \"\" TERM; sleep 300' & echo $! > {0}; wait".format(
-            pidfile
+        # the leader exits at once (round 3 of the #267 review). It writes
+        # its pid only once TERM is ignored, so the signal cannot come first
+        # (CodeRabbit on #267); exec keeps the ignored TERM in sleep.
+        script = (
+            "bash -c 'trap \"\" TERM; echo $$ > {0}; exec sleep 300' & wait".format(
+                pidfile
+            )
         )
         old = signal.getsignal(signal.SIGTERM)
         self.addCleanup(signal.signal, signal.SIGTERM, old)
@@ -534,6 +533,141 @@ class GroupStop(unittest.TestCase):
             self.fail("the grandchild sleep was left running")
 
 
+class LeftRunning(StagingBase):
+    """CodeRabbit on #267: processes still there after SIGKILL may still
+    write, so the stage is kept and nothing is copied back."""
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_group_that_outlives_sigkill_is_reported(self):
+        process = mock.Mock(pid=424242)
+        process.wait.return_value = 0
+        # killpg(pid, 0) keeps succeeding: the group never goes away.
+        with mock.patch.object(test_suite.os, "killpg") as killpg, mock.patch.object(
+            test_suite, "KILL_WAIT", 0.2
+        ):
+            self.assertFalse(test_suite.stop_process_group(process, grace=0.2))
+        import signal
+
+        self.assertIn(mock.call(424242, signal.SIGKILL), killpg.call_args_list)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_group_that_ends_is_not(self):
+        child = subprocess.Popen(["sleep", "30"], start_new_session=True)
+        self.assertTrue(test_suite.stop_process_group(child, grace=2))
+
+    def test_the_stage_is_kept_and_nothing_copied(self):
+        args, problems = mock.Mock(stage_dir=self.stage), []
+        stopped = SystemExit(143)
+        setattr(stopped, test_suite.LEFT_RUNNING, "group 7 still there")
+        with self.assertRaises(SystemExit), mock.patch("sys.stdout"):
+            with test_suite.staged_run(self.vignette, args, problems) as run_dir:
+                self.write(os.path.join(run_dir, "output", "f.png"), "x")
+                raise stopped
+        self.assertIn("group 7 still there", problems[0])
+        self.assertTrue(os.path.isfile(os.path.join(run_dir, "output", "f.png")))
+        self.assertFalse(os.path.exists(os.path.join(self.vignette, "output", "f.png")))
+
+    def test_run_local_test_marks_the_exception(self):
+        class Stop(BaseException):
+            pass
+
+        proc = mock.Mock(pid=99)
+        proc.wait.side_effect = Stop()
+        with mock.patch.object(
+            test_suite, "build_run_command", lambda d, a: (["x"], __file__)
+        ), mock.patch.object(
+            test_suite.subprocess, "Popen", return_value=proc
+        ), mock.patch.object(
+            test_suite, "stop_process_group", return_value=False
+        ), mock.patch.object(
+            test_suite, "BASELINE_REF_ROOT", None
+        ):
+            with self.assertRaises(Stop) as caught:
+                test_suite.run_local_test(self.vignette, mock.Mock())
+        self.assertIn("group 99", getattr(caught.exception, test_suite.LEFT_RUNNING))
+
+
+class StagingErrorPrecedence(StagingBase):
+    """CodeRabbit on #267: files that did not come back fail the vignette,
+    even one that skipped, and are never blessed."""
+
+    PAYLOAD = {
+        "succeeded": False,
+        "returncode": 0,
+        "skipped": True,
+        "skip_reason": "no VisItSiloReader",
+        "staging_error": "1 file(s) could not be copied back",
+    }
+
+    def write_result(self, payload):
+        test_suite.write_run_result_file(
+            os.path.join(self.vignette, "Testing"), payload
+        )
+
+    def test_the_exit_gate_fails_it(self):
+        self.write_result(self.PAYLOAD)
+        with mock.patch("sys.stdout"):
+            self.assertTrue(
+                test_suite.check_failure(os.path.join(self.vignette, "Testing"), False)
+            )
+
+    def test_an_ordinary_skip_still_passes(self):
+        payload = dict(self.PAYLOAD, succeeded=True)
+        del payload["staging_error"]
+        self.write_result(payload)
+        with mock.patch("sys.stdout"):
+            self.assertFalse(
+                test_suite.check_failure(os.path.join(self.vignette, "Testing"), False)
+            )
+
+    def test_the_report_fails_it_not_skips_it(self):
+        self.write_result(self.PAYLOAD)
+        written = os.path.join(HERE, "ParaView_unit-test-stage_summary_report.json")
+        self.addCleanup(lambda: os.path.exists(written) and os.remove(written))
+        with mock.patch("sys.stdout"):
+            report = test_suite.create_summary_report(
+                os.path.dirname(self.vignette),
+                "ParaView",
+                "unit-test-stage",
+                False,
+                check_performance=False,
+            )
+        self.assertTrue(report["any_tests_failed"])
+        self.assertEqual(report["skipped_tests"], [])
+        failure = report["failed_runs"][0]["ex99_demo"]
+        self.assertIn("staging", failure["detail"])
+
+    def test_nothing_is_blessed_after_a_failed_copy_back(self):
+        class Blessed(Exception):
+            pass
+
+        class Compared(Exception):
+            pass
+
+        args = test_suite.build_parser().parse_args(
+            [self.repo, "--test_type", "ParaView", "--bless", "--no-metrics"]
+        )
+        args.stage_dir = self.stage
+        with mock.patch.object(
+            test_suite, "run_local_test", lambda d, a: {"succeeded": True}
+        ), mock.patch.object(
+            test_suite, "copy_back", lambda *a: ["disk full"]
+        ), mock.patch.object(
+            test_suite, "bless_test", side_effect=Blessed
+        ), mock.patch.object(
+            test_suite, "baseline_root", side_effect=Compared
+        ), mock.patch.object(
+            test_suite, "repo_state", lambda: None
+        ), mock.patch(
+            "sys.stdout"
+        ):
+            with self.assertRaises(Compared):  # went on to compare, unblessed
+                test_suite.run_test(self.vignette, "ex99_demo", args)
+            with mock.patch.object(test_suite, "copy_back", lambda *a: []):
+                with self.assertRaises(Blessed):  # a clean copy back is blessed
+                    test_suite.run_test(self.vignette, "ex99_demo", args)
+
+
 class GateScope(unittest.TestCase):
     """Re-review of #267: the gate and the speed index compare staged times
     only with staged ones, in either order."""
@@ -562,8 +696,10 @@ class GateScope(unittest.TestCase):
         return bool(result) and result.get("metric") == "execution_time"
 
     def test_staged_then_unstaged_is_not_a_change(self):
+        # A slowdown in both orders, so comparing the two rows would flag it
+        # (CodeRabbit on #267: 14 s then 10 s could not show a wrong compare).
         self.assertFalse(self.changes(self.frame([True, False], [10.0, 14.0])))
-        self.assertFalse(self.changes(self.frame([False, True], [14.0, 10.0])))
+        self.assertFalse(self.changes(self.frame([False, True], [10.0, 14.0])))
 
     def test_two_unstaged_runs_are_still_compared(self):
         self.assertTrue(self.changes(self.frame([False, False], [10.0, 14.0])))
@@ -588,45 +724,48 @@ class GateScope(unittest.TestCase):
         rows = plot_metrics.load_history(root)["site-a"]
         self.assertIn("execution_time", rows[0]["other_scope"])
         self.assertNotIn("execution_time", rows[1]["other_scope"])
+        # And the charts act on it: execution time is not schema-sensitive,
+        # which used to return before the scope was looked at.
+        self.assertTrue(plot_metrics._not_comparable(rows[0], "execution_time"))
+        self.assertFalse(plot_metrics._not_comparable(rows[1], "execution_time"))
+
+    def test_the_latest_bars_keep_a_staged_machine_and_say_so(self):
+        import plot_metrics
+
+        def row(config, t, staged):
+            rec = {
+                "version": "6.2.1",
+                "timestamp": "2026-12-14",
+                "legacy": False,
+                "execution_time": t,
+                "other_scope": set(),
+            }
+            if staged:
+                rec["output_staged"] = True
+            return rec
+
+        # Two unstaged machines and one staged: a majority vote dropped it.
+        history = {
+            "ibex": [row("ibex", 12.0, False)],
+            "ws": [row("ws", 9.0, False)],
+            "shaheen": [row("shaheen", 10.0, True)],
+        }
+        fig, axis = mock.MagicMock(), mock.MagicMock()
+        with mock.patch.object(
+            plot_metrics.plt, "subplots", return_value=(fig, axis)
+        ), mock.patch.object(plot_metrics.plt, "close"):
+            plot_metrics._latest_figure(
+                history, "execution_time", "Execution time (s)", "ex01", "x.png"
+            )
+        self.assertEqual(len(axis.barh.call_args[0][1]), 3)
+        texts = [c[0][2] for c in axis.text.call_args_list]
+        self.assertEqual(sum("staged" in t for t in texts), 1)
+        self.assertIn("staged: output written", axis.set_title.call_args[0][0])
 
     def test_speed_index_scopes_time(self):
         import speed_index
 
         self.assertEqual(speed_index.SCOPE_FIELDS["execution_time"], "output_staged")
-
-
-class JobGone(unittest.TestCase):
-    """Only squeue's own "Invalid job id" means the job is finished (#267 review)."""
-
-    def squeue(self, code, out="", err=""):
-        done = subprocess.CompletedProcess([], code, stdout=out, stderr=err)
-        stack = contextlib.ExitStack()
-        stack.enter_context(mock.patch("shutil.which", return_value="/usr/bin/squeue"))
-        stack.enter_context(mock.patch("subprocess.run", return_value=done))
-        return stack
-
-    def test_a_finished_job_is_gone(self):
-        with self.squeue(1, err="slurm_load_jobs error: Invalid job id specified"):
-            self.assertTrue(test_suite._job_gone("123"))
-
-    def test_a_controller_timeout_is_not_a_finished_job(self):
-        with self.squeue(1, err="slurm_load_jobs error: Socket timed out on send/recv"):
-            self.assertFalse(test_suite._job_gone("123"))
-
-    def test_a_listed_job_is_not_gone(self):
-        with self.squeue(0, out="123\n"):
-            self.assertFalse(test_suite._job_gone("123"))
-
-    def test_the_owner_pid_is_never_signalled_on_windows(self):
-        with mock.patch.object(test_suite.os, "name", "nt"), mock.patch.object(
-            test_suite.os, "kill", side_effect=AssertionError("os.kill on Windows")
-        ), mock.patch.object(test_suite, "_owner_file") as owner:
-            path = os.path.join(tempfile.mkdtemp(), "owner")
-            self.addCleanup(shutil.rmtree, os.path.dirname(path))
-            with open(path, "w") as fh:
-                fh.write("{0} 4242 - -\n".format(test_suite.platform.node()))
-            owner.return_value = path
-            self.assertIn("still running", test_suite._owner_gone("x"))
 
 
 if __name__ == "__main__":

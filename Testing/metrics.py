@@ -76,15 +76,16 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
 # few milliseconds are taken off execution_time, so execution_time means
 # what it did at 8 (the vignette and its harness, without the probe).
 #
-# 10 adds output_staged (test_suite.py --stage-dir, #267): the vignette's
-# output/ and the runner's logs were on node-local storage while it was timed
-# and moved back afterwards, so a staged execution_time leaves out writing
-# them to the shared file system; its data reads and the runner's small
-# result files in Testing/ are still in it. output_staged is
-# execution_time's measurement scope, so the gate, drift and the dashboard
-# compare staged runs only with staged runs. storage_probe_write_staged says
-# the write probe timed the stage, not Testing/. Every other figure means
-# what it did at 9.
+# 10 adds output_staged (test_suite.py --stage-dir, #267): the vignette ran
+# from a copy of its directory on node-local storage and what it wrote was
+# copied back afterwards, so a staged execution_time leaves out writing to
+# the shared file system; its data reads are still in it. output_staged is
+# execution_time's measurement scope: the gate and drift compare a
+# machine's staged runs only with its staged runs, and so do the dashboard's
+# run charts and upgrade table. Across machines (the speed index, the
+# latest-run bars) staged and unstaged times are compared on purpose, and
+# staged ones are marked. storage_probe_write_staged says the write probe
+# measured a write to the stage. Every other figure means what it did at 9.
 METRICS_SCHEMA = 10
 MIN_COMPARABLE_SCHEMA = 5
 

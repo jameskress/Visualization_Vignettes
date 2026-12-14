@@ -207,13 +207,23 @@ def check_history(records):
 
 
 def _repeat_key(record):
-    """The (run_id, test, version) a repeat folds under, or None for a single run.
+    """The (run_id, test, version, staged) a repeat folds under, or None for
+    a single run.
 
     The test name too: one run id covers every vignette of an invocation,
-    and a history passed in may hold more than one vignette.
+    and a history passed in may hold more than one vignette. Staged or not
+    (--stage-dir) too: it is fixed for an invocation, so a --run-id reused
+    across a staged and an unstaged invocation is two runs, each with its
+    own execution-time scope, never one median that keeps only the last
+    scope (CodeRabbit on #267).
     """
     if isinstance(record, dict) and record.get("repeat") and record.get("run_id"):
-        return (record["run_id"], record.get("test_name"), tool_version(record))
+        return (
+            record["run_id"],
+            record.get("test_name"),
+            tool_version(record),
+            bool(record.get("output_staged")),
+        )
     return None
 
 
@@ -296,8 +306,10 @@ def collapse_repeats(history):
             if numbers:
                 folded[metric] = statistics.median(numbers)
                 values[metric] = numbers
-                if scope_field:
-                    folded[scope_field] = reference.get(scope_field)
+                if scope_field and scope_field in reference:
+                    folded[scope_field] = reference[scope_field]
+                elif scope_field:
+                    folded.pop(scope_field, None)  # unscoped, as the last was
             else:
                 # Only repeats that do not count measured it.
                 folded.pop(metric, None)

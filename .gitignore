@@ -1,11 +1,8 @@
 *.mp4
 output/
-# A vignette's output/ is a link into node-local storage while a staged run
-# (test_suite.py --stage-dir) is timed, and a killed run can leave it.
-*/*/output
-*/*/output.vv-unstage
-*/*/Testing/*.log.vv-unstage
-*/*/Testing/.vv-stage-owner
+# test_suite.py --stage-dir: a file half copied back from the stage when the
+# run was killed, and the copy of a stage a Shaheen job script kept.
+*.vv-copy
 vv-stage-kept-*/
 build/
 

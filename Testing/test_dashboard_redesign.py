@@ -169,6 +169,34 @@ class UpgradeTable(unittest.TestCase):
         self.assertAlmostEqual(cells["ex02_pvAnimation"]["change"], 40.0 / 60.0 - 1)
 
 
+class UpgradeStaging(unittest.TestCase):
+    """CodeRabbit on #267: an upgrade compares staged with staged and
+    unstaged with unstaged, never one with the other."""
+
+    def rows(self, old, new):
+        out = []
+        for i, (s, staged) in enumerate(old):
+            rec = record("o", "k", "6.0.1", s)
+            if staged:
+                rec["output_staged"] = True
+            out.append(("2026-10-0{0}T10:00:00".format(i + 1), rec))
+        for i, (s, staged) in enumerate(new):
+            rec = record("n", "k", "6.2.1", s)
+            if staged:
+                rec["output_staged"] = True
+            out.append(("2026-11-0{0}T10:00:00".format(i + 1), rec))
+        return out
+
+    def test_no_pair_across_staging(self):
+        rows = self.rows([(20.0, False)], [(10.0, True)])
+        self.assertIsNone(dashboard.like_for_like(rows, "6.2.1", "6.0.1"))
+
+    def test_the_latest_runs_staging_is_preferred(self):
+        rows = self.rows([(20.0, False), (12.0, True)], [(18.0, False), (10.0, True)])
+        old, new, _ = dashboard.like_for_like(rows, "6.2.1", "6.0.1")
+        self.assertEqual((old, new), ([12.0], [10.0]))
+
+
 class Boundaries(unittest.TestCase):
     def cells(self, old_times, new_times):
         rows = [

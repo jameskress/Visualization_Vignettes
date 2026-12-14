@@ -718,12 +718,18 @@ def run_ok(record):
 
 
 def version_times(rows):
-    """{(version, revision): [seconds]} over one vignette's successful, timed runs."""
+    """{(version, revision, staged): [seconds]} over one vignette's successful,
+    timed runs. Staged (--stage-dir) times leave out writing to the shared file
+    system, so they are kept apart from unstaged ones."""
     out = {}
     for _, rec in rows:
         seconds = rec.get("execution_time")
         if run_ok(rec) and is_number(seconds) and seconds > 0:
-            key = (drift.tool_version(rec) or "unknown", rec.get("_rev", 0))
+            key = (
+                drift.tool_version(rec) or "unknown",
+                rec.get("_rev", 0),
+                bool(rec.get("output_staged")),
+            )
             out.setdefault(key, []).append(float(seconds))
     return out
 
@@ -734,25 +740,30 @@ def versions_timed(rows):
     A record with no tool version is left out: "unknown" would sort after
     every release and be read as the newest.
     """
-    return {version for version, _ in version_times(rows) if version != "unknown"}
+    return {version for version, _, _ in version_times(rows) if version != "unknown"}
 
 
 def like_for_like(rows, new, old):
     """(old times, new times, revision label) of one vignette at two versions.
 
-    Only runs of the same vignette revision are compared, the latest
-    revision both versions ran. None when they share none: the test changed
-    in between, so the two times measure different work.
+    Only runs of the same vignette revision, staged or not alike, are
+    compared: the latest revision both versions ran, in the latest run's
+    staging where both have it. None when they share none: the test changed
+    in between, or one version was only timed staged and the other only
+    unstaged, so the two times measure different work (CodeRabbit on #267).
     """
     times = version_times(rows)
-    common = {r for v, r in times if v == new} & {r for v, r in times if v == old}
+    common = {(r, st) for v, r, st in times if v == new} & {
+        (r, st) for v, r, st in times if v == old
+    }
     if not common:
         return None
-    rev = max(common)
+    latest_staged = bool(rows[-1][1].get("output_staged")) if rows else False
+    rev, staged = max(common, key=lambda k: (k[0], k[1] == latest_staged))
     label = next(
         (rec.get("_rev_label") for _, rec in rows if rec.get("_rev", 0) == rev), ""
     )
-    return times[(old, rev)], times[(new, rev)], label or ""
+    return times[(old, rev, staged)], times[(new, rev, staged)], label or ""
 
 
 def drift_by_record(rows):
@@ -1997,7 +2008,7 @@ def render_upgrade_table(tool, old, cells, states, configs):
                     "&middot;</span></td>".format(
                         esc(
                             "{0}: no runs of the same vignette code at both "
-                            "versions".format(c)
+                            "versions, timed the same way (staged or not)".format(c)
                         )
                     )
                 )
