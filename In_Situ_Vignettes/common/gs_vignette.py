@@ -831,7 +831,8 @@ def perf_record(run_dir):
         pass
     base = os.path.join(run_dir, perf_dir)
     inside = os.path.realpath(run_dir)
-    if not os.path.realpath(base).startswith(inside.rstrip(os.sep) + os.sep):
+    real = os.path.realpath(base)
+    if real != inside and not real.startswith(inside.rstrip(os.sep) + os.sep):
         raise RuntimeError(
             "the run's perf_dir {0} is outside the run directory {1}".format(
                 perf_dir, run_dir

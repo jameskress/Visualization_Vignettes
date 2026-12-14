@@ -155,7 +155,8 @@ script = e["BP_SCRIPT"]
 exported = None
 if e["BP_SRC"]:
     try:
-        with open(os.path.join(e["BP_SRC"], "cmake", "git_archive_commit.txt")) as f:
+        with open(os.path.join(e["BP_SRC"], "cmake", "git_archive_commit.txt"),
+                  encoding="utf-8", errors="replace") as f:
             exported = f.readline().strip()
     except OSError:
         pass

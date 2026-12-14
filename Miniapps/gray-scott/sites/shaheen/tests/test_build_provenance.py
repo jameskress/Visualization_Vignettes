@@ -433,9 +433,13 @@ class CompiledObjects(unittest.TestCase):
             src,
         )
         self.assertIsNone(source("gray-scott")["commit"])
-        # Only 7 to 64 hexadecimal digits are an export's commit.
+        # Only 7 to 64 hexadecimal digits are an export's commit, and a file
+        # that is not text is none.
         with open(os.path.join(src, "cmake", "git_archive_commit.txt"), "w") as f:
             f.write("abc\n")
+        self.assertIsNone(source("gray-scott")["commit"])
+        with open(os.path.join(src, "cmake", "git_archive_commit.txt"), "wb") as f:
+            f.write(b"\xff\xfe\n")
         self.assertIsNone(source("gray-scott")["commit"])
 
     def test_install_check_stops_on_a_cce_object(self):

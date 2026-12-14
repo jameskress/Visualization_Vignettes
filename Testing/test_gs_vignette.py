@@ -1454,6 +1454,16 @@ class BuildRecord(Temp):
             json.dump({"perf_dir": os.path.join(self.dir, "elsewhere")}, handle)
         with self.assertRaises(RuntimeError):
             gs_vignette.perf_record(self.work)
+        # The run directory itself is inside it.
+        os.makedirs(os.path.join(self.work, "r"))
+        with open(os.path.join(self.work, "r", "metadata.json"), "w") as handle:
+            json.dump({}, handle)
+        with open(os.path.join(self.work, "settings.json"), "w") as handle:
+            json.dump({"perf_dir": "."}, handle)
+        self.assertEqual(
+            os.path.realpath(gs_vignette.perf_record(self.work)),
+            os.path.realpath(os.path.join(self.work, "r")),
+        )
 
     def test_a_binary_switched_during_the_run(self):
         # GS_BIN through a symlink that is repointed to another install of
