@@ -757,7 +757,15 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
         load_at_start = None
     # How fast the file system answered just now (storage_probe.py); the
     # probe's own time is taken off execution_time in metrics.py.
-    probe = storage_probe.probe(PROBE_DATA_DIR[0], output_dir, cmd=cmd)
+    # Staged (test_suite.py --stage-dir), the vignette writes to node-local
+    # storage, so the write probe times that, not Testing/ on the shared file
+    # system; the read probe still times the shared data.
+    staged_write = os.environ.get("VV_STAGE_WRITE_DIR")
+    probe = storage_probe.probe(PROBE_DATA_DIR[0], staged_write or output_dir, cmd=cmd)
+    if staged_write and probe.get("storage_probe_write_ms") is not None:
+        # Only a write that was measured is said to be staged; a failed probe
+        # keeps its error and elapsed time (CodeRabbit on #267).
+        probe["storage_probe_write_staged"] = True
     print(storage_probe.describe(probe))
     owns_nodes = job_owns_its_nodes()
     pm_before = read_pm_counters() if owns_nodes else None

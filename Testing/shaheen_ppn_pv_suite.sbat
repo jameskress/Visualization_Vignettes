@@ -8,6 +8,8 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=200G
 #SBATCH --time=02:00:00
+#SBATCH --signal=B:TERM@180   # 3 min before the limit: the suite stops its vignette and copies
+#                              # back before Slurm's final kill (pre-review of #267)
 #SBATCH --output=vv-pv-ppn.%j.out
 # ParaView regression suite on a Shaheen ppn GPU node as a batch job (RUNBOOK.md section 7).
 #   cd /scratch/$USER/<clone>/Testing && sbatch --nodelist=ppn14 shaheen_ppn_pv_suite.sbat
@@ -55,7 +57,60 @@ PV_VERSION=$(printf '%s\n' "$PV_OUT" | grep -o "paraview version [0-9]\+\.[0-9]\
 # each build in its own clone (Testing/RUNBOOK.md, section 12).
 PVBIN="$IOPS/sw/pvbin.${SLURM_JOB_ID:-$$}"
 mkdir -p "$PVBIN" || exit 1
-trap 'rm -rf "$PVBIN"' EXIT
+# Each vignette runs from a copy on node-local /tmp, and what it writes is
+# copied back afterwards (test_suite.py --stage-dir): writing to /scratch
+# must not enter a timing (James, 9 Dec 2026).
+# Only the per-job default is removed on exit: a VV_STAGE_DIR you set is yours.
+STAGE=${VV_STAGE_DIR:-${TMPDIR:-/tmp}/vv-stage-${SLURM_JOB_ID:-$$}}
+STAGE_OWNED=
+[ -z "${VV_STAGE_DIR:-}" ] && STAGE_OWNED=$STAGE
+STAGE_REPO=$PWD
+# Each vignette's run directory on the stage is removed once its files are
+# copied back, so anything left there at exit did not come back (a failed
+# copy, or the job killed mid-run). A compute node's /tmp is gone after the
+# job: such a stage is copied beside the clone first. No link scan: the
+# checkout never links into the stage.
+stage_cleanup() {
+    [ -n "$STAGE_OWNED" ] || return 0
+    if [ -n "$(ls -A "$STAGE_OWNED" 2>/dev/null)" ]; then
+        kept="$(dirname "$STAGE_REPO")/vv-stage-kept-${SLURM_JOB_ID:-$$}"  # beside the clone, never in it
+        if cp -a "$STAGE_OWNED" "$kept" 2>/dev/null; then
+            rm -rf "$STAGE_OWNED"
+            echo "the stage held files that were not copied back; a copy is in $kept" >&2
+        else
+            echo "the stage $STAGE_OWNED held files that were not copied back, and" \
+                 "copying it to $kept failed (quota?): it stays on this node" >&2
+        fi
+    else
+        rm -rf "$STAGE_OWNED"
+    fi
+}
+trap 'rm -rf "$PVBIN"; stage_cleanup' EXIT
+# scancel and the time limit send SIGTERM to this script and to the suite
+# together (--signal above sends the time limit's to this script 3 min early). bash would run the EXIT trap (stage_cleanup) at once, while the
+# suite is still stopping its vignette and copying its files back: run the
+# suite in the background and wait for it to finish before stopping
+# (pre-review of #267).
+SUITE_PID=
+STOPPED=
+trap 'STOPPED=1; [ -n "$SUITE_PID" ] && kill -TERM "$SUITE_PID" 2>/dev/null' TERM
+run_suite() {
+    [ -n "$STOPPED" ] && exit 143  # stopped between two suites
+    "$@" &
+    SUITE_PID=$!
+    # A TERM between the start and the line above found no PID to pass on
+    # (CodeRabbit on #267): pass it on now. The suite ignores a second
+    # TERM, so one that arrives twice stops it once.
+    [ -n "$STOPPED" ] && kill -TERM "$SUITE_PID" 2>/dev/null
+    local rc=0
+    wait "$SUITE_PID" || rc=$?
+    while kill -0 "$SUITE_PID" 2>/dev/null; do
+        wait "$SUITE_PID" && rc=0 || rc=$?
+    done
+    SUITE_PID=
+    [ -n "$STOPPED" ] && exit 143
+    return $rc
+}
 for tool in pvbatch pvpython; do
     cat > "$PVBIN/$tool" <<WRAP
 #!/bin/bash
@@ -74,7 +129,8 @@ cd Testing || exit 1
 # Build the generated fixtures with this ParaView (a fresh clone has none, and
 # fixtures from another major.minor are stale), as the Ibex suite does.
 python prepare_machine.py --tool ParaView || { echo "prepare_machine failed"; exit 1; }
-python test_suite.py ../ --test_type ParaView --paraview_version "$PV_VERSION" \
+run_suite python test_suite.py ../ --test_type ParaView --paraview_version "$PV_VERSION" \
+  --stage-dir "$STAGE" \
   --machine_name "$MACHINE" --machine shaheen --launcher srun \
   $TOL ${EXTRA:---no-metrics} --ranks ${RANKS:-1} \
   --test_number ${TESTS:-0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15} --timeout 1800

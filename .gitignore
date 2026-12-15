@@ -1,5 +1,9 @@
 *.mp4
 output/
+# test_suite.py --stage-dir: a file half copied back from the stage when the
+# run was killed, and the copy of a stage a Shaheen job script kept.
+*.vv-copy
+vv-stage-kept-*/
 build/
 
 # Python bytecode. pvbatch and the VisIt CLI both leave it beside the scripts

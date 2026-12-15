@@ -53,6 +53,7 @@ import datetime
 import glob
 import hashlib
 import io
+import contextlib
 import json
 import os
 import platform
@@ -72,7 +73,8 @@ from node_telemetry import host_platform
 import verify
 from metrics import child_rusage_snapshot, detect_significant_changes, gather_metrics
 from plot_metrics import generate_individual_graphs
-from run_tests import RUN_RESULT_FILENAME, read_run_result  # noqa: E402
+from run_tests import RUN_RESULT_FILENAME  # noqa: E402
+from run_tests import read_run_result as _read_run_result_file  # noqa: E402
 import storage_probe  # noqa: E402
 
 
@@ -129,7 +131,8 @@ def build_run_command(test_dir, args):
     if args.account:
         cmd += ["--account", args.account]
     if args.data_dir:
-        cmd += ["--data-dir", args.data_dir]
+        # Absolute: a staged run starts in the stage, not here.
+        cmd += ["--data-dir", os.path.abspath(args.data_dir)]
     if args.image_width:
         cmd += ["--image-width", str(args.image_width)]
     if args.image_height:
@@ -149,30 +152,217 @@ def build_run_command(test_dir, args):
     return cmd, run_tests_path
 
 
-def run_local_test(test_dir, args):
-    """Run one vignette locally and return run_tests.py's recorded result."""
-    cmd, run_tests_path = build_run_command(test_dir, args)
+# Results this invocation judged but could not write (a full quota is also
+# what stops a copy back). read_run_result answers from here first, so the
+# exit status, the summary and the history still see the failure, never an
+# older file (CodeRabbit on #267).
+UNWRITTEN_RESULTS = {}
+
+
+def write_run_result_file(testing_dir, payload):
+    """Write run_tests.py's result file for a run the suite itself judged.
+
+    Atomic: a write that fails leaves the old file whole, never a truncated
+    one, and the payload is kept in UNWRITTEN_RESULTS. Never raises: one
+    vignette's result must not stop the suite.
+    """
+    path = os.path.join(testing_dir, RUN_RESULT_FILENAME)
+    part = None
+    try:
+        fd, part = tempfile.mkstemp(
+            dir=testing_dir, prefix=RUN_RESULT_FILENAME + ".", suffix=COPY_SUFFIX
+        )
+        # mkstemp makes it owner-only: give it the mode open() would have,
+        # so a shared clone's group can still read it (pre-review of #267).
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o666 & ~_umask())
+        with os.fdopen(fd, "w") as handle:
+            json.dump(payload, handle, indent=4)
+        os.replace(part, path)
+        UNWRITTEN_RESULTS.pop(os.path.realpath(testing_dir), None)
+        return True
+    except (OSError, TypeError, ValueError) as exc:
+        if part is not None:
+            with contextlib.suppress(OSError):
+                os.remove(part)
+        UNWRITTEN_RESULTS[os.path.realpath(testing_dir)] = dict(payload)
+        print("  could not write {0}: {1}; the suite keeps it".format(path, exc))
+        return False
+
+
+def _read_umask():
+    # The only way to read it is to set it: done once, at import, before
+    # the suite starts any thread (/code-review of #267).
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
+_UMASK = _read_umask()
+
+
+def _umask():
+    return _UMASK
+
+
+def forget_run_result(testing_dir):
+    """Remove a vignette's previous result, on disk and held in memory, as
+    its run starts (pre-review of #267). One that cannot be removed is left:
+    the run's own result replaces it, or is held in memory if it cannot."""
+    UNWRITTEN_RESULTS.pop(os.path.realpath(testing_dir), None)
+    path = os.path.join(testing_dir, RUN_RESULT_FILENAME)
+    with contextlib.suppress(OSError):
+        os.remove(path)
+    return _file_key(path)
+
+
+def _file_key(path):
+    """(inode, size, mtime_ns) of a file, or None when there is none."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def read_run_result(testing_dir):
+    """This invocation's result for the vignette: the one it could not write,
+    else run_tests.py's file (None when there is none)."""
+    kept = UNWRITTEN_RESULTS.get(os.path.realpath(testing_dir))
+    if kept is not None:
+        return dict(kept)
+    return _read_run_result_file(testing_dir)
+
+
+STOP_GRACE = 10  # seconds a stopped vignette's processes get to exit
+KILL_WAIT = 5  # seconds SIGKILLed processes get to be gone
+# Set on the exception that stopped a run when it had to be SIGKILLed: its
+# processes (or srun's ranks, outside its group) may still change its files,
+# so staged_run keeps the stage rather than copying back (CodeRabbit and
+# pre-review of #267).
+LEFT_RUNNING = "vv_processes_left_running"
+
+
+def _group_gone(pgid, seconds, process):
+    """True once no process of the group is left, polling for `seconds`."""
+    deadline = time.time() + seconds
+    while True:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=0.1)
+        try:
+            os.killpg(pgid, 0)
+        except OSError:
+            return True
+        if time.time() >= deadline:
+            return False
+
+
+def stop_process_group(process, grace=None):
+    """SIGTERM a child's whole process group, then SIGKILL what is left.
+
+    True only when the group ended on SIGTERM. False when it needed SIGKILL:
+    under srun the ranks are slurmstepd's children, not in this group, and
+    an srun client killed outright does not wait for them, so they may still
+    be writing (pre-review of #267); or something was still there KILL_WAIT
+    seconds after SIGKILL (a process stuck in kernel I/O).
+    """
+    import signal
+
+    if not hasattr(os, "killpg"):  # Windows: no process groups to signal
+        process.kill()
+        process.wait()
+        return True
+    # The leader (run_tests.py) can exit at once while srun or pvbatch are
+    # still tearing down and writing; wait for the whole group, then kill
+    # what is left (round 3 of the #267 review).
+    with contextlib.suppress(OSError):
+        os.killpg(process.pid, signal.SIGTERM)
+    if _group_gone(process.pid, STOP_GRACE if grace is None else grace, process):
+        return True
+    with contextlib.suppress(OSError):
+        os.killpg(process.pid, signal.SIGKILL)
+    # The leader's wait reaps only the leader: poll the group itself.
+    _group_gone(process.pid, KILL_WAIT, process)
+    return False
+
+
+def run_local_test(test_dir, args, run_dir=None):
+    """Run one vignette locally and return run_tests.py's recorded result.
+
+    run_dir: where to run it from, a copy of test_dir on the stage
+    (--stage-dir); test_dir itself by default. Baselines are always read
+    from test_dir, the checkout (pre-review of #267: --baseline-ref resolved
+    the stage path against the repository and stopped the suite).
+    """
+    run_dir = run_dir or test_dir
+    cmd, run_tests_path = build_run_command(run_dir, args)
+    # run_tests.py writes its result at the end: a run that never starts or
+    # dies first (OOM killer, SIGKILL) must leave no result, not the last
+    # run's (pre-review of #267). The stage's copy came from the checkout,
+    # so it goes too. What the suite knows instead is written in its place.
+    run_testing = os.path.join(run_dir, "Testing")
+    # A result that could not be removed (a Testing/ this user cannot write)
+    # is remembered, so it is never read as this run's (pre-review of #267).
+    stale = forget_run_result(run_testing)
 
     if not os.path.exists(run_tests_path):
         print("run_tests.py not found at {0}".format(run_tests_path))
-        return {
+        payload = {
             "succeeded": False,
             "returncode": 127,
             "error": "run_tests.py missing",
             "timed_out": False,
         }
+        write_run_result_file(run_testing, payload)
+        return payload
 
     # The vignette reads its baselines too (the rank count they were blessed
     # at, the images it must produce), so under --baseline-ref point it at
     # the same tree the suite judges against.
     env = os.environ.copy()
     env.pop("VV_BASELINE_DIR", None)
+    if run_dir == test_dir:
+        # Only a staged run writes to the stage; an inherited value would
+        # have the runner probe and label a directory this run does not
+        # write to (CodeRabbit on #267).
+        env.pop(STAGE_WRITE_ENV, None)
     if BASELINE_REF_ROOT is not None:
         env["VV_BASELINE_DIR"] = baseline_root(test_dir)
-    completed = subprocess.run(cmd, env=env)
+    # Its own process group, so that on SIGTERM or Ctrl-C the whole tree
+    # (run_tests.py, pvbatch, srun) is stopped before output is copied back
+    # from the stage, not only run_tests.py (re-review of #267). Staged, it
+    # runs in the stage's top directory, so anything written to the working
+    # directory (VisIt's visitlog.py) stays off the shared file system and
+    # goes with the stage.
+    cwd = None
+    if run_dir != test_dir:
+        cwd = os.path.dirname(os.path.dirname(run_dir))
+    process = subprocess.Popen(
+        cmd, env=env, cwd=cwd, start_new_session=hasattr(os, "killpg")
+    )
+    try:
+        process.wait()
+    except BaseException as exc:
+        if not stop_process_group(process):
+            with contextlib.suppress(AttributeError, TypeError):
+                setattr(
+                    exc,
+                    LEFT_RUNNING,
+                    "the run (group {0}) had to be killed with SIGKILL; its "
+                    "processes, or srun's ranks, may still be writing".format(
+                        process.pid
+                    ),
+                )
+        raise
+    completed = process
 
-    testing_dir = os.path.join(test_dir, "Testing")
-    payload = read_run_result(testing_dir)
+    testing_dir = os.path.join(run_dir, "Testing")
+    payload = _read_run_result_file(testing_dir)
+    if (
+        stale is not None
+        and _file_key(os.path.join(testing_dir, RUN_RESULT_FILENAME)) == stale
+    ):
+        payload = None  # the old file, untouched by this run
     if payload is None:
         # run_tests.py always writes this file; its absence means the launch
         # itself failed in a way that must not be silently swallowed.
@@ -182,6 +372,34 @@ def run_local_test(test_dir, args):
             "timed_out": False,
             "error": "run_tests.py wrote no {0}".format(RUN_RESULT_FILENAME),
         }
+        write_run_result_file(testing_dir, payload)
+    if isinstance(payload, dict) and payload.get("timed_out"):
+        # run_tests.py killed only its own child on the timeout: stop what is
+        # left of the group, and say when something may still be writing
+        # (srun's ranks are outside the group), so a stage is kept rather
+        # than copied back (CodeRabbit on #267).
+        left = []
+        try:
+            if hasattr(os, "killpg") and not _group_gone(process.pid, 0, process):
+                if not stop_process_group(process):
+                    left.append("its processes had to be killed with SIGKILL")
+        except BaseException as exc:
+            # Stopped while stopping what was left: nothing says it is gone
+            # (pre-review of #267).
+            with contextlib.suppress(AttributeError, TypeError):
+                setattr(
+                    exc,
+                    LEFT_RUNNING,
+                    "the run timed out and the suite was stopped while its "
+                    "leftover processes were being stopped",
+                )
+            raise
+        if vignette_uses_slurm(args):
+            left.append("srun's ranks are outside its process group")
+        if left:
+            payload["processes_left_running"] = "the run timed out and " + " and ".join(
+                left
+            )
     return payload
 
 
@@ -426,9 +644,14 @@ GATE_FILES = (
 )
 
 
+UNWRITTEN_KEY = "\0unwritten run result"
+
+
 def snapshot_gate_files(testing_dir):
-    """{file name: bytes, or None when absent} of one vignette's gate files."""
-    out = {}
+    """{file name: bytes, or None when absent} of one vignette's gate files,
+    and the result this invocation holds for it in memory, if any (pre-review
+    of #267)."""
+    out = {UNWRITTEN_KEY: UNWRITTEN_RESULTS.get(os.path.realpath(testing_dir))}
     for name in GATE_FILES:
         try:
             with open(os.path.join(testing_dir, name), "rb") as handle:
@@ -439,7 +662,14 @@ def snapshot_gate_files(testing_dir):
 
 
 def restore_gate_files(testing_dir, snapshot):
+    held = snapshot.get(UNWRITTEN_KEY)
+    if held is None:
+        UNWRITTEN_RESULTS.pop(os.path.realpath(testing_dir), None)
+    else:
+        UNWRITTEN_RESULTS[os.path.realpath(testing_dir)] = held
     for name, content in snapshot.items():
+        if name == UNWRITTEN_KEY:
+            continue
         path = os.path.join(testing_dir, name)
         if content is None:
             try:
@@ -1275,15 +1505,35 @@ def did_not_run(testing_dir):
     )
 
 
+def suite_failure(run_result):
+    """Why the suite itself failed this run, or None: output that did not
+    come back from --stage-dir, or a run stopped before it finished. Never
+    excused as a skip or a GPU exemption (CodeRabbit on #267)."""
+    if not run_result:
+        return None
+    if run_result.get("staging_error"):
+        return "staging: {0}".format(run_result["staging_error"])
+    if run_result.get("interrupted"):
+        return "stopped before it finished ({0})".format(run_result["interrupted"])
+    if run_result.get("suite_error"):
+        return "suite error: {0}".format(run_result["suite_error"])
+    return None
+
+
 def gpu_exemption_applies(testing_dir, non_gpu_machine):
     """The GPU exemption excuses a GPU result on a CPU machine, never a
     vignette that did not run. One rule for the exit status (check_failure)
     and for the verdicts written into the history (CodeRabbit on #213)."""
-    return bool(
+    if not (
         is_gpu_test_allowed_to_fail(testing_dir)
         and non_gpu_machine
         and not did_not_run(testing_dir)
-    )
+    ):
+        return False
+    # Nor output that did not come back from --stage-dir, or a run that was
+    # stopped: those failed because of the suite, not the GPU (CodeRabbit on
+    # #267).
+    return suite_failure(read_run_result(testing_dir)) is None
 
 
 def check_failure(test_dir, non_gpu_machine):
@@ -1307,8 +1557,14 @@ def check_failure(test_dir, non_gpu_machine):
     # -- 0. a vignette that declared itself skipped ----------------------
     # Its input is absent by design. It produced no images, no results and no
     # extracts, so every gate below would be comparing this run's nothing
-    # against the committed baseline's something. Nothing here failed.
-    if run_result is not None and run_result.get("skipped"):
+    # against the committed baseline's something. Nothing here failed,
+    # unless its files did not come back from --stage-dir: then they are
+    # missing, skip or not (CodeRabbit on #267).
+    if (
+        run_result is not None
+        and run_result.get("skipped")
+        and not suite_failure(run_result)
+    ):
         return False
 
     # -- 0b. selected but no result --------------------------------------
@@ -1326,6 +1582,8 @@ def check_failure(test_dir, non_gpu_machine):
             detail += " (timed out)"
         if run_result.get("error"):
             detail += " ({0})".format(run_result["error"])
+        if suite_failure(run_result):
+            detail += " ({0})".format(suite_failure(run_result))
         reasons.append("vignette process failed: {0}".format(detail))
 
     # -- 2. image comparison ---------------------------------------------
@@ -1541,9 +1799,14 @@ def create_summary_report(
         if test_status["baseline_ref"] not in summary_report["baseline_refs"]:
             summary_report["baseline_refs"].append(test_status["baseline_ref"])
 
-        gpu_exempt = is_gpu_test_allowed_to_fail(testing_dir) and args_non_gpu_machine
-
         run_result = read_run_result(testing_dir)
+        # The same rule as check_failure: a failure of the suite itself is
+        # never excused (CodeRabbit on #267).
+        gpu_exempt = (
+            is_gpu_test_allowed_to_fail(testing_dir)
+            and args_non_gpu_machine
+            and suite_failure(run_result) is None
+        )
 
         # -- a vignette this invocation did not select --------------------
         # A --test_number run leaves the others' run_result.json from an
@@ -1613,8 +1876,13 @@ def create_summary_report(
         # not in the repository and CI does not pull it), so there is nothing
         # to compare and nothing to record. Reporting it is the whole job:
         # silently passing a vignette that never ran is how a suite starts
-        # lying about its coverage.
-        if run_result is not None and run_result.get("skipped"):
+        # lying about its coverage. Files that did not come back from
+        # --stage-dir are a failure, skip or not.
+        if (
+            run_result is not None
+            and run_result.get("skipped")
+            and not suite_failure(run_result)
+        ):
             reason = run_result.get("skip_reason", "no reason given")
             print("\t{0}: SKIPPED, {1}".format(subdir, reason))
             test_status["skipped"] = True
@@ -1632,9 +1900,10 @@ def create_summary_report(
                 )
             else:
                 test_status["run_succeeded"] = False
-                summary_report["failed_runs"].append(
-                    {subdir: {"returncode": run_result.get("returncode")}}
-                )
+                failure = {"returncode": run_result.get("returncode")}
+                if suite_failure(run_result):
+                    failure["detail"] = suite_failure(run_result)
+                summary_report["failed_runs"].append({subdir: failure})
                 summary_report["any_tests_failed"] = True
 
         # -- image comparison ---------------------------------------------
@@ -1816,6 +2085,357 @@ def create_summary_report(
 
 
 # ---------------------------------------------------------------------------
+# Node-local staging
+# ---------------------------------------------------------------------------
+# Node-local staging (--stage-dir). Shaheen's /scratch was slow to write on
+# 7-8 Dec 2026 and most records were held; James chose (9 Dec) to keep
+# writing to the shared file system out of a vignette's timing.
+#
+# The vignette runs from a copy of its own directory on node-local storage:
+#   <stage>/vv-run-XXXX/<suite>/<vignette>/   a copy (no output/)
+#   <stage>/vv-run-XXXX/<suite>/<sibling>     links to the checkout
+#   <stage>/vv-run-XXXX/<top-level entry>     links (data/, Testing/, ...)
+# Vignettes find everything from their own directory (script_dir/output,
+# script_dir/../../data, the movie beside the script), so everything they
+# write lands on the stage and every read of shared data still goes to the
+# checkout. Several vignettes (ex02-ex06) write through a fixed
+# "<script dir>/output" path and are frozen, so an --output-dir argument
+# would not do.
+#
+# The checkout is not touched while the vignette runs: nothing to reclaim
+# after a killed run, no link another run could follow, and each run has a
+# directory of its own (re-review of #267, 14 Dec 2026, after CodeRabbit's
+# review of the link-based design). Afterwards, outside the timed window,
+# every file the run created or changed is copied back. A failed copy keeps
+# the stage, says where it is, and fails only that vignette.
+STAGE_PREFIX = "vv-run-"
+COPY_SUFFIX = ".vv-copy"  # a file being copied back, renamed when complete
+# The runner probes write speed into this directory instead of Testing/ when
+# staging, so a slow /scratch does not mark a staged run slow.
+STAGE_WRITE_ENV = "VV_STAGE_WRITE_DIR"
+
+
+def check_stage_dir(stage_dir, repo_root):
+    """The absolute stage directory, or raise ValueError if it is unsafe.
+
+    A stage inside the repository, or the repository inside the stage,
+    would copy the repository into itself or link it into the stage it
+    removes afterwards.
+    """
+    stage = os.path.realpath(stage_dir)
+    repo = os.path.realpath(repo_root)
+    if os.path.commonpath([stage, repo]) in (stage, repo):
+        raise ValueError(
+            "--stage-dir {0} overlaps the repository {1}; use node-local "
+            "storage outside it, such as /tmp".format(stage, repo)
+        )
+    return stage
+
+
+def _snapshot(run_dir):
+    """{relative path: (size, mtime_ns)} of every file under run_dir."""
+    files = {}
+
+    def unreadable(exc):
+        raise exc
+
+    for root, _, names in os.walk(run_dir, onerror=unreadable):
+        for name in names:
+            path = os.path.join(root, name)
+            st = os.lstat(path)
+            files[os.path.relpath(path, run_dir)] = (st.st_size, st.st_mtime_ns)
+    return files
+
+
+def _copy_ignore(top):
+    """What not to copy: output/ (the run makes its own), bytecode, and the
+    movies of earlier runs at the vignette's top level."""
+
+    def ignore(directory, names):
+        skip = {n for n in names if n == "__pycache__"}
+        if os.path.abspath(directory) == top:
+            skip |= {n for n in names if n == "output" or n.endswith(".mp4")}
+        return skip
+
+    return ignore
+
+
+def stage_copy(test_dir, stage_root):
+    """Make this run's directory on the stage; return (run_dir, snapshot).
+
+    Raises on any failure, having removed what it made: the checkout is
+    never changed.
+    """
+    test_dir = os.path.abspath(test_dir)
+    suite_dir = os.path.dirname(test_dir)
+    repo = os.path.dirname(suite_dir)
+    suite, vignette = os.path.basename(suite_dir), os.path.basename(test_dir)
+    os.makedirs(stage_root, exist_ok=True)
+    stage = tempfile.mkdtemp(prefix=STAGE_PREFIX, dir=stage_root)
+    try:
+        for name in os.listdir(repo):
+            if name not in (".git", suite):
+                os.symlink(os.path.join(repo, name), os.path.join(stage, name))
+        os.mkdir(os.path.join(stage, suite))
+        for name in os.listdir(suite_dir):
+            if name != vignette:
+                os.symlink(
+                    os.path.join(suite_dir, name), os.path.join(stage, suite, name)
+                )
+        run_dir = os.path.join(stage, suite, vignette)
+        shutil.copytree(test_dir, run_dir, symlinks=True, ignore=_copy_ignore(test_dir))
+        return run_dir, _snapshot(run_dir)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+
+
+def copy_back(run_dir, test_dir, snapshot):
+    """Copy every file the run created or changed back to the checkout,
+    outside the timed run; remove the run's stage when all of it arrived.
+
+    Never raises; returns the problems. With a problem the stage is kept,
+    because files are still only there.
+    """
+    stage = os.path.dirname(os.path.dirname(run_dir))
+    copied, failed = 0, []
+
+    def unreadable(exc):
+        # os.walk skips a directory it cannot list unless told: its files
+        # would be lost with the stage (CodeRabbit on #267).
+        failed.append(
+            "{0} ({1})".format(
+                os.path.relpath(getattr(exc, "filename", None) or run_dir, run_dir), exc
+            )
+        )
+
+    try:
+        for root, dirs, names in os.walk(run_dir, onerror=unreadable):
+            rel_root = os.path.relpath(root, run_dir)
+            for name in dirs:
+                # An empty directory the run made (output/ with no frames).
+                rel = os.path.normpath(os.path.join(rel_root, name))
+                if not os.path.islink(os.path.join(root, name)):
+                    try:
+                        os.makedirs(os.path.join(test_dir, rel), exist_ok=True)
+                    except OSError as exc:
+                        failed.append("{0} ({1})".format(rel, exc))
+            for name in names:
+                src = os.path.join(root, name)
+                rel = os.path.normpath(os.path.join(rel_root, name))
+                st = os.lstat(src)
+                if snapshot.get(rel) == (st.st_size, st.st_mtime_ns):
+                    continue  # as copied in
+                dst = os.path.join(test_dir, rel)
+                part = None
+                try:
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    if os.path.islink(src):
+                        part = dst + "." + uuid.uuid4().hex[:8] + COPY_SUFFIX
+                    else:
+                        # A part file of its own: another copy back into this
+                        # checkout never renames or removes it (CodeRabbit
+                        # on #267).
+                        fd, part = tempfile.mkstemp(
+                            dir=os.path.dirname(dst),
+                            prefix=os.path.basename(dst) + ".",
+                            suffix=COPY_SUFFIX,
+                        )
+                        os.close(fd)
+                    shutil.copy2(src, part, follow_symlinks=False)
+                    os.replace(part, dst)
+                    copied += 1
+                except OSError as exc:
+                    failed.append("{0} ({1})".format(rel, exc))
+                    if part is not None:
+                        with contextlib.suppress(OSError):
+                            os.remove(part)
+    except Exception as exc:  # noqa: BLE001 - one vignette's failure, not the suite's
+        failed.append("the stage could not be read: {0}".format(exc))
+    if failed:
+        problem = (
+            "{0} file(s) could not be copied back from {1}, first {2}; they are "
+            "still there".format(len(failed), run_dir, failed[0])
+        )
+        print("  STAGING: kept {0}; {1}".format(stage, problem))
+        return [problem]
+    shutil.rmtree(stage, ignore_errors=True)
+    return []
+
+
+@contextlib.contextmanager
+def _stops_held():
+    """Hold SIGTERM and SIGINT until the block ends: a stop that arrives
+    while copying back would leave part of the files and a part file in the
+    checkout, with nothing recorded (pre-review of #267). A held signal is
+    raised again when the block ends, to the handler that was there.
+
+    Handlers, not pthread_sigmask: the suite has other threads (numerical
+    libraries), and a signal blocked in this one is delivered to them.
+    """
+    import signal
+    import threading
+
+    if threading.current_thread() is not threading.main_thread():
+        yield  # only the main thread may set handlers
+        return
+    held = []
+    # A signal that was ignored stays ignored: holding it would re-raise it
+    # to nothing in place of one that mattered (pre-review of #267: job
+    # scripts start the suite with "&", which ignores SIGINT).
+    before = {
+        n: signal.getsignal(n)
+        for n in (signal.SIGTERM, signal.SIGINT)
+        # None: a handler set outside Python, which cannot be put back.
+        if signal.getsignal(n) not in (signal.SIG_IGN, None)
+    }
+    for n in before:
+        signal.signal(n, lambda signum, frame: held.append(signum))
+    try:
+        yield
+    finally:
+        for n, handler in before.items():
+            signal.signal(n, handler)
+        if held:
+            signal.raise_signal(held[0])
+
+
+@contextlib.contextmanager
+def staged_run(test_dir, args, problems, on_ready=None, keep=None):
+    """The directory to run the vignette from: test_dir itself, or with
+    --stage-dir a copy on the stage, copied back when the block ends.
+
+    Yields None when the copy could not be made; the reason is in
+    `problems` and the checkout is unchanged. on_ready() runs once the run
+    can start (clearing the checkout's old output), so a failed setup
+    leaves that output alone (CodeRabbit on #267). The caller starts and
+    stops its clock inside the block: copying in and back is not the
+    vignette's time. Problems copying back are appended to `problems`; they
+    never replace an exception the block raised. A reason the caller
+    appends to `keep` (processes that may still write) keeps the stage and
+    copies nothing back.
+    """
+    stage_root = getattr(args, "stage_dir", None)
+    if not stage_root:
+        if on_ready is not None:
+            on_ready()
+        yield test_dir
+        return
+    try:
+        run_dir, snapshot = stage_copy(test_dir, stage_root)
+    except Exception as exc:  # noqa: BLE001 - one vignette's failure, not the suite's
+        problems.append(
+            "staging could not be set up in {0}: {1}".format(stage_root, exc)
+        )
+        yield None
+        return
+    if on_ready is not None:
+        try:
+            on_ready()
+        except BaseException:
+            shutil.rmtree(os.path.dirname(os.path.dirname(run_dir)), True)
+            raise
+    before = os.environ.get(STAGE_WRITE_ENV)
+    left_running = None
+    # The copy's Testing/ (the runner's own directory, there before the
+    # probe runs; output/ is made by the vignette later).
+    os.environ[STAGE_WRITE_ENV] = os.path.join(run_dir, "Testing")
+    try:
+        yield run_dir
+    except BaseException as exc:
+        left_running = getattr(exc, LEFT_RUNNING, None)
+        raise
+    finally:
+        # Stops are held from here on, not only during the copy back: one
+        # that landed before it would skip it with nothing recorded
+        # (pre-review of #267).
+        with _stops_held():
+            if not left_running and keep:
+                left_running = "; ".join(keep)
+            if before is None:
+                os.environ.pop(STAGE_WRITE_ENV, None)
+            else:
+                os.environ[STAGE_WRITE_ENV] = before
+            if left_running:
+                # Its files may still be changing: copy nothing, keep them all.
+                stage = os.path.dirname(os.path.dirname(run_dir))
+                problem = "{0}; nothing was copied back, the files are in {1}".format(
+                    left_running, stage
+                )
+                print("  STAGING: kept {0}; {1}".format(stage, problem))
+                problems.append(problem)
+            else:
+                problems.extend(copy_back(run_dir, test_dir, snapshot))
+
+
+def vignette_uses_slurm(args):
+    """Whether the vignette's processes are started through Slurm.
+
+    VisIt: its compute engine goes through Slurm when --machine is not
+    local; the --launcher choice is ParaView's (run_tests.run_local_visit
+    never wraps VisIt in mpirun or srun; CodeRabbit on #267). ParaView: a
+    cluster machine, --launcher srun, or auto choosing srun as run_tests.py
+    does, when there is no mpirun.
+    """
+    machine = getattr(args, "machine", "local")
+    if str(getattr(args, "test_type", "")).lower() == "visit":
+        return machine != "local"
+    launcher = getattr(args, "launcher", "auto")
+    if machine != "local" or launcher == "srun":
+        return True
+    if launcher != "auto":
+        return False
+    from run_tests import find_executable
+
+    return bool(find_executable("srun", "SRUN_PATH")) and not (
+        find_executable("mpirun", "MPI_EXEC_PATH")
+    )
+
+
+def stage_may_leave_this_node(args, environ=None):
+    """Why the vignette might run on another node than this one, or None.
+
+    Only on a node of a one-node allocation (SLURMD_NODENAME is set by
+    slurmd for a batch script or srun step, not in a salloc shell on a
+    login node) do srun and cluster launchers stay here.
+    """
+    environ = os.environ if environ is None else environ
+    if not vignette_uses_slurm(args):
+        return None
+    if not environ.get("SLURMD_NODENAME"):
+        return (
+            "with --machine {0} --launcher {1} the vignette would run through "
+            "Slurm, so the suite must run on the job's node (in the batch "
+            "script or an srun step)".format(args.machine, args.launcher)
+        )
+    nodes = environ.get("SLURM_JOB_NUM_NODES", "1")
+    if nodes.isdigit() and int(nodes) > 1:
+        return "the job has {0} nodes; srun may pick another".format(nodes)
+    return None
+
+
+def _raise_on_sigterm(signum, frame):
+    """scancel and the time limit send SIGTERM; Python would otherwise exit
+    without running finally blocks, and so without copying output back.
+
+    Once: Slurm and the job script's run_suite both send one, and a second
+    SystemExit inside the stop or the copy back would cut it off.
+    """
+    import signal
+
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
+
+
+def install_sigterm_handler():
+    import signal
+    import threading
+
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, _raise_on_sigterm)
+
+
+# ---------------------------------------------------------------------------
 # Cleanup
 # ---------------------------------------------------------------------------
 def clear_output_directory(test_dir):
@@ -1888,6 +2508,34 @@ def clean_tests(test_directory, example_dirs, args):
 # ---------------------------------------------------------------------------
 # Per-test driver
 # ---------------------------------------------------------------------------
+def _stop_reason(exc):
+    """How a run was stopped, for its result file."""
+    if isinstance(exc, KeyboardInterrupt):
+        return "Ctrl-C"
+    if isinstance(exc, SystemExit) and isinstance(exc.code, int) and exc.code > 128:
+        import signal
+
+        try:
+            return "{0}".format(signal.Signals(exc.code - 128).name)
+        except ValueError:
+            return "exit {0}".format(exc.code)
+    return "{0}: {1}".format(type(exc).__name__, exc)
+
+
+def _in_checkout(run_result, run_dir, test_dir):
+    """run_result with paths into the stage's run directory moved to the
+    checkout, where the files are now."""
+    if not isinstance(run_result, dict):
+        return run_result
+    moved = dict(run_result)
+    prefix = os.path.join(run_dir, "")
+    for key in ("stdout_log", "stderr_log"):
+        value = moved.get(key)
+        if isinstance(value, str) and value.startswith(prefix):
+            moved[key] = os.path.join(test_dir, os.path.relpath(value, run_dir))
+    return moved
+
+
 def run_test(test_dir, dir_name, args):
     """Run, compare, and record one vignette."""
     print("\n\nRunning {0}".format(test_dir))
@@ -1933,13 +2581,72 @@ def run_test(test_dir, dir_name, args):
         #
         # Only when we are actually about to run the vignette. --generate-metrics
         # exists precisely to work from outputs already on disk, and --submit
-        # has not produced any yet.
-        clear_output_directory(test_dir)
+        # has not produced any yet. Staged, only once the stage is set up, so
+        # a failed setup leaves the last run's output (CodeRabbit on #267).
         print("Running {0} locally.".format(dir_name))
         repo_before = repo_state()
-        rusage_before = child_rusage_snapshot()
-        start_time = time.time()
-        run_result = run_local_test(test_dir, args)
+        staging_problems, keep = [], []
+        run_dir, finished = None, False
+        try:
+            with staged_run(
+                test_dir,
+                args,
+                staging_problems,
+                on_ready=lambda: (
+                    clear_output_directory(test_dir),
+                    forget_run_result(testing_dir),
+                ),
+                keep=keep,
+            ) as run_dir:
+                rusage_before = child_rusage_snapshot()
+                start_time = time.time()
+                if run_dir is None:
+                    # The copy could not be made; the checkout is unchanged.
+                    run_result = {
+                        "succeeded": False,
+                        "returncode": None,
+                        "timed_out": False,
+                    }
+                else:
+                    run_result = run_local_test(test_dir, args, run_dir)
+                    finished = True
+                end_time = time.time()
+                if run_dir not in (None, test_dir) and run_result.get(
+                    "processes_left_running"
+                ):
+                    keep.append(run_result["processes_left_running"])
+        except BaseException as exc:
+            if finished and not staging_problems:
+                # The stop came after the run, and its files all came back
+                # (a stop during the copy back is held until it ends): the
+                # result stands (pre-review of #267).
+                if run_dir not in (None, test_dir):
+                    write_run_result_file(
+                        testing_dir, _in_checkout(run_result, run_dir, test_dir)
+                    )
+                raise
+            # Stopped (SIGTERM, Ctrl-C): record it before the stop goes on,
+            # or an earlier run's result would be read as this one's
+            # (CodeRabbit on #267).
+            stopped = dict(run_result or {})
+            stopped["succeeded"] = False
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                stopped["interrupted"] = _stop_reason(exc)
+                cause = exc.__context__
+                if cause is not None and not isinstance(
+                    cause, (KeyboardInterrupt, SystemExit)
+                ):
+                    # A held stop raised over the suite's own error
+                    # (/code-review of #267): keep both.
+                    stopped["suite_error"] = "{0}: {1}".format(
+                        type(cause).__name__, cause
+                    )
+            else:  # the suite's own error, not a stop (/code-review of #267)
+                stopped["suite_error"] = "{0}: {1}".format(type(exc).__name__, exc)
+            if staging_problems:
+                stopped["staging_error"] = "; ".join(staging_problems)
+            write_run_result_file(testing_dir, stopped)
+            raise
         if (
             run_result
             and not run_result.get("skipped")
@@ -1951,12 +2658,38 @@ def run_test(test_dir, dir_name, args):
             for key in storage_probe.ALL_SLOW_MS:
                 if run_result.get(key) is not None:
                     seen[key] = max(seen.get(key, 0.0), run_result[key])
-        end_time = time.time()
+        if run_dir not in (None, test_dir) and not staging_problems:
+            # The logs came back with the rest: point at them, not at the
+            # stage, which is gone (CodeRabbit on #267).
+            run_result = _in_checkout(run_result, run_dir, test_dir)
+            write_run_result_file(testing_dir, run_result)
 
+        if staging_problems:
+            # Output that did not come back cannot be compared or kept, and a
+            # run that never started has nothing to record: this vignette
+            # fails, the rest of the suite runs on.
+            run_result = dict(run_result or {})
+            run_result["succeeded"] = False
+            run_result["staging_error"] = "; ".join(staging_problems)
+            write_run_result_file(testing_dir, run_result)
+            if run_dir is None:
+                print("  NOT RUN: {0}".format(run_result["staging_error"]))
+                return
         metrics = gather_metrics(
             dir_name, start_time, end_time, run_result=run_result, before=rusage_before
         )
-        if isinstance(run_result, dict) and run_result.get("skipped"):
+        if getattr(args, "stage_dir", None):
+            # Output and logs went to node-local storage during this run.
+            metrics["output_staged"] = True
+        if staging_problems:
+            # Not a measurement (RUNBOOK section 6): the verdict stays in
+            # run_result.json and the summary; the figures stay out of the
+            # history the gate compares with (CodeRabbit on #267).
+            print(
+                "  staging failed, so nothing was appended to the history: "
+                "{0}".format(run_result["staging_error"])
+            )
+        elif isinstance(run_result, dict) and run_result.get("skipped"):
             # The vignette stopped before doing any work, so its wall time and
             # peak memory describe the check that found the input missing.
             # Appending that would put a 0.3 s record in the middle of a
@@ -1987,7 +2720,12 @@ def run_test(test_dir, dir_name, args):
             )
 
     # -- blessing --------------------------------------------------------
-    if args.bless:
+    if args.bless and run_result and run_result.get("staging_error"):
+        # Some of this run's output is still on the stage: blessing what did
+        # come back would replace baselines with a partial set (CodeRabbit on
+        # #267).
+        print("  not blessed: {0}".format(run_result["staging_error"]))
+    elif args.bless:
         bless_test(test_dir, args)
 
     # Clear verdicts an earlier run left: the numeric, CSV and text files
@@ -2150,6 +2888,17 @@ def build_parser():
         action="store_true",
         default=False,
         help="Tests are running on a non-GPU machine.",
+    )
+
+    parser.add_argument(
+        "--stage-dir",
+        default=None,
+        help="Node-local directory (e.g. /tmp/vv-$SLURM_JOB_ID), outside the "
+        "repository. Each vignette runs from a copy of its directory there, so "
+        "everything it writes (output/, logs, movies) is on node-local storage "
+        "while it is timed; what it wrote is copied back afterwards. Its data "
+        "reads still go to the checkout. One node only; not on Windows. Off by "
+        "default.",
     )
 
     history_group = parser.add_argument_group("performance history")
@@ -2408,6 +3157,27 @@ def main(argv=None):
         # A negative number would index the vignette list from the end
         # (-1 is ex12) while the preflight checked a different selection.
         parser.error("--test_number takes vignette numbers 0 and up")
+    if args.stage_dir:
+        if os.name == "nt":
+            # The stage links the checkout's data and Testing/ beside the
+            # copy, and Windows makes links only with a privilege.
+            parser.error("--stage-dir is not supported on Windows")
+        if args.nodes > 1:
+            # Ranks on the other nodes cannot see this node's storage.
+            parser.error("--stage-dir needs --nodes 1: the stage is node-local")
+        elsewhere = stage_may_leave_this_node(args)
+        if elsewhere:
+            # srun, or VisIt's engine launcher, would start the vignette on
+            # a node that cannot see this node's stage (pre-review of #267).
+            parser.error("--stage-dir: {0}; the stage is node-local".format(elsewhere))
+        try:
+            args.stage_dir = check_stage_dir(args.stage_dir, args.root_directory)
+        except ValueError as exc:
+            parser.error(str(exc))
+    # scancel and the time limit send SIGTERM: every run, staged or not,
+    # stops its vignette's group and records that it was stopped (pre-review
+    # of #267).
+    install_sigterm_handler()
 
     test_directory = os.path.join(args.root_directory, args.test_type + "_Vignettes")
     if not os.path.isdir(test_directory):

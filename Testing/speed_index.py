@@ -57,6 +57,11 @@ MEMORY_SCOPES = ("srun-step-pss-single-node", "child-tree-pss")
 
 # The record field that says how a measure was taken. Memory is also held
 # to PSS (MEMORY_SCOPES) so it means the same on every machine.
+# Staging (--stage-dir, #267) is a way of measuring for every measure
+# (drift.staged): within one machine and vignette staged and unstaged runs
+# are never mixed, the latest record's way is kept. Across machines they are
+# compared on purpose: staging is what lets Shaheen, whose shared /scratch
+# was slow to write, be compared with the rest. Staged cells say so.
 SCOPE_FIELDS = {
     "cpu_seconds": "cpu_measurement_scope",
     "memory_usage_mb": "memory_measurement_scope",
@@ -87,6 +92,12 @@ def _value(measure, record):
     return float(value)
 
 
+def _way(record, scope_field):
+    """How a record measured: its scope field's value, and whether staged."""
+    scope = record.get(scope_field) if scope_field else None
+    return scope, drift.staged(record)
+
+
 def _when(ts):
     try:
         return datetime.datetime.fromisoformat(ts[:19])
@@ -94,12 +105,14 @@ def _when(ts):
         return None
 
 
-def collect(histories, tool, retired, run_ok, measure, scope_before=None):
+def collect(histories, tool, retired, run_ok, measure, scope_before=None, staged=None):
     """{(config, vignette, version): [(when, value)]} at each vignette's newest code.
 
     scope_before: take each machine's way of measuring from its latest record
     before this time (when it has one), not its latest overall. The fixed
     baseline uses this, so a machine changing method later cannot move it.
+    staged: a set, given the (config, vignette, version) keys whose kept
+    records were staged runs (output_staged).
     """
     newest = {}
     for (config, t), vignettes in histories.items():
@@ -109,6 +122,19 @@ def collect(histories, tool, retired, run_ok, measure, scope_before=None):
             for _, rec in rows:
                 newest[vignette] = max(newest.get(vignette, 0), rec.get("_rev", 0))
     scope_field = SCOPE_FIELDS.get(measure)
+
+    def latest_way(cands, way):
+        # One way of measuring per machine and vignette: its latest
+        # record's, so a change of method is never read as a change
+        # between versions (the run charts fade the others the same
+        # way).
+        pool = cands
+        if scope_before is not None:
+            early = [k for k in cands if (_when(k[0]) or scope_before) < scope_before]
+            pool = early or cands
+        latest = way(pool[-1][1])
+        return [k for k in cands if way(k[1]) == latest]
+
     out = {}
     for (config, t), vignettes in histories.items():
         if t != tool or config in retired:
@@ -119,23 +145,23 @@ def collect(histories, tool, retired, run_ok, measure, scope_before=None):
                 for ts, rec in rows
                 if rec.get("_rev", 0) == newest[vignette] and run_ok(rec)
             ]
-            kept = [k for k in kept if k[2] and k[3] is not None]
-            if scope_field and kept:
-                # One way of measuring per machine and vignette: its latest
-                # record's, so a change of method is never read as a change
-                # between versions (the run charts fade the others the same way).
-                pool = kept
-                if scope_before is not None:
-                    early = [
-                        k for k in kept if (_when(k[0]) or scope_before) < scope_before
-                    ]
-                    pool = early or kept
-                latest = pool[-1][1].get(scope_field)
-                kept = [k for k in kept if k[1].get(scope_field) == latest]
+            kept = [k for k in kept if k[2]]
+
+            if kept:
+                # Staging from every run, before runs without this figure are
+                # dropped: a staged run with no CPU sample must not let an
+                # older unstaged one stand for the machine (CodeRabbit on
+                # #267). Then the scope, among the runs that have the figure.
+                kept = latest_way(kept, drift.staged)
+                kept = [k for k in kept if k[3] is not None]
+            if kept:
+                kept = latest_way(kept, lambda rec: _way(rec, scope_field))
             for ts, rec, version, value in kept:
                 out.setdefault((config, vignette, version), []).append(
                     (_when(ts), value)
                 )
+                if staged is not None and drift.staged(rec):
+                    staged.add((config, vignette, version))
     return out
 
 
@@ -207,7 +233,8 @@ def build(histories, tool, retired, run_ok, version_key, order, until=REFERENCE_
     out = {"measures": {}, "until": last_day(until)}
     configs, versions = set(), set()
     for measure, label, unit in MEASURES:
-        samples = collect(histories, tool, retired, run_ok, measure)
+        staged = set()
+        samples = collect(histories, tool, retired, run_ok, measure, staged=staged)
         if not samples:
             continue
         # Retired configurations stay in the fixed baseline: it is fixed at
@@ -263,6 +290,8 @@ def build(histories, tool, retired, run_ok, version_key, order, until=REFERENCE_
                     "of": len(row_set[config]),
                     "runs": sum(len(r) for r in mine.values()),
                     "per": per,
+                    # Vignettes whose time was staged (--stage-dir).
+                    "st": sorted(v for v in runs_by if (config, v, version) in staged),
                 }
             )
             configs.add(config)
@@ -329,6 +358,15 @@ change of method is never read as a change between versions.</dd>
 vignette's repeated runs 300 times gives a 95% range, and the cell is coloured when
 that range leaves out 1&times; and the cell is at least 5% from it. A dotted number
 had one run per vignette, so its noise is unknown.</dd>
+<dt>Time</dt><dd>The vignette's wall time.</dd>
+<dt>Staged</dt><dd>Where the suite stages (Shaheen), the vignette writes its
+output to node-local storage while it runs, and the output is copied to the shared
+file system afterwards. A slow shared file system then does not enter any measure
+(reading data still does), and the CPU time, memory and energy of writing change
+too, so a machine's staged and unstaged runs are never mixed: a machine whose latest
+runs are staged shows only its staged runs, at every version, and its older,
+unstaged versions are left out until they are rerun staged. Across machines staged
+and unstaged runs are compared, and the tooltip says when a cell was staged.</dd>
 <dt>Peak memory</dt><dd>Only runs measured as PSS, the memory the processes doing
 the work hold, which means the same on every machine. Slurm-sampled memory is left
 out.</dd>
@@ -411,6 +449,14 @@ document.querySelectorAll('.si').forEach(function(box){
  var M=Object.keys(D.measures)[0],V='all';
  mSel.innerHTML=Object.keys(D.measures).map(function(k){return "<option value='"+k+"'>"+
   esc(D.measures[k].label)+'</option>';}).join('');
+ function stagedTip(c,v){
+  // Staged (--stage-dir): writing to the shared disk is not in the figure.
+  // The combined figure counts only the vignettes it used (CodeRabbit on #267).
+  var st=(c.st||[]).filter(function(x){return v===null?(c.used||[]).indexOf(x)>=0:x===v;});
+  if(!st.length){return '';}
+  return '\nStaged: '+(v===null?st.length+' of these vignettes wrote':'it wrote')+
+   ' output to node-local storage while measured, so writing to the shared file '+
+   'system is not in this figure (reading data is)';}
  function view(c,m){
   // {r: ratio to typical, lo, hi, text, tip} for one cell in the current view.
   var unit=m.unit,mine;
@@ -423,7 +469,7 @@ document.querySelectorAll('.si').forEach(function(box){
    return {r:c.i,k:c.k,text:c.i.toFixed(2)+'×',part:c.n<c.of,
     tip:c.c+' · '+tool+' '+c.v+'\n'+m.label+': '+c.i.toFixed(2)+
      '× the typical run, '+pct(c.i)+'\n'+range+'\n'+c.n+' of the row\'s '+c.of+
-     ' vignettes, '+c.runs+' runs\n'+per};}
+     ' vignettes, '+c.runs+' runs\n'+per+stagedTip(c,null)};}
   var p=c.per[V];if(!p){return null;}
   var ref=m.refs[V],r=p[0]/ref;
   var rng=p[1]===null?'one run, so the noise is unknown':'95% range '+
@@ -431,7 +477,7 @@ document.querySelectorAll('.si').forEach(function(box){
   return {r:r,k:p[4],text:num(p[0],unit),part:false,
    tip:c.c+' · '+tool+' '+c.v+' · '+vname(V)+'\nMedian '+num(p[0],unit)+
     ' over '+p[3]+' runs ('+rng+')\nTypical run of this vignette: '+num(ref,unit)+
-    ', so this is '+pct(r)};}
+    ', so this is '+pct(r)+stagedTip(c,V)};}
  function render(){
   var m=D.measures[M];
   var vigs=Object.keys(m.refs).sort();
