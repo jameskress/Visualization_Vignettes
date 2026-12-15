@@ -425,6 +425,11 @@ Every build script for the stack sources `build-provenance.sh` and
 | `build-gray-scott.sh` | `gray-scott` and `analysis-reader` with `config.bash` (extra CMake arguments override it, except the install prefix: that is its second argument only, and the build stops if CMake records another) | `build-provenance.json`, `build-libraries.json` |
 | `build-darshan.sh` | Darshan 3.4.7 | `build-provenance.json` |
 
+The provenance checks assume a plain configure: `build-gray-scott.sh`'s
+prefix check guards against honest mistakes, and custom cache (`-C`) or
+project-include scripts that change the install location are not
+supported.
+
 Each one, before it configures, loads the environment with `module swap`
 and then **checks it rather than trusting the load** (`bp_check_compiler`):
 `PE_ENV` is `GNU`, PrgEnv-gnu and no other PrgEnv is in the module list,
