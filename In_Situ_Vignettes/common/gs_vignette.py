@@ -264,7 +264,7 @@ def _git_owns(directory):
                 "error: pathspec '{0}' did not match".format(GS_OWN_FILE)
             ):
                 return "unknown", untracked
-            return "refused", said
+            return "refused", _in_repository(directory, said)
         return ("unknown" if _git_has_no_say(err) else "refused"), err
     if not out.strip():
         # HEAD does not hold the tree. ls-tree never reads the index, so ask
@@ -272,9 +272,17 @@ def _git_owns(directory):
         # hold the tree), as with no commit yet above.
         index, said = _git_run(directory, "ls-files", "--", GS_OWN_FILE)
         if index is None:
-            return "refused", said
+            return "refused", _in_repository(directory, said)
         return "unknown", untracked
     return "owned", ""
+
+
+def _in_repository(directory, said):
+    """git's reason, with the repository it is about: git names the index
+    relative to the repository's top, which may be a checkout around the
+    tree rather than the tree's own."""
+    top = (_git(directory, "rev-parse", "--show-toplevel") or "").strip()
+    return "{0} (in the git repository at {1})".format(said, top) if top else said
 
 
 def _git_has_no_say(said):

@@ -83,6 +83,21 @@ bp_check_compiler() {
     echo "build provenance: compiler checked: $(CC --version 2>&1 | head -1), PE_ENV=$PE_ENV"
 }
 
+# bp_check_prefix BUILD_DIR PREFIX
+# The install prefix the configure step in BUILD_DIR recorded must be
+# PREFIX, where the install checks and build-provenance.json go: CMake can
+# be given another one in ways no argument check sees (--install-prefix, a
+# -C cache script). A relative value is taken from BUILD_DIR.
+bp_check_prefix() {
+    local build=${1:?bp_check_prefix BUILD_DIR PREFIX} prefix=${2:?bp_check_prefix BUILD_DIR PREFIX}
+    local got
+    got=$(sed -n 's|^CMAKE_INSTALL_PREFIX:[A-Z]*=||p' "$build/CMakeCache.txt" 2>/dev/null | tail -1)
+    [ -n "$got" ] || bp_die "no CMAKE_INSTALL_PREFIX in $build/CMakeCache.txt"
+    case "$got" in /*) ;; *) got=$build/$got ;; esac
+    [ "$(realpath -m "$got")" = "$(realpath -m "$prefix")" ] \
+        || bp_die "CMake installs to $got, not to the install prefix $prefix: give the prefix only as the script's argument"
+}
+
 # bp_check_install DIR [ALLOW_REGEX]
 bp_check_install() {
     local dir=${1:?bp_check_install DIR [ALLOW_REGEX]}

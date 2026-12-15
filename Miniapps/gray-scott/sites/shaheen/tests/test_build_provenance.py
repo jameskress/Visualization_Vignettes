@@ -517,6 +517,35 @@ class CompiledObjects(unittest.TestCase):
             f.write(b"\xff\xfe\n")
         self.assertIsNone(source("gray-scott")["commit"])
 
+    def test_prefix_check_takes_the_configured_prefix(self):
+        # CMake may be told the install prefix in ways no argument check
+        # sees (--install-prefix, a -C cache script): the prefix the
+        # configure step recorded must be the one the checks and the record
+        # go to (pre-review of #286).
+        build = os.path.join(self.t, "build")
+        prefix = os.path.join(self.t, "install")
+        os.makedirs(build)
+        os.makedirs(prefix)
+        os.symlink(prefix, os.path.join(self.t, "link"))
+
+        def check(value):
+            with open(os.path.join(build, "CMakeCache.txt"), "w") as f:
+                if value is not None:
+                    f.write("CMAKE_INSTALL_PREFIX:PATH=%s\n" % value)
+            return self.run_bp("bp_check_prefix %s %s; echo GO_ON" % (build, prefix))
+
+        for same in (prefix, prefix + "/", "../install", os.path.join(self.t, "link")):
+            with self.subTest(same=same):
+                r = check(same)
+                self.assertEqual(r.returncode, 0, r.stdout)
+                self.assertIn("GO_ON", r.stdout)
+        for other in ("/fromC", "../elsewhere", None):
+            with self.subTest(other=other):
+                r = check(other)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("BUILD STOPPED", r.stdout)
+                self.assertNotIn("GO_ON", r.stdout)
+
     def test_install_check_stops_on_a_cce_object(self):
         self.lib(
             "cce",
@@ -562,8 +591,29 @@ class BuildScripts(unittest.TestCase):
         # be recorded with this build (CodeRabbit on #286). Refused before
         # anything is made, in each form CMake takes it.
         script = os.path.join(SHAHEEN, "build-gray-scott.sh")
+        # Every other form (a -C cache script) is caught after configuring,
+        # from the prefix CMake recorded, before the build.
+        with open(script) as f:
+            s = f.read()
+        configure = s.index('bash "$HERE/config.bash"')
+        self.assertLess(configure, s.index('bp_check_prefix "$(pwd)" "$PREFIX"'))
+        self.assertLess(s.index("bp_check_prefix"), s.index("cmake --build"))
         with tempfile.TemporaryDirectory() as t:
             prefix = os.path.join(t, "install")
+            # Should the refusal ever fail, the script must not go on to
+            # configure and build in the checkout, even where the module
+            # command exists (Shaheen): module fails here.
+            stop = os.path.join(t, "no-module.sh")
+            with open(stop, "w") as f:
+                f.write(
+                    'module() { echo "module disabled by the test" >&2; return 1; }\n'
+                )
+            env = {
+                k: v
+                for k, v in os.environ.items()
+                if not k.startswith("BASH_FUNC_module") and k != "MODULEPATH"
+            }
+            env["BASH_ENV"] = stop
             for extra in (
                 ["-DCMAKE_INSTALL_PREFIX=/new"],
                 ["-DCMAKE_INSTALL_PREFIX:PATH=/new"],
@@ -571,6 +621,8 @@ class BuildScripts(unittest.TestCase):
                 ["-UCMAKE_INSTALL_PREFIX"],
                 ["-UCMAKE_*"],
                 ["-U", "CMAKE_INSTALL_*"],
+                ["--install-prefix=/new"],
+                ["--install-prefix", "/new"],
             ):
                 with self.subTest(extra=extra):
                     r = subprocess.run(
@@ -578,6 +630,7 @@ class BuildScripts(unittest.TestCase):
                         stdout=subprocess.PIPE,
                         stderr=subprocess.STDOUT,
                         universal_newlines=True,
+                        env=env,
                     )
                     self.assertEqual(r.returncode, 2, r.stdout)
                     self.assertIn("<install prefix>", r.stdout)

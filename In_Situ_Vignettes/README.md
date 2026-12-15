@@ -191,15 +191,16 @@ filesystem boundary, or one that does not hold the tree, with or without a
 commit of its own); when git refuses it (such as the tree staged in a
 repository with no commit yet, where the staged tree is all git has, unlike
 one with commits whose HEAD simply lacks the tree; a clone another account
-owns: "dubious ownership", or a `.git` link to a repository that is gone),
-the check fails with git's reason, so a value left over from an export build
-cannot pass a stale build. (The build takes the variable whenever git gives
-no commit; a stale value there makes the commits differ, and the check
-fails, unless the checkout is later moved to that very commit or the verdict
-also takes the same value, from a tree git knows nothing of.) A run built
-from another commit fails the check "the build matches the checkout", and
-the message names both commits: rebuild with your site's script in
-`Miniapps/gray-scott/sites/` (or, on your own machine, the CMake presets;
+owns: "dubious ownership", or a `.git` link to a repository that is gone, or
+an index git cannot read), the check fails with git's reason, so a value
+left over from an export build cannot pass a stale build. (The build takes
+the variable whenever git gives no commit; a stale value there makes the
+commits differ, and the check fails, unless the checkout is later moved to
+that very commit or the verdict also takes the same value, from a tree git
+knows nothing of.) A run built from another commit fails the check "the
+build matches the checkout", and the message names both commits: rebuild
+with your site's script in `Miniapps/gray-scott/sites/` (or, on your own
+machine, the CMake presets;
 [Build](../Miniapps/gray-scott/README.md#build)), or run from a checkout of
 the build's commit, and run again.
 The check reads the finished runs, so a stale build is found after the

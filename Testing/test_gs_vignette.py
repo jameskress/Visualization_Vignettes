@@ -1130,6 +1130,9 @@ class BuildCheck(Temp):
         kind, said = gs_vignette._git_owns(os.path.join(copy, "Miniapps", "gray-scott"))
         self.assertEqual(kind, "refused")
         self.assertIn("index", said)
+        # git names the index relative to a repository the copy is not the
+        # top of: the reason says which one.
+        self.assertIn(os.path.realpath(os.path.join(self.dir, "outer")), said)
         self.assertIsNone(gs_vignette.checkout_commit(copy))
         ok, detail, _ = gs_vignette.check_build(self.meta(self.head), copy)
         self.assertFalse(ok)
