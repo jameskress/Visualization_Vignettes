@@ -2286,7 +2286,8 @@ def _stops_held():
     before = {
         n: signal.getsignal(n)
         for n in (signal.SIGTERM, signal.SIGINT)
-        if signal.getsignal(n) is not signal.SIG_IGN
+        # None: a handler set outside Python, which cannot be put back.
+        if signal.getsignal(n) not in (signal.SIG_IGN, None)
     }
     for n in before:
         signal.signal(n, lambda signum, frame: held.append(signum))
@@ -2631,6 +2632,15 @@ def run_test(test_dir, dir_name, args):
             stopped["succeeded"] = False
             if isinstance(exc, (KeyboardInterrupt, SystemExit)):
                 stopped["interrupted"] = _stop_reason(exc)
+                cause = exc.__context__
+                if cause is not None and not isinstance(
+                    cause, (KeyboardInterrupt, SystemExit)
+                ):
+                    # A held stop raised over the suite's own error
+                    # (/code-review of #267): keep both.
+                    stopped["suite_error"] = "{0}: {1}".format(
+                        type(cause).__name__, cause
+                    )
             else:  # the suite's own error, not a stop (/code-review of #267)
                 stopped["suite_error"] = "{0}: {1}".format(type(exc).__name__, exc)
             if staging_problems:

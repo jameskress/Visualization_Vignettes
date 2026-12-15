@@ -1732,3 +1732,44 @@ class SecondReviewPreReviewThree(StagingBase):
             time.sleep(0.05)
         time.sleep(0.05)
         self.assertEqual(got, [signal.SIGTERM])
+
+
+class SecondReviewCodeReviewTwo(StagingBase):
+    """/code-review of the third pre-review fixes of #267."""
+
+    def setUp(self):
+        super().setUp()
+        self.testing = os.path.join(self.vignette, "Testing")
+        self.addCleanup(lambda: getattr(test_suite, "UNWRITTEN_RESULTS", {}).clear())
+
+    def test_a_suite_error_under_a_stop_is_kept(self):
+        def broken(*a, **k):
+            try:
+                raise TypeError("bug")
+            finally:
+                raise SystemExit(143)
+
+        args = test_suite.build_parser().parse_args(
+            [self.repo, "--test_type", "ParaView"]
+        )
+        args.stage_dir = None
+        with mock.patch.object(test_suite, "run_local_test", broken), mock.patch.object(
+            test_suite, "repo_state", lambda: None
+        ), mock.patch("sys.stdout"):
+            with self.assertRaises(SystemExit):
+                test_suite.run_test(self.vignette, "ex99_demo", args)
+        result = test_suite.read_run_result(self.testing)
+        self.assertIn("interrupted", result)
+        self.assertIn("TypeError", result.get("suite_error", ""))
+
+    def test_a_handler_set_outside_python_is_left_alone(self):
+        import signal
+
+        real = signal.getsignal
+
+        def getsignal(n):
+            return None if n == signal.SIGINT else real(n)
+
+        with mock.patch.object(signal, "getsignal", getsignal):
+            with test_suite._stops_held():
+                pass
