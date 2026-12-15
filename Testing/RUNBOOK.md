@@ -652,6 +652,11 @@ the runner does: `--launcher auto` on a pre/post GPU node with one rank runs
 vignette only, and nothing compares, blesses or records it; the last run's
 comparison files go, so none is read as this run's.
 
+Scope: a second Ctrl-C or SIGTERM during the shutdown, or a stop at the
+moment a stage ends, only has to leave a clearly marked failed or incomplete
+record (the vignette fails, and the stage may be kept). It does not have to
+finish cleanly; anything beyond that is an issue, not a fix in place.
+
 **pvbatch's stdout is lost on this build unless the vignette prints through
 `sys.__stdout__`.** ParaView's capture helper only hands text to the real
 stdout at interpreter finalisation, which `exit_vignette()` skips, so every
