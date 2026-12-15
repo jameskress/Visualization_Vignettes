@@ -190,10 +190,19 @@ def write_run_result_file(testing_dir, payload):
         return False
 
 
-def _umask():
+def _read_umask():
+    # The only way to read it is to set it: done once, at import, before
+    # the suite starts any thread (/code-review of #267).
     mask = os.umask(0)
     os.umask(mask)
     return mask
+
+
+_UMASK = _read_umask()
+
+
+def _umask():
+    return _UMASK
 
 
 def read_run_result(testing_dir):
@@ -267,15 +276,24 @@ def run_local_test(test_dir, args, run_dir=None):
     """
     run_dir = run_dir or test_dir
     cmd, run_tests_path = build_run_command(run_dir, args)
+    # run_tests.py writes its result at the end: a run that never starts or
+    # dies first (OOM killer, SIGKILL) must leave no result, not the last
+    # run's (pre-review of #267). The stage's copy came from the checkout,
+    # so it goes too. What the suite knows instead is written in its place.
+    run_testing = os.path.join(run_dir, "Testing")
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(os.path.join(run_testing, RUN_RESULT_FILENAME))
 
     if not os.path.exists(run_tests_path):
         print("run_tests.py not found at {0}".format(run_tests_path))
-        return {
+        payload = {
             "succeeded": False,
             "returncode": 127,
             "error": "run_tests.py missing",
             "timed_out": False,
         }
+        write_run_result_file(run_testing, payload)
+        return payload
 
     # The vignette reads its baselines too (the rank count they were blessed
     # at, the images it must produce), so under --baseline-ref point it at
@@ -298,11 +316,6 @@ def run_local_test(test_dir, args, run_dir=None):
     cwd = None
     if run_dir != test_dir:
         cwd = os.path.dirname(os.path.dirname(run_dir))
-    # run_tests.py writes its result at the end: a run that dies first (OOM
-    # killer, SIGKILL) must leave no result, not the last run's (pre-review
-    # of #267). The stage's copy came from the checkout, so it goes too.
-    with contextlib.suppress(FileNotFoundError):
-        os.remove(os.path.join(run_dir, "Testing", RUN_RESULT_FILENAME))
     process = subprocess.Popen(
         cmd, env=env, cwd=cwd, start_new_session=hasattr(os, "killpg")
     )
@@ -360,6 +373,7 @@ def run_local_test(test_dir, args, run_dir=None):
             "timed_out": False,
             "error": "run_tests.py wrote no {0}".format(RUN_RESULT_FILENAME),
         }
+        write_run_result_file(testing_dir, payload)
     return payload
 
 
@@ -2574,7 +2588,13 @@ def run_test(test_dir, dir_name, args):
             # or an earlier run's result would be read as this one's
             # (CodeRabbit on #267).
             stopped = dict(run_result or {})
-            stopped.update(succeeded=False, interrupted=_stop_reason(exc))
+            stopped["succeeded"] = False
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                stopped["interrupted"] = _stop_reason(exc)
+            else:  # the suite's own error, not a stop (/code-review of #267)
+                stopped["error"] = "suite error: {0}: {1}".format(
+                    type(exc).__name__, exc
+                )
             if staging_problems:
                 stopped["staging_error"] = "; ".join(staging_problems)
             write_run_result_file(testing_dir, stopped)

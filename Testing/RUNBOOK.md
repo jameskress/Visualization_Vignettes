@@ -627,7 +627,9 @@ can be left over, and what to do:
   (quota, an unreadable directory, a run that had to be killed, or one that
   timed out under `srun`, whose ranks may still have been writing). That
   vignette failed, was not blessed and added nothing to the history; the
-  files are on the node's `/tmp` only for the rest of the job.
+  files are on the node's `/tmp` only for the rest of the job. The clone's
+  `output/` for it was emptied when the run started, so its image
+  comparisons report every image missing.
 - `vv-stage-kept-<job>/` beside the clone (not in it): the job ended with
   files still on the stage, copied here before the node's `/tmp` went. Each
   `vv-run-*/<suite>/<vignette>/` holds that vignette's run. Rerun the

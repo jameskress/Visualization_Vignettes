@@ -1500,9 +1500,8 @@ class SecondReviewPreReview(StagingBase):
 
     @unittest.skipUnless(hasattr(os, "fchmod"), "POSIX modes")
     def test_the_result_file_keeps_a_readable_mode(self):
-        old = os.umask(0o022)
-        self.addCleanup(os.umask, old)
-        test_suite.write_run_result_file(self.testing, {"succeeded": True})
+        with mock.patch.object(test_suite, "_UMASK", 0o022):
+            test_suite.write_run_result_file(self.testing, {"succeeded": True})
         mode = os.stat(os.path.join(self.testing, test_suite.RUN_RESULT_FILENAME))
         self.assertEqual(mode.st_mode & 0o777, 0o644)
 
@@ -1534,3 +1533,51 @@ class SecondReviewPreReview(StagingBase):
         test_suite.write_run_result_file(self.testing, {"succeeded": True})  # pass 2
         test_suite.restore_gate_files(self.testing, snapshot)
         self.assertEqual(test_suite.read_run_result(self.testing)["staging_error"], "q")
+
+
+class SecondReviewCodeReview(StagingBase):
+    """/code-review of the second-review fixes of #267."""
+
+    def setUp(self):
+        super().setUp()
+        self.testing = os.path.join(self.vignette, "Testing")
+        self.addCleanup(lambda: getattr(test_suite, "UNWRITTEN_RESULTS", {}).clear())
+
+    def test_a_missing_runner_is_never_judged_by_the_last_result(self):
+        test_suite.write_run_result_file(self.testing, {"succeeded": True})
+        missing = os.path.join(self.root, "no", "run_tests.py")
+        with mock.patch.object(
+            test_suite, "build_run_command", lambda d, a: (["true"], missing)
+        ), mock.patch("sys.stdout"):
+            test_suite.run_local_test(self.vignette, mock.Mock())
+        result = test_suite.read_run_result(self.testing)
+        self.assertEqual(result["returncode"], 127)
+        self.assertFalse(result["succeeded"])
+
+    def test_a_runner_that_dies_leaves_why_in_the_result(self):
+        with mock.patch.object(
+            test_suite,
+            "build_run_command",
+            lambda d, a: (["bash", "-c", "exit 137"], __file__),
+        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None):
+            test_suite.run_local_test(self.vignette, mock.Mock())
+        result = test_suite.read_run_result(self.testing)
+        self.assertEqual(result["returncode"], 137)
+        self.assertIn("wrote no", result["error"])
+
+    def test_a_harness_error_is_not_called_a_stop(self):
+        def broken(*a, **k):
+            raise TypeError("bug")
+
+        args = test_suite.build_parser().parse_args(
+            [self.repo, "--test_type", "ParaView"]
+        )
+        args.stage_dir = None
+        with mock.patch.object(test_suite, "run_local_test", broken), mock.patch.object(
+            test_suite, "repo_state", lambda: None
+        ), mock.patch("sys.stdout"):
+            with self.assertRaises(TypeError):
+                test_suite.run_test(self.vignette, "ex99_demo", args)
+        result = test_suite.read_run_result(self.testing)
+        self.assertNotIn("interrupted", result)
+        self.assertIn("TypeError", result["error"])
