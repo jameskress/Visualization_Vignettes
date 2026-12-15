@@ -327,3 +327,17 @@ class Memory(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EmptyFrozenSelection(unittest.TestCase):
+    """CodeRabbit on #267: an empty frozen selection is an answer; live
+    samples must not stand in for it."""
+
+    def test_an_empty_frozen_selection_is_kept(self):
+        early = datetime.datetime(2026, 11, 10)
+        late = datetime.datetime(2026, 11, 25)
+        until = datetime.datetime(2026, 11, 24)
+        samples = {("cfg", "ex01", "v"): [(early, 2.0), (late, 30.0)]}
+        refs, moving = speed_index.references(samples, until, frozen_samples={})
+        self.assertEqual(refs["ex01"], 16.0)
+        self.assertIn("ex01", moving)

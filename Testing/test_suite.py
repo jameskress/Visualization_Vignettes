@@ -172,11 +172,13 @@ def write_run_result_file(testing_dir, payload):
         fd, part = tempfile.mkstemp(
             dir=testing_dir, prefix=RUN_RESULT_FILENAME + ".", suffix=COPY_SUFFIX
         )
-        # mkstemp makes it owner-only: give it the mode open() would have,
-        # so a shared clone's group can still read it (pre-review of #267).
-        if hasattr(os, "fchmod"):
-            os.fchmod(fd, 0o666 & ~_umask())
+        # The file object owns the descriptor from here, so it is closed
+        # whatever fails next (CodeRabbit on #267).
         with os.fdopen(fd, "w") as handle:
+            # mkstemp makes it owner-only: give it the mode open() would
+            # have, so a shared clone's group can still read it.
+            if hasattr(os, "fchmod"):
+                os.fchmod(handle.fileno(), 0o666 & ~_umask())
             json.dump(payload, handle, indent=4)
         os.replace(part, path)
         UNWRITTEN_RESULTS.pop(os.path.realpath(testing_dir), None)
@@ -223,6 +225,22 @@ def _file_key(path):
     except OSError:
         return None
     return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def forget_comparisons(testing_dir, keep_images=False):
+    """Remove the comparison files an earlier run left. keep_images: leave
+    the image results, which the next step rewrites in any case."""
+    names = [
+        NUMERIC_RESULTS_FILENAME,
+        CSV_RESULTS_FILENAME,
+        TEXT_RESULTS_FILENAME,
+        BASELINE_SOURCE_FILENAME,
+    ]
+    if not keep_images:
+        names.append(IMAGE_RESULTS_FILENAME)
+    for name in names:
+        with contextlib.suppress(OSError):
+            os.remove(os.path.join(testing_dir, name))
 
 
 def read_run_result(testing_dir):
@@ -286,14 +304,23 @@ def stop_process_group(process, grace=None):
     return False
 
 
-def run_local_test(test_dir, args, run_dir=None):
+UNSETTLED = "the suite was stopped before the run's processes were known to have ended"
+
+
+def run_local_test(test_dir, args, run_dir=None, keep=None):
     """Run one vignette locally and return run_tests.py's recorded result.
 
     run_dir: where to run it from, a copy of test_dir on the stage
     (--stage-dir); test_dir itself by default. Baselines are always read
     from test_dir, the checkout (pre-review of #267: --baseline-ref resolved
     the stage path against the repository and stopped the suite).
+
+    keep: a list staged_run reads as it ends. From the launch until the run
+    is known to have ended, it holds UNSETTLED, so a stop at any point in
+    between keeps the stage; it is taken out only once nothing can still
+    write, and what may still write is left in it (CodeRabbit on #267).
     """
+    keep = [] if keep is None else keep
     run_dir = run_dir or test_dir
     cmd, run_tests_path = build_run_command(run_dir, args)
     # run_tests.py writes its result at the end: a run that never starts or
@@ -307,10 +334,13 @@ def run_local_test(test_dir, args, run_dir=None):
 
     if not os.path.exists(run_tests_path):
         print("run_tests.py not found at {0}".format(run_tests_path))
+        # The suite's own verdict, not the runner's: a failure of the suite,
+        # never GPU-exempt, blessed or recorded (CodeRabbit on #267).
         payload = {
             "succeeded": False,
             "returncode": 127,
             "error": "run_tests.py missing",
+            "suite_error": "run_tests.py not found at {0}".format(run_tests_path),
             "timed_out": False,
         }
         write_run_result_file(run_testing, payload)
@@ -337,13 +367,16 @@ def run_local_test(test_dir, args, run_dir=None):
     cwd = None
     if run_dir != test_dir:
         cwd = os.path.dirname(os.path.dirname(run_dir))
+    keep.append(UNSETTLED)
     process = subprocess.Popen(
         cmd, env=env, cwd=cwd, start_new_session=hasattr(os, "killpg")
     )
     try:
         process.wait()
     except BaseException as exc:
-        if not stop_process_group(process):
+        if stop_process_group(process):
+            keep.remove(UNSETTLED)
+        else:
             with contextlib.suppress(AttributeError, TypeError):
                 setattr(
                     exc,
@@ -366,18 +399,26 @@ def run_local_test(test_dir, args, run_dir=None):
     if payload is None:
         # run_tests.py always writes this file; its absence means the launch
         # itself failed in a way that must not be silently swallowed.
+        # Without its verdict nothing says the run worked, whatever the exit
+        # code: a failure of the suite, never GPU-exempt, blessed or recorded
+        # (CodeRabbit on #267). The exit code stays for diagnosis.
         payload = {
-            "succeeded": completed.returncode == 0,
+            "succeeded": False,
             "returncode": completed.returncode,
             "timed_out": False,
             "error": "run_tests.py wrote no {0}".format(RUN_RESULT_FILENAME),
+            "suite_error": "run_tests.py exited {0} without writing {1}".format(
+                completed.returncode, RUN_RESULT_FILENAME
+            ),
         }
         write_run_result_file(testing_dir, payload)
-    if isinstance(payload, dict) and payload.get("timed_out"):
+    if not (isinstance(payload, dict) and payload.get("timed_out")):
+        keep.remove(UNSETTLED)
+    else:
         # run_tests.py killed only its own child on the timeout: stop what is
         # left of the group, and say when something may still be writing
         # (srun's ranks are outside the group), so a stage is kept rather
-        # than copied back (CodeRabbit on #267).
+        # than copied back (CodeRabbit on #267). UNSETTLED stays until then.
         left = []
         try:
             if hasattr(os, "killpg") and not _group_gone(process.pid, 0, process):
@@ -400,6 +441,8 @@ def run_local_test(test_dir, args, run_dir=None):
             payload["processes_left_running"] = "the run timed out and " + " and ".join(
                 left
             )
+            keep.append(payload["processes_left_running"])
+        keep.remove(UNSETTLED)
     return payload
 
 
@@ -2368,28 +2411,34 @@ def staged_run(test_dir, args, problems, on_ready=None, keep=None):
                 problems.extend(copy_back(run_dir, test_dir, snapshot))
 
 
+def _launcher(args):
+    """The launcher the run uses, as run_tests.py chooses it (CodeRabbit on
+    #267: one selection, not a second guess). VisIt: "slurm" when its
+    engine goes through Slurm (--machine is not local), else "none"."""
+    machine = getattr(args, "machine", "local")
+    if str(getattr(args, "test_type", "")).lower() == "visit":
+        return "slurm" if machine != "local" else "none"
+    if machine != "local":
+        return "slurm"
+    from run_tests import paraview_launcher
+
+    return paraview_launcher(
+        argparse.Namespace(
+            launcher=getattr(args, "launcher", "auto"),
+            ranks=getattr(args, "ranks", 1),
+        )
+    )
+
+
 def vignette_uses_slurm(args):
     """Whether the vignette's processes are started through Slurm.
 
     VisIt: its compute engine goes through Slurm when --machine is not
     local; the --launcher choice is ParaView's (run_tests.run_local_visit
     never wraps VisIt in mpirun or srun; CodeRabbit on #267). ParaView: a
-    cluster machine, --launcher srun, or auto choosing srun as run_tests.py
-    does, when there is no mpirun.
+    cluster machine, or the launcher run_tests.py picks is srun.
     """
-    machine = getattr(args, "machine", "local")
-    if str(getattr(args, "test_type", "")).lower() == "visit":
-        return machine != "local"
-    launcher = getattr(args, "launcher", "auto")
-    if machine != "local" or launcher == "srun":
-        return True
-    if launcher != "auto":
-        return False
-    from run_tests import find_executable
-
-    return bool(find_executable("srun", "SRUN_PATH")) and not (
-        find_executable("mpirun", "MPI_EXEC_PATH")
-    )
+    return _launcher(args) in ("slurm", "srun")
 
 
 def stage_may_leave_this_node(args, environ=None):
@@ -2400,7 +2449,19 @@ def stage_may_leave_this_node(args, environ=None):
     login node) do srun and cluster launchers stay here.
     """
     environ = os.environ if environ is None else environ
-    if not vignette_uses_slurm(args):
+    launcher = _launcher(args)
+    if launcher in ("mpirun", "mpiexec"):
+        # mpirun takes its hosts from the allocation (Open MPI reads Slurm's)
+        # and, without a host list, puts ranks on its other nodes, where the
+        # stage is not (CodeRabbit on #267).
+        nodes = environ.get("SLURM_JOB_NUM_NODES", "1")
+        if getattr(args, "nodes", 1) > 1 or (nodes.isdigit() and int(nodes) > 1):
+            return (
+                "{0} on {1} ranks may place some on the job's other nodes, "
+                "where the stage is not".format(launcher, getattr(args, "ranks", 1))
+            )
+        return None
+    if launcher not in ("slurm", "srun"):
         return None
     if not environ.get("SLURMD_NODENAME"):
         return (
@@ -2608,13 +2669,14 @@ def run_test(test_dir, dir_name, args):
                         "timed_out": False,
                     }
                 else:
-                    run_result = run_local_test(test_dir, args, run_dir)
+                    run_result = run_local_test(
+                        test_dir,
+                        args,
+                        run_dir,
+                        keep=keep if run_dir != test_dir else None,
+                    )
                     finished = True
                 end_time = time.time()
-                if run_dir not in (None, test_dir) and run_result.get(
-                    "processes_left_running"
-                ):
-                    keep.append(run_result["processes_left_running"])
         except BaseException as exc:
             if finished and not staging_problems:
                 # The stop came after the run, and its files all came back
@@ -2672,22 +2734,32 @@ def run_test(test_dir, dir_name, args):
             run_result["succeeded"] = False
             run_result["staging_error"] = "; ".join(staging_problems)
             write_run_result_file(testing_dir, run_result)
+            # Nothing is compared, blessed or recorded: the output is not all
+            # here, and the checkout's Testing/ may be what failed. The last
+            # run's comparison files go, so none is read as this run's
+            # (CodeRabbit on #267).
+            forget_comparisons(testing_dir)
             if run_dir is None:
                 print("  NOT RUN: {0}".format(run_result["staging_error"]))
-                return
+            else:
+                print(
+                    "  staging failed, so nothing was compared, blessed or "
+                    "appended to the history: {0}".format(run_result["staging_error"])
+                )
+            return
         metrics = gather_metrics(
             dir_name, start_time, end_time, run_result=run_result, before=rusage_before
         )
         if getattr(args, "stage_dir", None):
             # Output and logs went to node-local storage during this run.
             metrics["output_staged"] = True
-        if staging_problems:
+        if suite_failure(run_result):
             # Not a measurement (RUNBOOK section 6): the verdict stays in
             # run_result.json and the summary; the figures stay out of the
             # history the gate compares with (CodeRabbit on #267).
             print(
-                "  staging failed, so nothing was appended to the history: "
-                "{0}".format(run_result["staging_error"])
+                "  the suite failed this run, so nothing was appended to the "
+                "history: {0}".format(suite_failure(run_result))
             )
         elif isinstance(run_result, dict) and run_result.get("skipped"):
             # The vignette stopped before doing any work, so its wall time and
@@ -2720,11 +2792,13 @@ def run_test(test_dir, dir_name, args):
             )
 
     # -- blessing --------------------------------------------------------
-    if args.bless and run_result and run_result.get("staging_error"):
-        # Some of this run's output is still on the stage: blessing what did
-        # come back would replace baselines with a partial set (CodeRabbit on
-        # #267).
-        print("  not blessed: {0}".format(run_result["staging_error"]))
+    # --generate-metrics has no run of its own: the saved verdict is the one
+    # to check, or a partial copy back would be blessed (CodeRabbit on #267).
+    verdict = run_result if run_result is not None else read_run_result(testing_dir)
+    if args.bless and suite_failure(verdict):
+        # Output that did not all come back, or a run the suite cannot vouch
+        # for, would replace baselines with a partial or unknown set.
+        print("  not blessed: {0}".format(suite_failure(verdict)))
     elif args.bless:
         bless_test(test_dir, args)
 
@@ -2732,16 +2806,7 @@ def run_test(test_dir, dir_name, args):
     # below are written only when this run has something to compare, so a
     # stale one would otherwise be read (and attributed to this run's
     # baselines) as if this run had produced it.
-    for stale in (
-        NUMERIC_RESULTS_FILENAME,
-        CSV_RESULTS_FILENAME,
-        TEXT_RESULTS_FILENAME,
-        BASELINE_SOURCE_FILENAME,
-    ):
-        try:
-            os.remove(os.path.join(testing_dir, stale))
-        except OSError:
-            pass
+    forget_comparisons(testing_dir, keep_images=True)
 
     # -- image comparison -------------------------------------------------
     baseline_dir = baseline_root(test_dir)

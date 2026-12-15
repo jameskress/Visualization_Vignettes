@@ -172,7 +172,10 @@ def references(samples, until=REFERENCE_UNTIL, frozen_samples=None):
     scope_before=until), so nothing recorded after `until` can change it.
     """
     frozen, every = {}, {}
-    for (config, vignette, version), runs in (frozen_samples or samples).items():
+    # An empty frozen selection is an answer, not a missing one (CodeRabbit
+    # on #267): live samples stand in only when none was collected.
+    fixed_from = samples if frozen_samples is None else frozen_samples
+    for (config, vignette, version), runs in fixed_from.items():
         before = [v for when, v in runs if when is not None and when < until]
         if before:
             frozen.setdefault(vignette, []).append(statistics.median(before))

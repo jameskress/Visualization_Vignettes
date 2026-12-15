@@ -1460,19 +1460,10 @@ def run_local_visit(script_path, vignette_args, output_dir, args):
 # ---------------------------------------------------------------------------
 # ParaView
 # ---------------------------------------------------------------------------
-def build_paraview_command(script_path, vignette_args, args):
-    """Assemble the pvbatch command line for the current launcher.
-
-    Returns (cmd, error_message). Exactly one of the two is meaningful.
-    """
-    pvbatch_exec = find_executable("pvbatch", "PARAVIEW_PATH")
-    if not pvbatch_exec:
-        return None, (
-            "pvbatch not found. Set PARAVIEW_PATH to the directory containing "
-            "'pvbatch', or put it on PATH."
-        )
-
-    pv_flags = ["--force-offscreen-rendering"] if args.offscreen else []
+def paraview_launcher(args, announce=False):
+    """The launcher a ParaView run actually uses: none, mpirun, srun or
+    mpiexec. test_suite.py asks the same question before staging (CodeRabbit
+    on #267), so there is one answer."""
     launcher = args.launcher
 
     if launcher == "auto":
@@ -1495,11 +1486,29 @@ def build_paraview_command(script_path, vignette_args, args):
     # exit 1 over a vignette that passed. srun does not care, mpirun does. Only a
     # multi-rank run is wrapped.
     if launcher in ("mpirun", "mpiexec") and args.ranks == 1:
-        print(
-            "One rank requested: running pvbatch directly rather than under "
-            "{0}.".format(launcher)
-        )
+        if announce:
+            print(
+                "One rank requested: running pvbatch directly rather than under "
+                "{0}.".format(launcher)
+            )
         launcher = "none"
+    return launcher
+
+
+def build_paraview_command(script_path, vignette_args, args):
+    """Assemble the pvbatch command line for the current launcher.
+
+    Returns (cmd, error_message). Exactly one of the two is meaningful.
+    """
+    pvbatch_exec = find_executable("pvbatch", "PARAVIEW_PATH")
+    if not pvbatch_exec:
+        return None, (
+            "pvbatch not found. Set PARAVIEW_PATH to the directory containing "
+            "'pvbatch', or put it on PATH."
+        )
+
+    pv_flags = ["--force-offscreen-rendering"] if args.offscreen else []
+    launcher = paraview_launcher(args, announce=True)
 
     if launcher == "none":
         if args.ranks > 1:

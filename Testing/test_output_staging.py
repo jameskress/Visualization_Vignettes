@@ -18,6 +18,7 @@
 import os
 import shutil
 import subprocess
+import argparse
 import contextlib
 import json
 import sys
@@ -440,7 +441,7 @@ class StageDirChecks(unittest.TestCase):
         leave = test_suite.stage_may_leave_this_node
 
         def a(launcher="auto", machine="local"):
-            return mock.Mock(launcher=launcher, machine=machine)
+            return mock.Mock(launcher=launcher, machine=machine, ranks=1, nodes=1)
 
         srun_only = (
             lambda name: "/usr/bin/srun" if name == "srun" else None
@@ -512,7 +513,7 @@ class RunTestStaging(StagingBase):
             tick(500)
             return list(problems) or real_back(run_dir, test_dir, snapshot)
 
-        def local(test_dir, args, run_dir=None):
+        def local(test_dir, args, run_dir=None, keep=None):
             captured["ran_in"] = run_dir
             captured["checkout"] = test_dir
             tick(7)
@@ -553,10 +554,12 @@ class RunTestStaging(StagingBase):
 
     def test_a_failed_copy_back_fails_only_this_vignette(self):
         captured = self.run_test({"succeeded": True}, problems=["disk full"])
-        self.assertFalse(captured["run_result"]["succeeded"])
-        self.assertEqual(captured["run_result"]["staging_error"], "disk full")
+        # Nothing measured or compared (CodeRabbit on #267): the verdict is
+        # the written result.
+        self.assertNotIn("run_result", captured)
         written = test_suite.read_run_result(os.path.join(self.vignette, "Testing"))
         self.assertFalse(written["succeeded"])
+        self.assertEqual(written["staging_error"], "disk full")
 
     def test_a_failed_setup_runs_nothing_and_records_nothing(self):
         captured = self.run_test({"succeeded": True}, setup_fails=True)
@@ -954,7 +957,7 @@ class StagingErrorPrecedence(StagingBase):
         )
         args.stage_dir = self.stage
         with mock.patch.object(
-            test_suite, "run_local_test", lambda *a: {"succeeded": True}
+            test_suite, "run_local_test", lambda *a, **k: {"succeeded": True}
         ), mock.patch.object(
             test_suite, "copy_back", lambda *a: ["disk full"]
         ), mock.patch.object(
@@ -966,8 +969,8 @@ class StagingErrorPrecedence(StagingBase):
         ), mock.patch(
             "sys.stdout"
         ):
-            with self.assertRaises(Compared):  # went on to compare, unblessed
-                test_suite.run_test(self.vignette, "ex99_demo", args)
+            # Neither blessed nor compared (CodeRabbit on #267).
+            test_suite.run_test(self.vignette, "ex99_demo", args)
             with mock.patch.object(test_suite, "copy_back", lambda *a: []):
                 with self.assertRaises(Blessed):  # a clean copy back is blessed
                     test_suite.run_test(self.vignette, "ex99_demo", args)
@@ -1239,24 +1242,26 @@ class SecondReview(StagingBase):
                     self.assertTrue(test_suite.check_failure(self.testing, False))
 
     def test_a_failed_copy_back_appends_nothing_to_the_history(self):
-        class Compared(Exception):
-            pass
-
-        with mock.patch.object(
-            test_suite, "run_local_test", lambda *a: {"succeeded": True}
-        ), mock.patch.object(
-            test_suite, "copy_back", lambda *a: ["disk full"]
-        ), mock.patch.object(
-            test_suite, "baseline_root", side_effect=Compared
-        ), mock.patch.object(
-            test_suite, "repo_state", lambda: None
-        ), mock.patch(
-            "sys.stdout"
-        ) as out:
-            with self.assertRaises(Compared):  # the comparisons still run
+        # The whole run, comparisons and history included (CodeRabbit on
+        # #267: stopping it early would hide a record made anyway). A clean
+        # copy back is the control: its record is appended.
+        for back, appended in ((["disk full"], False), ([], True)):
+            with mock.patch.object(
+                test_suite, "run_local_test", lambda *a, **k: {"succeeded": True}
+            ), mock.patch.object(
+                test_suite, "copy_back", lambda *a, back=back: list(back)
+            ), mock.patch.object(
+                test_suite, "repo_state", lambda: None
+            ), mock.patch.object(
+                test_suite, "log_performance"
+            ) as log, mock.patch(
+                "sys.stdout"
+            ) as out:
                 test_suite.run_test(self.vignette, "ex99_demo", self.args())
-        printed = "".join(str(c) for c in out.write.call_args_list)
-        self.assertIn("nothing was appended to the history", printed)
+            self.assertEqual(log.called, appended, back)
+            if not appended:
+                printed = "".join(str(c) for c in out.write.call_args_list)
+                self.assertIn("nothing was compared, blessed or appended", printed)
 
     # -- B: the checkout loses nothing ----------------------------------
     def test_a_failed_setup_keeps_the_last_output(self):
@@ -1300,7 +1305,7 @@ class SecondReview(StagingBase):
         )
 
     def test_the_logs_are_found_in_the_checkout_afterwards(self):
-        def local(test_dir, args, run_dir=None):
+        def local(test_dir, args, run_dir=None, keep=None):
             log = os.path.join(run_dir, "Testing", "output.log")
             self.write(log, "log")
             payload = {"succeeded": True, "stdout_log": log, "stderr_log": log}
@@ -1325,12 +1330,14 @@ class SecondReview(StagingBase):
 
     # -- C: stops and timeouts ------------------------------------------
     def test_a_timed_out_srun_run_keeps_its_stage(self):
-        def local(test_dir, args, run_dir=None):
+        def local(test_dir, args, run_dir=None, keep=None):
+            # As run_local_test does: what may still write goes into keep.
+            left = "the run timed out and srun's ranks are outside its process group"
+            keep.append(left)
             return {
                 "succeeded": False,
                 "timed_out": True,
-                "processes_left_running": "the run timed out and srun's ranks "
-                "are outside its process group",
+                "processes_left_running": left,
             }
 
         class Compared(Exception):
@@ -1345,10 +1352,8 @@ class SecondReview(StagingBase):
         ), mock.patch(
             "sys.stdout"
         ):
-            with self.assertRaises(Compared):
-                test_suite.run_test(
-                    self.vignette, "ex99_demo", self.args("--no-metrics")
-                )
+            # Kept, so nothing is compared (CodeRabbit on #267).
+            test_suite.run_test(self.vignette, "ex99_demo", self.args("--no-metrics"))
         self.assertTrue(self.runs())
         self.assertIn("srun", test_suite.read_run_result(self.testing)["staging_error"])
 
@@ -1457,7 +1462,7 @@ class SecondReviewPreReview(StagingBase):
     def test_a_stop_after_the_run_keeps_its_result(self):
         import signal
 
-        def local(test_dir, args, run_dir=None):
+        def local(test_dir, args, run_dir=None, keep=None):
             log = os.path.join(run_dir, "Testing", "output.log")
             self.write(log, "log")
             payload = {"succeeded": True, "stdout_log": log}
@@ -1634,7 +1639,7 @@ class SecondReviewPreReviewTwo(StagingBase):
         key = os.path.realpath(self.testing)
         test_suite.UNWRITTEN_RESULTS[key] = {"succeeded": False, "error": "pass 1"}
 
-        def local(test_dir, args, run_dir=None):
+        def local(test_dir, args, run_dir=None, keep=None):
             # As run_tests.py does: its own file, not the suite's writer.
             payload = {"succeeded": True}
             with open(
@@ -1773,3 +1778,209 @@ class SecondReviewCodeReviewTwo(StagingBase):
         with mock.patch.object(signal, "getsignal", getsignal):
             with test_suite._stops_held():
                 pass
+
+
+class ThirdReview(StagingBase):
+    """CodeRabbit's review of 12bb30ab (#267), by class: a state not known
+    to be safe is unsafe."""
+
+    def setUp(self):
+        super().setUp()
+        self.testing = os.path.join(self.vignette, "Testing")
+        self.addCleanup(lambda: getattr(test_suite, "UNWRITTEN_RESULTS", {}).clear())
+
+    def runner(self, script):
+        return mock.patch.object(
+            test_suite,
+            "build_run_command",
+            lambda d, a: (["bash", "-c", script], __file__),
+        )
+
+    # -- the suite's own verdicts are failures of the suite ----------------
+    def test_a_runner_that_exits_0_without_a_verdict_fails(self):
+        with self.runner("exit 0"), mock.patch.object(
+            test_suite, "BASELINE_REF_ROOT", None
+        ):
+            payload = test_suite.run_local_test(self.vignette, mock.Mock())
+        self.assertFalse(payload["succeeded"])
+        self.assertEqual(payload["returncode"], 0)
+        self.assertIsNotNone(test_suite.suite_failure(payload))
+
+    def test_a_missing_runner_is_a_suite_failure(self):
+        missing = os.path.join(self.root, "no", "run_tests.py")
+        with mock.patch.object(
+            test_suite, "build_run_command", lambda d, a: (["true"], missing)
+        ), mock.patch("sys.stdout"):
+            payload = test_suite.run_local_test(self.vignette, mock.Mock())
+        self.assertIsNotNone(test_suite.suite_failure(payload))
+
+    # -- retention: unsafe until shown safe ---------------------------------
+    def test_a_second_stop_during_the_shutdown_keeps_the_stage(self):
+        class Proc:
+            pid = 1
+
+            def wait(self):
+                raise KeyboardInterrupt
+
+        def stop(process):
+            raise KeyboardInterrupt  # the second Ctrl-C, in the grace period
+
+        keep = []
+        with self.runner("true"), mock.patch.object(
+            test_suite.subprocess, "Popen", lambda *a, **k: Proc()
+        ), mock.patch.object(test_suite, "stop_process_group", stop), mock.patch.object(
+            test_suite, "BASELINE_REF_ROOT", None
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                test_suite.run_local_test(
+                    self.vignette, mock.Mock(), run_dir=self.vignette, keep=keep
+                )
+        self.assertTrue(keep)
+
+    def timed_out(self):
+        result = os.path.join(self.testing, "run_result.json")
+        return self.runner(
+            'echo \'{"succeeded": false, "timed_out": true}\' > ' + result
+        )
+
+    def test_a_timed_out_srun_run_is_kept_before_it_returns(self):
+        keep = []
+        with self.timed_out(), mock.patch.object(
+            test_suite, "vignette_uses_slurm", lambda a: True
+        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None):
+            test_suite.run_local_test(
+                self.vignette, mock.Mock(), run_dir=self.vignette, keep=keep
+            )
+        self.assertEqual(len(keep), 1)
+        self.assertIn("srun", keep[0])
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_stop_while_a_timed_out_run_is_cleaned_up_keeps_the_stage(self):
+        def gone(*a):
+            raise SystemExit(143)
+
+        keep = []
+        with self.timed_out(), mock.patch.object(
+            test_suite, "_group_gone", gone
+        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None):
+            with self.assertRaises(SystemExit):
+                test_suite.run_local_test(
+                    self.vignette, mock.Mock(), run_dir=self.vignette, keep=keep
+                )
+        self.assertTrue(keep)
+
+    def test_a_clean_run_leaves_nothing_to_keep(self):
+        keep = []
+        result = os.path.join(self.testing, "run_result.json")
+        with self.runner("echo '{\"succeeded\": true}' > " + result), mock.patch.object(
+            test_suite, "BASELINE_REF_ROOT", None
+        ):
+            test_suite.run_local_test(
+                self.vignette, mock.Mock(), run_dir=self.vignette, keep=keep
+            )
+        self.assertEqual(keep, [])
+
+    # -- where the run goes: the runner's own launcher choice ---------------
+    def pv(self, launcher="auto", ranks=1, nodes=1):
+        return argparse.Namespace(
+            test_type="ParaView",
+            machine="local",
+            launcher=launcher,
+            ranks=ranks,
+            nodes=nodes,
+        )
+
+    def test_mpirun_on_a_multi_node_job_may_leave_the_stage(self):
+        leave = test_suite.stage_may_leave_this_node
+        two = {"SLURMD_NODENAME": "nid1", "SLURM_JOB_NUM_NODES": "2"}
+        one = {"SLURMD_NODENAME": "nid1", "SLURM_JOB_NUM_NODES": "1"}
+        self.assertTrue(leave(self.pv("mpirun", ranks=2), two))
+        self.assertTrue(leave(self.pv("mpirun", ranks=2, nodes=2), {}))
+        self.assertIsNone(leave(self.pv("mpirun", ranks=2), one))
+        self.assertIsNone(leave(self.pv("mpirun", ranks=2), {}))  # a workstation
+        self.assertIsNone(leave(self.pv("mpirun", ranks=1), two))  # runs directly
+
+    def test_auto_on_a_gpu_node_runs_pvbatch_directly(self):
+        import run_tests
+
+        with mock.patch.object(
+            run_tests.shutil,
+            "which",
+            lambda n: "/usr/bin/srun" if n == "srun" else None,
+        ), mock.patch.dict(
+            os.environ, {"MPI_EXEC_PATH": "", "SRUN_PATH": ""}
+        ), mock.patch.object(
+            run_tests, "is_ppn_node", lambda: True
+        ), mock.patch.object(
+            run_tests, "is_gpu_available", lambda: True
+        ):
+            self.assertIsNone(test_suite.stage_may_leave_this_node(self.pv(), {}))
+            self.assertTrue(test_suite.stage_may_leave_this_node(self.pv(ranks=2), {}))
+
+    # -- a staging failure is compared, blessed and recorded by nothing -----
+    def test_a_failed_copy_back_leaves_no_old_comparison(self):
+        old = os.path.join(self.testing, test_suite.IMAGE_RESULTS_FILENAME)
+        self.write(old, "{}")
+        args = test_suite.build_parser().parse_args(
+            [self.repo, "--test_type", "ParaView", "--no-metrics"]
+        )
+        args.stage_dir = self.stage
+        with mock.patch.object(
+            test_suite, "run_local_test", lambda *a, **k: {"succeeded": True}
+        ), mock.patch.object(
+            test_suite, "copy_back", lambda *a: ["disk full"]
+        ), mock.patch.object(
+            test_suite, "baseline_root", side_effect=AssertionError("compared")
+        ), mock.patch.object(
+            test_suite, "repo_state", lambda: None
+        ), mock.patch(
+            "sys.stdout"
+        ):
+            test_suite.run_test(self.vignette, "ex99_demo", args)
+        self.assertFalse(os.path.exists(old))
+
+    def test_generate_metrics_does_not_bless_a_saved_staging_failure(self):
+        class Blessed(Exception):
+            pass
+
+        class Compared(Exception):
+            pass
+
+        test_suite.write_run_result_file(
+            self.testing, {"succeeded": False, "staging_error": "disk full"}
+        )
+        args = test_suite.build_parser().parse_args(
+            [self.repo, "--test_type", "ParaView", "--generate-metrics", "--bless"]
+        )
+        with mock.patch.object(
+            test_suite, "bless_test", side_effect=Blessed
+        ), mock.patch.object(
+            test_suite, "baseline_root", side_effect=Compared
+        ), mock.patch.object(
+            test_suite, "repo_state", lambda: None
+        ), mock.patch(
+            "sys.stdout"
+        ):
+            with self.assertRaises(Compared):
+                test_suite.run_test(self.vignette, "ex99_demo", args)
+
+    # -- descriptors --------------------------------------------------------
+    @unittest.skipUnless(hasattr(os, "fchmod"), "POSIX modes")
+    def test_a_failed_mode_change_closes_the_part_file(self):
+        made = []
+        real = tempfile.mkstemp
+
+        def mkstemp(*a, **k):
+            fd, path = real(*a, **k)
+            made.append(fd)
+            return fd, path
+
+        def fchmod(fd, mode):
+            raise OSError(1, "Operation not permitted")
+
+        with mock.patch.object(
+            test_suite.tempfile, "mkstemp", mkstemp
+        ), mock.patch.object(test_suite.os, "fchmod", fchmod), mock.patch("sys.stdout"):
+            test_suite.write_run_result_file(self.testing, {"succeeded": True})
+        with self.assertRaises(OSError):
+            os.fstat(made[0])

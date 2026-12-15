@@ -644,8 +644,13 @@ can be left over, and what to do:
 `scancel` and the time limit stop the running vignette and copy its files
 back first (the scripts get the time limit's SIGTERM 3 minutes early). The
 suite refuses `--stage-dir` when the vignette could run on another node than
-the stage's: outside the batch script or an `srun` step, or in a job with
-more than one node.
+the stage's: outside the batch script or an `srun` step, in a job with
+more than one node, or with `mpirun` on more than one rank in a job with more
+than one node (mpirun takes its hosts from the job). It asks the question
+the runner does: `--launcher auto` on a pre/post GPU node with one rank runs
+`pvbatch` directly, so it needs no allocation. A staging failure fails that
+vignette only, and nothing compares, blesses or records it; the last run's
+comparison files go, so none is read as this run's.
 
 **pvbatch's stdout is lost on this build unless the vignette prints through
 `sys.__stdout__`.** ParaView's capture helper only hands text to the real
