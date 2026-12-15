@@ -210,8 +210,19 @@ def forget_run_result(testing_dir):
     its run starts (pre-review of #267). One that cannot be removed is left:
     the run's own result replaces it, or is held in memory if it cannot."""
     UNWRITTEN_RESULTS.pop(os.path.realpath(testing_dir), None)
+    path = os.path.join(testing_dir, RUN_RESULT_FILENAME)
     with contextlib.suppress(OSError):
-        os.remove(os.path.join(testing_dir, RUN_RESULT_FILENAME))
+        os.remove(path)
+    return _file_key(path)
+
+
+def _file_key(path):
+    """(inode, size, mtime_ns) of a file, or None when there is none."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_ino, st.st_size, st.st_mtime_ns)
 
 
 def read_run_result(testing_dir):
@@ -290,7 +301,9 @@ def run_local_test(test_dir, args, run_dir=None):
     # run's (pre-review of #267). The stage's copy came from the checkout,
     # so it goes too. What the suite knows instead is written in its place.
     run_testing = os.path.join(run_dir, "Testing")
-    forget_run_result(run_testing)
+    # A result that could not be removed (a Testing/ this user cannot write)
+    # is remembered, so it is never read as this run's (pre-review of #267).
+    stale = forget_run_result(run_testing)
 
     if not os.path.exists(run_tests_path):
         print("run_tests.py not found at {0}".format(run_tests_path))
@@ -345,6 +358,21 @@ def run_local_test(test_dir, args, run_dir=None):
 
     testing_dir = os.path.join(run_dir, "Testing")
     payload = _read_run_result_file(testing_dir)
+    if (
+        stale is not None
+        and _file_key(os.path.join(testing_dir, RUN_RESULT_FILENAME)) == stale
+    ):
+        payload = None  # the old file, untouched by this run
+    if payload is None:
+        # run_tests.py always writes this file; its absence means the launch
+        # itself failed in a way that must not be silently swallowed.
+        payload = {
+            "succeeded": completed.returncode == 0,
+            "returncode": completed.returncode,
+            "timed_out": False,
+            "error": "run_tests.py wrote no {0}".format(RUN_RESULT_FILENAME),
+        }
+        write_run_result_file(testing_dir, payload)
     if isinstance(payload, dict) and payload.get("timed_out"):
         # run_tests.py killed only its own child on the timeout: stop what is
         # left of the group, and say when something may still be writing
@@ -372,16 +400,6 @@ def run_local_test(test_dir, args, run_dir=None):
             payload["processes_left_running"] = "the run timed out and " + " and ".join(
                 left
             )
-    if payload is None:
-        # run_tests.py always writes this file; its absence means the launch
-        # itself failed in a way that must not be silently swallowed.
-        payload = {
-            "succeeded": completed.returncode == 0,
-            "returncode": completed.returncode,
-            "timed_out": False,
-            "error": "run_tests.py wrote no {0}".format(RUN_RESULT_FILENAME),
-        }
-        write_run_result_file(testing_dir, payload)
     return payload
 
 
@@ -2262,9 +2280,15 @@ def _stops_held():
         yield  # only the main thread may set handlers
         return
     held = []
-    signums = (signal.SIGTERM, signal.SIGINT)
-    before = {n: signal.getsignal(n) for n in signums}
-    for n in signums:
+    # A signal that was ignored stays ignored: holding it would re-raise it
+    # to nothing in place of one that mattered (pre-review of #267: job
+    # scripts start the suite with "&", which ignores SIGINT).
+    before = {
+        n: signal.getsignal(n)
+        for n in (signal.SIGTERM, signal.SIGINT)
+        if signal.getsignal(n) is not signal.SIG_IGN
+    }
+    for n in before:
         signal.signal(n, lambda signum, frame: held.append(signum))
     try:
         yield

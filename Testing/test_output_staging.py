@@ -1687,3 +1687,48 @@ class SecondReviewPreReviewTwo(StagingBase):
             with test_suite.staged_run(self.vignette, args, []) as run_dir:
                 pass
         self.assertEqual(entered, [os.path.join(run_dir, "Testing")])
+
+
+class SecondReviewPreReviewThree(StagingBase):
+    """Third pre-review of the fixes for CodeRabbit's second review of #267."""
+
+    def setUp(self):
+        super().setUp()
+        self.testing = os.path.join(self.vignette, "Testing")
+        self.addCleanup(lambda: getattr(test_suite, "UNWRITTEN_RESULTS", {}).clear())
+
+    @unittest.skipIf(
+        not hasattr(os, "geteuid") or os.geteuid() == 0, "root writes anywhere"
+    )
+    def test_an_old_result_that_cannot_be_removed_is_not_this_runs(self):
+        test_suite.write_run_result_file(self.testing, {"succeeded": True, "n": "old"})
+        os.chmod(self.testing, 0o555)
+        self.addCleanup(os.chmod, self.testing, 0o755)
+        with mock.patch.object(
+            test_suite,
+            "build_run_command",
+            lambda d, a: (["bash", "-c", "exit 1"], __file__),
+        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None), mock.patch(
+            "sys.stdout"
+        ):
+            payload = test_suite.run_local_test(self.vignette, mock.Mock())
+        self.assertFalse(payload["succeeded"])
+        self.assertNotIn("n", payload)
+        self.assertFalse(test_suite.read_run_result(self.testing)["succeeded"])
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX signals")
+    def test_an_ignored_sigint_does_not_swallow_a_held_sigterm(self):
+        import signal
+
+        got = []
+        old = {n: signal.getsignal(n) for n in (signal.SIGINT, signal.SIGTERM)}
+        for n, h in old.items():
+            self.addCleanup(signal.signal, n, h)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # as under "&" in a job script
+        signal.signal(signal.SIGTERM, lambda signum, frame: got.append(signum))
+        with test_suite._stops_held():
+            os.kill(os.getpid(), signal.SIGINT)
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(0.05)
+        time.sleep(0.05)
+        self.assertEqual(got, [signal.SIGTERM])
