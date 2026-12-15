@@ -916,6 +916,16 @@ class ExitStatus(Temp):
         self.assertTrue(self.run_judge(0, None, numbers=(0, 1), check=check))
 
 
+def verdict_git_env():
+    """The environment the verdict runs git in: no variable that points git
+    at another repository, and English messages. A reference answer the
+    tests take from git must come from the same repository the verdict
+    reads, whatever the caller's shell has set."""
+    env = {k: v for k, v in os.environ.items() if k not in gs_vignette.GIT_LOCATING}
+    env.update(LC_ALL="C")
+    return env
+
+
 def git_in(path, *args):
     """git in a test repository, with no user or system configuration."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -992,9 +1002,22 @@ class BuildCheck(Temp):
             ["git", "-C", ROOT, "rev-parse", "HEAD"],
             stdout=subprocess.PIPE,
             universal_newlines=True,
+            env=verdict_git_env(),
         ).stdout.strip()
         if not head:
             self.skipTest("not a git checkout")
+        self.assertEqual(gs_vignette.checkout_commit(), head)
+        # The same with the caller's shell pointing git at another
+        # repository: the verdict and the reference both ignore it.
+        self.addCleanup(self.restore_env, "GIT_DIR", os.environ.get("GIT_DIR"))
+        os.environ["GIT_DIR"] = os.path.join(self.tree, ".git")
+        again = subprocess.run(
+            ["git", "-C", ROOT, "rev-parse", "HEAD"],
+            stdout=subprocess.PIPE,
+            universal_newlines=True,
+            env=verdict_git_env(),
+        ).stdout.strip()
+        self.assertEqual(again, head)
         self.assertEqual(gs_vignette.checkout_commit(), head)
 
     def test_an_export_names_its_commit_over_git(self):
@@ -1094,6 +1117,23 @@ class BuildCheck(Temp):
         ok, detail, notes = gs_vignette.check_build(self.meta(self.head), copy)
         self.assertTrue(ok, detail)
         self.assertEqual(notes, [])
+
+    def test_an_unreadable_index_around_a_copy_is_a_refusal(self):
+        # A copy inside another checkout whose HEAD does not hold it, but
+        # whose index git cannot read: git cannot say whether the tree is
+        # staged there, so GS_SOURCE_COMMIT must not stand in (CodeRabbit
+        # on #286). ls-tree reads only HEAD, never the index.
+        copy, outer_head = self.copy_inside_another_checkout()
+        with open(os.path.join(self.dir, "outer", ".git", "index"), "wb") as h:
+            h.write(b"DIRC")
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        kind, said = gs_vignette._git_owns(os.path.join(copy, "Miniapps", "gray-scott"))
+        self.assertEqual(kind, "refused")
+        self.assertIn("index", said)
+        self.assertIsNone(gs_vignette.checkout_commit(copy))
+        ok, detail, _ = gs_vignette.check_build(self.meta(self.head), copy)
+        self.assertFalse(ok)
+        self.assertIn("fix what git reports", detail)
 
     def test_a_staged_sentinel_does_not_make_a_copy_the_checkout_s(self):
         # The miniapp's own file only staged (not committed) in another
@@ -1312,7 +1352,7 @@ class BuildCheck(Temp):
             self.addCleanup(self.restore_env, name, os.environ.get(name))
         os.environ["HOME"] = home
         os.environ.pop("XDG_CONFIG_HOME", None)
-        env = dict(os.environ, LC_ALL="C")
+        env = verdict_git_env()
         first = subprocess.run(
             ["git", "-C", copy, "status"],
             stdout=subprocess.PIPE,

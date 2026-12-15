@@ -67,7 +67,9 @@ after this one keep the detailed notes from the local validation work.
   every install built before this change, until it is rebuilt). The Shaheen build
   record now takes a `git archive` export's commit, or `GS_SOURCE_COMMIT`,
   as the miniapp does; neither takes the commit of an unrelated checkout
-  around a copied tree (#182).
+  around a copied tree, and `build-gray-scott.sh` refuses a
+  `CMAKE_INSTALL_PREFIX` other than its own install prefix argument
+  (#182).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on

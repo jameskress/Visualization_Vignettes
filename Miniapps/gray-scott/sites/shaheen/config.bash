@@ -1,7 +1,8 @@
 # Configure Gray-Scott against the Shaheen stack, from a build directory one
 # level below Miniapps/gray-scott (source MODULES.sh first). Extra arguments
 # go to CMake after these and override them (the last -D of a variable wins),
-# e.g. -DCMAKE_INSTALL_PREFIX=... -DAscent_DIR=...; build-gray-scott.sh does
+# e.g. -DAscent_DIR=...; build-gray-scott.sh, which takes the install prefix
+# as its own argument (and refuses another -DCMAKE_INSTALL_PREFIX), does
 # all of this and checks and records the build's provenance.
 cmake \
 -Dcatalyst_DIR=/scratch/kressjm/Visualization_Vignettes/software/paraview-6.2.1-gcc13-blocksort-build/install/lib/cmake/catalyst-2.0 \

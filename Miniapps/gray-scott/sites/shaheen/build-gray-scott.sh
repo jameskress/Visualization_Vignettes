@@ -22,6 +22,20 @@ NAME=${1:?usage: build-gray-scott.sh <build dir name> <install prefix> [CMake ar
 PREFIX=${2:?usage: build-gray-scott.sh <build dir name> <install prefix> [CMake args]}
 shift 2
 case "$NAME" in */*) echo "<build dir name> is a name under $GS, not a path" >&2; exit 2 ;; esac
+# The install checks and build-provenance.json go to <install prefix>; an
+# extra argument naming CMAKE_INSTALL_PREFIX (the last -D wins) would
+# install elsewhere and leave an older install there to be recorded. So
+# would a -U pattern that removes it.
+prev=
+for a in "$@"; do
+    pat=
+    case "$a" in -U?*) pat=${a#-U} ;; *) [ "$prev" = -U ] && pat=$a ;; esac
+    # shellcheck disable=SC2053  # $pat is a glob, as CMake's -U takes it
+    if [[ "$a" == *CMAKE_INSTALL_PREFIX* || ( -n "$pat" && CMAKE_INSTALL_PREFIX == $pat ) ]]; then
+        echo "give the install prefix as <install prefix>, not as $a" >&2; exit 2
+    fi
+    prev=$a
+done
 mkdir -p "$PREFIX"
 PREFIX=$(cd "$PREFIX" && pwd)
 

@@ -237,8 +237,8 @@ def _git_owns(directory):
     repository, or one whose HEAD does not hold it, with or without a commit
     of its own), so that GS_SOURCE_COMMIT may name the commit; ("unborn",
     reason) when git has the tree staged but no commit yet; ("refused",
-    git's reason) for anything else, such as "dubious ownership" or a .git
-    link to a repository that is gone. A tree copied into another, unrelated
+    git's reason) for anything else, such as "dubious ownership", an index
+    git cannot read, or a .git link to a repository that is gone. A tree copied into another, unrelated
     checkout is found by git, but that checkout's HEAD does not hold it: one
     of its other files committed there, or the script itself only staged,
     does not make it so. cmake/gs_build_info.cmake and the Shaheen
@@ -267,6 +267,12 @@ def _git_owns(directory):
             return "refused", said
         return ("unknown" if _git_has_no_say(err) else "refused"), err
     if not out.strip():
+        # HEAD does not hold the tree. ls-tree never reads the index, so ask
+        # git to read it too: an index git cannot read is a refusal (it may
+        # hold the tree), as with no commit yet above.
+        index, said = _git_run(directory, "ls-files", "--", GS_OWN_FILE)
+        if index is None:
+            return "refused", said
         return "unknown", untracked
     return "owned", ""
 

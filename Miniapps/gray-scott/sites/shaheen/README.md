@@ -422,7 +422,7 @@ Every build script for the stack sources `build-provenance.sh` and
 | `build-ascent.sh` | Ascent 0.9.6 with the mesh-index patch, and Conduit 0.9.9, Viskores 1.2, RAJA, Umpire, MFEM, HDF5 and the rest when not reused | `build-provenance.json` in `ascent-checkout/` and in each dependency directory it built |
 | `build-adios2.sh` | ADIOS2 from a checkout at the pinned commit, minimal transport options | `build-provenance.json` |
 | `build-paraview.sh` | the ParaView 6.2.1 superbuild, Viskores off | `install/build-provenance.json` |
-| `build-gray-scott.sh` | `gray-scott` and `analysis-reader` with `config.bash` (extra CMake arguments override it) | `build-provenance.json`, `build-libraries.json` |
+| `build-gray-scott.sh` | `gray-scott` and `analysis-reader` with `config.bash` (extra CMake arguments override it, except the install prefix, which is its second argument) | `build-provenance.json`, `build-libraries.json` |
 | `build-darshan.sh` | Darshan 3.4.7 | `build-provenance.json` |
 
 Each one, before it configures, loads the environment with `module swap`

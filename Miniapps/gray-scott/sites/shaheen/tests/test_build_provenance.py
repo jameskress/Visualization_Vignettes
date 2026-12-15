@@ -555,6 +555,37 @@ class BuildScripts(unittest.TestCase):
                 r = subprocess.run(["bash", "-n", os.path.join(SHAHEEN, name)])
                 self.assertEqual(r.returncode, 0)
 
+    def test_build_gray_scott_refuses_another_install_prefix(self):
+        # The record and the install checks go to the positional prefix; an
+        # extra argument naming CMAKE_INSTALL_PREFIX (the last -D wins)
+        # would install elsewhere and leave the prefix's older programs to
+        # be recorded with this build (CodeRabbit on #286). Refused before
+        # anything is made, in each form CMake takes it.
+        script = os.path.join(SHAHEEN, "build-gray-scott.sh")
+        with tempfile.TemporaryDirectory() as t:
+            prefix = os.path.join(t, "install")
+            for extra in (
+                ["-DCMAKE_INSTALL_PREFIX=/new"],
+                ["-DCMAKE_INSTALL_PREFIX:PATH=/new"],
+                ["-D", "CMAKE_INSTALL_PREFIX=/new"],
+                ["-UCMAKE_INSTALL_PREFIX"],
+                ["-UCMAKE_*"],
+                ["-U", "CMAKE_INSTALL_*"],
+            ):
+                with self.subTest(extra=extra):
+                    r = subprocess.run(
+                        ["bash", script, "build-x", prefix] + extra,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        universal_newlines=True,
+                    )
+                    self.assertEqual(r.returncode, 2, r.stdout)
+                    self.assertIn("<install prefix>", r.stdout)
+                    self.assertFalse(os.path.exists(prefix))
+                    self.assertFalse(
+                        os.path.exists(os.path.join(SHAHEEN, "..", "..", "build-x"))
+                    )
+
     def test_build_paraview_takes_a_patched_source_tree(self):
         # The patched ParaView (README "ParaView") is built by build-paraview.sh
         # from the patched tree; a tree that is not 6.2.1, or an unknown option,
