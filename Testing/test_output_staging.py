@@ -18,6 +18,7 @@
 import os
 import shutil
 import subprocess
+import contextlib
 import json
 import sys
 import tempfile
@@ -1580,4 +1581,109 @@ class SecondReviewCodeReview(StagingBase):
                 test_suite.run_test(self.vignette, "ex99_demo", args)
         result = test_suite.read_run_result(self.testing)
         self.assertNotIn("interrupted", result)
-        self.assertIn("TypeError", result["error"])
+        self.assertIn("TypeError", result["suite_error"])
+        self.assertIsNotNone(test_suite.suite_failure(result))
+
+
+class SecondReviewPreReviewTwo(StagingBase):
+    """Second pre-review of the fixes for CodeRabbit's second review of #267."""
+
+    def setUp(self):
+        super().setUp()
+        self.testing = os.path.join(self.vignette, "Testing")
+        self.addCleanup(lambda: getattr(test_suite, "UNWRITTEN_RESULTS", {}).clear())
+
+    def args(self, staged=True):
+        args = test_suite.build_parser().parse_args(
+            [self.repo, "--test_type", "ParaView", "--no-metrics"]
+        )
+        args.stage_dir = self.stage if staged else None
+        return args
+
+    def test_the_checkout_holds_no_old_result_while_copying_back(self):
+        test_suite.write_run_result_file(self.testing, {"succeeded": True, "n": "old"})
+        seen = {}
+        real_back = test_suite.copy_back
+
+        def back(run_dir, test_dir, snapshot):
+            seen["during"] = test_suite.read_run_result(self.testing)
+            return real_back(run_dir, test_dir, snapshot)
+
+        class Compared(Exception):
+            pass
+
+        with mock.patch.object(
+            test_suite,
+            "build_run_command",
+            lambda d, a: (["bash", "-c", "exit 137"], __file__),
+        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None), mock.patch.object(
+            test_suite, "copy_back", back
+        ), mock.patch.object(
+            test_suite, "baseline_root", side_effect=Compared
+        ), mock.patch.object(
+            test_suite, "repo_state", lambda: None
+        ), mock.patch(
+            "sys.stdout"
+        ):
+            with self.assertRaises(Compared):
+                test_suite.run_test(self.vignette, "ex99_demo", self.args())
+        self.assertNotEqual((seen["during"] or {}).get("n"), "old")
+        self.assertEqual(test_suite.read_run_result(self.testing)["returncode"], 137)
+
+    def test_a_result_held_from_an_earlier_pass_is_forgotten_at_the_start(self):
+        key = os.path.realpath(self.testing)
+        test_suite.UNWRITTEN_RESULTS[key] = {"succeeded": False, "error": "pass 1"}
+
+        def local(test_dir, args, run_dir=None):
+            # As run_tests.py does: its own file, not the suite's writer.
+            payload = {"succeeded": True}
+            with open(
+                os.path.join(run_dir or test_dir, "Testing", "run_result.json"), "w"
+            ) as fh:
+                json.dump(payload, fh)
+            return payload
+
+        class Compared(Exception):
+            pass
+
+        with mock.patch.object(test_suite, "run_local_test", local), mock.patch.object(
+            test_suite, "baseline_root", side_effect=Compared
+        ), mock.patch.object(test_suite, "repo_state", lambda: None), mock.patch(
+            "sys.stdout"
+        ):
+            with self.assertRaises(Compared):
+                test_suite.run_test(self.vignette, "ex99_demo", self.args(staged=False))
+        self.assertTrue(test_suite.read_run_result(self.testing)["succeeded"])
+
+    def test_a_result_that_cannot_be_removed_does_not_stop_the_suite(self):
+        os.makedirs(os.path.join(self.testing, test_suite.RUN_RESULT_FILENAME, "x"))
+        with mock.patch.object(
+            test_suite,
+            "build_run_command",
+            lambda d, a: (["bash", "-c", "exit 1"], __file__),
+        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None), mock.patch(
+            "sys.stdout"
+        ):
+            payload = test_suite.run_local_test(self.vignette, mock.Mock())
+        self.assertFalse(payload["succeeded"])
+
+    def test_a_suite_error_is_never_excused(self):
+        self.assertIsNotNone(test_suite.suite_failure({"suite_error": "TypeError: x"}))
+
+    def test_stops_are_held_before_the_environment_is_restored(self):
+        entered = []
+        real = test_suite._stops_held
+
+        @contextlib.contextmanager
+        def held():
+            entered.append(os.environ.get(test_suite.STAGE_WRITE_ENV))
+            with real():
+                yield
+
+        args = mock.Mock(stage_dir=self.stage)
+        with mock.patch.object(test_suite, "_stops_held", held), mock.patch(
+            "sys.stdout"
+        ):
+            with test_suite.staged_run(self.vignette, args, []) as run_dir:
+                pass
+        self.assertEqual(entered, [os.path.join(run_dir, "Testing")])

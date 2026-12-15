@@ -205,6 +205,15 @@ def _umask():
     return _UMASK
 
 
+def forget_run_result(testing_dir):
+    """Remove a vignette's previous result, on disk and held in memory, as
+    its run starts (pre-review of #267). One that cannot be removed is left:
+    the run's own result replaces it, or is held in memory if it cannot."""
+    UNWRITTEN_RESULTS.pop(os.path.realpath(testing_dir), None)
+    with contextlib.suppress(OSError):
+        os.remove(os.path.join(testing_dir, RUN_RESULT_FILENAME))
+
+
 def read_run_result(testing_dir):
     """This invocation's result for the vignette: the one it could not write,
     else run_tests.py's file (None when there is none)."""
@@ -281,8 +290,7 @@ def run_local_test(test_dir, args, run_dir=None):
     # run's (pre-review of #267). The stage's copy came from the checkout,
     # so it goes too. What the suite knows instead is written in its place.
     run_testing = os.path.join(run_dir, "Testing")
-    with contextlib.suppress(FileNotFoundError):
-        os.remove(os.path.join(run_testing, RUN_RESULT_FILENAME))
+    forget_run_result(run_testing)
 
     if not os.path.exists(run_tests_path):
         print("run_tests.py not found at {0}".format(run_tests_path))
@@ -1489,6 +1497,8 @@ def suite_failure(run_result):
         return "staging: {0}".format(run_result["staging_error"])
     if run_result.get("interrupted"):
         return "stopped before it finished ({0})".format(run_result["interrupted"])
+    if run_result.get("suite_error"):
+        return "suite error: {0}".format(run_result["suite_error"])
     return None
 
 
@@ -2311,22 +2321,25 @@ def staged_run(test_dir, args, problems, on_ready=None, keep=None):
         left_running = getattr(exc, LEFT_RUNNING, None)
         raise
     finally:
-        if not left_running and keep:
-            left_running = "; ".join(keep)
-        if before is None:
-            os.environ.pop(STAGE_WRITE_ENV, None)
-        else:
-            os.environ[STAGE_WRITE_ENV] = before
-        if left_running:
-            # Its files may still be changing: copy nothing, keep them all.
-            stage = os.path.dirname(os.path.dirname(run_dir))
-            problem = "{0}; nothing was copied back, the files are in {1}".format(
-                left_running, stage
-            )
-            print("  STAGING: kept {0}; {1}".format(stage, problem))
-            problems.append(problem)
-        else:
-            with _stops_held():
+        # Stops are held from here on, not only during the copy back: one
+        # that landed before it would skip it with nothing recorded
+        # (pre-review of #267).
+        with _stops_held():
+            if not left_running and keep:
+                left_running = "; ".join(keep)
+            if before is None:
+                os.environ.pop(STAGE_WRITE_ENV, None)
+            else:
+                os.environ[STAGE_WRITE_ENV] = before
+            if left_running:
+                # Its files may still be changing: copy nothing, keep them all.
+                stage = os.path.dirname(os.path.dirname(run_dir))
+                problem = "{0}; nothing was copied back, the files are in {1}".format(
+                    left_running, stage
+                )
+                print("  STAGING: kept {0}; {1}".format(stage, problem))
+                problems.append(problem)
+            else:
                 problems.extend(copy_back(run_dir, test_dir, snapshot))
 
 
@@ -2554,7 +2567,10 @@ def run_test(test_dir, dir_name, args):
                 test_dir,
                 args,
                 staging_problems,
-                on_ready=lambda: clear_output_directory(test_dir),
+                on_ready=lambda: (
+                    clear_output_directory(test_dir),
+                    forget_run_result(testing_dir),
+                ),
                 keep=keep,
             ) as run_dir:
                 rusage_before = child_rusage_snapshot()
@@ -2592,9 +2608,7 @@ def run_test(test_dir, dir_name, args):
             if isinstance(exc, (KeyboardInterrupt, SystemExit)):
                 stopped["interrupted"] = _stop_reason(exc)
             else:  # the suite's own error, not a stop (/code-review of #267)
-                stopped["error"] = "suite error: {0}: {1}".format(
-                    type(exc).__name__, exc
-                )
+                stopped["suite_error"] = "{0}: {1}".format(type(exc).__name__, exc)
             if staging_problems:
                 stopped["staging_error"] = "; ".join(staging_problems)
             write_run_result_file(testing_dir, stopped)
