@@ -519,29 +519,56 @@ class CompiledObjects(unittest.TestCase):
 
     def test_prefix_check_takes_the_configured_prefix(self):
         # CMake may be told the install prefix in ways no argument check
-        # sees (--install-prefix, a -C cache script): the prefix the
-        # configure step recorded must be the one the checks and the record
-        # go to (pre-review of #286).
+        # sees (--install-prefix, a -C cache script, a project include that
+        # sets the variable): the prefix the install step will use, written
+        # into cmake_install.cmake, and the cache's must both be the one the
+        # checks and the record go to (pre-reviews of #286).
         build = os.path.join(self.t, "build")
         prefix = os.path.join(self.t, "install")
         os.makedirs(build)
         os.makedirs(prefix)
         os.symlink(prefix, os.path.join(self.t, "link"))
+        cache = os.path.join(build, "CMakeCache.txt")
+        install = os.path.join(build, "cmake_install.cmake")
 
-        def check(value):
-            with open(os.path.join(build, "CMakeCache.txt"), "w") as f:
-                if value is not None:
-                    f.write("CMAKE_INSTALL_PREFIX:PATH=%s\n" % value)
-            return self.run_bp("bp_check_prefix %s %s; echo GO_ON" % (build, prefix))
+        def check(cached, installs, end="\n"):
+            for path in (cache, install):
+                if os.path.exists(path):
+                    os.remove(path)
+            if cached is not None:
+                with open(cache, "w", newline="") as f:
+                    f.write("CMAKE_INSTALL_PREFIX:PATH=%s%s" % (cached, end))
+            if installs is not None:
+                with open(install, "w", newline="") as f:
+                    f.write(
+                        "# Set the install prefix%s"
+                        "if(NOT DEFINED CMAKE_INSTALL_PREFIX)%s"
+                        '  set(CMAKE_INSTALL_PREFIX "%s")%s'
+                        "endif()%s" % (end, end, installs, end, end)
+                    )
+            return self.run_bp(
+                "set -o pipefail; bp_check_prefix %s %s; echo GO_ON" % (build, prefix)
+            )
 
         for same in (prefix, prefix + "/", "../install", os.path.join(self.t, "link")):
             with self.subTest(same=same):
-                r = check(same)
+                r = check(same, same)
                 self.assertEqual(r.returncode, 0, r.stdout)
                 self.assertIn("GO_ON", r.stdout)
-        for other in ("/fromC", "../elsewhere", None):
-            with self.subTest(other=other):
-                r = check(other)
+        with self.subTest(same="CRLF"):
+            r = check(prefix, prefix, end="\r\n")
+            self.assertEqual(r.returncode, 0, r.stdout)
+        for cached, installs in (
+            ("/fromC", "/fromC"),
+            ("../elsewhere", "../elsewhere"),
+            (prefix, "/fromInclude"),
+            ("/fromC", prefix),
+            (None, prefix),
+            (prefix, None),
+            ("", prefix),
+        ):
+            with self.subTest(cached=cached, installs=installs):
+                r = check(cached, installs)
                 self.assertNotEqual(r.returncode, 0)
                 self.assertIn("BUILD STOPPED", r.stdout)
                 self.assertNotIn("GO_ON", r.stdout)
@@ -623,6 +650,14 @@ class BuildScripts(unittest.TestCase):
                 ["-U", "CMAKE_INSTALL_*"],
                 ["--install-prefix=/new"],
                 ["--install-prefix", "/new"],
+                # These configure another build directory than the one the
+                # script builds and checks.
+                ["--preset=default"],
+                ["--preset", "default"],
+                ["-B/elsewhere"],
+                ["-B", "/elsewhere"],
+                ["-S/elsewhere"],
+                ["-S", "/elsewhere"],
             ):
                 with self.subTest(extra=extra):
                     r = subprocess.run(
@@ -633,7 +668,7 @@ class BuildScripts(unittest.TestCase):
                         env=env,
                     )
                     self.assertEqual(r.returncode, 2, r.stdout)
-                    self.assertIn("<install prefix>", r.stdout)
+                    self.assertIn("give ", r.stdout)
                     self.assertFalse(os.path.exists(prefix))
                     self.assertFalse(
                         os.path.exists(os.path.join(SHAHEEN, "..", "..", "build-x"))

@@ -87,15 +87,26 @@ bp_check_compiler() {
 # The install prefix the configure step in BUILD_DIR recorded must be
 # PREFIX, where the install checks and build-provenance.json go: CMake can
 # be given another one in ways no argument check sees (--install-prefix, a
-# -C cache script). A relative value is taken from BUILD_DIR.
+# -C cache script, a project include that sets the variable). Both the
+# cache's value and the one `cmake --install` will use, written into
+# cmake_install.cmake, must be PREFIX. A relative value is taken from
+# BUILD_DIR.
 bp_check_prefix() {
     local build=${1:?bp_check_prefix BUILD_DIR PREFIX} prefix=${2:?bp_check_prefix BUILD_DIR PREFIX}
-    local got
-    got=$(sed -n 's|^CMAKE_INSTALL_PREFIX:[A-Z]*=||p' "$build/CMakeCache.txt" 2>/dev/null | tail -1)
-    [ -n "$got" ] || bp_die "no CMAKE_INSTALL_PREFIX in $build/CMakeCache.txt"
-    case "$got" in /*) ;; *) got=$build/$got ;; esac
-    [ "$(realpath -m "$got")" = "$(realpath -m "$prefix")" ] \
-        || bp_die "CMake installs to $got, not to the install prefix $prefix: give the prefix only as the script's argument"
+    local file got
+    for file in CMakeCache.txt cmake_install.cmake; do
+        [ -f "$build/$file" ] || bp_die "no $build/$file: CMake did not configure $build"
+        if [ "$file" = CMakeCache.txt ]; then
+            got=$(sed -n 's|^CMAKE_INSTALL_PREFIX:[A-Z]*=||p' "$build/$file" | tail -n 1)
+        else
+            got=$(sed -n 's|^ *set(CMAKE_INSTALL_PREFIX "\(.*\)")\r\{0,1\}$|\1|p' "$build/$file" | head -n 1)
+        fi
+        got=${got%$'\r'}
+        [ -n "$got" ] || bp_die "no CMAKE_INSTALL_PREFIX in $build/$file"
+        case "$got" in /*) ;; *) got=$build/$got ;; esac
+        [ "$(realpath -m "$got")" = "$(realpath -m "$prefix")" ] \
+            || bp_die "$build/$file installs to $got, not to the install prefix $prefix: give the prefix only as the script's argument"
+    done
 }
 
 # bp_check_install DIR [ALLOW_REGEX]
