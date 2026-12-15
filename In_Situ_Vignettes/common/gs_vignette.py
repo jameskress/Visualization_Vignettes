@@ -28,6 +28,7 @@
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import re
@@ -129,6 +130,403 @@ def gs_binary(explicit=None, variant=None):
     return path
 
 
+# The build check (#182). Every run's metadata.json records the commit its
+# gray-scott was built from (cmake/gs_build_info.cmake); the verdict compares
+# it with the checkout it runs from, found much the same way, so a run of a build
+# made from another commit fails instead of being judged against baselines
+# it was not made for. Uncommitted edits, in the build or in the checkout's
+# miniapp, are noted, not failed: a developer's run of their own edits is
+# the point of a local build.
+GS_DIR = os.path.join("Miniapps", "gray-scott")
+ARCHIVE_COMMIT = os.path.join(GS_DIR, "cmake", "git_archive_commit.txt")
+# A commit as a build can record it: a full hash, or a GS_SOURCE_COMMIT
+# that is at least git's shortest abbreviation.
+COMMIT = re.compile(r"[0-9a-f]{7,64}")
+# Written by the launcher after the simulation: what the record says about
+# the build. The regression suite copies commit, modules and install (#184).
+BUILD_RECORD = "gs_build.json"
+
+
+def _commit(value):
+    """A recorded commit, lower case, or None for anything that is not one
+    ("unknown", empty, missing, a tag name)."""
+    value = str(value or "").strip().lower()
+    return value if COMMIT.fullmatch(value) else None
+
+
+def _same_commit(a, b):
+    """Whether two recorded commits are the same; never for an unknown one.
+    A short hash matches the full one it starts."""
+    a, b = _commit(a), _commit(b)
+    return bool(a and b) and (a.startswith(b) or b.startswith(a))
+
+
+# Variables that point git at a repository or its objects from anywhere (a
+# git hook, a dotfiles wrapper): git's answers would be that repository's,
+# not the tree's (`git rev-parse --local-env-vars`, less the two that only
+# carry configuration, such as a CI container's safe.directory where git
+# honours it from there: GIT_CONFIG_COUNT and GIT_CONFIG_PARAMETERS).
+GIT_LOCATING = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_INTERNAL_SUPER_PREFIX",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+)
+# A file every gray-scott source tree has, relative to the miniapp.
+GS_OWN_FILE = "cmake/gs_build_info.cmake"
+
+
+def _git_run(directory, *args):
+    """(output, error) of git in a directory: output is None when git fails
+    or is missing, and error is git's own first line about it. git finds
+    the repository from the directory alone, and speaks English. No optional
+    locks: a verdict must never hold .git/index.lock in a clone someone is
+    committing in."""
+    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATING}
+    env.update(GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
+    try:
+        proc = subprocess.run(
+            ["git", "-C", directory] + list(args),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except OSError as exc:
+        return None, "cannot run git: {0}".format(exc)
+    if proc.returncode != 0:
+        # git's answer is its "fatal:" or "error:" line, which the callers
+        # classify by how it begins; a warning may come first (an
+        # unreadable ~/.gitconfig, say) and is kept after it, in brackets,
+        # as it may name what to fix.
+        lines = proc.stderr.strip().splitlines()
+        answers = [line for line in lines if line.startswith(("fatal:", "error:"))]
+        if not lines:
+            return None, "git exited {0}".format(proc.returncode)
+        if not answers:
+            return None, lines[0]
+        before = lines[: lines.index(answers[0])]
+        warned = [line for line in before if line.startswith("warning:")]
+        if warned:
+            return None, "{0} [after {1}]".format(answers[0], warned[0])
+        return None, answers[0]
+    return proc.stdout, ""
+
+
+def _git(directory, *args):
+    """git's output in a directory, or None when git fails or is missing."""
+    return _git_run(directory, *args)[0]
+
+
+def _git_owns(directory):
+    """How git stands to the tree in directory, and why: ("owned", "") when
+    the commit git checks out holds the miniapp's own build script at this
+    directory's path, so that git's answers there are this tree's;
+    ("unknown", reason) when git knows nothing of the tree (git missing, no
+    repository, or one whose HEAD does not hold it, with or without a commit
+    of its own), so that GS_SOURCE_COMMIT may name the commit; ("unborn",
+    reason) when git has the tree staged but no commit yet; ("refused",
+    git's reason) for anything else, such as "dubious ownership", an index
+    git cannot read, or a .git link to a repository that is gone. A tree copied into another, unrelated
+    checkout is found by git, but that checkout's HEAD does not hold it: one
+    of its other files committed there, or the script itself only staged,
+    does not make it so. cmake/gs_build_info.cmake and the Shaheen
+    build-provenance.sh apply the same rule to the build. git's messages are
+    told apart by how they begin, never by words anywhere in them: they
+    carry the repository's path, which may contain any words."""
+    untracked = (
+        "the git checkout around this tree has no commit holding this "
+        "tree's " + GS_OWN_FILE
+    )
+    out, err = _git_run(directory, "ls-tree", "--name-only", "HEAD", "--", GS_OWN_FILE)
+    if out is None:
+        if err.lower().startswith("fatal: not a valid object name head"):
+            # No commit yet: git has the tree staged (a refusal to name a
+            # commit), or does not track it at all (none of its business),
+            # or cannot read its index (a refusal, in git's own words).
+            staged, said = _git_run(
+                directory, "ls-files", "--error-unmatch", "--", GS_OWN_FILE
+            )
+            if staged is not None:
+                return "unborn", err
+            if said.startswith(
+                "error: pathspec '{0}' did not match".format(GS_OWN_FILE)
+            ):
+                return "unknown", untracked
+            return "refused", _in_repository(directory, said)
+        return ("unknown" if _git_has_no_say(err) else "refused"), err
+    if not out.strip():
+        # HEAD does not hold the tree. ls-tree never reads the index, so ask
+        # git to read it too: an index git cannot read is a refusal (it may
+        # hold the tree), as with no commit yet above.
+        index, said = _git_run(directory, "ls-files", "--", GS_OWN_FILE)
+        if index is None:
+            return "refused", _in_repository(directory, said)
+        return "unknown", untracked
+    return "owned", ""
+
+
+def _in_repository(directory, said):
+    """git's reason, with the repository it is about: git names the index
+    relative to the repository's top, which may be a checkout around the
+    tree rather than the tree's own."""
+    top = (_git(directory, "rev-parse", "--show-toplevel") or "").strip()
+    return "{0} (in the git repository at {1})".format(said, top) if top else said
+
+
+def _git_has_no_say(said):
+    """Whether git's message, by how it begins, means it found no
+    repository at all (or could not be run), so that GS_SOURCE_COMMIT may
+    name the commit. "not a git repository (or any of the parent
+    directories)" is git finding none; "not a git repository: <path>" is a
+    .git link to a repository that is gone, which git knows of and cannot
+    read. A refusal (such as "dubious ownership") is not: git knows the
+    repository and will not say, and a GS_SOURCE_COMMIT left over from an
+    export build must not stand in."""
+    return said.startswith("cannot run git") or said.lower().startswith(
+        "fatal: not a git repository (or any"  # git 1.8 says "Not a git ..."
+    )
+
+
+def _exported_commit(checkout):
+    """The commit a git archive export of the tree carries, or None: a
+    checkout keeps the unexpanded placeholder."""
+    try:
+        with open(
+            os.path.join(checkout, ARCHIVE_COMMIT), encoding="utf-8", errors="replace"
+        ) as handle:
+            exported = handle.readline().strip()
+    except OSError:
+        return None
+    return exported if COMMIT.fullmatch(exported) else None
+
+
+def checkout_commit(checkout=REPO_ROOT):
+    """The commit of the checkout the verdict runs from, found much as
+    cmake/gs_build_info.cmake finds the build's: an exported tree's
+    git_archive_commit.txt, else git (when its HEAD holds the miniapp's
+    cmake/gs_build_info.cmake), else, when git knows nothing of the tree,
+    GS_SOURCE_COMMIT. None when none of them says, or git refuses: unlike
+    the build, which takes GS_SOURCE_COMMIT whenever git gives no commit,
+    so that a stale value cannot stand in for the checkout as well."""
+    exported = _exported_commit(checkout)
+    if exported:
+        return exported
+    gs = os.path.join(checkout, GS_DIR)
+    kind, _ = _git_owns(gs)
+    if kind == "owned":
+        return (_git(gs, "rev-parse", "HEAD") or "").strip() or None
+    if kind == "unknown":
+        return os.environ.get("GS_SOURCE_COMMIT") or None
+    return None
+
+
+def check_build(meta, checkout=REPO_ROOT):
+    """(ok, detail, notes) for one run: ok when its metadata.json records
+    the checkout's commit; detail says why not; notes name uncommitted edits,
+    which do not fail the check."""
+    git = meta.get("git") if isinstance(meta, dict) else None
+    git = git if isinstance(git, dict) else {}
+    built = git.get("commit")
+    if not _commit(built):
+        return (
+            False,
+            "the run's metadata.json does not record which commit gray-scott "
+            "was built from (commit {0!r}), so it cannot be checked against "
+            "this checkout. Build it from a git checkout or a git archive "
+            "export (or set GS_SOURCE_COMMIT when building), then run "
+            "again.".format(built),
+            [],
+        )
+    head = checkout_commit(checkout)
+    if not _commit(head):
+        # git's own reason: "not a git repository", a refusal such as
+        # "dubious ownership" for a clone another account owns, or that the
+        # tree is not one git's HEAD holds (a copy inside another checkout).
+        kind, said = _git_owns(os.path.join(checkout, GS_DIR))
+        if kind == "owned":
+            said = _git_run(os.path.join(checkout, GS_DIR), "rev-parse", "HEAD")[1]
+        if head:
+            how = "GS_SOURCE_COMMIT={0!r} is not a commit hash: set it to the commit".format(
+                head
+            )
+        elif kind in ("owned", "unborn"):
+            how = "git tracks this tree but names no commit: commit it"
+        elif kind == "unknown":
+            how = "set GS_SOURCE_COMMIT to it"
+        else:
+            how = "fix what git reports"
+            if said.startswith("fatal: detected dubious ownership"):
+                # safe.directory takes the repository's top, the path git
+                # names.
+                # git's own quoted path only, not a warning kept after it.
+                top = re.match(
+                    r"fatal: detected dubious ownership in repository at "
+                    r"'(.*)'(?: \[after |$)",
+                    said,
+                )
+                how += " (git config --global --add safe.directory {0})".format(
+                    shlex.quote(top.group(1) if top else os.path.abspath(checkout))
+                )
+        return (
+            False,
+            "cannot tell which commit this checkout is (git: {0}; and {1} is "
+            "not filled in): {2} and run the verdict again.".format(
+                said or "no commit", ARCHIVE_COMMIT, how
+            ),
+            [],
+        )
+    if not _same_commit(built, head):
+        return (
+            False,
+            "gray-scott was built from {0}, but this checkout is at {1}. "
+            "Rebuild gray-scott from this checkout with your site's build "
+            "script (Miniapps/gray-scott/sites/<site>/), or run from a "
+            "checkout of the build's commit (git checkout {0}), and run "
+            "again.".format(_commit(built)[:12], _commit(head)[:12]),
+            [],
+        )
+    notes = []
+    if git.get("dirty"):
+        # The build's git status has no path (cmake/gs_build_info.cmake), so
+        # the edits may be anywhere, the miniapp's sources or not.
+        notes.append(
+            "gray-scott was built with uncommitted edits somewhere in the "
+            "repository ({0}): if any were to the miniapp, this run is of "
+            "those edits, not of commit {1} alone".format(
+                git.get("describe"), _commit(built)[:12]
+            )
+        )
+    # Tracked files only, as the build decides "dirty"; and only what is
+    # compiled: not the site scripts or the documents. An export, or a copy
+    # git does not track, has no git of its own: any git found is an
+    # enclosing checkout's.
+    edited = (
+        None
+        if _exported_commit(checkout)
+        or _git_owns(os.path.join(checkout, GS_DIR))[0] != "owned"
+        else _git(
+            os.path.join(checkout, GS_DIR),
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--",
+            ".",
+            ":(exclude)sites",
+            ":(exclude)*.md",
+        )
+    )
+    if edited and edited.strip():
+        notes.append(
+            "this checkout has uncommitted edits to {0} sources, which the "
+            "build may not have".format(GS_DIR.replace(os.sep, "/"))
+        )
+    return True, "built from {0}".format(_commit(built)[:12]), notes
+
+
+def _file_sha256(path):
+    """The SHA-256 of a file, or None if it cannot be read."""
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as handle:
+            for block in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(block)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
+def _is_this_build(data, binary, commit, digest):
+    """Whether one build-provenance.json describes the build of this binary,
+    whose SHA-256 is digest (None: unknown, so no record is its)."""
+    if not isinstance(data, dict) or data.get("component") not in (None, "gray-scott"):
+        return False
+    source = data.get("source")
+    recorded = source.get("commit") if isinstance(source, dict) else None
+    if not _same_commit(commit, recorded):
+        return False
+    # The record lists what it installed, by file name: the binary's own
+    # digest decides, whatever was copied or chmodded since. A record
+    # without the list (one written before it) cannot show it is this
+    # binary's: another install of the same commit could have written it.
+    # An unreadable binary has no digest, and matches nothing.
+    programs = data.get("programs")
+    if not isinstance(programs, dict):
+        return False
+    return digest is not None and programs.get(os.path.basename(binary)) == digest
+
+
+def _build_record(binary, commit, digest):
+    """The build-provenance.json in the binary's directory or its parent
+    (where the site build scripts write it) that is this build's, with its
+    contents; (None, {}) when there is none. A record is this build's when
+    it names gray-scott (or no component, as older ones do), records the
+    same source commit, and lists the binary's SHA-256 (digest) under its
+    file name in its programs. A build that does not know its commit has
+    none."""
+    if not _commit(commit):
+        return None, {}
+    directory = os.path.dirname(binary)
+    for d in (directory, os.path.dirname(directory)):
+        path = os.path.join(d, "build-provenance.json")
+        try:
+            data = read_json(path)
+        except (OSError, ValueError):
+            continue
+        if _is_this_build(data, binary, commit, digest):
+            return path, data
+    return None, {}
+
+
+def build_facts(binary, work, launched):
+    """gs_build.json's contents: the commit, describe and dirty state the
+    run's metadata.json records (null when the simulation wrote none), the
+    binary's directory, and the module set of the build's own
+    build-provenance.json (its path in "provenance"), null where it has
+    none. binary is the file that was launched (resolved before the
+    launch); launched is its SHA-256 then: a binary whose contents changed
+    since is not the one that ran, and no record is claimed for it. Only
+    the contents count, so a chmod or a new hard link changes nothing."""
+    try:
+        meta = read_json(os.path.join(perf_record(work), "metadata.json"))
+    except (RuntimeError, OSError, ValueError):
+        meta = {}
+    git = meta.get("git") if isinstance(meta, dict) else None
+    git = git if isinstance(git, dict) else {}
+    install = os.path.dirname(binary)
+    digest = _file_sha256(binary)
+    if digest != launched:
+        digest = None
+    provenance, data = _build_record(binary, git.get("commit"), digest)
+    return {
+        "commit": git.get("commit"),
+        "describe": git.get("describe"),
+        "dirty": git.get("dirty"),
+        "install": install,
+        "provenance": provenance,
+        "modules": data.get("modules"),
+    }
+
+
+def write_json(path, value, indent=None):
+    """Write JSON through a temporary file, so a reader (or a launch killed
+    mid-write) never sees half a file."""
+    with open(path + ".tmp", "w") as handle:
+        json.dump(value, handle, indent=indent)
+    os.replace(path + ".tmp", path)
+
+
 def _cmake_cache_value(build_dir, key):
     """One value from the CMakeCache.txt beside the binary, or None."""
     cache = os.path.join(build_dir, "CMakeCache.txt")
@@ -161,7 +559,9 @@ def catalyst_library_dir(gs_bin, explicit=None):
         or os.environ.get("GS_CATALYST_LIB_PATH", "")
     )
     if not path:
-        cmake_dir = _cmake_cache_value(os.path.dirname(gs_bin), "catalyst_DIR")
+        cmake_dir = _cmake_cache_value(
+            os.path.dirname(os.path.realpath(gs_bin)), "catalyst_DIR"
+        )
         if cmake_dir:
             path = os.path.normpath(os.path.join(cmake_dir, "..", "..", "catalyst"))
     if not path or not os.path.isdir(path):
@@ -186,7 +586,9 @@ def paraview_tool(gs_bin, tool="pvbatch", explicit=None):
     """
     path = explicit or os.environ.get("GS_PVBATCH", "")
     if not path:
-        vtk_dir = _cmake_cache_value(os.path.dirname(gs_bin), "VTK_DIR")
+        vtk_dir = _cmake_cache_value(
+            os.path.dirname(os.path.realpath(gs_bin)), "VTK_DIR"
+        )
         if vtk_dir:
             path = os.path.normpath(
                 os.path.join(vtk_dir, "..", "..", "..", "..", "bin", tool)
@@ -248,6 +650,10 @@ def prepare_and_run(args):
     name = os.path.basename(vignette_dir)
     prefix = name.split("_")[0]
     gs_bin = gs_binary(args.gs_bin, args.variant)
+    # The binary is resolved once, here: a symlink repointed while the run
+    # is on must change neither the build the record describes nor the
+    # ParaView the Catalyst and post hoc steps load (#182).
+    ran = os.path.realpath(gs_bin)
 
     work = os.path.abspath(args.work)
     if os.path.exists(work):
@@ -294,7 +700,7 @@ def prepare_and_run(args):
         overrides["catalyst_script_path"] = os.path.join(
             vignette_dir, "{0}_catalyst.py".format(prefix)
         )
-        overrides["catalyst_lib_path"] = catalyst_library_dir(gs_bin, args.catalyst_lib)
+        overrides["catalyst_lib_path"] = catalyst_library_dir(ran, args.catalyst_lib)
     for item in args.set or ():
         key, _, value = item.partition("=")
         try:
@@ -305,9 +711,16 @@ def prepare_and_run(args):
                 "--set '{1}=\"{2}\"'".format(item, key, value)
             )
     write_settings(template, os.path.join(work, "settings.json"), overrides)
+    # Refused now, not after hours of simulation: the record would be.
+    try:
+        perf_base(work)
+    except RuntimeError as exc:
+        raise SystemExit("error: {0}".format(exc))
 
+    # Its contents, to tell whether what is there after the run is what ran.
+    launched = _file_sha256(ran)
     command = launcher_command(args.launcher, args.ranks) + [
-        gs_bin,
+        ran,
         "--settings-file=settings.json",
     ]
     print(
@@ -326,8 +739,20 @@ def prepare_and_run(args):
     )
     # The exit status, for a verdict run without --sim-status: a simulation
     # can fail in teardown after writing every image, and that must not pass.
-    with open(os.path.join(work, LAUNCH_RECORD), "w") as handle:
-        json.dump({"status": status}, handle)
+    write_json(os.path.join(work, LAUNCH_RECORD), {"status": status})
+    # The build behind the run, for the record (#182); the verdict checks
+    # the commit, the regression suite copies these fields (#184).
+    try:
+        write_json(
+            os.path.join(work, BUILD_RECORD), build_facts(ran, work, launched), 1
+        )
+    except OSError as exc:
+        # The run itself is good: say so, and let the verdict go on (the
+        # suite's record then has no build fields).
+        print(
+            "[{0}] warning: could not write {1}: {2}".format(name, BUILD_RECORD, exc),
+            file=sys.stderr,
+        )
 
     # A post hoc step, for a vignette that has one (gs02): read the files the
     # simulation wrote and draw from them, on the same ranks. Its exit status
@@ -335,7 +760,7 @@ def prepare_and_run(args):
     # posthoc_launch.json for the verdict.
     posthoc = os.path.join(vignette_dir, "{0}_posthoc.py".format(prefix))
     if args.variant == "pvti" and status == 0 and os.path.isfile(posthoc):
-        pvbatch = paraview_tool(gs_bin, "pvbatch", args.pvbatch)
+        pvbatch = paraview_tool(ran, "pvbatch", args.pvbatch)
         command = launcher_command(args.launcher, args.ranks) + [
             pvbatch,
             "--force-offscreen-rendering",
@@ -475,22 +900,54 @@ def validator_args(name, description, argv=None, extend=None):
 
 
 def perf_record(run_dir):
-    """The run's performance log directory: the one directory under
-    <run_dir>/perf that holds metadata.json. More than one means the run
-    directory was reused, and its numbers cannot be told apart."""
-    found = sorted(glob.glob(os.path.join(run_dir, "perf", "*", "metadata.json")))
+    """The run's performance log directory: the one directory under the
+    run's perf_dir (its settings.json's, relative to the run directory, else
+    "perf") that holds metadata.json. More than one means the run directory
+    was reused, and its numbers cannot be told apart. A perf_dir outside the
+    run directory is refused (perf_base)."""
+    base = perf_base(run_dir)
+    found = sorted(glob.glob(os.path.join(glob.escape(base), "*", "metadata.json")))
     if len(found) != 1:
         raise RuntimeError(
-            "expected one performance record under {0}/perf, found {1}".format(
-                run_dir, len(found)
+            "expected one performance record under {0}, found {1}".format(
+                base, len(found)
             )
         )
     return os.path.dirname(found[0])
 
 
+def perf_base(run_dir):
+    """The run's perf_dir (its settings.json's, relative to the run
+    directory, else "perf"), refused (RuntimeError) when outside the run
+    directory: the launcher clears the run directory, not what is outside
+    it, so an earlier run's record could be there."""
+    perf_dir = "perf"
+    try:
+        settings = read_json(os.path.join(run_dir, "settings.json"))
+        if isinstance(settings, dict) and isinstance(settings.get("perf_dir"), str):
+            perf_dir = settings["perf_dir"] or "perf"
+    except (OSError, ValueError):
+        pass
+    base = os.path.join(run_dir, perf_dir)
+    inside = os.path.realpath(run_dir)
+    real = os.path.realpath(base)
+    if real != inside and not real.startswith(inside.rstrip(os.sep) + os.sep):
+        raise RuntimeError(
+            "the run's perf_dir {0} is outside the run directory {1}".format(
+                perf_dir, run_dir
+            )
+        )
+    return base
+
+
 def read_json(path):
+    """A JSON file's contents. Nesting deeper than Python's recursion limit
+    is unreadable like invalid JSON: ValueError, not RecursionError."""
     with open(path) as handle:
-        return json.load(handle)
+        try:
+            return json.load(handle)
+        except RecursionError:
+            raise ValueError("{0}: nested too deeply to read".format(path))
 
 
 def step_maxima(perf_dir, timers=("compute_step", "write_step")):
@@ -667,6 +1124,13 @@ def judge_run(ctx, args, variant):
     perf = perf_record(run_dir)
     meta = read_json(os.path.join(perf, "metadata.json"))
     record_run_facts(ctx, meta, perf, variant)
+    # A build from another commit than the checkout's (#182).
+    matches, detail, notes = check_build(meta)
+    ctx.assert_true(
+        "{0}: the build matches the checkout".format(variant), matches, detail
+    )
+    for note in notes:
+        ctx.warn("{0}: {1}".format(variant, note))
     ranks = meta["mpi"]["ranks"]
     ctx.assert_true(
         "{0}: ran on the requested rank count".format(variant),

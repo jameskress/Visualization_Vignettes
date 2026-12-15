@@ -83,6 +83,32 @@ bp_check_compiler() {
     echo "build provenance: compiler checked: $(CC --version 2>&1 | head -1), PE_ENV=$PE_ENV"
 }
 
+# bp_check_prefix BUILD_DIR PREFIX
+# The install prefix the configure step in BUILD_DIR recorded must be
+# PREFIX, where the install checks and build-provenance.json go: CMake can
+# be given another one in ways no argument check sees (--install-prefix, a
+# -C cache script, a project include that sets the variable). Both the
+# cache's value and the one `cmake --install` will use, written into
+# cmake_install.cmake, must be PREFIX. A relative value is taken from
+# BUILD_DIR.
+bp_check_prefix() {
+    local build=${1:?bp_check_prefix BUILD_DIR PREFIX} prefix=${2:?bp_check_prefix BUILD_DIR PREFIX}
+    local file got
+    for file in CMakeCache.txt cmake_install.cmake; do
+        [ -f "$build/$file" ] || bp_die "no $build/$file: CMake did not configure $build"
+        if [ "$file" = CMakeCache.txt ]; then
+            got=$(sed -n 's|^CMAKE_INSTALL_PREFIX:[A-Z]*=||p' "$build/$file" | tail -n 1)
+        else
+            got=$(sed -n 's|^ *set(CMAKE_INSTALL_PREFIX "\(.*\)")\r\{0,1\}$|\1|p' "$build/$file" | head -n 1)
+        fi
+        got=${got%$'\r'}
+        [ -n "$got" ] || bp_die "no CMAKE_INSTALL_PREFIX in $build/$file"
+        case "$got" in /*) ;; *) got=$build/$got ;; esac
+        [ "$(realpath -m "$got")" = "$(realpath -m "$prefix")" ] \
+            || bp_die "$build/$file installs to $got, not to the install prefix $prefix: give the prefix only as the script's argument"
+    done
+}
+
 # bp_check_install DIR [ALLOW_REGEX]
 bp_check_install() {
     local dir=${1:?bp_check_install DIR [ALLOW_REGEX]}
@@ -108,7 +134,18 @@ bp_write() {
     BP_CC=$(cc --version 2>&1 | head -1) BP_CXX=$(CC --version 2>&1 | head -1) \
     BP_MODULES=$(module -t list 2>&1) BP_LOG=${BP_LOG:-} BP_GCC_MAJOR=$BP_GCC_MAJOR \
     bp_python - "$@" <<'EOF'
-import datetime, getpass, hashlib, json, os, socket, subprocess, sys
+import datetime, getpass, hashlib, json, os, re, socket, subprocess, sys
+
+# git finds the repository from the source directory alone: variables that
+# point it at another repository from anywhere (a git hook, a wrapper) are
+# dropped (`git rev-parse --local-env-vars`, less GIT_CONFIG_COUNT and
+# GIT_CONFIG_PARAMETERS, which carry settings such as safe.directory).
+GIT_ENV = {k: v for k, v in os.environ.items() if k not in (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_CONFIG",
+    "GIT_DIR", "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_INTERNAL_SUPER_PREFIX",
+    "GIT_NO_REPLACE_OBJECTS", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_WORK_TREE")}
 
 def git(*args):
     src = os.environ["BP_SRC"]
@@ -117,9 +154,17 @@ def git(*args):
     try:
         return subprocess.run(["git", "-C", src] + list(args), stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, universal_newlines=True,
-                              check=True).stdout.strip()
+                              env=GIT_ENV, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None
+
+# git's answers are the source's only when the commit git checks out holds
+# its files (for gray-scott, its own cmake/gs_build_info.cmake, as that
+# script checks) at its path: a source copied into another, unrelated
+# checkout is found by git, but that checkout's commit is not the copy's.
+own = "cmake/gs_build_info.cmake" if os.environ["BP_COMP"] == "gray-scott" else "."
+# In HEAD, not only in the index: a file only staged is not committed.
+tracked = bool(git("ls-tree", "--name-only", "HEAD", "--", own))
 
 def sha256(path):
     try:
@@ -130,6 +175,35 @@ def sha256(path):
 
 e = os.environ
 script = e["BP_SCRIPT"]
+
+# A git archive export (as gray-scott is built here) has no .git: git
+# archive writes its commit into cmake/git_archive_commit.txt, and a hex
+# value there wins over git, as in gray-scott's cmake/gs_build_info.cmake.
+# A run's gs_build.json is matched to this record by that commit (#182).
+exported = None
+if e["BP_SRC"]:
+    try:
+        with open(os.path.join(e["BP_SRC"], "cmake", "git_archive_commit.txt"),
+                  encoding="utf-8", errors="replace") as f:
+            exported = f.readline().strip()
+    except OSError:
+        pass
+    if not re.fullmatch(r"[0-9a-f]{7,64}", exported or ""):
+        exported = None
+# A gray-scott source copied another way: GS_SOURCE_COMMIT, after the
+# archive file and git, as cmake/gs_build_info.cmake takes it.
+head = git("rev-parse", "HEAD") if tracked else None
+given = None
+if not exported and not head and e["BP_COMP"] == "gray-scott":
+    given = e.get("GS_SOURCE_COMMIT") or None
+# The SHA-256 of each program installed at the top of DIR (gray-scott and
+# analysis-reader for build-gray-scott.sh): a run's gs_build.json is matched
+# to this record by its binary's digest, which survives a copy or a chmod.
+programs = {}
+for name in sorted(os.listdir(e["BP_DIR"])):
+    path = os.path.join(e["BP_DIR"], name)
+    if os.path.isfile(path) and os.access(path, os.X_OK):
+        programs[name] = sha256(path)
 check = os.path.join(e["BP_DIR"], "build-check.json")
 record = {
     "schema": 1,
@@ -152,11 +226,14 @@ record = {
     "modules": [m for m in e["BP_MODULES"].splitlines() if m and not m.endswith(":")],
     "source": {
         "dir": e["BP_SRC"] or None,
-        "commit": git("rev-parse", "HEAD"),
-        "describe": git("describe", "--tags", "--always", "--dirty"),
-        "diff_stat": git("diff", "--stat", "HEAD"),
+        "commit": exported or head or given,
+        "describe": "archive" if exported else (
+            git("describe", "--tags", "--always", "--dirty") if head
+            else ("GS_SOURCE_COMMIT" if given else None)),
+        "diff_stat": git("diff", "--stat", "HEAD") if head else None,
     },
     "configure": sys.argv[1:],
+    "programs": programs,
 }
 if os.path.exists(check):
     with open(check) as f:

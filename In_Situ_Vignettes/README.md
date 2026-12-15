@@ -177,6 +177,62 @@ cd In_Situ_Vignettes/gs01_firstInSituImage
 GS_BIN=/path/to/gray-scott ./run_local.sh
 ```
 
+The build must match the checkout. Every run's `metadata.json` records the
+commit its gray-scott was built from, and each verdict compares it with the
+checkout's commit, found much the same way: the commit a `git archive`
+export carries, else git (asked from the tree alone, so `GIT_DIR` and its
+kin are ignored, and only when the commit git checks out holds the miniapp's
+`cmake/gs_build_info.cmake` at its path, not merely staged: a copy inside
+another, unrelated checkout is not that checkout's commit), else the
+`GS_SOURCE_COMMIT` environment variable. For the checkout, that variable
+stands in only when git knows nothing of the tree (git not installed, no
+repository, including one hidden by `GIT_CEILING_DIRECTORIES` or a
+filesystem boundary, or one that does not hold the tree, with or without a
+commit of its own); when git refuses it (such as the tree staged in a
+repository with no commit yet, where the staged tree is all git has, unlike
+one with commits whose HEAD simply lacks the tree; a clone another account
+owns: "dubious ownership", or a `.git` link to a repository that is gone, or
+an index git cannot read), the check fails with git's reason, so a value
+left over from an export build cannot pass a stale build. (The build takes
+the variable whenever git gives no commit; a stale value there makes the
+commits differ, and the check fails, unless the checkout is later moved to
+that very commit or the verdict also takes the same value, from a tree git
+knows nothing of.) A run built from another commit fails the check "the
+build matches the checkout", and the message names both commits: rebuild
+with your site's script in `Miniapps/gray-scott/sites/` (or, on your own
+machine, the CMake presets;
+[Build](../Miniapps/gray-scott/README.md#build)), or run from a checkout of
+the build's commit, and run again.
+The check reads the finished runs, so a stale build is found after the
+launches, not before them. Every new commit, documents included, needs a
+new build. A matching commit is not proof of a clean tree. Uncommitted
+edits do not fail the check; the verdict warns about two kinds, in its
+output and its results: gray-scott was built with edits to tracked files
+somewhere in the repository, or this checkout has edits to tracked files
+of the miniapp's sources (its site scripts and documents aside) that the
+build may not have. Files git does not track are not looked at, and an
+export or a copy has no git to ask, so its edits are not seen at all.
+
+After the simulation the launcher writes `gs_build.json` in the run
+directory: the commit, `describe` and dirty state from the run's
+`metadata.json` (under the run's `perf_dir`, which must be inside the run
+directory, as the launcher clears only that; it refuses another before the
+launch), the binary's directory
+(`install`), and the `modules` of the build's own `build-provenance.json`
+(`provenance`, its path). The binary is the file the gray-scott path
+(`--gs-bin`, `GS_BIN_<VARIANT>` or `GS_BIN`) resolved to when the run was
+launched, so a symlink repointed during the run changes neither it nor the
+ParaView that the Catalyst and post hoc steps load. Its record is looked
+for in its directory and that directory's parent. A record counts only
+when it is gray-scott's (or names no component), records the same commit,
+and its `programs` object gives the binary's SHA-256 under the binary's
+file name (the Shaheen build script's records do). A record without that
+object, as older records are, never counts: another install of the same
+commit could have written it. A binary whose contents changed while the
+run was on (rebuilt in place, say) gets no record, and so does one that
+cannot be read; a `chmod` or a new hard link changes nothing. Without a record that counts,
+`provenance` and `modules` are null.
+
 ---
 
 ## Adding a vignette

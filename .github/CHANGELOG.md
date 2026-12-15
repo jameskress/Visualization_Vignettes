@@ -59,6 +59,18 @@ after this one keep the detailed notes from the local validation work.
   instead of the whole grid; the verdict reads the slices back and checks
   they cover the plane once and match across rank counts and between the
   two libraries (#187).
+- The gsNN verdicts check the build: a run whose gray-scott was built from
+  another commit than the checkout's fails, uncommitted edits are warned
+  about, and each run directory gets `gs_build.json` with the build's
+  commit and install, and its module set when the build's own
+  `build-provenance.json` lists the binary's digest (null otherwise, as for
+  every install built before this change, until it is rebuilt). The Shaheen build
+  record now takes a `git archive` export's commit, or `GS_SOURCE_COMMIT`,
+  as the miniapp does; neither takes the commit of an unrelated checkout
+  around a copied tree. `build-gray-scott.sh` takes the install prefix
+  only as its own argument: it refuses CMake arguments that set or remove
+  `CMAKE_INSTALL_PREFIX` (or `--install-prefix`), and stops before
+  building if CMake recorded another prefix (#182).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on

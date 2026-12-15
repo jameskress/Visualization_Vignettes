@@ -22,6 +22,31 @@ NAME=${1:?usage: build-gray-scott.sh <build dir name> <install prefix> [CMake ar
 PREFIX=${2:?usage: build-gray-scott.sh <build dir name> <install prefix> [CMake args]}
 shift 2
 case "$NAME" in */*) echo "<build dir name> is a name under $GS, not a path" >&2; exit 2 ;; esac
+# The install checks and build-provenance.json go to <install prefix>; an
+# extra argument naming CMAKE_INSTALL_PREFIX (the last -D wins), a -U
+# pattern that removes it, or --install-prefix would install elsewhere and
+# leave an older install there to be recorded. They are refused here, and
+# bp_check_prefix checks the prefix CMake recorded after configuring (a -C
+# cache script or a project include can set it too). --preset, -B and -S
+# would configure another build directory than the one built and checked.
+prev=
+for a in "$@"; do
+    pat=
+    case "$a" in -U?*) pat=${a#-U} ;; *) [ "$prev" = -U ] && pat=$a ;; esac
+    case "$a" in
+        --install-prefix*)
+            echo "give the install prefix as <install prefix>, not as $a" >&2; exit 2 ;;
+        --preset*|-B*|-S*)
+            # The script configures, builds and checks <build dir name>
+            # from Miniapps/gray-scott, and nothing else.
+            echo "give the build directory as <build dir name>, not as $a" >&2; exit 2 ;;
+    esac
+    # shellcheck disable=SC2053  # $pat is a glob, as CMake's -U takes it
+    if [[ "$a" == *CMAKE_INSTALL_PREFIX* || ( -n "$pat" && CMAKE_INSTALL_PREFIX == $pat ) ]]; then
+        echo "give the install prefix as <install prefix>, not as $a" >&2; exit 2
+    fi
+    prev=$a
+done
 mkdir -p "$PREFIX"
 PREFIX=$(cd "$PREFIX" && pwd)
 
@@ -32,6 +57,7 @@ mkdir -p "$GS/$NAME"
 cd "$GS/$NAME"
 ARGS=(-DCMAKE_C_COMPILER=cc -DCMAKE_CXX_COMPILER=CC -DCMAKE_INSTALL_PREFIX="$PREFIX" "$@")
 bash "$HERE/config.bash" "${ARGS[@]}"
+bp_check_prefix "$(pwd)" "$PREFIX"
 cmake --build . -j 64
 cmake --install .
 bp_check_install "$PREFIX"

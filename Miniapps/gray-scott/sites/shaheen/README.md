@@ -422,8 +422,13 @@ Every build script for the stack sources `build-provenance.sh` and
 | `build-ascent.sh` | Ascent 0.9.6 with the mesh-index patch, and Conduit 0.9.9, Viskores 1.2, RAJA, Umpire, MFEM, HDF5 and the rest when not reused | `build-provenance.json` in `ascent-checkout/` and in each dependency directory it built |
 | `build-adios2.sh` | ADIOS2 from a checkout at the pinned commit, minimal transport options | `build-provenance.json` |
 | `build-paraview.sh` | the ParaView 6.2.1 superbuild, Viskores off | `install/build-provenance.json` |
-| `build-gray-scott.sh` | `gray-scott` and `analysis-reader` with `config.bash` (extra CMake arguments override it) | `build-provenance.json`, `build-libraries.json` |
+| `build-gray-scott.sh` | `gray-scott` and `analysis-reader` with `config.bash` (extra CMake arguments override it, except the install prefix: that is its second argument only, and the build stops if CMake records another) | `build-provenance.json`, `build-libraries.json` |
 | `build-darshan.sh` | Darshan 3.4.7 | `build-provenance.json` |
+
+The provenance checks assume a plain configure: `build-gray-scott.sh`'s
+prefix check guards against honest mistakes, and custom cache (`-C`) or
+project-include scripts that change the install location are not
+supported.
 
 Each one, before it configures, loads the environment with `module swap`
 and then **checks it rather than trusting the load** (`bp_check_compiler`):
@@ -438,7 +443,19 @@ build downloads are listed instead (the superbuild's ISPC and uv, built
 with GCC 7 and 10). `build-provenance.json` then records the component,
 the compiler (`cc`/`CC --version`, `PE_ENV`, craype and cray-mpich
 versions), the loaded modules, the source commit and `describe` with any
-local diff (the patch), the configure arguments, the script and its
+local diff (the patch; for a `git archive` export, as gray-scott is built,
+the commit that `git archive` wrote into `cmake/git_archive_commit.txt` and
+`describe` "archive", which is how the gs vignettes tie a run's
+`gs_build.json` to the record; git is asked only when the commit it checks
+out holds the source's files (for gray-scott, its own
+`cmake/gs_build_info.cmake`), so a copy inside another checkout does not
+take that checkout's commit; for a gray-scott source copied another way, or
+one git gives no commit for, `GS_SOURCE_COMMIT`, `describe`
+"GS_SOURCE_COMMIT", which the gs verdicts do not take for a checkout git
+refuses or has staged without a commit), the configure
+arguments, the SHA-256 of
+each program installed at the top of the install directory (`programs`,
+which a run's `gs_build.json` is matched by), the script and its
 checksum, the log, the host, the user, the date and the install check's
 result. `build-gray-scott.sh` also runs the library check below on the
 installed programs and stops if they mix builds, so the CCE-built Ascent
