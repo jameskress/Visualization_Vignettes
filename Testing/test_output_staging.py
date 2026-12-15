@@ -1422,3 +1422,115 @@ class SecondReview(StagingBase):
         ):
             test_suite.run_local_test(self.vignette, mock.Mock())
         self.assertEqual(open(seen).read().strip(), "unset")
+
+
+class SecondReviewPreReview(StagingBase):
+    """Pre-review of the fixes for CodeRabbit's second review of #267."""
+
+    def setUp(self):
+        super().setUp()
+        self.testing = os.path.join(self.vignette, "Testing")
+        self.addCleanup(lambda: getattr(test_suite, "UNWRITTEN_RESULTS", {}).clear())
+
+    def test_a_run_that_dies_leaves_no_old_result(self):
+        for staged in (True, False):
+            with self.subTest(staged=staged):
+                test_suite.write_run_result_file(
+                    self.testing, {"succeeded": True, "note": "stale"}
+                )
+                run_dir = None
+                if staged:
+                    run_dir, _ = test_suite.stage_copy(self.vignette, self.stage)
+                with mock.patch.object(
+                    test_suite,
+                    "build_run_command",
+                    lambda d, a: (["bash", "-c", "exit 1"], __file__),
+                ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None):
+                    payload = test_suite.run_local_test(
+                        self.vignette, mock.Mock(), run_dir
+                    )
+                self.assertFalse(payload["succeeded"])
+                self.assertNotIn("note", payload)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX signals")
+    def test_a_stop_after_the_run_keeps_its_result(self):
+        import signal
+
+        def local(test_dir, args, run_dir=None):
+            log = os.path.join(run_dir, "Testing", "output.log")
+            self.write(log, "log")
+            payload = {"succeeded": True, "stdout_log": log}
+            test_suite.write_run_result_file(os.path.join(run_dir, "Testing"), payload)
+            return payload
+
+        real_back = test_suite.copy_back
+
+        def back(*a):
+            os.kill(os.getpid(), signal.SIGTERM)  # held until the copy ends
+            return real_back(*a)
+
+        old = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, old)
+        test_suite.install_sigterm_handler()
+        args = test_suite.build_parser().parse_args(
+            [self.repo, "--test_type", "ParaView", "--no-metrics"]
+        )
+        args.stage_dir = self.stage
+        with mock.patch.object(test_suite, "run_local_test", local), mock.patch.object(
+            test_suite, "copy_back", back
+        ), mock.patch.object(test_suite, "repo_state", lambda: None), mock.patch(
+            "sys.stdout"
+        ):
+            with self.assertRaises(SystemExit):
+                test_suite.run_test(self.vignette, "ex99_demo", args)
+        result = test_suite.read_run_result(self.testing)
+        self.assertTrue(result["succeeded"])
+        self.assertNotIn("interrupted", result)
+        self.assertEqual(result["stdout_log"], os.path.join(self.testing, "output.log"))
+
+    def test_every_local_run_installs_the_stop_handler(self):
+        with mock.patch.object(
+            test_suite, "install_sigterm_handler"
+        ) as installed, mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+            try:
+                test_suite.main([self.root, "--test_type", "NoSuchTool"])
+            except SystemExit:
+                pass
+        installed.assert_called_once_with()
+
+    @unittest.skipUnless(hasattr(os, "fchmod"), "POSIX modes")
+    def test_the_result_file_keeps_a_readable_mode(self):
+        old = os.umask(0o022)
+        self.addCleanup(os.umask, old)
+        test_suite.write_run_result_file(self.testing, {"succeeded": True})
+        mode = os.stat(os.path.join(self.testing, test_suite.RUN_RESULT_FILENAME))
+        self.assertEqual(mode.st_mode & 0o777, 0o644)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_stop_during_the_timeout_clean_up_keeps_the_stage(self):
+        testing = self.testing
+        writer = (
+            "import json,sys; json.dump({'succeeded': False, 'timed_out': True}, "
+            "open(sys.argv[1] + '/run_result.json', 'w'))"
+        )
+        args = mock.Mock(launcher="auto", machine="local", test_type="ParaView")
+        with mock.patch.object(
+            test_suite,
+            "build_run_command",
+            lambda d, a: ([sys.executable, "-c", writer, testing], __file__),
+        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None), mock.patch.object(
+            test_suite, "_group_gone", lambda *a: False
+        ), mock.patch.object(
+            test_suite, "stop_process_group", side_effect=SystemExit(143)
+        ):
+            with self.assertRaises(SystemExit) as stopped:
+                test_suite.run_local_test(self.vignette, args)
+        self.assertTrue(getattr(stopped.exception, test_suite.LEFT_RUNNING, None))
+
+    def test_repeat_restores_a_result_held_in_memory(self):
+        key = os.path.realpath(self.testing)
+        test_suite.UNWRITTEN_RESULTS[key] = {"succeeded": False, "staging_error": "q"}
+        snapshot = test_suite.snapshot_gate_files(self.testing)
+        test_suite.write_run_result_file(self.testing, {"succeeded": True})  # pass 2
+        test_suite.restore_gate_files(self.testing, snapshot)
+        self.assertEqual(test_suite.read_run_result(self.testing)["staging_error"], "q")

@@ -1,6 +1,7 @@
 """Tests for speed_index.py: the every-machine, every-version grid."""
 
 import datetime
+import json
 import os
 import sys
 import unittest
@@ -228,9 +229,29 @@ class RowsAndScopes(unittest.TestCase):
 
     def test_the_combined_tooltip_counts_only_the_vignettes_used(self):
         import html
+        import shutil
+        import subprocess
 
+        node = shutil.which("node")
+        if (
+            not node
+            or subprocess.run([node, "-e", "1"], capture_output=True).returncode
+        ):
+            self.skipTest("no working node to run the page's JavaScript")
         _, script = speed_index.render({"tools": ["ParaView"]}, html.escape)
-        self.assertIn("(c.used||[]).indexOf(x)>=0", script)
+        start = script.index("function stagedTip(c,v){")
+        end = script.index(" function view(", start)
+        probe = (
+            script[start:end]
+            + "var c={st:['ex01_x','ex09_z'],used:['ex01_x']};"
+            + "console.log(JSON.stringify([stagedTip(c,null),stagedTip(c,'ex09_z')]));"
+        )
+        out = subprocess.run(
+            [node, "-e", probe], capture_output=True, text=True, timeout=30
+        )
+        combined, single = json.loads(out.stdout)
+        self.assertIn("1 of these vignettes", combined)
+        self.assertIn("it wrote", single)  # ex09 keeps its own label
 
     def test_a_version_outside_the_rows_set_still_shows_per_vignette(self):
         h = {

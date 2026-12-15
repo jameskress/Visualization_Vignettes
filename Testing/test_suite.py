@@ -172,6 +172,10 @@ def write_run_result_file(testing_dir, payload):
         fd, part = tempfile.mkstemp(
             dir=testing_dir, prefix=RUN_RESULT_FILENAME + ".", suffix=COPY_SUFFIX
         )
+        # mkstemp makes it owner-only: give it the mode open() would have,
+        # so a shared clone's group can still read it (pre-review of #267).
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o666 & ~_umask())
         with os.fdopen(fd, "w") as handle:
             json.dump(payload, handle, indent=4)
         os.replace(part, path)
@@ -184,6 +188,12 @@ def write_run_result_file(testing_dir, payload):
         UNWRITTEN_RESULTS[os.path.realpath(testing_dir)] = dict(payload)
         print("  could not write {0}: {1}; the suite keeps it".format(path, exc))
         return False
+
+
+def _umask():
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
 
 
 def read_run_result(testing_dir):
@@ -288,6 +298,11 @@ def run_local_test(test_dir, args, run_dir=None):
     cwd = None
     if run_dir != test_dir:
         cwd = os.path.dirname(os.path.dirname(run_dir))
+    # run_tests.py writes its result at the end: a run that dies first (OOM
+    # killer, SIGKILL) must leave no result, not the last run's (pre-review
+    # of #267). The stage's copy came from the checkout, so it goes too.
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(os.path.join(run_dir, "Testing", RUN_RESULT_FILENAME))
     process = subprocess.Popen(
         cmd, env=env, cwd=cwd, start_new_session=hasattr(os, "killpg")
     )
@@ -315,9 +330,21 @@ def run_local_test(test_dir, args, run_dir=None):
         # (srun's ranks are outside the group), so a stage is kept rather
         # than copied back (CodeRabbit on #267).
         left = []
-        if hasattr(os, "killpg") and not _group_gone(process.pid, 0, process):
-            if not stop_process_group(process):
-                left.append("its processes had to be killed with SIGKILL")
+        try:
+            if hasattr(os, "killpg") and not _group_gone(process.pid, 0, process):
+                if not stop_process_group(process):
+                    left.append("its processes had to be killed with SIGKILL")
+        except BaseException as exc:
+            # Stopped while stopping what was left: nothing says it is gone
+            # (pre-review of #267).
+            with contextlib.suppress(AttributeError, TypeError):
+                setattr(
+                    exc,
+                    LEFT_RUNNING,
+                    "the run timed out and the suite was stopped while its "
+                    "leftover processes were being stopped",
+                )
+            raise
         if vignette_uses_slurm(args):
             left.append("srun's ranks are outside its process group")
         if left:
@@ -577,9 +604,14 @@ GATE_FILES = (
 )
 
 
+UNWRITTEN_KEY = "\0unwritten run result"
+
+
 def snapshot_gate_files(testing_dir):
-    """{file name: bytes, or None when absent} of one vignette's gate files."""
-    out = {}
+    """{file name: bytes, or None when absent} of one vignette's gate files,
+    and the result this invocation holds for it in memory, if any (pre-review
+    of #267)."""
+    out = {UNWRITTEN_KEY: UNWRITTEN_RESULTS.get(os.path.realpath(testing_dir))}
     for name in GATE_FILES:
         try:
             with open(os.path.join(testing_dir, name), "rb") as handle:
@@ -590,7 +622,14 @@ def snapshot_gate_files(testing_dir):
 
 
 def restore_gate_files(testing_dir, snapshot):
+    held = snapshot.get(UNWRITTEN_KEY)
+    if held is None:
+        UNWRITTEN_RESULTS.pop(os.path.realpath(testing_dir), None)
+    else:
+        UNWRITTEN_RESULTS[os.path.realpath(testing_dir)] = held
     for name, content in snapshot.items():
+        if name == UNWRITTEN_KEY:
+            continue
         path = os.path.join(testing_dir, name)
         if content is None:
             try:
@@ -2338,8 +2377,10 @@ def _raise_on_sigterm(signum, frame):
 
 def install_sigterm_handler():
     import signal
+    import threading
 
-    signal.signal(signal.SIGTERM, _raise_on_sigterm)
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, _raise_on_sigterm)
 
 
 # ---------------------------------------------------------------------------
@@ -2493,7 +2534,7 @@ def run_test(test_dir, dir_name, args):
         print("Running {0} locally.".format(dir_name))
         repo_before = repo_state()
         staging_problems, keep = [], []
-        run_dir = None
+        run_dir, finished = None, False
         try:
             with staged_run(
                 test_dir,
@@ -2513,12 +2554,22 @@ def run_test(test_dir, dir_name, args):
                     }
                 else:
                     run_result = run_local_test(test_dir, args, run_dir)
+                    finished = True
                 end_time = time.time()
                 if run_dir not in (None, test_dir) and run_result.get(
                     "processes_left_running"
                 ):
                     keep.append(run_result["processes_left_running"])
         except BaseException as exc:
+            if finished and not staging_problems:
+                # The stop came after the run, and its files all came back
+                # (a stop during the copy back is held until it ends): the
+                # result stands (pre-review of #267).
+                if run_dir not in (None, test_dir):
+                    write_run_result_file(
+                        testing_dir, _in_checkout(run_result, run_dir, test_dir)
+                    )
+                raise
             # Stopped (SIGTERM, Ctrl-C): record it before the stop goes on,
             # or an earlier run's result would be read as this one's
             # (CodeRabbit on #267).
@@ -3055,7 +3106,10 @@ def main(argv=None):
             args.stage_dir = check_stage_dir(args.stage_dir, args.root_directory)
         except ValueError as exc:
             parser.error(str(exc))
-        install_sigterm_handler()
+    # scancel and the time limit send SIGTERM: every run, staged or not,
+    # stops its vignette's group and records that it was stopped (pre-review
+    # of #267).
+    install_sigterm_handler()
 
     test_directory = os.path.join(args.root_directory, args.test_type + "_Vignettes")
     if not os.path.isdir(test_directory):
