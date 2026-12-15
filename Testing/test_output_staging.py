@@ -18,6 +18,7 @@
 import os
 import shutil
 import subprocess
+import json
 import sys
 import tempfile
 import time
@@ -838,10 +839,17 @@ class LeftRunning(StagingBase):
     def test_a_group_that_needed_sigkill_counts_as_left_running(self):
         # Pre-review of #267: srun's ranks are outside the group, so a group
         # gone after SIGKILL says nothing about them.
+        # Ready only once TERM is ignored, and exec keeps it ignored in sleep
+        # with no shell left to reap (CodeRabbit on #267: a fixed sleep let a
+        # slow start take the TERM).
         child = subprocess.Popen(
-            ["bash", "-c", "trap '' TERM; sleep 30"], start_new_session=True
+            ["bash", "-c", "trap '' TERM; echo ready; exec sleep 30"],
+            start_new_session=True,
+            stdout=subprocess.PIPE,
+            text=True,
         )
-        time.sleep(0.3)
+        self.addCleanup(child.stdout.close)
+        self.assertEqual(child.stdout.readline().strip(), "ready")
         self.assertFalse(test_suite.stop_process_group(child, grace=0.5))
         with self.assertRaises(OSError):
             os.killpg(child.pid, 0)  # it is gone all the same
@@ -1134,3 +1142,283 @@ class GateScope(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SecondReview(StagingBase):
+    """CodeRabbit's second review of #267 (15 Dec 2026), by class."""
+
+    def setUp(self):
+        super().setUp()
+        self.testing = os.path.join(self.vignette, "Testing")
+        self.addCleanup(lambda: getattr(test_suite, "UNWRITTEN_RESULTS", {}).clear())
+
+    def args(self, *extra, staged=True):
+        args = test_suite.build_parser().parse_args(
+            [self.repo, "--test_type", "ParaView"] + list(extra)
+        )
+        args.stage_dir = self.stage if staged else None
+        return args
+
+    # -- A: a failure of the suite is recorded, never excused or measured --
+    def test_a_staging_failure_is_not_gpu_exempt(self):
+        for field in ("staging_error", "interrupted"):
+            with self.subTest(field=field):
+                test_suite.write_run_result_file(
+                    self.testing, {"succeeded": False, "returncode": 0, field: "x"}
+                )
+                with mock.patch.object(
+                    test_suite, "is_gpu_test_allowed_to_fail", lambda d: True
+                ), mock.patch("sys.stdout"):
+                    self.assertFalse(
+                        test_suite.gpu_exemption_applies(self.testing, True)
+                    )
+                    self.assertTrue(test_suite.check_failure(self.testing, True))
+
+    def test_the_report_does_not_exempt_a_staging_failure(self):
+        test_suite.write_run_result_file(
+            self.testing, {"succeeded": False, "returncode": 0, "staging_error": "x"}
+        )
+        written = os.path.join(HERE, "ParaView_unit-test-gpu_summary_report.json")
+        self.addCleanup(lambda: os.path.exists(written) and os.remove(written))
+        with mock.patch.object(
+            test_suite, "is_gpu_test_allowed_to_fail", lambda d: True
+        ), mock.patch("sys.stdout"):
+            report = test_suite.create_summary_report(
+                os.path.dirname(self.vignette),
+                "ParaView",
+                "unit-test-gpu",
+                True,
+                check_performance=False,
+            )
+        self.assertTrue(report["any_tests_failed"])
+        self.assertIn("staging", report["failed_runs"][0]["ex99_demo"]["detail"])
+
+    def test_a_result_that_cannot_be_written_is_kept_and_the_old_one_whole(self):
+        test_suite.write_run_result_file(self.testing, {"succeeded": True})
+        with mock.patch.object(
+            test_suite.json, "dump", side_effect=OSError(122, "Disk quota exceeded")
+        ), mock.patch("sys.stdout"):
+            test_suite.write_run_result_file(
+                self.testing, {"succeeded": False, "staging_error": "quota"}
+            )  # must not raise
+        with open(os.path.join(self.testing, test_suite.RUN_RESULT_FILENAME)) as fh:
+            self.assertEqual(json.load(fh), {"succeeded": True})  # not truncated
+        self.assertEqual(
+            test_suite.read_run_result(self.testing)["staging_error"], "quota"
+        )
+        with mock.patch("sys.stdout"):
+            self.assertTrue(test_suite.check_failure(self.testing, False))
+        self.assertFalse(
+            [n for n in os.listdir(self.testing) if n.endswith(test_suite.COPY_SUFFIX)]
+        )
+
+    def test_a_stopped_run_records_that_it_stopped(self):
+        for staged in (True, False):
+            with self.subTest(staged=staged):
+                test_suite.write_run_result_file(self.testing, {"succeeded": True})
+
+                def stopped(*a, **k):
+                    raise SystemExit(143)
+
+                with mock.patch.object(
+                    test_suite, "run_local_test", stopped
+                ), mock.patch.object(
+                    test_suite, "repo_state", lambda: None
+                ), mock.patch(
+                    "sys.stdout"
+                ):
+                    with self.assertRaises(SystemExit):
+                        test_suite.run_test(
+                            self.vignette, "ex99_demo", self.args(staged=staged)
+                        )
+                result = test_suite.read_run_result(self.testing)
+                self.assertFalse(result["succeeded"])
+                self.assertEqual(result["interrupted"], "SIGTERM")
+                with mock.patch("sys.stdout"):
+                    self.assertTrue(test_suite.check_failure(self.testing, False))
+
+    def test_a_failed_copy_back_appends_nothing_to_the_history(self):
+        class Compared(Exception):
+            pass
+
+        with mock.patch.object(
+            test_suite, "run_local_test", lambda *a: {"succeeded": True}
+        ), mock.patch.object(
+            test_suite, "copy_back", lambda *a: ["disk full"]
+        ), mock.patch.object(
+            test_suite, "baseline_root", side_effect=Compared
+        ), mock.patch.object(
+            test_suite, "repo_state", lambda: None
+        ), mock.patch(
+            "sys.stdout"
+        ) as out:
+            with self.assertRaises(Compared):  # the comparisons still run
+                test_suite.run_test(self.vignette, "ex99_demo", self.args())
+        printed = "".join(str(c) for c in out.write.call_args_list)
+        self.assertIn("nothing was appended to the history", printed)
+
+    # -- B: the checkout loses nothing ----------------------------------
+    def test_a_failed_setup_keeps_the_last_output(self):
+        with open(self.stage, "w") as fh:  # --stage-dir names a file
+            fh.write("not a directory")
+        with mock.patch.object(test_suite, "repo_state", lambda: None), mock.patch(
+            "sys.stdout"
+        ):
+            test_suite.run_test(self.vignette, "ex99_demo", self.args())
+        self.assertTrue(
+            os.path.exists(os.path.join(self.vignette, "output", "old.png"))
+        )
+        self.assertIn("staging_error", test_suite.read_run_result(self.testing))
+
+    @unittest.skipIf(
+        not hasattr(os, "geteuid") or os.geteuid() == 0, "root reads any directory"
+    )
+    def test_an_unreadable_directory_fails_the_copy_back(self):
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
+        locked = os.path.join(run_dir, "output", "frames")
+        self.write(os.path.join(locked, "f0.png"), "frame")
+        os.chmod(locked, 0)
+        self.addCleanup(os.chmod, locked, 0o755)
+        with mock.patch("sys.stdout"):
+            problems = test_suite.copy_back(run_dir, self.vignette, snapshot)
+        self.assertTrue(problems)
+        self.assertTrue(self.runs())  # the stage is kept
+
+    def test_each_copy_back_has_its_own_part_file(self):
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
+        self.write(os.path.join(run_dir, "output", "new.png"), "new")
+        other = (
+            os.path.join(self.vignette, "output", "new.png") + test_suite.COPY_SUFFIX
+        )
+        self.write(other, "another suite's copy")
+        with mock.patch("sys.stdout"):
+            self.assertEqual(test_suite.copy_back(run_dir, self.vignette, snapshot), [])
+        self.assertEqual(open(other).read(), "another suite's copy")
+        self.assertEqual(
+            open(os.path.join(self.vignette, "output", "new.png")).read(), "new"
+        )
+
+    def test_the_logs_are_found_in_the_checkout_afterwards(self):
+        def local(test_dir, args, run_dir=None):
+            log = os.path.join(run_dir, "Testing", "output.log")
+            self.write(log, "log")
+            payload = {"succeeded": True, "stdout_log": log, "stderr_log": log}
+            test_suite.write_run_result_file(os.path.join(run_dir, "Testing"), payload)
+            return payload
+
+        class Compared(Exception):
+            pass
+
+        with mock.patch.object(test_suite, "run_local_test", local), mock.patch.object(
+            test_suite, "baseline_root", side_effect=Compared
+        ), mock.patch.object(test_suite, "repo_state", lambda: None), mock.patch(
+            "sys.stdout"
+        ):
+            with self.assertRaises(Compared):
+                test_suite.run_test(
+                    self.vignette, "ex99_demo", self.args("--no-metrics")
+                )
+        result = test_suite.read_run_result(self.testing)
+        self.assertEqual(result["stdout_log"], os.path.join(self.testing, "output.log"))
+        self.assertTrue(os.path.exists(result["stdout_log"]))
+
+    # -- C: stops and timeouts ------------------------------------------
+    def test_a_timed_out_srun_run_keeps_its_stage(self):
+        def local(test_dir, args, run_dir=None):
+            return {
+                "succeeded": False,
+                "timed_out": True,
+                "processes_left_running": "the run timed out and srun's ranks "
+                "are outside its process group",
+            }
+
+        class Compared(Exception):
+            pass
+
+        with mock.patch.object(test_suite, "run_local_test", local), mock.patch.object(
+            test_suite, "copy_back", side_effect=AssertionError("copied back")
+        ), mock.patch.object(
+            test_suite, "baseline_root", side_effect=Compared
+        ), mock.patch.object(
+            test_suite, "repo_state", lambda: None
+        ), mock.patch(
+            "sys.stdout"
+        ):
+            with self.assertRaises(Compared):
+                test_suite.run_test(
+                    self.vignette, "ex99_demo", self.args("--no-metrics")
+                )
+        self.assertTrue(self.runs())
+        self.assertIn("srun", test_suite.read_run_result(self.testing)["staging_error"])
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_timeout_under_srun_says_ranks_may_still_write(self):
+        testing = os.path.join(self.vignette, "Testing")
+        writer = (
+            "import json,sys; json.dump({'succeeded': False, 'timed_out': True}, "
+            "open(sys.argv[1] + '/run_result.json', 'w'))"
+        )
+        args = mock.Mock(launcher="srun", machine="local", test_type="ParaView")
+        with mock.patch.object(
+            test_suite,
+            "build_run_command",
+            lambda d, a: ([sys.executable, "-c", writer, testing], __file__),
+        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None):
+            payload = test_suite.run_local_test(self.vignette, args)
+        self.assertIn("srun", payload["processes_left_running"])
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX signals")
+    def test_a_stop_before_the_pid_is_known_still_reaches_the_suite(self):
+        for script in JobScriptCleanup.SCRIPTS:
+            with self.subTest(script=script):
+                _, helper = JobScriptStop().blocks(script)
+                out = os.path.join(self.root, script + ".out")
+                # The TERM arrives after the suite started and before the
+                # script stored its PID: a DEBUG trap sends it just before
+                # "SUITE_PID=$!" runs, the window CodeRabbit measured. The
+                # suite must be stopped, not left to run out.
+                suite = (
+                    "suite() { for i in $(seq 30); do sleep 0.1; done; "
+                    "echo not-stopped >> OUT; }\n"
+                ).replace("OUT", out)
+                body = (
+                    helper
+                    + suite
+                    + "set -T\n"
+                    + 'trap \'[ "$BASH_COMMAND" = "SUITE_PID=\\$!" ] '
+                    + "&& kill -TERM $$' DEBUG\n"
+                    + "run_suite suite\n"
+                )
+                started = time.time()
+                done = subprocess.run(
+                    ["bash", "-c", body], capture_output=True, text=True, timeout=30
+                )
+                self.assertEqual(done.returncode, 143)
+                self.assertLess(time.time() - started, 2.5)
+                self.assertFalse(os.path.exists(out))  # never ran out
+
+    # -- E: scope of the guard and of the environment -------------------
+    def test_visit_on_a_workstation_with_srun_needs_no_allocation(self):
+        args = mock.Mock(test_type="VisIt", machine="local", launcher="auto")
+        with mock.patch(
+            "run_tests.find_executable",
+            lambda name, env: "/usr/bin/srun" if name == "srun" else None,
+        ):
+            self.assertIsNone(test_suite.stage_may_leave_this_node(args, {}))
+        args.machine = "shaheen"
+        self.assertIsNotNone(test_suite.stage_may_leave_this_node(args, {}))
+
+    def test_an_unstaged_run_does_not_inherit_the_stage_write_dir(self):
+        seen = os.path.join(self.root, "env")
+        cmd = ["bash", "-c", 'echo "${VV_STAGE_WRITE_DIR-unset}" > ' + seen]
+        with mock.patch.dict(
+            os.environ, {test_suite.STAGE_WRITE_ENV: "/elsewhere"}
+        ), mock.patch.object(
+            test_suite, "build_run_command", lambda d, a: (cmd, __file__)
+        ), mock.patch.object(
+            test_suite, "BASELINE_REF_ROOT", None
+        ), mock.patch(
+            "sys.stdout"
+        ):
+            test_suite.run_local_test(self.vignette, mock.Mock())
+        self.assertEqual(open(seen).read().strip(), "unset")

@@ -73,6 +73,10 @@ run_suite() {
     [ -n "$STOPPED" ] && exit 143  # stopped between two suites
     "$@" &
     SUITE_PID=$!
+    # A TERM between the start and the line above found no PID to pass on
+    # (CodeRabbit on #267): pass it on now. The suite ignores a second
+    # TERM, so one that arrives twice stops it once.
+    [ -n "$STOPPED" ] && kill -TERM "$SUITE_PID" 2>/dev/null
     local rc=0
     wait "$SUITE_PID" || rc=$?
     while kill -0 "$SUITE_PID" 2>/dev/null; do

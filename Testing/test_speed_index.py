@@ -207,6 +207,31 @@ class RowsAndScopes(unittest.TestCase):
         self.assertIn("<dt>Staged</dt>", section)
         self.assertIn("left out until they are rerun staged", section)
 
+    def test_staging_is_chosen_before_runs_without_the_figure_drop_out(self):
+        """CodeRabbit on #267: a staged run with no CPU sample must not let an
+        older unstaged CPU time stand for the machine."""
+        cpu = dict(cpu_measurement_scope="process_tree")
+        h = {
+            ("shaheen", "ParaView"): {
+                "ex01_x": [
+                    (ts(10), rec(30, "6.2.1", cpu_seconds=50.0, **cpu)),
+                    (ts(11), rec(10, "6.2.1", output_staged=True)),
+                ]
+            },
+            ("ws", "ParaView"): {
+                "ex01_x": [(ts(10), rec(12, "6.2.1", cpu_seconds=20.0, **cpu))]
+            },
+        }
+        cells = {c["c"]: c for c in build(h)["measures"]["cpu_seconds"]["cells"]}
+        self.assertNotIn("shaheen", cells)  # no staged CPU time to show
+        self.assertIn("ws", cells)
+
+    def test_the_combined_tooltip_counts_only_the_vignettes_used(self):
+        import html
+
+        _, script = speed_index.render({"tools": ["ParaView"]}, html.escape)
+        self.assertIn("(c.used||[]).indexOf(x)>=0", script)
+
     def test_a_version_outside_the_rows_set_still_shows_per_vignette(self):
         h = {
             ("a", "ParaView"): {

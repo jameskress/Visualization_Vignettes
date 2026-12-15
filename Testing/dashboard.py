@@ -1058,7 +1058,7 @@ def svg_dot_plot(tool, rows):
 
     rows: [(vignette, [(config, seconds)])].
     """
-    values = [s for _, dots in rows for _, s in dots if s > 0]
+    values = [d[1] for _, dots in rows for d in dots if d[1] > 0]
     if not values:
         return ""
     row_h = 22
@@ -1102,9 +1102,15 @@ def svg_dot_plot(tool, rows):
                 left, width - right, y, left - 8, y + 4, esc(vignette)
             )
         )
-        for config, seconds in dots:
+        for dot in dots:
+            config, seconds = dot[0], dot[1]
             if seconds > 0:
                 tip = "{0} | {1} | {2:,.3g} s".format(vignette, config, seconds)
+                if len(dot) > 2 and dot[2]:
+                    # Each dot says whether its own run was staged: one
+                    # machine can have staged and unstaged vignettes here
+                    # (CodeRabbit on #267).
+                    tip += " | staged"
                 out.append(
                     svg_dot(SITE_SLOT[site_of(config)], sx(seconds), y, tip, r=5)
                 )
@@ -2978,7 +2984,7 @@ def staged_note(configs, tag=None):
         " Staged ({0}): these runs wrote to node-local storage while timed and "
         "copied it to the shared file system afterwards, so writing to a slow "
         "shared file system is not in their time; reading data is.".format(
-            ", ".join(configs)
+            "; ".join(configs)
         )
     )
     return (
@@ -3039,14 +3045,22 @@ def render_dot_plot(tool, histories, states):
     rows, table = [], []
     for v in vignettes:
         runs = fastest_runs(tool, v, histories, configs)
-        dots = [(c, t) for c, t, _, _ in runs]
+        dots = [(c, t, st) for c, t, _, st in runs]
         table.extend((v, c, t, st) for c, t, _, st in runs)
         rows.append((v, dots))
     svg = svg_dot_plot(tool, rows)
     if not svg:
         return ""
     sites = sorted({site_of(c) for _, c, _, _ in table}, key=SITES.index)
-    staged = sorted({c for _, c, _, st in table if st})
+    # A machine whose runs here were all staged is named alone; one with
+    # staged and unstaged runs names its staged vignettes (CodeRabbit on #267).
+    staged = []
+    for c in sorted({c for _, c, _, st in table if st}):
+        mine = [(v, st) for v, cc, _, st in table if cc == c]
+        if all(st for _, st in mine):
+            staged.append(c)
+        else:
+            staged.append("{0}: {1}".format(c, ", ".join(v for v, st in mine if st)))
     return (
         "<div class='card'><h3>{0} v{1}</h3>{2}{5}<div class='scroll'>{3}</div>"
         "<details><summary>table</summary><div class='scroll tall'><table><thead><tr>"

@@ -12,6 +12,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard  # noqa: E402
@@ -305,6 +306,33 @@ class FastestRuns(unittest.TestCase):
         svg = dashboard.svg_latest_bars(runs)
         self.assertIn("staged: it wrote to node-local storage", svg)
         self.assertIn("Staged (a)", dashboard.staged_note(["a"]))
+
+    def test_each_dot_says_whether_its_run_was_staged(self):
+        """CodeRabbit on #267: one machine can have staged and unstaged
+        vignettes in the dot plot."""
+        svg = dashboard.svg_dot_plot(
+            "ParaView",
+            [("ex01_x", [("a", 2.0, True)]), ("ex02_y", [("a", 3.0, False)])],
+        )
+        self.assertIn("ex01_x | a | 2 s | staged", svg)
+        self.assertNotIn("ex02_y | a | 3 s | staged", svg)
+
+    def test_the_dot_plot_note_names_staged_vignettes_of_a_mixed_machine(self):
+        runs = {
+            "ex01_x": [("a", 2.0, "t", True)],
+            "ex02_y": [("a", 3.0, "t", False)],
+        }
+        with mock.patch.object(
+            dashboard, "fastest_configs", lambda tool, states: ["a"]
+        ), mock.patch.object(
+            dashboard, "fastest_runs", lambda tool, v, h, c: runs[v]
+        ), mock.patch.object(
+            dashboard, "site_of", lambda c: dashboard.SITES[0]
+        ):
+            html_out = dashboard.render_dot_plot(
+                "ParaView", {("a", "ParaView"): {"ex01_x": [], "ex02_y": []}}, {}
+            )
+        self.assertIn("Staged (a: ex01_x)", html_out)
 
     def test_the_bars_start_at_zero_and_sort_fastest_first(self):
         svg = dashboard.svg_latest_bars(

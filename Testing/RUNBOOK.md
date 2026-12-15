@@ -624,8 +624,10 @@ machine's staged and unstaged runs are never compared with each other. What
 can be left over, and what to do:
 
 - `STAGING: kept ...` in a vignette's output: some files did not copy back
-  (quota, a run that had to be killed). That vignette failed and was not
-  blessed; the files are on the node's `/tmp` only for the rest of the job.
+  (quota, an unreadable directory, a run that had to be killed, or one that
+  timed out under `srun`, whose ranks may still have been writing). That
+  vignette failed, was not blessed and added nothing to the history; the
+  files are on the node's `/tmp` only for the rest of the job.
 - `vv-stage-kept-<job>/` beside the clone (not in it): the job ended with
   files still on the stage, copied here before the node's `/tmp` went. Each
   `vv-run-*/<suite>/<vignette>/` holds that vignette's run. Rerun the
@@ -633,6 +635,9 @@ can be left over, and what to do:
   failed to copy back is not a measurement. Delete the directory when done.
 - A `*.vv-copy` file in the clone: a copy back cut off by the node going
   away. Delete it; the vignette's run did not finish copying.
+- `"interrupted"` in a vignette's `run_result.json`: the suite was stopped
+  during that vignette. It counts as failed, so an older result in the file
+  is never read as this run's.
 
 `scancel` and the time limit stop the running vignette and copy its files
 back first (the scripts get the time limit's SIGTERM 3 minutes early). The

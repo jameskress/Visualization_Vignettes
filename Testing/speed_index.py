@@ -122,6 +122,19 @@ def collect(histories, tool, retired, run_ok, measure, scope_before=None, staged
             for _, rec in rows:
                 newest[vignette] = max(newest.get(vignette, 0), rec.get("_rev", 0))
     scope_field = SCOPE_FIELDS.get(measure)
+
+    def latest_way(cands, way):
+        # One way of measuring per machine and vignette: its latest
+        # record's, so a change of method is never read as a change
+        # between versions (the run charts fade the others the same
+        # way).
+        pool = cands
+        if scope_before is not None:
+            early = [k for k in cands if (_when(k[0]) or scope_before) < scope_before]
+            pool = early or cands
+        latest = way(pool[-1][1])
+        return [k for k in cands if way(k[1]) == latest]
+
     out = {}
     for (config, t), vignettes in histories.items():
         if t != tool or config in retired:
@@ -132,20 +145,17 @@ def collect(histories, tool, retired, run_ok, measure, scope_before=None, staged
                 for ts, rec in rows
                 if rec.get("_rev", 0) == newest[vignette] and run_ok(rec)
             ]
-            kept = [k for k in kept if k[2] and k[3] is not None]
+            kept = [k for k in kept if k[2]]
+
             if kept:
-                # One way of measuring per machine and vignette: its latest
-                # record's scope and staging, so a change of method is never
-                # read as a change between versions (the run charts fade the
-                # others the same way).
-                pool = kept
-                if scope_before is not None:
-                    early = [
-                        k for k in kept if (_when(k[0]) or scope_before) < scope_before
-                    ]
-                    pool = early or kept
-                latest = _way(pool[-1][1], scope_field)
-                kept = [k for k in kept if _way(k[1], scope_field) == latest]
+                # Staging from every run, before runs without this figure are
+                # dropped: a staged run with no CPU sample must not let an
+                # older unstaged one stand for the machine (CodeRabbit on
+                # #267). Then the scope, among the runs that have the figure.
+                kept = latest_way(kept, drift.staged)
+                kept = [k for k in kept if k[3] is not None]
+            if kept:
+                kept = latest_way(kept, lambda rec: _way(rec, scope_field))
             for ts, rec, version, value in kept:
                 out.setdefault((config, vignette, version), []).append(
                     (_when(ts), value)
@@ -441,7 +451,8 @@ document.querySelectorAll('.si').forEach(function(box){
   esc(D.measures[k].label)+'</option>';}).join('');
  function stagedTip(c,v){
   // Staged (--stage-dir): writing to the shared disk is not in the figure.
-  var st=(c.st||[]).filter(function(x){return v===null||x===v;});
+  // The combined figure counts only the vignettes it used (CodeRabbit on #267).
+  var st=(c.st||[]).filter(function(x){return v===null?(c.used||[]).indexOf(x)>=0:x===v;});
   if(!st.length){return '';}
   return '\nStaged: '+(v===null?st.length+' of these vignettes wrote':'it wrote')+
    ' output to node-local storage while measured, so writing to the shared file '+
