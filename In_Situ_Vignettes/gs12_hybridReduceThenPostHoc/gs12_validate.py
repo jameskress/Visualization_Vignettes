@@ -144,7 +144,7 @@ def judge_look(ctx, verify, args, run, look):
         launch is not None and launch["status"] == 0,
         "see {0}/posthoc_{1}.log".format(run_dir, look)
         if launch
-        else "pvbatch did not run (the simulation failed?)",
+        else "pvbatch did not run (the simulation failed?), or was stopped",
     )
     pattern = "gs12_{0}_*.png".format(look)
     images, last = gs_vignette.judge_images(

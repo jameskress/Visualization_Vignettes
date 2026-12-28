@@ -3,9 +3,9 @@
 Save a small part of the data while the simulation runs, and make the
 pictures from it later. Every 100 steps the Gray-Scott miniapp hands its
 128 × 128 × 128 grid to ParaView Catalyst, which saves two things: the surface
-where the V chemical's concentration is 0.2, and one slice, half a cell from the middle.
-When the run is over, `pvbatch` (ParaView without its window) draws from them.
-Many production runs work this way.
+where the V chemical's concentration is 0.2, and one slice, half a cell from
+the middle. When the run is over, `pvbatch` (ParaView without its window) draws
+from them. Many production runs work this way.
 
 | The picture planned before the run | One nobody planned |
 | :---: | :---: |

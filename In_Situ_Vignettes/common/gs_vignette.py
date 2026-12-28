@@ -807,22 +807,24 @@ def refuse_if_running(work, doing):
     if owner:
         raise SystemExit(
             "error: {0} belongs to a launch that is still running (process "
-            "{1}); refusing to {2}. Wait for it, or give this run another "
-            "directory (GS_OUTPUT).".format(work, owner, doing)
+            "{1}); refusing to {2}".format(work, owner, doing)
         )
 
 
 def mark_run(work, name):
-    """Say which launch is using a run directory (see run_owner)."""
-    write_json(
-        os.path.join(work, RUN_MARKER),
-        {
-            "made_by": "In_Situ_Vignettes/common/gs_vignette.py",
-            "vignette": name,
-            "host": socket.gethostname(),
-            "pid": os.getpid(),
-        },
-    )
+    """Say which launch is using a run directory (see run_owner). Written in
+    place, not through write_json: a launch killed before the marker has its
+    name would leave a directory no later launch may replace."""
+    with open(os.path.join(work, RUN_MARKER), "w") as marker:
+        json.dump(
+            {
+                "made_by": "In_Situ_Vignettes/common/gs_vignette.py",
+                "vignette": name,
+                "host": socket.gethostname(),
+                "pid": os.getpid(),
+            },
+            marker,
+        )
 
 
 def prepare_and_run(args):
@@ -851,7 +853,11 @@ def prepare_and_run(args):
                     work, RUN_MARKER
                 )
             )
-        refuse_if_running(work, "delete its evidence")
+        refuse_if_running(
+            work,
+            "delete its evidence. Wait for it, or give this run another "
+            "directory (GS_OUTPUT).",
+        )
         shutil.rmtree(work)
     os.makedirs(work)
     mark_run(work, name)
@@ -938,9 +944,9 @@ def launch_posthoc(args, work, ran, look=None):
     """Run the vignette's post hoc script with pvbatch on the files in a run
     directory, on --ranks ranks; returns its exit status. The status, the
     ranks and the wall time, measured here so it includes starting ParaView,
-    go to posthoc_launch.json for the verdict. A vignette that draws its files in
-    several ways (gs12) names a `look`: the script gets it as --look, and the
-    record is posthoc_<look>_launch.json."""
+    go to posthoc_launch.json for the verdict. A vignette that draws its files
+    in several ways (gs12) names a `look`: the script gets it as --look, and
+    the record is posthoc_<look>_launch.json."""
     name = os.path.basename(os.path.abspath(args.vignette_dir))
     label = "posthoc_" + look if look else "posthoc"
     pvbatch = paraview_tool(ran, "pvbatch", args.pvbatch)
@@ -987,6 +993,12 @@ def posthoc_only(args):
             "error: {0} is not a finished gs run directory; run the simulation "
             "first".format(work)
         )
+    name = os.path.basename(os.path.abspath(args.vignette_dir))
+    made_by = read_json(os.path.join(work, RUN_MARKER)).get("vignette")
+    if made_by != name:
+        raise SystemExit(
+            "error: {0} is a run of {1}, not of {2}".format(work, made_by, name)
+        )
     if read_json(record).get("status") != 0:
         raise SystemExit(
             "error: the simulation in {0} failed; there is nothing to draw "
@@ -998,10 +1010,10 @@ def posthoc_only(args):
             "digits".format(args.posthoc_look)
         )
     ran = os.path.realpath(gs_binary(args.gs_bin, args.variant))
-    # Marked as in use, so that a sweep started now does not delete the files
-    # pvbatch is reading.
-    refuse_if_running(work, "draw in it")
-    mark_run(work, os.path.basename(os.path.abspath(args.vignette_dir)))
+    # Marked as in use, so that a sweep started now on this host does not
+    # delete the files pvbatch is reading (run_owner sees no other host's).
+    refuse_if_running(work, "draw in it. Wait for it.")
+    mark_run(work, name)
     return launch_posthoc(args, work, ran, args.posthoc_look)
 
 

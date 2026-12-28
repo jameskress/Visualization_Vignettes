@@ -388,12 +388,13 @@ class PosthocLook(Temp):
         os.chmod(path, 0o755)
         return path
 
-    def finished(self, status=0, pid=0):
+    def finished(self, status=0, pid=0, vignette=os.path.basename(VIGNETTE)):
         spec = importlib.util.spec_from_file_location("gs_vignette_marker", COMMON)
         common = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(common)
         with open(os.path.join(self.work, common.RUN_MARKER), "w") as handle:
-            json.dump({"pid": pid, "host": socket.gethostname()}, handle)
+            marker = {"pid": pid, "host": socket.gethostname(), "vignette": vignette}
+            json.dump(marker, handle)
         with open(os.path.join(self.work, "launch.json"), "w") as handle:
             json.dump({"status": status}, handle)
 
@@ -471,8 +472,18 @@ class PosthocLook(Temp):
         ):
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn(refused, proc.stdout)
+        # Another directory would hold nothing to draw from.
+        self.assertNotIn("GS_OUTPUT", redraw.stdout)
+        self.assertIn("GS_OUTPUT", launch.stdout)
         self.assertFalse(os.path.exists(self.log))
         self.assertTrue(os.path.exists(os.path.join(self.work, "saved.vtpd")))
+
+    def test_another_vignette_s_run_is_not_drawn_in(self):
+        self.finished(vignette="gs02_postHocVsInSitu")
+        proc = self.run_look("same")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("is a run of gs02_postHocVsInSitu", proc.stdout)
+        self.assertFalse(os.path.exists(self.log))
 
     def test_settings_cannot_be_changed_for_a_redraw(self):
         self.finished()
