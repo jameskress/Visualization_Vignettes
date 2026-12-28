@@ -424,13 +424,15 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
             left.append(NEEDED_SIGKILL)
             if stop_process_group(process):
                 left.remove(NEEDED_SIGKILL)
-        if _ranks_may_still_write(args, note):
+        if _ranks_may_still_write(args, note, RANKS_END_WAIT):
             left.append(RANKS_OUTSIDE)
     except BaseException as exc:
         if process is not None:  # else nothing was started
             try:
                 stopped = stop_process_group(process)
-                if RANKS_OUTSIDE not in left and _ranks_may_still_write(args, note):
+                if RANKS_OUTSIDE not in left and _ranks_may_still_write(
+                    args, note, RANKS_STOP_WAIT
+                ):
                     left.append(RANKS_OUTSIDE)
             except BaseException as again:
                 _mark_left_running(
@@ -468,14 +470,15 @@ RANKS_OUTSIDE = (
 )
 
 
-def _ranks_may_still_write(args, note):
+def _ranks_may_still_write(args, note, wait):
     """Whether ranks outside the runner's group may outlive the run. They
     end with their launcher, but only one that ended by itself waited for
     them, and only the runner saw how it ended: without its word they may
     (pre-review of #267: each list of the ways a launcher can be cut off
     missed one). Nor is its word enough: it does not see a signal sent to
     mpirun alone, nor how the mpirun or srun that VisIt starts for its engine
-    ended. So no process of the run may be left either."""
+    ended. So no process of the run may be left either; those that are ending
+    get `wait` seconds."""
     if not ranks_outside_group(args):
         return False
     try:
@@ -484,7 +487,7 @@ def _ranks_may_still_write(args, note):
                 return True
     except (OSError, ValueError):
         return True
-    deadline = time.time() + RANKS_END_WAIT
+    deadline = time.time() + wait
     while _processes_of_run(note):
         if time.time() >= deadline:
             return True
@@ -492,8 +495,11 @@ def _ranks_may_still_write(args, note):
     return False
 
 
-# How long ranks that are ending as their launcher returns are waited for.
-RANKS_END_WAIT = 2.0
+# After a run that ended, nothing is timed any more, and a VisIt engine told to
+# close may still be going when visit has returned: a run that passed must not
+# fail over it. When the suite is being stopped, the job's kill is near.
+RANKS_END_WAIT = 60.0
+RANKS_STOP_WAIT = 2.0
 
 
 def _processes_of_run(note):

@@ -2363,12 +2363,15 @@ class ThirdPreReview(StagingBase):
         # "ended by itself" and left its ranks writing; so did an engine's
         # mpirun that was killed under a visit that ended normally.
         pid = os.path.join(self.root, "pid")
-        for launcher, seconds, kept in (
-            ("mpirun", 60, True),
-            ("mpirun", 0.5, False),  # ending as its launcher returned
-            ("none", 0.5, False),
+        for launcher, seconds, wait, kept in (
+            ("mpirun", 60, 0.5, True),
+            # An engine told to close, still going when visit has returned.
+            ("mpirun", 4, test_suite.RANKS_END_WAIT, False),
+            ("none", 0.5, 0.5, False),
         ):
-            with self.subTest(launcher=launcher, seconds=seconds):
+            with self.subTest(launcher=launcher, seconds=seconds), mock.patch.object(
+                test_suite, "RANKS_END_WAIT", wait
+            ):
                 keep = []
                 script = (
                     "rm -f {1}; setsid sh -c 'echo $$ > {1}; exec sleep {0}' & "
@@ -2391,7 +2394,7 @@ class ThirdPreReview(StagingBase):
 
     def test_a_note_that_cannot_be_read_is_no_word(self):
         gone = os.path.join(self.root, "no", "note")
-        self.assertTrue(test_suite._ranks_may_still_write(self.ns(), gone))
+        self.assertTrue(test_suite._ranks_may_still_write(self.ns(), gone, 0))
 
     def told_runner(self, command, timeout, before="", signal_when=None):
         """The runner on its own, in a group of its own, with one SIGTERM to
