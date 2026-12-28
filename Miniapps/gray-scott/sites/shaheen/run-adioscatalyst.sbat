@@ -4,7 +4,7 @@
 #SBATCH --partition=workq
 #SBATCH --nodes=2
 #SBATCH --time=00:15:00
-#SBATCH --network=job_vni
+#SBATCH --network=job_vni,single_node_vni
 #SBATCH --output=gs-adioscatalyst.%j.out
 #
 # Catalyst in transit through AdiosCatalyst (#224): the simulation on all
@@ -32,9 +32,11 @@ unset DISPLAY
 mapfile -t NODES < <(scontrol show hostnames "$SLURM_JOB_NODELIST")
 [ "${#NODES[@]}" -ge 2 ] || { echo "needs two nodes or more" >&2; exit 1; }
 SIM_NODES=$(IFS=,; echo "${NODES[*]:0:${#NODES[@]}-1}")
-# Both steps share the job's VNI, or SST cannot connect across them. Each
-# names its nodes: Slurm could otherwise put two small steps on one node.
-STEP="srun --network=job_vni --hint=nomultithread --cpu-bind=cores"
+# Both steps share the job's VNI, so SST can use RDMA between them. A step on
+# one node gets a VNI only with single_node_vni; without it SST warns that
+# SLINGSHOT_VNIS is not set and falls back to sockets. Each step names its
+# nodes: Slurm could otherwise put two small steps on one node.
+STEP="srun --network=job_vni,single_node_vni --hint=nomultithread --cpu-bind=cores"
 export SIM_LAUNCH="$STEP --nodelist=$SIM_NODES --nodes=$((${#NODES[@]} - 1)) --ntasks=${SIM_RANKS:-8}"
 export REPLAY_LAUNCH="$STEP --nodelist=${NODES[-1]} --nodes=1 --ntasks=${REPLAY_RANKS:-4}"
 echo "simulation: $SIM_LAUNCH"

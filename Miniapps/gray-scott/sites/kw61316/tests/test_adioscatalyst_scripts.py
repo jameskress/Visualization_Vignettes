@@ -180,6 +180,10 @@ class Scripts(unittest.TestCase):
                 self.assertEqual((len(sim), len(replay)), (1, 1))
                 self.assertIn(sim_nodes, sim[0])
                 self.assertIn(replay_node, replay[0])
+                if site == "shaheen":
+                    # A one-node step gets no VNI, so no RDMA, without this.
+                    for launch in (sim[0], replay[0]):
+                        self.assertIn("job_vni,single_node_vni", launch)
 
     def test_jobs_refuse_one_node(self):
         for site in ("shaheen", "ibex"):

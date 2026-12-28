@@ -244,8 +244,9 @@ slice images at steps 0 to 100 match in situ Catalyst for 4 -> 2, 3 -> 1
 and 3 -> 3 (simulation -> replay ranks). The images differ in at most 28 pixels, the same
 compositing noise as in situ 1 vs 4 ranks. The ghost volume test runs it (`adioscatalyst` row below).
 With v0.2 it passes on the workstation, and in one-node jobs on Shaheen and
-Ibex (28 Dec 2026), with the same count and volume as in situ. A run with the
-simulation and AdiosReplay on separate nodes has not been tested yet.
+Ibex (28 Dec 2026), with the same count and volume as in situ. The job scripts
+also ran on both clusters with 8 simulation ranks on one node and 4 replay
+ranks on another: both programs exited with 0 and all 10 images were written.
 
 ## Kombyne-lite (free version 1.5)
 

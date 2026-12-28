@@ -70,8 +70,8 @@ tree, 1 to 4 ranks).
 
 v0.2 with the site stack `shaheen3.2026.12.3`: Catalyst 2.1.0, ADIOS2 2.13.0
 and a ParaView 6.2.1 built against both. This is not the Paper 2 stack in
-`config.bash`, whose ParaView has Catalyst 2.0. Checked in a one-node debug
-job on 28 Dec 2026.
+`config.bash`, whose ParaView has Catalyst 2.0. Checked on 28 Dec 2026 on
+one node (ghost volume test) and on two (the job script below).
 
 ```bash
 S=/sw/vis2/shaheen3.2026.12.3
@@ -100,7 +100,9 @@ allows one node per user, so a two-node job there never starts):
 GS_EXE=<build>/gray-scott ADIOSCATALYST_DIR=<install> sbatch sites/shaheen/run-adioscatalyst.sbat
 ```
 
-Settings and options: [in situ backends](../../docs/in-situ-backends.md).
+SST uses RDMA between the nodes; `SstVerbose=2` in the environment prints the
+transport it selects. Settings and options:
+[in situ backends](../../docs/in-situ-backends.md).
 
 # Building Ascent
 Ascent 0.9.6 from its tag, with our patch, in Release (`build_ascent.sh`
