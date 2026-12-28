@@ -83,6 +83,10 @@ after this one keep the detailed notes from the local validation work.
 - CI runs only what a change can affect, runs pre-commit on changed files,
   and builds the arm64 image natively on GitHub's hosted arm64 runner, off
   the shared self-hosted runner (#58, #70, #89, #121, #129).
+- The image's Ubuntu base is pinned by digest, so a refreshed `ubuntu:22.04`
+  tag no longer forces a full rebuild; the digest is moved on purpose.
+- Everything under `/app` in the image is writable whatever `HOST_UID` is, so
+  vignettes also run in place there, not only from a copied folder.
 
 **Paper 2 tooling (Shaheen III)**
 - The experiment generator, orchestrator and large-run tools, with SST
