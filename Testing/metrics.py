@@ -74,10 +74,11 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
 # (storage_probe_*). The probe's own
 # few milliseconds are taken off execution_time, so execution_time means
 # what it did at 8 (the vignette and its harness, without the probe).
-# Within 9 (#279), a run whose srun step node_telemetry.py missed records
+# 11 (#279): a run whose srun step node_telemetry.py missed records
 # step_pss_missed and no tool_tree_pss_peak_mb, which then held only the
-# harness's own processes; every figure means what it did.
-METRICS_SCHEMA = 9
+# harness's own processes. Every figure means what it did. (10 is staging,
+# #267.)
+METRICS_SCHEMA = 11
 MIN_COMPARABLE_SCHEMA = 5
 
 
@@ -239,10 +240,7 @@ def node_telemetry_fields(run_result):
     # A run whose ranks srun launched, with a step the poller missed: the
     # "whole tool tree" then held only the harness's own processes (18.9 MB
     # of a 500 MB run on gh200, #279). Say so, and record no tree figure.
-    missed = (
-        run_result.get("ranks_outside_tree")
-        and drift.steps_all_sampled(run_result) is False
-    )
+    missed = drift.step_missed(run_result)
     if missed:
         out["step_pss_missed"] = True
     for key, field in (

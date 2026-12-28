@@ -127,12 +127,24 @@ def parse_nvidia_line(line):
 # environment. Cached as not ours for good, the rank was never found and a
 # single-rank step was missed (#279). The gap is the time slurmstepd takes
 # to set the task up (not measured here; a task prolog would lengthen it).
-# Processes already there at the first scan cannot be a rank of this run's
-# steps, which start after it, and are never read again.
+# Processes that were there before the run was launched (process_ids, taken
+# by run_tests.py then) cannot be its ranks and are read once. The first scan
+# is no such line: the launcher is already running by then, and on a busy
+# node its ranks may be too.
 RECHECK_S = 2.0
 
 
-def step_hwm_kb(step_name, proc="/proc", uid=None, cache=None, groups=None):
+def process_ids(proc="/proc"):
+    """The pids of every process on this node now (empty without /proc)."""
+    try:
+        return {int(name) for name in os.listdir(proc) if name.isdigit()}
+    except OSError:
+        return set()
+
+
+def step_hwm_kb(
+    step_name, proc="/proc", uid=None, cache=None, groups=None, before=frozenset()
+):
     """{pid: VmHWM kB} for this user's processes whose environment names the step.
 
     `cache` maps pid -> its Slurm step id ("" outside Slurm) when it is the
@@ -140,6 +152,7 @@ def step_hwm_kb(step_name, proc="/proc", uid=None, cache=None, groups=None):
     environment are read when its pid appears and again on each scan for
     RECHECK_S after that (it may not have exec'd yet); then a matching
     process costs one read of its status and any other process nothing.
+    The pids in `before`, there before the run was launched, are read once.
     `groups`, when given, is filled with pid -> step id for the processes
     found. A pid reused between two scans 0.1 s apart is not worth guarding
     against.
@@ -148,12 +161,8 @@ def step_hwm_kb(step_name, proc="/proc", uid=None, cache=None, groups=None):
     cache = {} if cache is None else cache
     marker = ("VV_SLURM_STEP_NAME=" + step_name).encode("utf-8")
     now = time.monotonic()
-    first_scan = not cache
     found = {}
-    try:
-        pids = {int(name) for name in os.listdir(proc) if name.isdigit()}
-    except OSError:
-        return found
+    pids = process_ids(proc)
     for pid in list(cache):
         if pid not in pids:
             del cache[pid]
@@ -164,7 +173,7 @@ def step_hwm_kb(step_name, proc="/proc", uid=None, cache=None, groups=None):
             first_seen = matches[1]
             matches = None if now - first_seen < RECHECK_S else False
         else:
-            first_seen = now - RECHECK_S if first_scan else now
+            first_seen = now - RECHECK_S if pid in before else now
         if matches is None:
             try:
                 if os.stat(base).st_uid != uid:
@@ -575,8 +584,10 @@ class NodeTelemetry(object):
         rapl=False,
         powercap_dir=POWERCAP_DIR,
         hwmon_dir=HWMON_DIR,
+        before=frozenset(),
     ):
         self.step_name = step_name
+        self._before = before  # process_ids() from before the launch
         self.power = power and os.path.isdir(pm_dir)
         # RAPL only when this run has the machine to itself (the workstation,
         # or a whole-node job): the counters cover the whole package.
@@ -615,7 +626,9 @@ class NodeTelemetry(object):
         while not self._stop.is_set():
             began = time.time()
             groups = {}
-            found = step_hwm_kb(self.step_name, cache=cache, groups=groups)
+            found = step_hwm_kb(
+                self.step_name, cache=cache, groups=groups, before=self._before
+            )
             for pid, kb in found.items():
                 key = (pid, groups.get(pid, ""))
                 if kb > self._hwm.get(key, 0):

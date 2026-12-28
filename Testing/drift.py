@@ -354,3 +354,22 @@ def steps_all_sampled(fields):
     return (fields.get("step_pss_steps") or 0) >= max(
         fields.get("step_hwm_steps") or 1, expected
     )
+
+
+def step_missed(fields):
+    """True when node_telemetry.py ran but cannot be shown to have sampled
+    every srun step of the run, so its whole-tree figure may lack ranks
+    (#279). `fields` is a run_result, which says ranks_outside_tree, or a
+    recorded record, which says step_pss_missed; records from before that
+    field say it by their step counts. A run whose step count is unknown (a
+    VisIt run that left no results JSON) is a missed one; a run without the
+    telemetry (VV_NO_NODE_TELEMETRY=1) is not, since nothing looked.
+    """
+    if fields.get("step_pss_missed"):
+        return True
+    if not fields.get("step_hwm_samples"):
+        return False
+    sampled = steps_all_sampled(fields)
+    if fields.get("ranks_outside_tree"):
+        return not sampled
+    return sampled is False

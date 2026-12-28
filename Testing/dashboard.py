@@ -675,8 +675,7 @@ def status_of(record):
 
 # Figures that cover a run's ranks only when node_telemetry.py sampled every
 # srun step: where one was missed, the "whole tool tree" was the harness's own
-# processes alone, and is not charted (#279; records from before the fix carry
-# no step_pss_missed, so the rule reads the step counts).
+# processes alone, and is not charted (#279, drift.step_missed).
 STEP_SAMPLED_ONLY = {"tool_tree_pss_peak_mb"}
 
 
@@ -688,7 +687,7 @@ def left_out(rows, metric):
         return ""
     # Counted whether or not the record has the figure: since #279 a missed
     # run records none, and before that it recorded the wrong one.
-    n = sum(1 for _, rec in rows if drift.steps_all_sampled(rec) is False)
+    n = sum(1 for _, rec in rows if drift.step_missed(rec))
     if not n:
         return ""
     return "{0} run{1} left out: an srun step was not sampled, so the figure lacks its processes".format(
@@ -718,7 +717,7 @@ def comparable_rows(rows, metric):
         value = rec.get(metric)
         if not is_number(value):
             continue
-        if metric in STEP_SAMPLED_ONLY and drift.steps_all_sampled(rec) is False:
+        if metric in STEP_SAMPLED_ONLY and drift.step_missed(rec):
             # Not a measurement of the run: the srun step was missed (#279).
             continue
         if rec.get("_rev", 0) != latest_rev:

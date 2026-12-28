@@ -95,8 +95,9 @@ class LateStartingRanks(unittest.TestCase):
         )
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
-        # A scan has run before (the telemetry starts before any rank).
-        cache, groups = {-1: (False, 0.0)}, {}
+        # The first scan already sees the rank: the launcher starts before the
+        # telemetry does, so on a busy node this order is real.
+        cache, groups = {}, {}
         self.assertEqual(node_telemetry.step_hwm_kb("vv-late", cache=cache), {})
         found = {}
         for _ in range(40):
@@ -110,7 +111,7 @@ class LateStartingRanks(unittest.TestCase):
     def test_a_process_that_becomes_ours_is_found(self):
         with tempfile.TemporaryDirectory() as root:
             FakeProc(root).add(10, 1000, "vv-a")
-            cache = {-1: (False, 0.0)}  # not the first scan
+            cache = {}
             # Still root's when first seen (slurmstepd before setuid).
             other = os.getuid() + 1
             self.assertEqual(
@@ -148,6 +149,7 @@ class MissedStep(unittest.TestCase):
         "ranks_outside_tree": True,
         "srun_steps_expected": 1,
         "step_pss_samples": 25,
+        "step_hwm_samples": 25,
         "tool_tree_pss_peak_bytes": 19 * 1024 * 1024,
     }
 
@@ -194,6 +196,7 @@ class MissedStep(unittest.TestCase):
                 {
                     "metrics_schema": 9,
                     "srun_steps_expected": 1,
+                    "step_hwm_samples": 25,
                     "memory_usage_mb": 450.0,
                     "tool_tree_pss_peak_mb": tree,
                 },
@@ -228,7 +231,7 @@ class MissedStep(unittest.TestCase):
                 "2026-12-15T10:00:00",
                 {
                     "metrics_schema": 9,
-                    "srun_steps_expected": 1,
+                    # Its step count was unknown, so the record has none.
                     "step_pss_missed": True,
                     "memory_usage_mb": 450.0,
                 },
@@ -240,20 +243,84 @@ class MissedStep(unittest.TestCase):
             )
         )
         self.assertIn(".chart-box .sub{", dashboard.CSS)  # the card's note is styled
+        style = dashboard.VersionStyle({"6.2.1"})
+        card = dashboard.render_vignette_card("ParaView", "ex07_x", rows, style, [])
+        self.assertIn("2 runs left out: an srun step was not sampled", card)
+
+    def test_a_run_whose_step_count_is_unknown_is_a_miss(self):
+        # VisIt off a workstation that left no results JSON: nobody said how
+        # many engines it started, so none can be shown to be covered.
+        import metrics
+
+        unknown = dict(self.MISSED, step_pss_steps=1, step_hwm_steps=1)
+        del unknown["srun_steps_expected"]
+        fields = metrics.node_telemetry_fields(unknown)
+        self.assertTrue(fields["step_pss_missed"])
+        self.assertNotIn("tool_tree_pss_peak_mb", fields)
+
+    def test_a_run_without_the_telemetry_missed_nothing(self):
+        # VV_NO_NODE_TELEMETRY=1: no sampler ran.
+        import drift
+        import metrics
+
+        off = {"ranks_outside_tree": True, "srun_steps_expected": 1}
+        self.assertNotIn("step_pss_missed", metrics.node_telemetry_fields(off))
+        self.assertFalse(drift.step_missed({"srun_steps_expected": 1}))
+
+    def test_a_miss_leaves_only_the_tree_figure_out(self):
+        import metrics
+
+        fields = metrics.node_telemetry_fields(
+            dict(
+                self.MISSED, step_hwm_steps=2, step_pss_steps=1, step_hwm_bytes=2**20
+            )
+        )
+        self.assertEqual(fields["step_hwm_mb"], 1.0)
+        self.assertNotIn("tool_tree_pss_peak_mb", fields)
 
 
-class FirstScan(unittest.TestCase):
-    def test_processes_there_at_the_first_scan_are_not_read_again(self):
+class BeforeTheLaunch(unittest.TestCase):
+    def test_processes_there_before_the_launch_are_not_read_again(self):
         # Review of #279: re-reading every process of the node for 2 s
         # tripled a scan's cost on a short vignette.
         with tempfile.TemporaryDirectory() as root:
             FakeProc(root).add(10, 1000)
-            cache = {}
-            node_telemetry.step_hwm_kb("vv-a", proc=root, cache=cache)
+            cache, before = {}, node_telemetry.process_ids(root)
+            self.assertEqual(before, {10})
+            node_telemetry.step_hwm_kb("vv-a", proc=root, cache=cache, before=before)
             with mock.patch("builtins.open", side_effect=AssertionError("read again")):
                 self.assertEqual(
-                    node_telemetry.step_hwm_kb("vv-a", proc=root, cache=cache), {}
+                    node_telemetry.step_hwm_kb(
+                        "vv-a", proc=root, cache=cache, before=before
+                    ),
+                    {},
                 )
+
+    def test_the_runner_lists_them_before_it_launches(self):
+        # The order is the whole point: a list taken after Popen could hold
+        # a rank, which would then be read once, too early.
+        import run_tests
+
+        order = []
+
+        class Stop(Exception):
+            pass
+
+        def launch(*args, **kwargs):
+            order.append("launch")
+            raise OSError("no such program")
+
+        def pids():
+            order.append("list")
+            return {1}
+
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(
+            run_tests, "process_ids", pids
+        ), mock.patch.object(run_tests.subprocess, "Popen", launch):
+            run_tests._execute(["no-such-program"], out, dict(os.environ), 5)
+        self.assertEqual(order[0], "list")
+        self.assertEqual(order.count("list"), 1)
+        self.assertIn("launch", order)
 
 
 class SequentialSteps(unittest.TestCase):
