@@ -400,8 +400,7 @@ because the job writes into the same checkout. It asks `squeue`; if that fails,
 it takes the job to be still at work. Where it cannot ask (no `squeue`, or a job
 whose number it never learned), the job counts as ended once its results are
 there. To give up a job (it left no results, it never existed, or `squeue` will
-not answer again), remove the vignette's `Testing/run_result.json`, which the
-message names; that job can then no longer be collected. The suite does not notice
+not answer again), remove the vignette's `Testing/run_result.json`; that job can then no longer be collected. The suite does not notice
 a local run that is still going in the same checkout: do not submit or start
 that vignette until it has ended.
 

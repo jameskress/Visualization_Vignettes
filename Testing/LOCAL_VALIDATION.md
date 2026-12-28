@@ -637,8 +637,8 @@ changed as a result; those are now correct.
 
 ### 4.11 ex12: file counts included the previous run's output
 
-`os.listdir(output_dir)` counted everything on disk. Nothing clears `output/`
-between runs, so the baseline was reproducible exactly once, on a clean checkout.
+`os.listdir(output_dir)` counted everything on disk. Nothing cleared `output/`
+between runs then, so the baseline was reproducible exactly once, on a clean checkout.
 Now differenced against a listing taken before extraction starts.
 
 ### 4.12 ex10: the categorical map only ever showed 4 of its 5 colours

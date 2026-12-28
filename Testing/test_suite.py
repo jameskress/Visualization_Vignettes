@@ -167,8 +167,9 @@ UNWRITTEN_RESULTS = {}
 JUDGED = {}
 # Vignettes --submit was asked for and did not (surely) give to Slurm.
 NOT_SUBMITTED = []
-# Vignettes --bless was asked for and refused.
-NOT_BLESSED = []
+# Vignettes for which --bless recorded something. Any other is named at the
+# end, whatever kept it from being blessed.
+BLESSED = []
 # Testing directory -> why this invocation does not run the vignette here. It
 # holds for every pass of --repeat: a job that ends between two passes would
 # otherwise have its note replaced by a later pass (pre-review of #267).
@@ -1762,7 +1763,8 @@ def bless_test(test_dir, args):
 
     Images go to Testing/Baseline/<machine_name>/ under --machine-baselines,
     otherwise to the shared Testing/Baseline/. Numeric and CSV baselines are
-    always shared: they describe the data, not the renderer.
+    always shared: they describe the data, not the renderer. Returns whether
+    anything was recorded.
     """
     print("Blessing baselines for {0}".format(os.path.basename(test_dir)))
     if getattr(args, "machine_baselines", False):
@@ -1773,10 +1775,11 @@ def bless_test(test_dir, args):
         image_dir = machine_baseline_dir(test_dir, resolve_baseline_machine(args))
         print("  image baselines for this machine only: {0}".format(image_dir))
         print("  numeric and CSV baselines left as they are (shared)")
-        create_baseline_images(
-            test_dir, max_images=args.max_baseline_images, baseline_dir=image_dir
+        return bool(
+            create_baseline_images(
+                test_dir, max_images=args.max_baseline_images, baseline_dir=image_dir
+            )
         )
-        return
     # The shared set is the reference machine's own. Refuse to overwrite it from
     # anywhere else unless told to: every shared image baseline was blessed on
     # KW61316.kaust.edu.sa (ParaView 6.1.0, GPU), the CI's Mesa runner passes
@@ -1792,10 +1795,11 @@ def bless_test(test_dir, args):
                 reference, here
             )
         )
-        return
-    create_baseline_images(test_dir, max_images=args.max_baseline_images)
-    bless_numeric_baseline(test_dir)
-    bless_csv_baselines(test_dir)
+        return False
+    images = create_baseline_images(test_dir, max_images=args.max_baseline_images)
+    numbers = bless_numeric_baseline(test_dir)
+    extracts = bless_csv_baselines(test_dir)
+    return bool(images or numbers or extracts)
 
 
 def shared_baseline_host(test_dir):
@@ -3049,11 +3053,11 @@ def staged_run(test_dir, args, problems, on_ready=None, keep=None):
     """The directory to run the vignette from: test_dir itself, or with
     --stage-dir a copy on the stage, copied back when the block ends.
 
-    Yields None when the copy could not be made; the reason is in
-    `problems` and the checkout is unchanged. on_ready() runs once the run
+    Yields None when the run must not start; the reason is in `problems`. A
+    copy that could not be made leaves the checkout unchanged. on_ready() runs once the run
     can start (clearing the checkout's old output), so a failed setup
     leaves that output alone (CodeRabbit on #267); a reason it returns stops
-    the run before it starts, the same way. The caller starts and
+    the run before it starts, with some of that output perhaps gone. The caller starts and
     stops its clock inside the block: copying in and back is not the
     vignette's time. Problems copying back are appended to `problems`; they
     never replace an exception the block raised. A reason the caller
@@ -3299,6 +3303,9 @@ def _only_nfs_placeholders(path):
     return not unreadable and all(name.startswith(".nfs") for name in names)
 
 
+WINDOWS_HOLD = 5  # seconds a file held open gets to be let go
+
+
 def clear_output_directory(test_dir):
     """Empty a vignette's output/ so a run starts from nothing.
 
@@ -3309,8 +3316,24 @@ def clear_output_directory(test_dir):
     output_dir = os.path.join(test_dir, "output")
     if not os.path.isdir(output_dir):
         return None
+    # Windows removes no file that a program still holds open (a virus scanner,
+    # the last run's process as it ends): give that a moment.
+    deadline = time.time() + (WINDOWS_HOLD if os.name == "nt" else 0)
+    left = _clear_once(output_dir)
+    while left and time.time() < deadline:
+        time.sleep(0.5)
+        left = _clear_once(output_dir)
+    return left
+
+
+def _clear_once(output_dir):
+    """One pass of clear_output_directory."""
     removed, left = 0, None
-    for name in os.listdir(output_dir):
+    try:
+        names = os.listdir(output_dir)
+    except OSError as exc:
+        return "an earlier run's {0} cannot be read: {1}".format(output_dir, exc)
+    for name in names:
         path = os.path.join(output_dir, name)
         errors = []
         if os.path.isdir(path) and not os.path.islink(path):
@@ -3453,8 +3476,6 @@ def run_test(test_dir, dir_name, args):
             "suite_error": "not run: {0}".format(in_the_way),
         }
         forget_comparisons(testing_dir)
-        if args.bless:
-            NOT_BLESSED.append(dir_name)
         return
 
     if args.submit:
@@ -3531,8 +3552,6 @@ def run_test(test_dir, dir_name, args):
             # The output here is an earlier run's, or half this job's.
             print("  nothing compared: {0}".format(suite_failure(judged)))
             forget_comparisons(testing_dir)
-            if args.bless:
-                NOT_BLESSED.append(dir_name)
             return
     else:
         # Start from an empty output/ every time.
@@ -3568,7 +3587,7 @@ def run_test(test_dir, dir_name, args):
                 rusage_before = child_rusage_snapshot()
                 start_time = time.time()
                 if run_dir is None:
-                    # The run could not be set up; the checkout is unchanged.
+                    # The run could not be set up, or the old output not cleared.
                     run_result = {
                         "succeeded": False,
                         "returncode": None,
@@ -3708,9 +3727,8 @@ def run_test(test_dir, dir_name, args):
         # Output that did not all come back, or a run the suite cannot vouch
         # for, would replace baselines with a partial or unknown set.
         print("  not blessed: {0}".format(not_blessable(verdict)))
-        NOT_BLESSED.append(dir_name)
-    elif args.bless:
-        bless_test(test_dir, args)
+    elif args.bless and bless_test(test_dir, args):
+        BLESSED.append(dir_name)
 
     # Clear verdicts an earlier run left: the numeric, CSV and text files
     # below are written only when this run has something to compare, so a
@@ -4299,12 +4317,13 @@ def main(argv=None):
         return 13 if NOT_SUBMITTED or test_failed else 0
 
     if args.bless:
-        if NOT_BLESSED:
+        not_blessed = [name for name in selected if name not in BLESSED]
+        if not_blessed:
             print(
                 "\nNot blessed (see above), their baselines are unchanged: "
-                "{0}".format(", ".join(NOT_BLESSED))
+                "{0}".format(", ".join(not_blessed))
             )
-        if set(selected) - set(NOT_BLESSED):
+        if BLESSED:
             print("\nBaselines recorded. Re-run without --bless to verify them.")
 
     if test_failed:

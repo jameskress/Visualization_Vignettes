@@ -3405,6 +3405,10 @@ class FourthReview(StagingBase):
         self.addCleanup(test_suite.UNWRITTEN_RESULTS.clear)
         self.addCleanup(test_suite.SELECTED_THIS_RUN.clear)
         self.addCleanup(self.next_invocation)
+        # main() sets it for good, and other test files read it.
+        local_run = mock.patch.object(test_suite, "LOCAL_RUN", test_suite.LOCAL_RUN)
+        local_run.start()
+        self.addCleanup(local_run.stop)
         self.results = os.path.join(self.testing, "ex99_demo_results.json")
 
     # main() writes its summary report beside test_suite.py: under a machine
@@ -3416,7 +3420,7 @@ class FourthReview(StagingBase):
         test_suite.JUDGED.clear()
         test_suite.REFUSED_HERE.clear()
         test_suite.NOT_SUBMITTED.clear()
-        test_suite.NOT_BLESSED.clear()
+        test_suite.BLESSED.clear()
         test_suite.SQUEUE_SILENT.clear()
         test_suite.FAILED_PASSES.clear()
 
@@ -3857,6 +3861,70 @@ class FourthReview(StagingBase):
                 test_suite.main(argv + extra + ["--skip-preflight"])
             self.assertIn("Not blessed (see above)", out.getvalue())
             self.assertNotIn("Baselines recorded", out.getvalue())
+
+    def test_only_what_was_recorded_is_reported_as_blessed(self):
+        # Pre-review of #267: "Baselines recorded" after bless_test had refused
+        # another host's shared set, and after a failed staging.
+        argv = [self.repo, "--test_type", "ParaView"] + self.SCRATCH
+        argv += ["--no-metrics", "--bless", "--test_number", "1", "--skip-preflight"]
+        ran = {
+            "succeeded": True,
+            "returncode": 0,
+            "timed_out": False,
+            "vignette_status": "ok",
+        }
+
+        def bless(host, *extra):
+            self.next_invocation()
+            out = io.StringIO()
+            with mock.patch.object(
+                test_suite, "shared_baseline_host", lambda d: host
+            ), mock.patch.object(
+                test_suite, "run_local_test", lambda *a, **k: self.make_image() or ran
+            ), mock.patch(
+                "sys.stdout", out
+            ):
+                test_suite.main(argv + list(extra))
+            return out.getvalue()
+
+        stage = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, stage, True)
+        with mock.patch.object(test_suite, "stage_copy", side_effect=OSError("full")):
+            not_staged = bless(None, "--stage-dir", stage)
+        for said in (bless("another-host"), not_staged):
+            self.assertIn("Not blessed (see above)", said)
+            self.assertNotIn("Baselines recorded", said)
+        said = bless(None)
+        self.assertIn("Baselines recorded", said)
+        self.assertNotIn("Not blessed", said)
+
+    def make_image(self):
+        self.write(os.path.join(self.vignette, "output", "a.png"), "x")
+
+    def test_an_output_that_cannot_be_listed_fails_that_vignette_only(self):
+        # Pre-review of #267: the error ended the whole suite.
+        self.make_image()
+        with mock.patch.object(
+            test_suite.os, "listdir", side_effect=PermissionError("no")
+        ):
+            left = test_suite.clear_output_directory(self.vignette)
+        self.assertIn("cannot be read", left)
+
+    def test_a_file_windows_holds_open_gets_a_moment(self):
+        self.make_image()
+        real, tries = os.remove, []
+
+        def held(path, *args, **kwargs):
+            tries.append(path)
+            if len(tries) == 1:
+                raise PermissionError(13, "in use", path)
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(test_suite.os, "remove", held), mock.patch.object(
+            test_suite.os, "name", "nt"
+        ), mock.patch.object(test_suite.time, "sleep"), mock.patch("sys.stdout"):
+            self.assertIsNone(test_suite.clear_output_directory(self.vignette))
+        self.assertEqual(tries.count(tries[0]), 2)
 
     def test_old_output_that_cannot_be_removed_fails_the_collection(self):
         self.numbers_only()
