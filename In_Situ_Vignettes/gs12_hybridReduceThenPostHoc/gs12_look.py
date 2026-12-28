@@ -19,11 +19,14 @@ from paraview.simple import (
 )
 
 IMAGE_SIZE = [1024, 768]
-SLICE_Z = 3.15  # halfway between two planes of grid points
+# The middle of the 128 x 128 x 128 grid, whose points are 0.1 apart. The slice
+# is there too: halfway between two planes of grid points, so that no two ranks
+# cut the same plane of points.
+MIDDLE = [6.35, 6.35, 6.35]
 
 
 def surface(grid):
-    """The surface where v = 0.2, with u on it (gs01's and gs02's surface).
+    """The surface where v = 0.2, with u on it (as in gs01 and gs02).
 
     Each rank holds its block with ghost cells on the low side only;
     GhostCells adds the rest, so the surface has no gaps between ranks.
@@ -36,10 +39,10 @@ def surface(grid):
 
 
 def cut(grid):
-    """The plane z = 3.15 through the middle of the grid, with u and v."""
+    """The plane z = 6.35 through the middle of the grid, with u and v."""
     plane = Slice(registrationName="slice", Input=grid)
     plane.SliceType = "Plane"
-    plane.SliceType.Origin = [3.2, 3.2, SLICE_Z]
+    plane.SliceType.Origin = MIDDLE
     plane.SliceType.Normal = [0.0, 0.0, 1.0]
     plane.Triangulatetheslice = 0
     return plane
@@ -56,7 +59,7 @@ def _view(position):
     view.OrientationAxesVisibility = 0
     view.UseColorPaletteForBackground = 0
     view.Background = [0.0, 0.0, 0.0]
-    view.CameraFocalPoint = [3.15, 3.15, 3.15]
+    view.CameraFocalPoint = MIDDLE
     view.CameraPosition = position
     view.CameraViewUp = [0.0, 1.0, 0.0]
     view.CameraViewAngle = 30.0
@@ -85,8 +88,8 @@ def _colour(data, view, name, preset, low, high, corner):
 
 
 def draw_same(surface_data, slice_data=None):
-    """The in situ picture: the whole surface, coloured by u (as gs02's)."""
-    view = _view([13.5, 10.5, 15.0])
+    """The in situ picture: the whole surface, coloured by u."""
+    view = _view([17.5, 14.3, 19.2])
     _colour(surface_data, view, "u", "Cool to Warm", 0.15, 0.5, None)
     return view
 
@@ -97,15 +100,15 @@ def draw_cutaway(surface_data, slice_data):
     is above the surface's 0.2, and shows how v rises inside."""
     half = Clip(registrationName="behind", Input=surface_data)
     half.ClipType = "Plane"
-    half.ClipType.Origin = [3.2, 3.2, SLICE_Z]
+    half.ClipType.Origin = MIDDLE
     half.ClipType.Normal = [0.0, 0.0, 1.0]
-    half.Invert = 1  # keep z < SLICE_Z
+    half.Invert = 1  # keep the half behind the slice
     ends = Clip(registrationName="ends", Input=slice_data)
     ends.ClipType = "Scalar"
     ends.Scalars = ["POINTS", "v"]
     ends.Value = 0.2
     ends.Invert = 0  # keep v > 0.2
-    view = _view([-0.7, 8.0, 15.5])
+    view = _view([1.8, 11.8, 21.4])
     _colour(half, view, "u", "Viridis", 0.15, 0.5, "Lower Right Corner")
     _colour(ends, view, "v", "Inferno", 0.2, 0.45, "Lower Left Corner")
     return view

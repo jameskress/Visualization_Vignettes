@@ -4,11 +4,14 @@
 #
 # gs12_hybridReduceThenPostHoc -- the verdict
 #
-# WHAT IT SHOWS
+# WHAT YOU WILL LEARN
 #
-#   Save a small part of the data in situ, make the pictures afterwards: a
-#   picture that nobody planned costs one short pvbatch run instead of a new
-#   simulation.
+#   - The way between drawing in situ (gs01) and saving the whole grid (gs02):
+#     save a surface and a slice in situ, and draw from them afterwards.
+#   - That another picture from the saved data costs one short pvbatch run,
+#     not a new simulation.
+#   - What the saved data can no longer answer, and so what to decide before
+#     the run.
 #
 # WHY IT IS TESTED
 #

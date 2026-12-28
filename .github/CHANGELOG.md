@@ -65,6 +65,11 @@ after this one keep the detailed notes from the local validation work.
   instead of the whole grid; the verdict reads the slices back and checks
   they cover the plane once and match across rank counts and between the
   two libraries (#187).
+- gs12 HybridReduceThenPostHoc: Catalyst saves a surface and a slice every
+  100 steps and pvbatch draws two different pictures from them afterwards;
+  the verdict checks that the first is the picture drawn in situ and that
+  every rank count saves the same cells. `gs_vignette.py --posthoc-look`
+  draws again from a finished run (#277).
 - The gsNN verdicts check the build: a run fails when its gray-scott was
   built from other source than the checkout's. Another commit passes when
   git shows the same gray-scott source in both; without git history (an
