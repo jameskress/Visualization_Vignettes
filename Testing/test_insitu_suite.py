@@ -116,11 +116,18 @@ class EndToEnd(unittest.TestCase):
         with open(script, "w") as fh:
             fh.write(FAKE_RUN_LOCAL)
         os.chmod(script, os.stat(script).st_mode | stat.S_IEXEC)
-        report = os.path.join(
+        self.report = os.path.join(
             HERE, "insitu_{0}_summary_report.json".format(self.MACHINE)
         )
-        self.addCleanup(lambda: os.path.exists(report) and os.remove(report))
-        self.report = report
+        # One per spelling of the test type.
+        for spelling in ("insitu", "In_Situ", "in_situ"):
+            self.addCleanup(
+                lambda path: os.path.exists(path) and os.remove(path),
+                os.path.join(
+                    HERE,
+                    "{0}_{1}_summary_report.json".format(spelling, self.MACHINE),
+                ),
+            )
         # test_suite.main fills module-level run state; leave none behind
         # for the summary tests that run after this one.
         for name in (
@@ -292,6 +299,115 @@ class EndToEnd(unittest.TestCase):
         run.assert_called_once()
         popen.assert_not_called()
 
+    def records(self):
+        history = os.path.join(
+            self.vignette,
+            "Testing",
+            "performance_metrics_{0}.json".format(self.MACHINE),
+        )
+        with open(history) as fh:
+            found = json.load(fh)
+        return [found[key] for key in sorted(found)]
+
+    def test_a_killed_run_is_not_the_run_before_it(self):
+        # run_tests.py ended by SIGTERM or SIGKILL writes no result, and the
+        # last run's was read as its own: recorded as passed (pre-review).
+        self.assertEqual(self.main(), 0)
+        kill = "#!/bin/bash\nkill -{0} $PPID\nsleep 1\n"
+        for sig in ("KILL", "TERM"):
+            with self.subTest(sig=sig):
+                with open(os.path.join(self.vignette, "run_local.sh"), "w") as fh:
+                    fh.write(kill.format(sig))
+                self.assertNotEqual(self.main(), 0)
+                last = self.records()[-1]
+                self.assertIs(last["run_succeeded"], False)
+                self.assertFalse(last.get("insitu"))
+
+    def test_a_nonzero_exit_outranks_a_result_that_says_passed(self):
+        # run_tests.py crashed after its first, provisional write.
+        for test_type in ("insitu", "ParaView"):
+            with self.subTest(test_type=test_type):
+
+                def launch(*_, **__):
+                    with open(
+                        os.path.join(self.vignette, "Testing", "run_result.json"), "w"
+                    ) as fh:
+                        json.dump({"succeeded": True, "returncode": 0}, fh)
+                    return mock.Mock(returncode=1)
+
+                with mock.patch.object(
+                    test_suite, "build_run_command", return_value=(["x"], __file__)
+                ), mock.patch.object(
+                    test_suite, "run_and_stop", launch
+                ), mock.patch.object(
+                    test_suite.subprocess, "run", launch
+                ):
+                    result = test_suite.run_local_test(
+                        self.vignette, mock.Mock(test_type=test_type)
+                    )
+                self.assertIs(result["succeeded"], False)
+                self.assertIn("exited 1", result["error"])
+
+    def test_a_skip_is_recorded_as_one(self):
+        with mock.patch.dict(os.environ, FAKE_STATUS="skipped"):
+            self.assertEqual(self.main("insitu", "--no-metrics"), 0)
+        with open(os.path.join(self.vignette, "Testing", "run_result.json")) as fh:
+            self.assertIs(json.load(fh)["skipped"], True)
+        with open(self.report) as fh:
+            self.assertIn("skip", json.dumps(json.load(fh)).lower())
+
+    def test_the_suites_own_image_comparison_stays_out(self):
+        # The validator has judged the images, on its own limits.
+        with mock.patch.object(test_suite, "compare_images") as compare:
+            self.assertEqual(self.main(), 0)
+        compare.assert_not_called()
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_run_tests_that_will_not_stop_is_killed(self):
+        code = "import signal,time;signal.signal(15,signal.SIG_IGN);print(1,flush=True);time.sleep(60)"
+        started = []
+
+        class Popen(subprocess.Popen):
+            def __init__(self, *a, **k):
+                super(Popen, self).__init__(*a, stdout=subprocess.PIPE, **k)
+                self.stdout.readline()
+                started.append(self)
+
+            def wait(self, timeout=None):
+                if timeout is None and not self.told:
+                    self.told = True
+                    raise KeyboardInterrupt
+                return super(Popen, self).wait(timeout)
+
+            told = False
+
+        with mock.patch.object(
+            test_suite.subprocess, "Popen", Popen
+        ), mock.patch.object(test_suite, "GROUP_STOP_GRACE", -4), self.assertRaises(
+            KeyboardInterrupt
+        ):
+            test_suite.run_and_stop([sys.executable, "-c", code], os.environ.copy())
+        started[0].stdout.close()
+        self.assertEqual(started[0].returncode, -signal.SIGKILL)
+
+    def test_a_lock_owner_that_cannot_be_asked_about_is_not_stale(self):
+        import getpass
+        import socket
+
+        lock = os.path.join(self.root, "lock")
+        os.makedirs(lock)
+        for pid, error in (("4242", PermissionError), ("9" * 40, None)):
+            with open(os.path.join(lock, "owner"), "w") as fh:
+                fh.write(
+                    "{0} {1} {2}\n".format(socket.gethostname(), pid, getpass.getuser())
+                )
+            with self.subTest(pid=pid):
+                if error is None:
+                    self.assertFalse(test_suite.insitu_lock_stale(lock))
+                    continue
+                with mock.patch.object(test_suite.os, "kill", side_effect=error):
+                    self.assertFalse(test_suite.insitu_lock_stale(lock))
+
     def test_only_this_users_lock_on_this_host_can_be_stale(self):
         import getpass
         import socket
@@ -422,6 +538,29 @@ class History(unittest.TestCase):
         slow = self.gate(self.record(10), self.record(5, ranks=4), self.record(20))
         self.assertEqual(slow["previous_value"], 10)
 
+    def test_a_failed_run_does_not_hide_a_regression(self):
+        # It has no backend versions, so the next run looked like a new
+        # version, which never fails the gate (pre-review).
+        failed = self.record(1, insitu=None, run_succeeded=False)
+        for between in (
+            failed,
+            self.record(1, run_succeeded=False),
+            self.record(1, insitu=None),  # no versions recorded
+        ):
+            slow = self.gate(self.record(10), between, self.record(20))
+            self.assertIs(slow["Performance_stable"], False)
+            self.assertEqual(slow["previous_value"], 10)
+        self.assertIsNone(self.gate(self.record(10), failed))
+
+    def test_runs_on_other_threads_are_not_compared(self):
+        def threads(seconds, count):
+            record = self.record(seconds)
+            record["build"]["threads"] = count
+            return record
+
+        self.assertIsNone(self.gate(threads(10, 8), threads(20, 1)))
+        self.assertIsNotNone(self.gate(threads(10, 8), threads(20, 8)))
+
     def test_a_new_backend_version_is_a_version_comparison(self):
         found = self.gate(self.record(10), self.record(20, ascent="0.9.7"))
         self.assertIs(found["Performance_stable"], True)
@@ -449,6 +588,15 @@ class History(unittest.TestCase):
                 found = drift.check_latest(dict(history, zz=last))
                 self.assertEqual(bool(found), warned)
 
+    def test_drift_does_not_learn_from_failed_runs(self):
+        import drift
+
+        failed = self.record(1000, run_succeeded=False)
+        history = {str(i): self.record(10) for i in range(3)}
+        history.update({"x{0}".format(i): failed for i in range(9)})
+        found = drift.check_latest(dict(history, zz=self.record(40)))
+        self.assertEqual(found[0]["median"], 10)
+
     def test_a_failed_repeat_folds_with_its_own_run(self):
         # It left no backend versions; judged alone it would be the last run.
         import drift
@@ -467,7 +615,8 @@ class History(unittest.TestCase):
 
     def test_the_record_says_how_many_nodes(self):
         args = mock.Mock(test_type="insitu", ranks=4, nodes=2)
-        self.assertEqual(test_suite.build_identity({}, args)["nodes"], 2)
+        build = test_suite.build_identity({"threads": 3}, args)
+        self.assertEqual((build["nodes"], build["threads"]), (2, 3))
 
 
 class ManageMetrics(unittest.TestCase):
@@ -541,7 +690,7 @@ class Submission(unittest.TestCase):
             problems(
                 build={"launcher_spec": "srun --cpu-bind=cores"},
                 insitu=[{"build_modules": ["paraview/6.2.1"]}],
-                rate="3 MB/s and/or n/a",
+                rate="3 MB/s and/or n/a, ~5/6 of https://example.org/a/b",
             ),
             [],
         )
@@ -550,6 +699,16 @@ class Submission(unittest.TestCase):
             {"insitu": [{"build_tree": "/home/me/gs/install"}]},
             {"note": "--hostfile=~/hosts"},
             {"note": "C:\\Users\\me\\x"},
+            {"note": "file:///home/me/x"},
+            {"note": "-L/home/me/lib"},
+            {"note": "cc -I~/include"},
+            {"note": "~me/x"},
+            {"note": "\\\\server\\share"},
+            {"note": "`/home/me/x`"},
+            {"note": "a|/home/me/x"},
+            {"note": "a;/home/me/x"},
+            {"note": "me@/home/me/x"},
+            {"note": "{/home/me/x}"},
         ):
             with self.subTest(fields=fields):
                 found = problems(**fields)

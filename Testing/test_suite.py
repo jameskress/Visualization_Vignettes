@@ -48,6 +48,7 @@
 # Author: James Kress, <james@jameskress.com>
 #
 import argparse
+import contextlib
 import atexit
 import datetime
 import glob
@@ -74,6 +75,7 @@ from metrics import child_rusage_snapshot, detect_significant_changes, gather_me
 from plot_metrics import generate_individual_graphs
 from run_tests import (
     GROUP_STOP_GRACE,
+    signals_held,
     RUN_RESULT_FILENAME,
     read_run_result,
     stop_signals_raise,
@@ -168,10 +170,14 @@ def run_and_stop(cmd, env):
     stopped (Ctrl-C, SIGTERM, a closed terminal), run_tests.py is told and
     given time to stop them; subprocess.run would kill it after 0.25 s."""
     with stop_signals_raise():
-        process = subprocess.Popen(cmd, env=env)
+        process = None
         try:
+            with signals_held():
+                process = subprocess.Popen(cmd, env=env)
             returncode = process.wait()
         except BaseException:
+            if process is None:  # it never started
+                raise
             # A second signal to run_tests.py, when the terminal has already
             # sent it one, is ignored there.
             process.terminate()
@@ -204,22 +210,32 @@ def run_local_test(test_dir, args):
     env.pop("VV_BASELINE_DIR", None)
     if BASELINE_REF_ROOT is not None:
         env["VV_BASELINE_DIR"] = baseline_root(test_dir)
+    testing_dir = os.path.join(test_dir, "Testing")
+    # The last run's result: a run_tests.py that is killed writes none, and
+    # that one would be read, and recorded, as this run's.
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(os.path.join(testing_dir, RUN_RESULT_FILENAME))
     if is_insitu(args.test_type):
         completed = run_and_stop(cmd, env)
     else:
         completed = subprocess.run(cmd, env=env)
 
-    testing_dir = os.path.join(test_dir, "Testing")
     payload = read_run_result(testing_dir)
     if payload is None:
-        # run_tests.py always writes this file; its absence means the launch
-        # itself failed in a way that must not be silently swallowed.
+        # run_tests.py writes this file however the vignette ends, unless it
+        # is itself stopped or killed, or could not start.
         payload = {
             "succeeded": completed.returncode == 0,
             "returncode": completed.returncode,
             "timed_out": False,
             "error": "run_tests.py wrote no {0}".format(RUN_RESULT_FILENAME),
         }
+    elif completed.returncode and payload.get("succeeded"):
+        # It ended badly after writing that the vignette had passed.
+        payload["succeeded"] = False
+        payload["error"] = "run_tests.py exited {0} after a result that passed".format(
+            completed.returncode
+        )
     return payload
 
 
@@ -287,7 +303,7 @@ def insitu_lock_stale(lock):
         os.kill(int(pid), 0)
     except ProcessLookupError:
         return True
-    except OSError:
+    except (OSError, OverflowError):  # not ours to ask about, or no pid at all
         return False
     return False
 
@@ -804,8 +820,9 @@ def build_identity(run_result, args):
     }
     if tool == "insitu":
         # One history holds several rank counts; runs are compared with those
-        # on the same ranks and nodes (drift.setup).
+        # on the same ranks, nodes and threads (drift.setup).
         build["nodes"] = getattr(args, "nodes", None)
+        build["threads"] = (run_result or {}).get("threads")
     if executable:
         resolved = resolve_wrapper(str(executable))
         build["id"] = hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:12]

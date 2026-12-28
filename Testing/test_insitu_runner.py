@@ -282,6 +282,19 @@ class Runner(unittest.TestCase):
             )
         self.assertTrue(seen["outside"])
 
+    def test_the_step_count_of_an_srun_run_is_not_guessed(self):
+        # One step per backend, which run_local.sh does not report: a count
+        # of one would record a part of the run as all of it.
+        _, result = self.run_it("--tool", "insitu", "--launcher", "srun")
+        self.assertIs(result["ranks_outside_tree"], True)
+        self.assertNotIn("srun_steps_expected", result)
+        self.assertEqual(result["threads"], 1)
+
+    def test_tool_auto_runs_the_in_situ_suite(self):
+        code, result = self.run_it("--tool", "auto")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(result["insitu"]), 2)
+
     def test_skipped_with_a_nonzero_exit_is_a_failure(self):
         os.environ["FAKE_STATUS"] = "skipped"
         os.environ["FAKE_EXIT"] = "2"
@@ -341,6 +354,13 @@ class Runner(unittest.TestCase):
         self.assertEqual(env["GS_OUTPUT"], os.path.join(self.vignette, "output"))
 
     # Second review of #269 (14 Dec 2026).
+    def test_a_launcher_asked_for_wins_over_the_sites(self):
+        os.environ["GS_LAUNCHER"] = "srun --ntasks={ranks}"
+        _, env, _ = run_tests.build_insitu_command(
+            self.vignette, self.parsed("--launcher", "mpiexec")
+        )
+        self.assertEqual(env["GS_LAUNCHER"], "mpiexec")
+
     def test_auto_keeps_the_sites_launcher_spec(self):
         os.environ["GS_LAUNCHER"] = "srun --cpu-bind=cores --ntasks={ranks}"
         _, env, _ = run_tests.build_insitu_command(
@@ -485,6 +505,26 @@ class Runner(unittest.TestCase):
         with open(os.path.join(self.vignette, "output", "rank.pid")) as fh:
             self.assert_gone(int(fh.read()))
 
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "needs /proc")
+    def test_a_rank_in_a_group_of_its_own_is_stopped(self):
+        # Open MPI's mpiexec makes each rank lead its own process group; if
+        # it dies first, no signal to the run's group reaches them.
+        script = os.path.join(self.vignette, "run_local.sh")
+        with open(script, "w") as fh:
+            fh.write(
+                "#!/bin/bash\n"
+                "set -m\n"  # each background job in its own group
+                'mkdir -p "$GS_OUTPUT"\n'
+                "bash -c 'trap \"\" TERM; sleep 300' > /dev/null 2>&1 &\n"
+                'echo $! > "$GS_OUTPUT/rank.pid"\n'
+                "wait\n"
+            )
+        runner, rank = self.start()
+        self.assertEqual(os.getpgid(rank), rank)
+        runner.send_signal(signal.SIGTERM)
+        runner.wait(timeout=30)
+        self.assert_gone(rank)
+
     @unittest.skipUnless(hasattr(signal, "SIGHUP"), "POSIX signals")
     def test_nohup_is_respected(self):
         self.write_locking_runner()
@@ -532,6 +572,31 @@ class Runner(unittest.TestCase):
             run_tests.launcher_name("/usr/bin/mpiexec -n {ranks}"), "mpiexec"
         )
 
+    @unittest.skipUnless(hasattr(signal, "raise_signal"), "Python 3.8")
+    def test_a_signal_during_the_launch_waits_for_its_pid(self):
+        # Raised inside Popen, it would leave a run nobody can stop.
+        launched = []
+        with self.assertRaises(SystemExit) as raised:
+            with run_tests.stop_signals_raise(), run_tests.signals_held():
+                signal.raise_signal(signal.SIGTERM)
+                launched.append("pid known")
+        self.assertEqual(launched, ["pid known"])
+        self.assertEqual(raised.exception.code, 128 + signal.SIGTERM)
+        real = run_tests.subprocess.Popen
+
+        def popen(*args, **kwargs):
+            process = real(*args, **kwargs)
+            signal.raise_signal(signal.SIGTERM)
+            launched.append(process.pid)
+            return process
+
+        with mock.patch.object(run_tests.subprocess, "Popen", popen), self.assertRaises(
+            SystemExit
+        ):
+            self.write_locking_runner()
+            self.run_it("--tool", "insitu")
+        self.assert_gone(launched[-1])
+
     def test_the_record_names_the_launcher_and_keeps_the_spec(self):
         os.environ["GS_LAUNCHER"] = "/opt/x/mpiexec -n {ranks} --bind-to core"
         code, result = self.run_it("--tool", "insitu", "--launcher", "auto")
@@ -539,17 +604,32 @@ class Runner(unittest.TestCase):
         # Without directories: the record is published.
         self.assertEqual(result["launcher_spec"], "mpiexec -n {ranks} --bind-to core")
 
-    def test_directories_are_left_out_of_a_launcher_spec(self):
+    def test_a_launcher_spec_is_published_without_private_values(self):
         for spec, public in (
             ("mpiexec", "mpiexec"),
             ("srun --ntasks={ranks} --cpu-bind=cores", None),
+            ("mpirun -np {ranks} --map-by ppr:{ranks}:node -x OMP_NUM_THREADS", None),
+            ("srun -N1 -n{ranks} --kill-on-bad-exit=1 --mem-bind=local", None),
+            ("mpiexec -n {ranks} --bind-to none --map-by l3cache:pe=2", None),
             ("'/home/me/my mpi/bin/mpiexec' -n {ranks}", "mpiexec -n {ranks}"),
-            ("mpirun --hostfile=/home/me/hosts", "mpirun --hostfile=hosts"),
-            ("env L=/home/me/a:/home/me/b mpiexec", "env L=a:b mpiexec"),
-            ("mpirun ~/bin/wrap -np {ranks}", "mpirun wrap -np {ranks}"),
+            # Anything else a value can hold is left out: a user's name, a
+            # host, a secret, a network, each as a path or not (pre-review).
+            ("mpirun --hostfile=/home/me/hosts", "mpirun --hostfile=<...>"),
+            ("env L=/home/me/a:/home/me/b mpiexec", "env L=<...> mpiexec"),
+            ("env TOKEN=abc /opt/bin/srun", "env TOKEN=<...> srun"),
+            ("mpirun ~/bin/wrap -np {ranks}", "mpirun <...> -np {ranks}"),
+            ("mpiexec --wdir /home/alice", "mpiexec --wdir <...>"),
+            ("mpiexec --host alice-ws:4 -n 4", "mpiexec --host <...> -n 4"),
+            ("mpiexec -Halice -n 4", "mpiexec -H<...> -n 4"),
+            (
+                "mpiexec -x KEY=s3 -mca if 10.0.0.0/8",
+                "mpiexec -x KEY=<...> -mca <...> <...>",
+            ),
+            ("srun --export=ALL,KEY=s3", "srun --export=<...>"),
+            ("srun -w nid001 --mail-user=me", "srun -w <...> --mail-user=<...>"),
         ):
             with self.subTest(spec=spec):
-                self.assertEqual(run_tests.without_directories(spec), public or spec)
+                self.assertEqual(run_tests.public_launcher_spec(spec), public or spec)
 
     def test_a_launcher_named_by_its_directory_is_the_one_used(self):
         # Found in $MPI_EXEC_PATH and then run as a bare "mpiexec", it was

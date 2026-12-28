@@ -617,6 +617,19 @@ def detect_significant_changes(df, threshold=10, require_same_schema=True):
     # latest one are compared with it.
     setups = [drift.setup(row) for row in frame.to_dict("records")]
     frame = frame[[setup == setups[-1] for setup in setups]]
+    if setups[-1] is not None:
+        # Nor with one that failed: its time is a crash's, and without its
+        # backends' versions the next run would look like a new version,
+        # which never fails.
+        ran = [
+            row.get("run_succeeded") not in (False,)
+            and drift.tool_version(row) is not None
+            for row in frame.to_dict("records")
+        ]
+        if not ran[-1] or sum(ran) < 2:
+            print("\t\tNo two complete runs on this setup to compare.")
+            return None
+        frame = frame[ran]
 
     metrics = [
         "execution_time",

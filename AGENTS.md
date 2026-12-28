@@ -101,10 +101,10 @@ Rules that are not negotiable:
   as another uses that one's directory with `--baseline-machine` rather than a
   copy (`ibex-gpu` VisIt uses `ibex-cpu`'s): one baseline per site per renderer.
 * **`metrics_schema` gets bumped whenever a recorded field changes meaning.**
-  It is 7. The performance gate, the drift check, the plots and the
+  The number is `METRICS_SCHEMA` in `Testing/metrics.py`. The performance gate, the drift check, the plots and the
   dashboard all refuse to compare below `MIN_COMPARABLE_SCHEMA` (5), which is
   the only thing stopping a definition change from reading as a regression.
-  A schema that only adds fields (6 and 7 did) bumps `METRICS_SCHEMA` and leaves
+  A schema that only adds fields (6 to 10 did) bumps `METRICS_SCHEMA` and leaves
   `MIN_COMPARABLE_SCHEMA` alone.
 
 ---

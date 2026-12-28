@@ -750,6 +750,54 @@ def stop_signals_raise():
             signal.signal(number, handler)
 
 
+@contextlib.contextmanager
+def signals_held():
+    """Hold SIGINT, SIGTERM and SIGHUP back within this block and deliver the
+    first one after it. Around a Popen: a handler that raises inside it would
+    leave a started run that nobody knows the pid of."""
+    import signal
+
+    names = [n for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n)]
+    previous, held = {}, []
+    try:
+        for number in (getattr(signal, name) for name in names):
+            if callable(signal.getsignal(number)):
+                previous[number] = signal.getsignal(number)
+                signal.signal(number, lambda signum, _frame: held.append(signum))
+    except ValueError:  # not the main thread, where no handler runs
+        previous.clear()
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+        if held:
+            previous[held[0]](held[0], None)
+
+
+def _session_members(session):
+    """The live processes of a session, from /proc; none where there is no
+    /proc. Never pid 1, nor this script."""
+    members = []
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return members
+    for pid in (int(name) for name in names if name.isdigit()):
+        try:
+            with open("/proc/{0}/stat".format(pid)) as handle:
+                # "pid (name) state ppid pgrp session ..."; the name may hold
+                # spaces and parentheses.
+                fields = handle.read().rpartition(")")[2].split()
+        except OSError:
+            continue  # it has just ended
+        if pid <= 1 or pid == os.getpid() or fields[0] in "ZX":
+            continue
+        if int(fields[3]) == session:
+            members.append(pid)
+    return members
+
+
 def _group_to_stop(pid):
     """The process group a stop may signal for a launch that leads its own
     group, or None. Never group 1 or less, nor this script's own: killpg(1)
@@ -760,10 +808,13 @@ def _group_to_stop(pid):
 
 
 def _stop_group(process, grace=GROUP_STOP_GRACE):
-    """SIGTERM a launch's whole process group (run_local.sh, its Python and
-    mpiexec or srun, and the ranks), give it `grace` seconds, then SIGKILL.
-    run_local.sh's TERM trap removes its sweep lock on the way out; killing
-    only bash left the ranks spinning and the lock behind (#269 review).
+    """SIGTERM a launch's process group (run_local.sh, its Python and
+    mpiexec or srun), give the run `grace` seconds, then SIGKILL what is left
+    of its session. run_local.sh's TERM trap removes its sweep lock on the
+    way out; killing only bash left the ranks spinning and the lock behind
+    (#269 review). Open MPI's ranks each lead a process group of their own:
+    mpiexec passes the SIGTERM on, and if it has died they are found by the
+    session, which the launch leads too (start_new_session).
     Without a group that may be signalled, the launch alone is killed."""
     import signal
 
@@ -774,13 +825,14 @@ def _stop_group(process, grace=GROUP_STOP_GRACE):
         return
 
     def gone():
-        """True once no process of the group is left, False after the grace."""
+        """True once nothing of the run is left, False after the grace."""
         while time.time() < deadline:
             process.poll()  # reap the leader, or its zombie keeps the group
             try:
                 os.killpg(group, 0)
             except OSError:
-                return True
+                if not _session_members(group):
+                    return True
             time.sleep(0.05)
         return False
 
@@ -799,6 +851,9 @@ def _stop_group(process, grace=GROUP_STOP_GRACE):
         if not ended:
             with contextlib.suppress(OSError):
                 os.killpg(group, signal.SIGKILL)
+            for pid in _session_members(group):
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGKILL)
         process.wait()
 
 
@@ -883,14 +938,15 @@ def _execute(
             # harness answers: a stdin with a few newlines, then end of file.
             # Linux keeps the inherited stdin.
             windows = sys.platform == "win32"
-            process = subprocess.Popen(
-                cmd,
-                stdout=stdout_file,
-                stderr=stderr_file,
-                env=env,
-                stdin=subprocess.PIPE if windows else None,
-                start_new_session=own_group and not windows,
-            )
+            with signals_held():
+                process = subprocess.Popen(
+                    cmd,
+                    stdout=stdout_file,
+                    stderr=stderr_file,
+                    env=env,
+                    stdin=subprocess.PIPE if windows else None,
+                    start_new_session=own_group and not windows,
+                )
             if windows:
                 try:
                     process.stdin.write(b"\n" * 8)
@@ -1731,14 +1787,44 @@ GS_BUILD_FILE = "gs_build.json"  # gs_vignette.BUILD_INFO_FILE
 INSITU_LAUNCHERS = ("mpiexec", "mpirun", "srun")
 
 
-def without_directories(spec):
-    """A launcher spec with the directory left out of every path in it. The
-    record is published, and a path can name a user or a private install."""
+# What a launcher spec may say in a published record: the launcher, option and
+# variable names, counts, and these binding words. Anything else (a host, a
+# path, an account, a variable's value) could name a user or hold a secret.
+LEFT_OUT = "<...>"
+_PUBLIC_VALUE = re.compile(
+    r"(?:(?:\{ranks\}|\d+|ppr|pe|none|no|yes|cores?|sockets?|nodes?|numa|local|"
+    r"l[123]cache|package|hwthreads?|threads?|slots?|rank|rank_ldom|ldoms?|board|"
+    r"closest|block|cyclic|fcyclic|map_cpu|mask_cpu|verbose|quiet)(?:[:,=]|$))+"
+)
+_LONG_OPTIONS_ONE_DASH = ("-np", "-ppn", "-mca", "-gmca", "-genv", "-env", "-host")
+
+
+def _public_word(word, after=None):
+    if os.path.basename(word) in INSITU_LAUNCHERS + ("env",):
+        return os.path.basename(word)
+    if _PUBLIC_VALUE.fullmatch(word) or word in _LONG_OPTIONS_ONE_DASH:
+        return word
+    if after == "-x" and re.fullmatch(r"[A-Za-z_]\w*", word):
+        return word  # Open MPI: export the variable of this name
+    named = re.match(r"(--?[a-z][a-z-]*=|[A-Za-z_]\w*=|-[A-Za-z])(.*)", word, re.S)
+    if re.fullmatch(r"--[a-z][a-z-]*|-[A-Za-z]", word):
+        return word
+    if named and not word.startswith("--") or named and "=" in named.group(1):
+        name, value = named.groups()
+        return name + (value if _PUBLIC_VALUE.fullmatch(value) else LEFT_OUT)
+    return LEFT_OUT
+
+
+def public_launcher_spec(spec):
+    """A launcher spec as the published record keeps it: what decides how the
+    run was laid out, with every other value replaced by <...>."""
     try:
         words = shlex.split(spec)
     except ValueError:
         words = spec.split()
-    return " ".join(re.sub(r"(^|[=:,])[^=:,]*/", r"\1", word) for word in words)
+    return " ".join(
+        _public_word(word, after) for word, after in zip(words, [None] + words)
+    )
 
 
 def _launcher_program(name, env_var):
@@ -2051,7 +2137,8 @@ def run_local_insitu(test_dir, output_dir, args):
     )
     # The launcher's name, as for the other suites; the whole spec beside it.
     payload["launcher"] = launcher_name(env["GS_LAUNCHER"])
-    payload["launcher_spec"] = without_directories(env["GS_LAUNCHER"])
+    payload["launcher_spec"] = public_launcher_spec(env["GS_LAUNCHER"])
+    payload["threads"] = int(env["OMP_NUM_THREADS"])
     payload = _apply_insitu_verdict(payload, env["GS_OUTPUT"], args.ranks, started_at)
     write_run_result(output_dir, payload)
     if payload.get("skipped"):

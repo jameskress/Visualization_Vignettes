@@ -19,7 +19,7 @@
 # For each metric, the history is the earlier runs of the same vignette on
 # the same configuration (`--machine_name`, which names the machine and its
 # rendering backend), the same tool version, a comparable metrics schema, and
-# the same measurement scope (and, in situ, the same ranks and nodes).
+# the same measurement scope (and, in situ, the same ranks, nodes and threads).
 # The build id that schema-6 records carry is not part of the key: one configuration runs one install of each version, and a
 # key that changed with an install path would reset the history whenever a
 # module moved. The dashboard shows the build id beside each run instead. Of those, the most recent WINDOW are summarised by
@@ -80,7 +80,9 @@ SCHEMA_FREE = ("execution_time",)
 
 def _backend_versions(record):
     """An in situ record's version: each variant's backend and its version
-    ("ascent 0.9.6, catalyst 6.2.1"), or None. The run has no one tool."""
+    ("ascent 0.9.6, catalyst 6.2.1"), or None. The run has no one tool.
+    Catalyst's is what gray-scott records, the Catalyst API and VTK versions:
+    two ParaViews that share both read as one version."""
     entries = record.get("insitu")
     named = {
         "{0} {1}".format(entry["backend"], entry["backend_version"])
@@ -92,12 +94,12 @@ def _backend_versions(record):
 
 def setup(record):
     """What else two runs must share to be compared: for an in situ record
-    its (ranks, nodes), since that suite records several rank counts in one
-    history. Every other suite runs a configuration one way; None."""
+    its (ranks, nodes, threads per rank), since that suite records several
+    rank counts in one history. Every other suite runs a configuration one way; None."""
     build = record.get("build")
     if not isinstance(build, dict) or build.get("tool") != "insitu":
         return None
-    return build.get("ranks"), build.get("nodes")
+    return build.get("ranks"), build.get("nodes"), build.get("threads")
 
 
 def tool_version(record):
@@ -190,6 +192,8 @@ def check_record(record, earlier):
             _value(other, metric)
             for other in earlier
             if comparable(metric, other)
+            # An in situ run that failed is timed to its crash or timeout.
+            and not (setup(other) and other.get("run_succeeded") is False)
             and history_key(metric, other) == key
             and _value(other, metric) is not None
         ]
@@ -241,7 +245,9 @@ def _repeat_key(record):
         # Without the in situ backends' versions: a repeat that failed early
         # has none, and is still one of its run's.
         version = tool_version(dict(record, insitu=None))
-        return (record["run_id"], record.get("test_name"), version, setup(record))
+        # Nor its threads: a killed one could not say, and a run has one count.
+        shape = (setup(record) or ())[:2]
+        return (record["run_id"], record.get("test_name"), version, shape)
     return None
 
 
