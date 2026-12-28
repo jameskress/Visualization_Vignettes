@@ -489,6 +489,7 @@ python test_suite.py ../ ... --test_number 7 --bless --no-metrics
 re-running, which is useful after a long suite run you have already inspected.
 It blesses only where `run_result.json` says that the last local run finished (not
 after a crash, a timeout or a skip), and only output that is no newer than that file.
+After `--repeat` the output is the last pass's, so that pass must have finished too.
 A job sent with `--submit` writes output but no such file, so its output is refused,
 finished or not. An earlier local run's result still counts for the job in the other
 checks when it is collected. Bless a job's output by running the suite with `--bless`

@@ -911,6 +911,17 @@ def snapshot_gate_files(testing_dir):
 
 
 def restore_gate_files(testing_dir, snapshot):
+    """Put an earlier pass's gate files back. output/ stays the last pass's:
+    when that pass cannot vouch for it, the restored result says so, and it
+    keeps the last result's time, or --generate-metrics --bless would take the
+    output as the restored pass's (pre-review of #267)."""
+    refused = not_blessable(read_run_result(testing_dir))
+    result_path = os.path.join(testing_dir, RUN_RESULT_FILENAME)
+    ended = None
+    with contextlib.suppress(OSError):
+        ended = os.stat(result_path).st_mtime_ns
+    if refused:
+        snapshot = _with_refusal(snapshot, refused)
     held = snapshot.get(UNWRITTEN_KEY)
     if held is None:
         UNWRITTEN_RESULTS.pop(os.path.realpath(testing_dir), None)
@@ -928,6 +939,21 @@ def restore_gate_files(testing_dir, snapshot):
         else:
             with open(path, "wb") as handle:
                 handle.write(content)
+    if ended is not None and snapshot.get(RUN_RESULT_FILENAME) is not None:
+        os.utime(result_path, ns=(ended, ended))
+
+
+def _with_refusal(snapshot, refused):
+    """snapshot, its result marked with why the output must not be blessed."""
+    marked = dict(snapshot)
+    if marked.get(UNWRITTEN_KEY) is not None:
+        marked[UNWRITTEN_KEY] = dict(marked[UNWRITTEN_KEY], output_refused=refused)
+    # A result that cannot be read is refused as it is.
+    with contextlib.suppress(TypeError, ValueError):
+        result = dict(json.loads(marked.get(RUN_RESULT_FILENAME)))
+        result["output_refused"] = refused
+        marked[RUN_RESULT_FILENAME] = json.dumps(result, indent=4).encode()
+    return marked
 
 
 TOOL_EXECUTABLES = ("pvbatch", "pvpython", "visit")
@@ -1780,6 +1806,10 @@ def not_blessable(run_result):
             "no {0}, so nothing says the run that wrote this output finished; "
             "run the vignette with --bless".format(RUN_RESULT_FILENAME)
         )
+    if run_result.get("output_refused"):
+        return "the output is the last pass's, not this result's, and {0}".format(
+            run_result["output_refused"]
+        )
     if suite_failure(run_result):
         return suite_failure(run_result)
     if run_result.get("timed_out"):
@@ -1812,9 +1842,9 @@ def newer_than_result(test_dir):
         for path in paths:
             if os.path.exists(path) and os.stat(path).st_mtime_ns > written:
                 return (
-                    "{0} is newer than {1}, so another run wrote it (a submitted "
-                    "job, say) and nothing says that run finished; run the "
-                    "vignette with --bless".format(
+                    "{0} is newer than {1}, so another run (a submitted job, say) "
+                    "may have written it, and nothing says that run finished; "
+                    "run the vignette with --bless".format(
                         os.path.relpath(path, test_dir), RUN_RESULT_FILENAME
                     )
                 )
