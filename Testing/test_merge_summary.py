@@ -262,8 +262,6 @@ class TwoCalls(unittest.TestCase):
             test_suite, "create_summary_report"
         ), mock.patch.object(
             test_suite, "check_failure", return_value=False
-        ), mock.patch.object(
-            test_suite, "is_vignette_dir", return_value=True
         ):
             with contextlib.redirect_stdout(out):
                 code = test_suite.main(argv + list(extra))
