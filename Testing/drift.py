@@ -85,7 +85,7 @@ def _backend_versions(record):
     Catalyst's is what gray-scott records, the Catalyst API and VTK versions:
     two ParaViews that share both read as one version."""
     entries = record.get("insitu")
-    if not isinstance(entries, list):
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         return None
     named = [(entry.get("backend"), entry.get("backend_version")) for entry in entries]
     if not all(backend and version for backend, version in named):

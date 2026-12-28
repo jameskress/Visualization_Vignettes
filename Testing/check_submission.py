@@ -144,10 +144,12 @@ def base_document(repo, base, path):
 
 
 # An absolute or home path anywhere in a string: /home/me/x, --file=~/x,
-# -L/home/me/lib, -isystem/home/me, file:///home/me, ~me/x, $HOME/x,
-# C:\Users\me, \\server\share. "MB/s", "and/or" and "https://..." are not.
+# -L/home/me/lib, --prefix/home/me, file:///home/me, //home/me, ~me/x,
+# $HOME/x, C:\Users\me, \\server\share. "MB/s", "and/or" and "https://..."
+# are not.
 PRIVATE_PATH = re.compile(
-    r"""(?:(?:^|[\s=:,;|@`'"(\[{<>+&%*])(?:-[A-Za-z]+)?|file://)"""
+    r"""(?:(?:^|[\s=:,;|@`'"()\[\]{}<>+&%*!?#-])(?:--?[A-Za-z][A-Za-z0-9-]*)?|"""
+    r"""file://|(?:^|[\s='"(,;])/)"""
     r"""(?:(?:\$\{?[A-Za-z_]\w*\}?|~(?:[A-Za-z][\w.-]*)?|/[^\s/:,'"=]+)/|[A-Za-z]:[\\/]|\\\\\w)[^\s]"""
 )
 

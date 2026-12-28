@@ -611,6 +611,10 @@ class History(unittest.TestCase):
         slow = self.gate(self.record(10), given, self.record(20))
         self.assertEqual(slow["previous_value"], 10)
         self.assertIsNone(self.gate(self.record(10), given))
+        # A list that is not one of objects names no version.
+        for entries in ([1], [None], ["ascent"]):
+            odd = self.record(1, insitu=entries)
+            self.assertIsNone(self.gate(self.record(10), odd))
         # Two earlier runs are not compared in the failed one's place.
         self.assertIsNone(self.gate(self.record(10), self.record(20), failed))
 
@@ -777,6 +781,12 @@ class Submission(unittest.TestCase):
             {"note": "me@/home/me/x"},
             {"note": "{/home/me/x}"},
             {"note": "-isystem/home/me/x"},
+            {"note": "see (a)/home/me/x"},
+            {"note": "a-/home/me/x"},
+            {"note": "what?/home/me/x"},
+            {"note": "in //home/me/x"},
+            {"note": "--prefix/home/me/x"},
+            {"note": "-I2/home/me/x"},
             {"note": "$HOME/x"},
             {"note": "a=${HOME}/x"},
             {"note": "+/home/me/x"},

@@ -565,7 +565,8 @@ class Runner(unittest.TestCase):
 
         class Popen(subprocess.Popen):
             def wait(self, timeout=None):
-                if timeout is not None:  # _execute's wait for the run
+                # _execute's wait for the run, not one for scontrol.
+                if timeout is not None and "run_local.sh" in str(self.args):
                     order.append("interrupt")
                     raise KeyboardInterrupt
                 return super(Popen, self).wait()
@@ -690,9 +691,30 @@ class Runner(unittest.TestCase):
                 "srun --account 1234 -A77 --gid 5",
                 "srun --account <...> -A<...> --gid <...>",
             ),
+            # Layout values that the spec exists to record.
+            ("srun --hint=nomultithread --hint compute_bound", None),
+            ("srun --cpu-bind=v,cores --mem-bind=v,none -K1 -G 4 --n 4", None),
+            ("srun --distribution=block:cyclic -m block:block", None),
+            ("mpirun --npernode 4 --npersocket 2 --cpu-set 0,1,2", None),
+            ("mpirun -npernode 4 -npersocket 2", None),
+            ("mpiexec -bind-to core -map-by numa -n 4", None),
+            ("env OMP_PROC_BIND=close OMP_PLACES=cores mpiexec -n 4", None),
+            # Their words after another option are somebody's name.
+            (
+                "srun -x cores --account=cores --nodelist=local cores",
+                "srun -x <...> --account=<...> --nodelist=<...> <...>",
+            ),
         ):
             with self.subTest(spec=spec):
                 self.assertEqual(run_tests.public_launcher_spec(spec), public or spec)
+
+    def test_a_wrapper_script_is_not_named_in_the_record(self):
+        # Its file name can be a user's.
+        os.environ["GS_LAUNCHER"] = "/home/alice/alice_wrap.sh -n {ranks}"
+        _, result = self.run_it("--tool", "insitu", "--launcher", "auto")
+        self.assertEqual(result["launcher"], "other")
+        self.assertEqual(result["launcher_spec"], "<...> -n {ranks}")
+        self.assertNotIn("alice", json.dumps(result["launcher"]))
 
     def test_a_launcher_named_by_its_directory_is_the_one_used(self):
         # Found in $MPI_EXEC_PATH and then run as a bare "mpiexec", it was

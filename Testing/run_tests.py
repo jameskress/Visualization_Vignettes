@@ -1793,28 +1793,48 @@ INSITU_LAUNCHERS = ("mpiexec", "mpirun", "srun")
 
 
 # What a launcher spec may say in a published record: the launcher, option and
-# variable names, counts, and these binding words. Anything else (a host, a
-# path, an account, a variable's value) could name a user or hold a secret.
+# variable names, counts, and the words that lay a run out. Anything else (a
+# host, a path, an account, a variable's value) could name a user or hold a
+# secret, and so could the same words and numbers after another option.
 LEFT_OUT = "<...>"
-_PUBLIC_VALUE = re.compile(
+_LAYOUT_VALUE = re.compile(
     r"(?:(?:\{ranks\}|\d+|ppr|pe|none|no|yes|cores?|sockets?|nodes?|numa|local|"
     r"l[123]cache|package|hwthreads?|threads?|slots?|rank|rank_ldom|ldoms?|board|"
-    r"closest|block|cyclic|fcyclic|map_cpu|mask_cpu|verbose|quiet)(?:[:,=]|$))+"
+    r"closest|block|cyclic|fcyclic|map_cpu|mask_cpu|verbose|quiet|v|q|"
+    r"nomultithread|multithread|compute_bound|memory_bound|close|spread|true|false)(?:[:,=]|$))+"
 )
-_LONG_OPTIONS_ONE_DASH = ("-np", "-ppn", "-mca", "-gmca", "-genv", "-env", "-host")
+_LAYOUT_OPTIONS = re.compile(
+    r"--?(?:bind-to|map-by|rank-by)|--(?:cpu|mem|gpu)-bind|--hint|"
+    r"--distribution|-m|OMP_PROC_BIND|OMP_PLACES"
+)
+_COUNT = re.compile(r"(?:\{ranks\}|\d+)(?:[:,=]\d+)*")
 # What a plain number may follow. After any other option it can say who rather
 # than how many: --uid, --account.
-_COUNTS = re.compile(
-    r"-(?:n|N|c|np|ppn)|--(?:np|kill-on-bad-exit)|\w+_THREADS|"
+_COUNT_OPTIONS = re.compile(
+    r"-(?:n|N|c|G|K|ppn)|--?(?:n|np|npernode|npersocket|cpu-set)|"
+    r"--kill-on-bad-exit|\w+_THREADS|"
     r"--[a-z-]*(?:tasks|nodes|cpus|gpus|cores|sockets|threads)[a-z-]*"
+)
+_LONG_OPTIONS_ONE_DASH = (
+    "-np",
+    "-ppn",
+    "-npernode",
+    "-npersocket",
+    "-bind-to",
+    "-map-by",
+    "-mca",
+    "-gmca",
+    "-genv",
+    "-env",
+    "-host",
 )
 
 
 def _public_value(value, option):
-    if not _PUBLIC_VALUE.fullmatch(value):
-        return False
-    number = re.fullmatch(r"[\d:,=]+", value)
-    return not number or bool(_COUNTS.fullmatch(option or ""))
+    option = option or ""
+    if _LAYOUT_OPTIONS.fullmatch(option):
+        return bool(_LAYOUT_VALUE.fullmatch(value))
+    return bool(_COUNT_OPTIONS.fullmatch(option) and _COUNT.fullmatch(value))
 
 
 def _public_word(word, after=None, launcher=None):
@@ -1910,7 +1930,8 @@ def resolve_insitu_launcher(launcher, nodes=1, threads=None, ranks=1):
 
 def launcher_name(spec):
     """srun, mpiexec or mpirun when the GS_LAUNCHER spec runs one (also by
-    path, or after env VAR=...), else its first word's name."""
+    path, or after env VAR=...), else "other": the name is published, and a
+    wrapper script's can be a user's."""
     try:
         words = [os.path.basename(w) for w in shlex.split(spec)]
     except ValueError:
@@ -1918,7 +1939,7 @@ def launcher_name(spec):
     for word in words:
         if word in INSITU_LAUNCHERS:
             return word
-    return words[0] if words else None
+    return "other"
 
 
 def _slurm_cpus_per_task():
