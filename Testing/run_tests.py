@@ -1863,7 +1863,7 @@ def insitu_entries(output_root, ranks, document, started_at=None):
                 "git_commit": git.get("commit"),
                 "git_describe": git.get("describe"),
                 "git_dirty": git.get("dirty"),
-                # Null until the launcher writes gs_build.json (#266).
+                # Null until the launcher writes gs_build.json (#182).
                 "build_commit": build.get("commit"),
                 "build_modules": build.get("modules"),
                 "build_tree": build.get("install"),
