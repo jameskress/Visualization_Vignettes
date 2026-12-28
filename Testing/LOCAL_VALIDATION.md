@@ -487,6 +487,9 @@ python test_suite.py ../ ... --test_number 7 --bless --no-metrics
 
 `--generate-metrics --bless` blesses from outputs already on disk without
 re-running, which is useful after a long suite run you have already inspected.
+It blesses only what `run_result.json` says a finished local run wrote: not a
+crash, a timeout or a skip, and not the output of a job sent with `--submit`,
+which writes no such file.
 
 **Clear `output/` before a blessing run.** Nothing in the harness does: it only
 cleans `Testing/`, and ex12 counts files it produced.

@@ -24,7 +24,7 @@ data/KAUST_Visualization_Vignettes_Large_Data.zip
 # (the committed history that makes long-term comparison possible).
 */*/Testing/output.log
 */*/Testing/error.log
-*/*/Testing/run_result.json
+*/*/Testing/run_result.json*
 */*/Testing/image_comparison_results.json
 */*/Testing/text_comparison_results.json
 */*/Testing/results_comparison.json

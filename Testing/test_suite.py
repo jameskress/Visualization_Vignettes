@@ -75,6 +75,7 @@ import verify
 from metrics import child_rusage_snapshot, detect_significant_changes, gather_metrics
 from plot_metrics import generate_individual_graphs
 from run_tests import RUN_RESULT_FILENAME  # noqa: E402
+from run_tests import LAUNCHER_NOTE_ENV, LAUNCHER_OVER, LAUNCHER_RUNNING  # noqa: E402
 from run_tests import read_run_result as _read_run_result_file  # noqa: E402
 import storage_probe  # noqa: E402
 
@@ -160,6 +161,13 @@ def build_run_command(test_dir, args):
 UNWRITTEN_RESULTS = {}
 
 
+def _say(text):
+    """print, for the steps that must finish whatever happens: with stdout a
+    pipe whose reader has gone, a print raises (pre-review of #267)."""
+    with contextlib.suppress(OSError, ValueError):
+        print(text, flush=True)
+
+
 def write_run_result_file(testing_dir, payload):
     """Write run_tests.py's result file for a run the suite itself judged.
 
@@ -189,7 +197,7 @@ def write_run_result_file(testing_dir, payload):
             with contextlib.suppress(OSError):
                 os.remove(part)
         UNWRITTEN_RESULTS[os.path.realpath(testing_dir)] = dict(payload)
-        print("  could not write {0}: {1}; the suite keeps it".format(path, exc))
+        _say("  could not write {0}: {1}; the suite keeps it".format(path, exc))
         return False
 
 
@@ -287,16 +295,16 @@ def _group_gone(pgid, seconds, process):
             return True
         if time.time() >= deadline:
             return False
+        if process.returncode is not None:
+            time.sleep(0.05)  # the leader is reaped, so its wait returns at once
 
 
 def stop_process_group(process, grace=None):
     """SIGTERM a child's whole process group, then SIGKILL what is left.
 
-    True only when the group ended on SIGTERM. False when it needed SIGKILL:
-    ranks under srun are slurmstepd's children and under Open MPI's mpirun
-    lead groups of their own, and a launcher killed outright does not wait
-    for them, so they may still be writing (pre-review of #267); or something was still there KILL_WAIT
-    seconds after SIGKILL (a process stuck in kernel I/O).
+    True only when the group ended on SIGTERM. False when it needed SIGKILL,
+    after which something may still be there: a process stuck in kernel I/O,
+    or ranks outside the group (see _ranks_may_still_write).
     """
     import signal
 
@@ -387,8 +395,17 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
     cwd = None
     if run_dir != test_dir:
         cwd = os.path.dirname(os.path.dirname(run_dir))
+    note = os.path.join(
+        os.path.abspath(cwd or run_testing), RUN_RESULT_FILENAME + ".launcher"
+    )
+    with contextlib.suppress(OSError):  # no file reads as running too
+        with open(note, "w") as handle:
+            handle.write(LAUNCHER_RUNNING)
+    env[LAUNCHER_NOTE_ENV] = note
     keep.append(UNSETTLED)
-    process, judged, left = None, False, []
+    # What may still be writing. Each entry goes in before the step that
+    # rules it out, so a stop at any moment finds it here.
+    process, left = None, []
     try:
         # Stops are held while it starts: one that landed inside Popen left
         # the child running with nothing to stop it by (pre-review of #267).
@@ -397,21 +414,20 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
                 cmd, env=env, cwd=cwd, start_new_session=hasattr(os, "killpg")
             )
         process.wait()
+        ended = time.time()
         payload = _runners_verdict(run_testing, process.returncode, stale)
-        if _launcher_was_killed(payload) and ranks_outside_group(args):
-            left.append(RANKS_OUTSIDE)
-        judged = True
         # run_tests.py has exited; what it started may not have (it returns
         # on a setup error without stopping its child). Whatever is left of
         # the group is stopped (pre-review of #267: an exited runner is not
         # an ended run).
         if hasattr(os, "killpg") and not _group_gone(process.pid, 0, process):
-            if not stop_process_group(process):
-                left.append("its processes had to be killed with SIGKILL")
+            left.append(NEEDED_SIGKILL)
+            if stop_process_group(process):
+                left.remove(NEEDED_SIGKILL)
+        if _ranks_may_still_write(args, note):
+            left.append(RANKS_OUTSIDE)
     except BaseException as exc:
-        why = None
         if process is not None:  # else nothing was started
-            exited = getattr(process, "returncode", None) is not None
             try:
                 stopped = stop_process_group(process)
             except BaseException as again:
@@ -419,25 +435,24 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
                     again, "the suite was stopped while it was stopping the run"
                 )
                 raise
-            if not stopped:
-                why = (
-                    "the run (group {0}) had to be killed with SIGKILL; its "
-                    "processes, or ranks outside the group, may still be "
-                    "writing".format(process.pid)
-                )
-            elif left:
-                why = " and ".join(left)
-            elif exited and not judged and ranks_outside_group(args):
-                # It may have ended by its timeout: nothing says it did not.
-                why = "the suite was stopped before it read the result, and "
-                why += RANKS_OUTSIDE
-        if why is None:
-            keep.remove(UNSETTLED)
+            if not stopped and NEEDED_SIGKILL not in left:
+                left.append(NEEDED_SIGKILL)
+            if RANKS_OUTSIDE not in left and _ranks_may_still_write(args, note):
+                left.append(RANKS_OUTSIDE)
+        if left:
+            why = "the run (group {0}) was stopped, but ".format(process.pid)
+            _mark_left_running(exc, why + " and ".join(left))
         else:
-            _mark_left_running(exc, why)
+            keep.remove(UNSETTLED)
         raise
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(note)
+    # When the run ended, for the caller's clock: stopping what it left
+    # behind is not the vignette's time (pre-review of #267).
+    payload["runner_ended_at"] = ended
     if left:
-        payload["processes_left_running"] = "{0} and {1}".format(
+        payload["processes_left_running"] = "{0}, but {1}".format(
             "the run timed out" if payload.get("timed_out") else "run_tests.py exited",
             " and ".join(left),
         )
@@ -446,22 +461,32 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
     return payload
 
 
+NEEDED_SIGKILL = "its processes had to be killed with SIGKILL"
 RANKS_OUTSIDE = (
-    "the ranks its launcher (srun or mpirun) started are outside its process "
-    "group and may still be writing"
+    "nothing shows that its launcher (srun or mpirun) waited for the ranks, "
+    "which are outside its process group and may still be writing"
 )
+
+
+def _ranks_may_still_write(args, note):
+    """Whether ranks outside the runner's group may outlive the run. They
+    end with their launcher, but only one that ended by itself waited for
+    them, and only the runner saw how it ended: without its word they may
+    (pre-review of #267: each list of the ways a launcher can be cut off
+    missed one)."""
+    if not ranks_outside_group(args):
+        return False
+    try:
+        with open(note) as handle:
+            return handle.read() != LAUNCHER_OVER
+    except (OSError, ValueError):
+        return True
 
 
 def _mark_left_running(exc, why):
     """Say on the exception that stopped a run what may still be writing."""
     with contextlib.suppress(AttributeError, TypeError):
         setattr(exc, LEFT_RUNNING, why)
-
-
-def _launcher_was_killed(payload):
-    """Whether the run ended with its launcher stopped from outside, at the
-    timeout or by SIGKILL (the OOM killer), so nothing waited for its ranks."""
-    return bool(payload.get("timed_out")) or payload.get("returncode") == -9
 
 
 def _runners_verdict(testing_dir, returncode, stale):
@@ -1619,9 +1644,11 @@ def suite_failure(run_result):
 
 
 def not_blessable(run_result):
-    """Why a run's output must not become baselines, or None. A failed
-    comparison is no reason (new baselines are for that); output that may be
-    partial, or that no run vouches for, is (pre-review of #267)."""
+    """Why a run's output must not become baselines, or None: only when the
+    vignette itself reported, in this run, that it reached its end. A failed
+    comparison, or a failed check of the vignette's own, is no reason (new
+    baselines are for that); a crash, a timeout or a run that never started
+    leaves partial or old output (pre-review of #267)."""
     if not run_result:
         return (
             "no {0}, so nothing says the run that wrote this output finished; "
@@ -1633,6 +1660,13 @@ def not_blessable(run_result):
         return "the run timed out, so its output may be partial"
     if run_result.get("skipped"):
         return "the vignette was skipped, so it wrote no output"
+    if run_result.get("vignette_status") not in ("ok", "failed"):
+        return (
+            "the vignette did not report that it reached its end (status {0}), "
+            "so its output may be partial or an earlier run's".format(
+                run_result.get("vignette_status", "not recorded")
+            )
+        )
     return None
 
 
@@ -2398,7 +2432,7 @@ def copy_back(run_dir, test_dir, snapshot):
             "{0} file(s) could not be copied back from {1}, first {2}; they are "
             "still there".format(len(failed), run_dir, failed[0])
         )
-        print("  STAGING: kept {0}; {1}".format(stage, problem))
+        _say("  STAGING: kept {0}; {1}".format(stage, problem))
         return [problem]
     shutil.rmtree(stage, ignore_errors=True)
     return []
@@ -2446,6 +2480,9 @@ def _stops_held():
             signal.raise_signal(held[0])
 
 
+NOT_ALL_BACK = "the files the run wrote did not all come back from the stage"
+
+
 @contextlib.contextmanager
 def staged_run(test_dir, args, problems, on_ready=None, keep=None):
     """The directory to run the vignette from: test_dir itself, or with
@@ -2483,6 +2520,9 @@ def staged_run(test_dir, args, problems, on_ready=None, keep=None):
             raise
     before = os.environ.get(STAGE_WRITE_ENV)
     left_running = None
+    # A problem until the copy back has returned, so whatever cuts it short
+    # leaves it standing (pre-review of #267: a print that raised did not).
+    problems.append(NOT_ALL_BACK)
     # The copy's Testing/ (the runner's own directory, there before the
     # probe runs; output/ is made by the vignette later).
     os.environ[STAGE_WRITE_ENV] = os.path.join(run_dir, "Testing")
@@ -2508,10 +2548,11 @@ def staged_run(test_dir, args, problems, on_ready=None, keep=None):
                 problem = "{0}; nothing was copied back, the files are in {1}".format(
                     left_running, stage
                 )
-                print("  STAGING: kept {0}; {1}".format(stage, problem))
                 problems.append(problem)
+                _say("  STAGING: kept {0}; {1}".format(stage, problem))
             else:
                 problems.extend(copy_back(run_dir, test_dir, snapshot))
+            problems.remove(NOT_ALL_BACK)
 
 
 def _launcher(args):
@@ -2776,6 +2817,9 @@ def run_test(test_dir, dir_name, args):
         )
         job_id = submit_cluster_test(test_dir, script)
         if job_id:
+            # The job writes no run_result.json: an earlier local run's must
+            # not vouch for its output (pre-review of #267).
+            forget_run_result(testing_dir)
             print(
                 "Submitted job {0}. Comparison is skipped for submitted jobs; "
                 "re-run with --generate-metrics once the job completes.".format(job_id)
@@ -2832,8 +2876,11 @@ def run_test(test_dir, dir_name, args):
                     )
                     finished = True
                 end_time = time.time()
+                if isinstance(run_result, dict):
+                    end_time = run_result.pop("runner_ended_at", end_time)
         except BaseException as exc:
-            if finished and not staging_problems:
+            stop = isinstance(exc, (KeyboardInterrupt, SystemExit))
+            if stop and finished and not staging_problems:
                 # The stop came after the run, and its files all came back
                 # (a stop during the copy back is held until it ends): the
                 # result stands (pre-review of #267).
@@ -2847,7 +2894,7 @@ def run_test(test_dir, dir_name, args):
             # (CodeRabbit on #267).
             stopped = dict(run_result or {})
             stopped["succeeded"] = False
-            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            if stop:
                 stopped["interrupted"] = _stop_reason(exc)
                 cause = exc.__context__
                 if cause is not None and not isinstance(

@@ -113,6 +113,12 @@ Rules that are not negotiable:
   cannot exist, and run a test that sends signals in its own PID namespace
   (`bwrap --dev-bind / / --unshare-pid --proc /proc --die-with-parent ...`). A
   test killed by a signal is diagnosed by reading the code, never by rerunning it.
+* **Deleting, blessing and "succeeded" need evidence that it is safe, never the
+  absence of a known problem.** Start from "not safe" and let the step that
+  finished clear it: a run's stage goes only when its launcher is known to have
+  ended by itself, output is blessed only when the vignette reported its end, a
+  result stands only when every file came back. Lists of what can go wrong missed
+  a case in three reviews in a row (#267).
 
 ---
 

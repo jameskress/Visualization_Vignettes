@@ -990,7 +990,9 @@ class StagingErrorPrecedence(StagingBase):
         )
         args.stage_dir = self.stage
         with mock.patch.object(
-            test_suite, "run_local_test", lambda *a, **k: {"succeeded": True}
+            test_suite,
+            "run_local_test",
+            lambda *a, **k: {"succeeded": True, "vignette_status": "ok"},
         ), mock.patch.object(
             test_suite, "copy_back", lambda *a: ["disk full"]
         ), mock.patch.object(
@@ -1390,8 +1392,9 @@ class SecondReview(StagingBase):
     def test_a_timeout_under_srun_says_ranks_may_still_write(self):
         testing = os.path.join(self.vignette, "Testing")
         writer = (
-            "import json,sys; json.dump({'succeeded': False, 'timed_out': True}, "
-            "open(sys.argv[1] + '/run_result.json', 'w'))"
+            "import json,os,sys; json.dump({'succeeded': False, 'timed_out': True}, "
+            "open(sys.argv[1] + '/run_result.json', 'w')); "
+            "open(os.environ['VV_LAUNCHER_NOTE'], 'w').write('killed (-9)')"
         )
         args = mock.Mock(launcher="srun", machine="local", test_type="ParaView")
         with mock.patch.object(
@@ -1869,7 +1872,9 @@ class ThirdReview(StagingBase):
     def timed_out(self):
         result = os.path.join(self.testing, "run_result.json")
         return self.runner(
-            'echo \'{"succeeded": false, "timed_out": true}\' > ' + result
+            'echo \'{"succeeded": false, "timed_out": true}\' > '
+            + result
+            + '; printf "killed (-9)" > "$VV_LAUNCHER_NOTE"'
         )
 
     def test_a_timed_out_srun_run_is_kept_before_it_returns(self):
@@ -1901,9 +1906,11 @@ class ThirdReview(StagingBase):
     def test_a_clean_run_leaves_nothing_to_keep(self):
         keep = []
         result = os.path.join(self.testing, "run_result.json")
-        with self.runner("echo '{\"succeeded\": true}' > " + result), mock.patch.object(
-            test_suite, "BASELINE_REF_ROOT", None
-        ):
+        with self.runner(
+            "echo '{\"succeeded\": true}' > "
+            + result
+            + '; printf "ended by itself" > "$VV_LAUNCHER_NOTE"'
+        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None):
             test_suite.run_local_test(
                 self.vignette, mock.Mock(), run_dir=self.vignette, keep=keep
             )
@@ -2118,8 +2125,15 @@ class ThirdPreReview(StagingBase):
             (None, False),
             ({"succeeded": False, "timed_out": True}, False),
             ({"succeeded": True, "skipped": True}, False),
-            ({"succeeded": True}, True),
-            ({"succeeded": False, "returncode": 1}, True),  # a gate to rebless
+            ({"succeeded": True}, False),  # nothing says it reached its end
+            ({"succeeded": True, "vignette_status": "ok"}, True),
+            # Its own check failed: new baselines are for that.
+            ({"succeeded": False, "returncode": 1, "vignette_status": "failed"}, True),
+            # A crash, no launch, ctx.abort(), VisIt without its results file.
+            ({"succeeded": False, "returncode": -11}, False),
+            ({"succeeded": False, "returncode": 127, "error": "no pvbatch"}, False),
+            ({"succeeded": False, "returncode": 2, "vignette_status": "error"}, False),
+            ({"succeeded": False, "returncode": 250}, False),
         ):
             with self.subTest(result=result):
                 test_suite.forget_run_result(self.testing)
@@ -2168,30 +2182,258 @@ class ThirdPreReview(StagingBase):
         self.assertIsNone(test_suite.read_run_result(self.testing))
 
     # -- ranks a launcher started outside the group -------------------------
-    def test_a_timed_out_run_is_kept_under_every_launcher_with_ranks(self):
-        for launcher, kept in (
-            ("srun", True),
-            ("mpirun", True),
-            ("none", False),
+    def ns(self, launcher="mpirun"):
+        return argparse.Namespace(
+            test_type="ParaView",
+            machine="local",
+            launcher=launcher,
+            ranks=2,
+            nodes=1,
+        )
+
+    def test_a_stage_goes_only_on_word_that_the_launcher_ended(self):
+        note = 'printf "{0}" > "$VV_LAUNCHER_NOTE"'
+        for launcher in ("srun", "mpirun", "none"):
+            for said, safe in (
+                ("ended by itself", True),
+                ("killed (-9)", False),
+                ("killed (-11)", False),
+                ("told to stop 2 times", False),
+                ("running", False),  # the runner died first
+                ("", False),  # the note could not be written
+                (None, False),  # it never said
+            ):
+                with self.subTest(launcher=launcher, said=said):
+                    then = "true" if said is None else note.format(said)
+                    keep = []
+                    self.local(
+                        self.writes({"succeeded": False}, then),
+                        self.ns(launcher),
+                        keep,
+                    )
+                    self.assertEqual(not keep, safe or launcher == "none", keep)
+        self.assertFalse([n for n in os.listdir(self.testing) if "launcher" in n])
+
+    def stop_while(self, script, args, when):
+        """Run `script` as the runner, SIGTERM the suite once `when` exists;
+        return what may still write."""
+        import threading
+
+        signal = self.restore_signals()
+        test_suite.install_stop_handlers()
+
+        def stop():
+            for _ in range(600):
+                if os.path.exists(when):
+                    break
+                time.sleep(0.05)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        threading.Thread(target=stop, daemon=True).start()
+        with self.assertRaises(SystemExit) as stopped:
+            self.local(script, args)
+        return getattr(stopped.exception, test_suite.LEFT_RUNNING, None)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_stop_goes_by_the_same_word(self):
+        # The launcher had been killed at the timeout and the runner was still
+        # waiting for sacct: the stage was removed with ranks writing.
+        up = os.path.join(self.root, "up")
+        for said, kept in (("killed (-9)", True), ("ended by itself", False)):
+            with self.subTest(said=said):
+                if os.path.exists(up):
+                    os.remove(up)
+                left = self.stop_while(
+                    'printf "{0}" > "$VV_LAUNCHER_NOTE"; touch {1}; sleep 60'.format(
+                        said, up
+                    ),
+                    self.ns(),
+                    up,
+                )
+                self.assertEqual(bool(left), kept, left)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_stop_while_leftovers_are_stopped_remembers_the_sigkill(self):
+        # The first clean-up was cut short after its SIGKILL; the second found
+        # the group gone and called it a clean end.
+        calls = []
+
+        def stop(process):
+            calls.append(1)
+            if len(calls) == 1:
+                raise SystemExit(143)
+            return True
+
+        with mock.patch.object(
+            test_suite, "_group_gone", lambda *a: False
+        ), mock.patch.object(test_suite, "stop_process_group", stop):
+            with self.assertRaises(SystemExit) as stopped:
+                self.local(self.writes({"succeeded": True}), self.ns("none"))
+        self.assertIn("SIGKILL", getattr(stopped.exception, test_suite.LEFT_RUNNING))
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_waiting_for_leftovers_is_neither_timed_nor_busy(self):
+        up = os.path.join(self.root, "up")
+        script = self.writes(
+            {"succeeded": True},
+            "(trap 'sleep 1; exit' TERM; touch {0}; while :; do sleep 0.1; done) & "
+            "while [ ! -e {0} ]; do sleep 0.05; done".format(up),
+        )
+        busy = time.process_time()
+        result = self.local(script, self.ns("none"))
+        waited = time.time() - result["runner_ended_at"]
+        self.assertGreater(waited, 0.9)
+        self.assertLess(time.process_time() - busy, waited / 2)
+
+    # -- the runner's word ---------------------------------------------------
+    def noted(self, command, timeout=60):
+        note = os.path.join(self.root, "note")
+        with mock.patch.dict(os.environ, {"VV_LAUNCHER_NOTE": note}):
+            payload = self.execute(command, timeout)
+        with open(note) as handle:
+            return handle.read(), payload
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_the_runner_says_how_its_launcher_ended(self):
+        import run_tests
+
+        self.assertEqual(self.noted(["true"])[0], run_tests.LAUNCHER_OVER)
+        self.assertEqual(self.noted(["false"])[0], run_tests.LAUNCHER_OVER)
+        self.assertEqual(self.noted(["/no/such"])[0], run_tests.LAUNCHER_OVER)
+        said, _ = self.noted(["bash", "-c", "kill -SEGV $$"])
+        self.assertIn("killed", said)
+        # Timed out: told once, it ended by itself.
+        said, payload = self.noted(
+            ["bash", "-c", "trap 'exit 1' TERM; while :; do sleep 0.1; done"], 1
+        )
+        self.assertTrue(payload["timed_out"])
+        self.assertEqual(said, run_tests.LAUNCHER_OVER)
+        with mock.patch.object(run_tests, "TERMINATE_GRACE", 0.3):
+            said, _ = self.noted(["bash", "-c", "trap '' TERM; exec sleep 60"], 1)
+        self.assertIn("killed", said)
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_launcher_told_twice_is_not_trusted(self):
+        # A real mpirun told twice exits 1 at once and leaves its ranks.
+        import run_tests
+
+        self.assertEqual(run_tests.launcher_state(1, 1), run_tests.LAUNCHER_OVER)
+        self.assertIn("2 times", run_tests.launcher_state(1, 2))
+        self.assertIn("killed", run_tests.launcher_state(None, 0))
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_the_runner_outlives_the_stop_until_its_launcher_ended(self):
+        note, up = os.path.join(self.root, "note"), os.path.join(self.root, "up")
+        code = (
+            "import os, sys; sys.path.insert(0, {0!r}); import run_tests\n"
+            "run_tests.storage_probe.probe = lambda *a, **k: {{}}\n"
+            "run_tests.storage_probe.describe = lambda p: ''\n"
+            "run_tests._execute(['bash', '-c', \"trap 'sleep 0.5; exit 0' TERM; "
+            'touch {1}; while :; do sleep 0.1; done"], {2!r}, '
+            "dict(os.environ), 60)\n"
+        ).format(HERE, up, self.testing)
+        for signals, said in ((1, "ended by itself"), (2, "told to stop 2 times")):
+            with self.subTest(signals=signals):
+                if os.path.exists(up):
+                    os.remove(up)
+                proc = subprocess.Popen(
+                    [sys.executable, "-c", code],
+                    env=dict(
+                        os.environ, VV_LAUNCHER_NOTE=note, VV_NO_NODE_TELEMETRY="1"
+                    ),
+                    stdout=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                self.addCleanup(lambda p=proc: p.poll() is None and p.kill())
+                for _ in range(600):
+                    if os.path.exists(up):
+                        break
+                    time.sleep(0.05)
+                for _ in range(signals):
+                    test_suite._signal_group(proc.pid, 15)
+                    time.sleep(0.15)
+                self.assertEqual(proc.wait(timeout=30), -15)  # it still stops
+                with open(note) as handle:
+                    self.assertEqual(handle.read(), said)
+                self.assertIsNone(test_suite.read_run_result(self.testing))
+
+    def test_the_runner_records_that_the_vignette_reached_its_end(self):
+        import run_tests
+
+        results = os.path.join(self.testing, "ex99_demo_results.json")
+        write = "import json,sys; json.dump({'status': sys.argv[1]}, open(%r, 'w'))"
+        for status, extra in (("ok", ""), ("failed", "; sys.exit(1)")):
+            payload = self.execute(
+                [sys.executable, "-c", write % results + extra, status], 60
+            )
+            self.assertEqual(payload["vignette_status"], status)
+        os.utime(results, (1, 1))  # an earlier run's
+        payload = self.execute([sys.executable, "-c", "pass"], 60)
+        self.assertNotIn("vignette_status", payload)
+        self.assertEqual(run_tests.launcher_state(0, 0), run_tests.LAUNCHER_OVER)
+
+    # -- a result stands only when all of it came back ------------------------
+    def test_a_lost_reader_during_the_copy_back_is_no_success(self):
+        # stdout a pipe whose reader has gone and a full quota: the print of
+        # the problem raised, so nobody heard of it.
+        def local(test_dir, args, run_dir=None, keep=None):
+            for i in range(3):
+                self.write(os.path.join(run_dir, "output", "f%d.png" % i), "new")
+            return {"succeeded": True, "vignette_status": "ok"}
+
+        for broken in (BrokenPipeError(32, "Broken pipe"), SystemExit(143)):
+            with self.subTest(broken=broken):
+                with mock.patch.object(
+                    test_suite, "run_local_test", local
+                ), mock.patch.object(
+                    test_suite, "copy_back", side_effect=broken
+                ), mock.patch.object(
+                    test_suite, "repo_state", lambda: None
+                ), mock.patch(
+                    "sys.stdout"
+                ):
+                    with self.assertRaises(type(broken)):
+                        test_suite.run_test(
+                            self.vignette,
+                            "ex99_demo",
+                            self.args("--no-metrics", "--stage-dir", self.stage),
+                        )
+                result = test_suite.read_run_result(self.testing)
+                self.assertFalse(result["succeeded"])
+                self.assertIn("did not all come back", result["staging_error"])
+                self.assertTrue(test_suite.not_blessable(result))
+
+    def test_a_problem_is_returned_although_printing_it_fails(self):
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
+        self.write(os.path.join(run_dir, "output", "f.png"), "new")
+        gone = mock.Mock()
+        gone.write.side_effect = BrokenPipeError(32, "Broken pipe")
+        with mock.patch.object(
+            test_suite, "_copy_file_back", side_effect=OSError(122, "quota")
+        ), mock.patch("sys.stdout", gone):
+            problems = test_suite.copy_back(run_dir, self.vignette, snapshot)
+        self.assertEqual(len(problems), 1)
+
+    def test_a_launch_failure_leaves_nothing_to_keep(self):
+        # The real runner, with no pvbatch to start.
+        keep, env = [], {"PARAVIEW_PATH": "/none", "PATH": "/usr/bin:/bin"}
+        args = self.args("--launcher", "mpirun", "--ranks", "2", "--no-metrics")
+        with mock.patch.dict(os.environ, env), mock.patch.object(
+            test_suite, "BASELINE_REF_ROOT", None
         ):
-            with self.subTest(launcher=launcher):
-                args = argparse.Namespace(
-                    test_type="ParaView",
-                    machine="local",
-                    launcher=launcher,
-                    ranks=2,
-                    nodes=1,
-                )
-                keep = []
-                self.local(
-                    self.writes({"succeeded": False, "timed_out": True}), args, keep
-                )
-                self.assertEqual(bool(keep), kept, keep)
-                keep = []  # the launcher itself killed, e.g. by the OOM killer
-                self.local(
-                    self.writes({"succeeded": False, "returncode": -9}), args, keep
-                )
-                self.assertEqual(bool(keep), kept, keep)
+            result = test_suite.run_local_test(self.vignette, args, keep=keep)
+        self.assertEqual(result["returncode"], 127)
+        self.assertEqual(keep, [])
+
+    def test_a_submitted_job_is_not_judged_by_an_older_local_run(self):
+        test_suite.write_run_result_file(
+            self.testing, {"succeeded": True, "vignette_status": "ok"}
+        )
+        with mock.patch.object(
+            test_suite, "submit_cluster_test", return_value="7"
+        ), mock.patch("sys.stdout"):
+            test_suite.run_test(self.vignette, "ex99_demo", self.args("--submit"))
+        self.assertIsNone(test_suite.read_run_result(self.testing))
 
     def execute(self, command, timeout):
         import run_tests
@@ -2228,9 +2470,13 @@ class ThirdPreReview(StagingBase):
 
         with mock.patch.object(run_tests, "TERMINATE_GRACE", 0.3):
             payload = self.execute(
-                ["bash", "-c", "trap '' TERM; while :; do :; done"], 1
+                ["bash", "-c", "trap '' TERM; echo $$; while :; do :; done"], 1
             )
         self.assertTrue(payload["timed_out"])
+        with open(os.path.join(self.testing, "output.log")) as handle:
+            pid = int(handle.read())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
 
     # -- every signal that stops the suite ----------------------------------
     def restore_signals(self):
@@ -2301,6 +2547,31 @@ class ThirdPreReview(StagingBase):
         proc.stdout.close()  # the reader went with the terminal
         proc.wait(timeout=60)
         self.assertTrue(os.path.exists(os.path.join(self.root, "cleaned")))
+
+    @unittest.skipUnless(hasattr(__import__("signal"), "SIGHUP"), "POSIX signals")
+    def test_output_to_a_file_is_kept_after_the_terminal_closed(self):
+        signal = self.restore_signals()
+        with open(os.path.join(self.root, "suite.log"), "w") as log:
+            reader, writer = os.pipe()
+            os.close(reader)
+            with os.fdopen(writer, "w") as pipe:
+                sys.stdout, sys.stderr = log, pipe
+                test_suite._drop_lost_output(signal.SIGTERM)
+                self.assertIs(sys.stderr, pipe)
+                test_suite._drop_lost_output(signal.SIGHUP)
+                self.assertIs(sys.stdout, log)
+                self.assertIsNot(sys.stderr, pipe)
+                sys.stderr.close()
+
+    @unittest.skipUnless(hasattr(__import__("signal"), "SIGHUP"), "POSIX signals")
+    def test_a_held_sighup_drops_the_lost_output_at_once(self):
+        signal = self.restore_signals()
+        signal.signal(signal.SIGHUP, lambda *a: None)
+        with mock.patch.object(test_suite, "_drop_lost_output") as drop:
+            with test_suite._stops_held():
+                os.kill(os.getpid(), signal.SIGHUP)
+                time.sleep(0.05)
+                drop.assert_called_once_with(signal.SIGHUP)
 
     @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
     def test_a_stop_while_the_run_starts_leaves_nothing_running(self):
