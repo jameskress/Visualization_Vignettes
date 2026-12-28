@@ -16,11 +16,13 @@
 import json
 import os
 import shutil
+import signal
 import stat
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -70,6 +72,7 @@ JSON
       *) echo "$v,$r,0.5,,,2000" >> "$csv" ;;
     esac
   done
+  [ -z "${FAKE_NO_CSV:-}" ] || rm "$csv"
 done
 exit "${FAKE_EXIT:-0}"
 """
@@ -82,11 +85,11 @@ class GroupToStop(unittest.TestCase):
     def test_never_every_process_and_never_our_own_group(self):
         # killpg(1) is kill(-1): every process the user owns, the desktop
         # session included; killpg(0) is the caller's own group.
-        for pid in (1, 0, -1, None, "7"):
-            with self.subTest(pid=pid):
-                self.assertIsNone(run_tests._group_to_stop(pid))
-        if hasattr(os, "getpgrp"):
-            self.assertIsNone(run_tests._group_to_stop(os.getpgrp()))
+        # The real group is 1 inside a PID namespace, so one is stood in.
+        with mock.patch.object(os, "getpgrp", return_value=4242, create=True):
+            for pid in (1, 0, -1, None, "7", 4242):
+                with self.subTest(pid=pid):
+                    self.assertIsNone(run_tests._group_to_stop(pid))
 
     @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
     def test_a_launch_s_own_group(self):
@@ -113,6 +116,11 @@ class Runner(unittest.TestCase):
             "FAKE_CATALYST_NAME",
             "FAKE_STEPLOG",
             "FAKE_NO_BUILD",
+            "FAKE_NO_CSV",
+            "GS_PYTHON",
+            "MPI_EXEC_PATH",
+            "SRUN_PATH",
+            "VV_NO_METRICS",
             "VARIANTS",
             "OMP_NUM_THREADS",
             "GS_LAUNCHER",
@@ -164,14 +172,19 @@ class Runner(unittest.TestCase):
         ascent = {e["variant"]: e for e in result["insitu"]}["ascent"]
         self.assertEqual(ascent["build_commit"], "abc123")
         self.assertEqual(ascent["build_modules"], ["PrgEnv-gnu", "paraview/6.2.1"])
-        self.assertEqual(ascent["build_tree"], "/sw/gs/ascent/bin")
+        # Which install it was, without publishing where it is: a
+        # workstation's is under someone's home directory.
+        self.assertEqual(len(ascent["build_install_id"]), 12)
+        catalyst = {e["variant"]: e for e in result["insitu"]}["catalyst"]
+        self.assertNotEqual(ascent["build_install_id"], catalyst["build_install_id"])
+        self.assertNotIn("/sw/gs", json.dumps(result["insitu"]))
 
     def test_without_gs_build_json_the_build_fields_are_null(self):
         os.environ["FAKE_NO_BUILD"] = "1"
         code, result = self.run_it("--tool", "insitu")
         self.assertEqual(code, 0)
         ascent = {e["variant"]: e for e in result["insitu"]}["ascent"]
-        for key in ("build_commit", "build_modules", "build_tree"):
+        for key in ("build_commit", "build_modules", "build_install_id"):
             self.assertIsNone(ascent[key])
 
     def test_image_verdict_is_the_baseline_assertion(self):
@@ -229,8 +242,6 @@ class Runner(unittest.TestCase):
 
     def test_auto_launcher_uses_srun_in_an_allocation(self):
         os.environ["SLURM_JOB_ID"] = "1"
-        from unittest import mock
-
         with mock.patch.object(
             run_tests, "find_executable", lambda name, var: "/usr/bin/" + name
         ):
@@ -250,8 +261,6 @@ class Runner(unittest.TestCase):
         self.assertIn("needs an MPI launcher", result["error"])
 
     def test_under_srun_the_ranks_are_outside_the_sampled_tree(self):
-        from unittest import mock
-
         seen = {}
 
         def execute(
@@ -359,14 +368,16 @@ class Runner(unittest.TestCase):
         os.kill(pid, 9)
         self.fail("a rank was left running")
 
-    def write_locking_runner(self):
+    def write_locking_runner(self, on_term="exit 143"):
         """run_local.sh's lock and TERM trap, and a rank that ignores TERM."""
         script = os.path.join(self.vignette, "run_local.sh")
         with open(script, "w") as fh:
             fh.write(
                 "#!/bin/bash\n"
                 'OUT="$GS_OUTPUT"; mkdir -p "$OUT"; LOCK="$OUT/.run_local.lock"\n'
-                "mkdir \"$LOCK\"; trap 'rm -rf \"$LOCK\"' EXIT; trap 'exit 143' TERM\n"
+                'mkdir "$LOCK"; trap \'rm -rf "$LOCK"\' EXIT; trap \''
+                + on_term
+                + "' TERM\n"
                 "bash -c 'trap \"\" TERM; sleep 300' &\n"
                 'echo $! > "$OUT/rank.pid"\n'
                 "wait\n"
@@ -383,41 +394,129 @@ class Runner(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(out, ".run_local.lock")))
         self.assert_gone(int(open(os.path.join(out, "rank.pid")).read()))
 
-    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
-    def test_an_interrupted_run_stops_the_ranks_and_frees_the_lock(self):
-        import signal
+    def start(self, *extra, **popen):
+        """run_tests.py on the locking runner; returns it and its rank."""
         import subprocess
 
-        self.write_locking_runner()
-        out = os.path.join(self.vignette, "output")
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            runner = subprocess.Popen(
-                [
-                    sys.executable,
-                    os.path.join(HERE, "run_tests.py"),
-                    self.vignette,
-                    "--tool",
-                    "insitu",
-                    "--ranks",
-                    "2",
-                    "--no-metrics",
-                    "--launcher",
-                    "mpiexec",
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            pid_file = os.path.join(out, "rank.pid")
-            for _ in range(200):
-                if os.path.exists(pid_file) and os.path.getsize(pid_file):
-                    break
-                time.sleep(0.05)
-            rank = int(open(pid_file).read())
-            runner.send_signal(sig)
-            runner.wait(timeout=30)
-            self.assertFalse(os.path.exists(os.path.join(out, ".run_local.lock")), sig)
-            self.assert_gone(rank)
+        pid_file = os.path.join(self.vignette, "output", "rank.pid")
+        if os.path.exists(pid_file):
             os.remove(pid_file)
+        runner = subprocess.Popen(
+            [
+                sys.executable,
+                os.path.join(HERE, "run_tests.py"),
+                self.vignette,
+                "--tool",
+                "insitu",
+                "--ranks",
+                "2",
+                "--no-metrics",
+                "--launcher",
+                "mpiexec",
+            ]
+            + list(extra),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            **popen
+        )
+        for _ in range(200):
+            if os.path.exists(pid_file) and os.path.getsize(pid_file):
+                break
+            time.sleep(0.05)
+        with open(pid_file) as fh:
+            return runner, int(fh.read())
+
+    def assert_stopped(self, runner, rank, why):
+        runner.wait(timeout=30)
+        lock = os.path.join(self.vignette, "output", ".run_local.lock")
+        self.assertFalse(os.path.exists(lock), why)
+        self.assert_gone(rank)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_an_interrupted_run_stops_the_ranks_and_frees_the_lock(self):
+        # SIGHUP is a closed terminal or a dropped ssh: the run, in a session
+        # of its own, gets none of the terminal's signals.
+        self.write_locking_runner()
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            with self.subTest(sig=sig):
+                runner, rank = self.start()
+                runner.send_signal(sig)
+                self.assert_stopped(runner, rank, sig)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_second_signal_does_not_cut_the_stop_short(self):
+        # The rank ignores SIGTERM, so it lives until the SIGKILL that ends
+        # the grace: an impatient second Ctrl-C used to skip that.
+        self.write_locking_runner()
+        runner, rank = self.start()
+        for sig in (signal.SIGINT, signal.SIGINT, signal.SIGTERM):
+            runner.send_signal(sig)
+            time.sleep(0.7)
+        self.assert_stopped(runner, rank, "second signal")
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_signal_while_a_timeout_is_stopping_the_run(self):
+        # run_local.sh takes two seconds to clean up, within its grace.
+        stopping = os.path.join(self.vignette, "output", "stopping")
+        self.write_locking_runner(on_term='touch "$OUT/stopping"; sleep 2; exit 143')
+        runner, rank = self.start("--timeout", "1")
+        for _ in range(200):
+            if os.path.exists(stopping):
+                break
+            time.sleep(0.05)
+        runner.send_signal(signal.SIGTERM)
+        self.assert_stopped(runner, rank, "signal in the timeout's stop")
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_rank_that_outlives_run_local_is_stopped_too(self):
+        # The interrupt comes when run_local.sh has ended and the sampler is
+        # being stopped: the launch is over, a rank it left is not.
+        script = os.path.join(self.vignette, "run_local.sh")
+        with open(script, "w") as fh:
+            fh.write(
+                "#!/bin/bash\n"
+                'mkdir -p "$GS_OUTPUT"; sleep 300 > /dev/null 2>&1 &\n'
+                'echo $! > "$GS_OUTPUT/rank.pid"\n'
+            )
+        with mock.patch.object(
+            run_tests._PeakRssSampler, "stop", side_effect=KeyboardInterrupt
+        ), self.assertRaises(KeyboardInterrupt):
+            self.run_it("--tool", "insitu")
+        with open(os.path.join(self.vignette, "output", "rank.pid")) as fh:
+            self.assert_gone(int(fh.read()))
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "POSIX signals")
+    def test_nohup_is_respected(self):
+        self.write_locking_runner()
+        runner, rank = self.start(
+            preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        )
+        runner.send_signal(signal.SIGHUP)
+        time.sleep(1)
+        # Not even stopping: that would have freed the lock by now.
+        self.assertIsNone(runner.poll())
+        self.assertTrue(
+            os.path.exists(os.path.join(self.vignette, "output", ".run_local.lock"))
+        )
+        runner.send_signal(signal.SIGTERM)
+        self.assert_stopped(runner, rank, "after nohup")
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "POSIX signals")
+    def test_stop_signals_raise_once_and_are_restored(self):
+        before = signal.getsignal(signal.SIGTERM)
+        for sig, raised in (
+            (signal.SIGTERM, SystemExit),
+            (signal.SIGHUP, SystemExit),
+            (signal.SIGINT, KeyboardInterrupt),
+        ):
+            with self.subTest(sig=sig), self.assertRaises(raised):
+                with run_tests.stop_signals_raise():
+                    try:
+                        os.kill(os.getpid(), sig)
+                        time.sleep(5)
+                    finally:
+                        os.kill(os.getpid(), signal.SIGTERM)  # ignored now
+        self.assertEqual(signal.getsignal(signal.SIGTERM), before)
 
     def test_srun_is_known_by_name_wherever_it_is(self):
         for spec in (
@@ -437,9 +536,75 @@ class Runner(unittest.TestCase):
         os.environ["GS_LAUNCHER"] = "/opt/x/mpiexec -n {ranks} --bind-to core"
         code, result = self.run_it("--tool", "insitu", "--launcher", "auto")
         self.assertEqual(result["launcher"], "mpiexec")
+        # Without directories: the record is published.
+        self.assertEqual(result["launcher_spec"], "mpiexec -n {ranks} --bind-to core")
+
+    def test_directories_are_left_out_of_a_launcher_spec(self):
+        for spec, public in (
+            ("mpiexec", "mpiexec"),
+            ("srun --ntasks={ranks} --cpu-bind=cores", None),
+            ("'/home/me/my mpi/bin/mpiexec' -n {ranks}", "mpiexec -n {ranks}"),
+            ("mpirun --hostfile=/home/me/hosts", "mpirun --hostfile=hosts"),
+            ("env L=/home/me/a:/home/me/b mpiexec", "env L=a:b mpiexec"),
+            ("mpirun ~/bin/wrap -np {ranks}", "mpirun wrap -np {ranks}"),
+        ):
+            with self.subTest(spec=spec):
+                self.assertEqual(run_tests.without_directories(spec), public or spec)
+
+    def test_a_launcher_named_by_its_directory_is_the_one_used(self):
+        # Found in $MPI_EXEC_PATH and then run as a bare "mpiexec", it was
+        # another one on PATH, or none.
+        there = os.path.join(self.root, "my mpi")
+        os.makedirs(there)
+        for name in ("mpiexec", "srun"):
+            path = os.path.join(there, name)
+            with open(path, "w") as fh:
+                fh.write("#!/bin/sh\n")
+            os.chmod(path, 0o755)
+        import shlex
+
+        os.environ["MPI_EXEC_PATH"] = os.environ["SRUN_PATH"] = there
+        for asked in ("auto", "mpiexec"):
+            spec = run_tests.resolve_insitu_launcher(asked)
+            self.assertEqual(
+                shlex.split(spec), [os.path.join(there, "mpiexec"), "-n", "{ranks}"]
+            )
+        spec = run_tests.resolve_insitu_launcher("srun")
+        self.assertEqual(shlex.split(spec)[0], os.path.join(there, "srun"))
+        # Without it the bare name is kept: the MODULES.sh of the build may
+        # bring its own MPI, whose launcher must win.
+        del os.environ["MPI_EXEC_PATH"]
+        self.assertEqual(run_tests.resolve_insitu_launcher("mpiexec"), "mpiexec")
+
+    def test_threads_are_not_bound_to_one_core(self):
+        # Open MPI binds each rank to a core or two, which its threads would
+        # then share.
         self.assertEqual(
-            result["launcher_spec"], "/opt/x/mpiexec -n {ranks} --bind-to core"
+            run_tests.resolve_insitu_launcher("mpiexec", threads=8),
+            "mpiexec -n {ranks} --bind-to none",
         )
+        self.assertEqual(
+            run_tests.resolve_insitu_launcher("mpiexec", threads=1), "mpiexec"
+        )
+
+    def test_a_run_without_its_timing_csv_fails(self):
+        os.environ["FAKE_NO_CSV"] = "1"
+        code, result = self.run_it("--tool", "insitu")
+        self.assertEqual(code, 1)
+        self.assertIn("no timing CSV", result["error"])
+
+    def test_the_verdict_gets_this_python_and_no_metrics(self):
+        _, env, _ = run_tests.build_insitu_command(
+            self.vignette, self.parsed("--launcher", "mpiexec", "--no-metrics")
+        )
+        self.assertEqual(env["GS_PYTHON"], sys.executable)
+        self.assertEqual(env["VV_NO_METRICS"], "1")
+        os.environ["GS_PYTHON"] = "/usr/bin/python3"
+        _, env, _ = run_tests.build_insitu_command(
+            self.vignette, self.parsed("--launcher", "mpiexec")
+        )
+        self.assertEqual(env["GS_PYTHON"], "/usr/bin/python3")
+        self.assertNotIn("VV_NO_METRICS", env)
 
     def test_the_baseline_assertion_name_is_the_validators(self):
         source = os.path.join(

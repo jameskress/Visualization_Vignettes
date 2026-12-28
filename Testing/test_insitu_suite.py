@@ -14,8 +14,11 @@
 import json
 import os
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -185,23 +188,19 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(ran, ["gs05_b"])
         self.assertNotEqual(self.main("insitu", "--test_number", "3"), 0)
 
-    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
-    def test_ctrl_c_on_the_suite_stops_the_run_and_frees_its_lock(self):
-        """Third review of #269: the suite killed run_tests 0.25 s after
-        Ctrl-C, before run_tests had stopped the run's own process group
-        (which the terminal's signal does not reach)."""
-        import signal
-        import subprocess
-        import sys
-        import time
-
-        out = os.path.join(self.vignette, "output")
-        with open(os.path.join(self.vignette, "run_local.sh"), "w") as fh:
+    def start_suite(self, root):
+        """test_suite.py on a copy of the tree, whose run holds the sweep
+        lock and has a rank that ignores SIGTERM; returns it, the rank's pid
+        and the lock."""
+        shutil.copytree(self.root, root)
+        vignette = os.path.join(root, "In_Situ_Vignettes", "gs99_demo")
+        out = os.path.join(vignette, "output")
+        with open(os.path.join(vignette, "run_local.sh"), "w") as fh:
             fh.write(
                 "#!/bin/bash\n"
                 'OUT="$GS_OUTPUT"; mkdir -p "$OUT"; LOCK="$OUT/.run_local.lock"\n'
                 "mkdir \"$LOCK\"; trap 'rm -rf \"$LOCK\"' EXIT; trap 'exit 143' TERM\n"
-                "sleep 300 &\n"
+                "bash -c 'trap \"\" TERM; sleep 300' &\n"
                 'echo $! > "$OUT/rank.pid"\n'
                 "wait\n"
             )
@@ -209,7 +208,7 @@ class EndToEnd(unittest.TestCase):
             [
                 sys.executable,
                 os.path.join(HERE, "test_suite.py"),
-                self.root,
+                root,
                 "--test_type",
                 "insitu",
                 "--machine_name",
@@ -224,37 +223,99 @@ class EndToEnd(unittest.TestCase):
             stderr=subprocess.DEVNULL,
             start_new_session=True,  # its own terminal-like process group
         )
-        pid_file = os.path.join(out, "rank.pid")
-        for _ in range(400):
-            if os.path.exists(pid_file) and os.path.getsize(pid_file):
-                break
-            time.sleep(0.05)
-        rank = int(open(pid_file).read())
+        return (
+            suite,
+            os.path.join(out, "rank.pid"),
+            os.path.join(out, ".run_local.lock"),
+        )
 
-        def reap():  # run_local.sh exits when its rank does
-            try:
-                os.kill(rank, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+    @staticmethod
+    def running(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
 
-        self.addCleanup(reap)
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_stopping_the_suite_stops_the_run_and_frees_its_lock(self):
+        """However the suite is stopped: by the terminal, which signals its
+        whole group but not the run's own, or by a signal to it alone. The
+        rank ignores SIGTERM, so run_tests needs its whole grace, and the
+        suite must wait for it."""
+        # Side by side, as each takes the grace.
+        cases = {
+            "Ctrl-C": lambda p: os.killpg(p.pid, signal.SIGINT),
+            "closed terminal": lambda p: os.killpg(p.pid, signal.SIGHUP),
+            "SIGTERM to the suite": lambda p: p.send_signal(signal.SIGTERM),
+            "SIGINT to the suite": lambda p: p.send_signal(signal.SIGINT),
+        }
+        parent = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, parent, True)
+        started = {
+            name: self.start_suite(os.path.join(parent, str(i)))
+            for i, name in enumerate(cases)
+        }
+        ranks = {}
+        for name, (suite, pid_file, _) in started.items():
+            for _ in range(400):
+                if os.path.exists(pid_file) and os.path.getsize(pid_file):
+                    break
+                time.sleep(0.05)
+            with open(pid_file) as fh:
+                ranks[name] = int(fh.read())
         time.sleep(0.5)  # into the wait, past the sampler's start
-        os.killpg(suite.pid, signal.SIGINT)  # as the terminal sends Ctrl-C
-        suite.wait(timeout=60)
-        self.assertFalse(os.path.exists(os.path.join(out, ".run_local.lock")))
-        for _ in range(100):
-            try:
-                os.kill(rank, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(0.05)
-        else:
-            self.fail("the run's rank was left running after Ctrl-C")
+        for name, stop in cases.items():
+            stop(started[name][0])
+        for name, (suite, _, lock) in started.items():
+            with self.subTest(stopped_by=name):
+                self.assertNotEqual(suite.wait(timeout=60), 0)
+                deadline = time.time() + 3
+                while self.running(ranks[name]) and time.time() < deadline:
+                    time.sleep(0.05)
+                left = self.running(ranks[name])
+                if left:
+                    os.kill(ranks[name], signal.SIGKILL)
+                self.assertFalse(left, "the run's rank was left running")
+                self.assertFalse(os.path.exists(lock))
+
+    def test_the_other_suites_launch_as_they_always_did(self):
+        args = mock.Mock(test_type="ParaView")
+        with mock.patch.object(
+            test_suite, "build_run_command", return_value=(["x"], __file__)
+        ), mock.patch.object(
+            test_suite.subprocess, "Popen"
+        ) as popen, mock.patch.object(
+            test_suite.subprocess, "run", return_value=mock.Mock(returncode=0)
+        ) as run:
+            test_suite.run_local_test(self.vignette, args)
+        run.assert_called_once()
+        popen.assert_not_called()
+
+    def test_only_this_users_lock_on_this_host_can_be_stale(self):
+        import getpass
+        import socket
+
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        lock = os.path.join(self.root, "lock")
+        os.makedirs(lock)
+        host, user = socket.gethostname(), getpass.getuser()
+        for owner, stale in (
+            ((host, dead.pid, user), True),
+            (("elsewhere", dead.pid, user), False),
+            ((host, dead.pid, "someone"), False),
+            ((host, os.getpid(), user), False),
+            ((host, "", user), False),
+        ):
+            with self.subTest(owner=owner):
+                with open(os.path.join(lock, "owner"), "w") as fh:
+                    fh.write("{0} {1} {2}\n".format(*owner))
+                self.assertEqual(test_suite.insitu_lock_stale(lock), stale)
 
     def test_a_stale_lock_of_this_user_here_does_not_refuse(self):
         import getpass
         import socket
-        import subprocess
 
         dead = subprocess.Popen(["true"])
         dead.wait()
@@ -373,6 +434,56 @@ class Submission(unittest.TestCase):
         )
         self.assertEqual(check_submission.check_file(repo, ok), [])
         self.assertTrue(check_submission.check_file(repo, bad))
+
+    def test_a_record_with_a_private_path_is_refused(self):
+        import datetime
+
+        import check_submission
+
+        def problems(**fields):
+            record = {
+                "metrics_schema": 10,
+                "run_id": "x",
+                "execution_time": 1.0,
+                "run_succeeded": True,
+            }
+            record.update(fields)
+            now = datetime.datetime.now()
+            return check_submission.check_new_record(
+                "site-a", now.strftime("%Y-%m-%d %H:%M:%S"), record, now
+            )
+
+        self.assertEqual(
+            problems(
+                build={"launcher_spec": "srun --cpu-bind=cores"},
+                insitu=[{"build_modules": ["paraview/6.2.1"]}],
+                rate="3 MB/s and/or n/a",
+            ),
+            [],
+        )
+        for fields in (
+            {"build": {"launcher_spec": "/home/me/mpi/bin/mpiexec -n 2"}},
+            {"insitu": [{"build_tree": "/home/me/gs/install"}]},
+            {"note": "--hostfile=~/hosts"},
+            {"note": "C:\\Users\\me\\x"},
+        ):
+            with self.subTest(fields=fields):
+                found = problems(**fields)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("path", found[0])
+
+    def test_in_situ_baseline_directory_names_are_checked(self):
+        import check_submission
+
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo)
+        for suite in ("ParaView_Vignettes", "In_Situ_Vignettes"):
+            path = os.path.join(
+                repo, suite, "x01_a", "Testing", "Baseline", "bad.host.name"
+            )
+            os.makedirs(path)
+            open(os.path.join(path, "x.png"), "w").close()
+        self.assertEqual(len(check_submission.baseline_problems(repo)), 2)
 
     def test_manage_metrics_takes_insitu_on_the_command_line(self):
         import manage_metrics

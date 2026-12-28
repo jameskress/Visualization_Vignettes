@@ -76,6 +76,7 @@ from run_tests import (
     GROUP_STOP_GRACE,
     RUN_RESULT_FILENAME,
     read_run_result,
+    stop_signals_raise,
     write_run_result,
 )  # noqa: E402
 import storage_probe  # noqa: E402
@@ -161,6 +162,28 @@ def build_run_command(test_dir, args):
     return cmd, run_tests_path
 
 
+def run_and_stop(cmd, env):
+    """subprocess.run for an in situ run, whose ranks are in a process group
+    of their own that no signal to this one reaches. However the suite is
+    stopped (Ctrl-C, SIGTERM, a closed terminal), run_tests.py is told and
+    given time to stop them; subprocess.run would kill it after 0.25 s."""
+    with stop_signals_raise():
+        process = subprocess.Popen(cmd, env=env)
+        try:
+            returncode = process.wait()
+        except BaseException:
+            # A second signal to run_tests.py, when the terminal has already
+            # sent it one, is ignored there.
+            process.terminate()
+            try:
+                process.wait(timeout=GROUP_STOP_GRACE + 5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            raise
+    return subprocess.CompletedProcess(cmd, returncode)
+
+
 def run_local_test(test_dir, args):
     """Run one vignette locally and return run_tests.py's recorded result."""
     cmd, run_tests_path = build_run_command(test_dir, args)
@@ -181,20 +204,10 @@ def run_local_test(test_dir, args):
     env.pop("VV_BASELINE_DIR", None)
     if BASELINE_REF_ROOT is not None:
         env["VV_BASELINE_DIR"] = baseline_root(test_dir)
-    process = subprocess.Popen(cmd, env=env)
-    try:
-        returncode = process.wait()
-    except KeyboardInterrupt:
-        # Ctrl-C reached run_tests too. Let it stop its run (an in situ run
-        # has its own process group, which the terminal's signal does not
-        # reach) rather than kill it after subprocess.run's 0.25 s.
-        try:
-            process.wait(timeout=GROUP_STOP_GRACE + 5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-        raise
-    completed = subprocess.CompletedProcess(cmd, returncode)
+    if is_insitu(args.test_type):
+        completed = run_and_stop(cmd, env)
+    else:
+        completed = subprocess.run(cmd, env=env)
 
     testing_dir = os.path.join(test_dir, "Testing")
     payload = read_run_result(testing_dir)
@@ -2170,7 +2183,7 @@ def run_test(test_dir, dir_name, args):
             )
             with open(os.path.join(testing_dir, TEXT_RESULTS_FILENAME), "w") as handle:
                 json.dump([{"logs_match": text_comparison_result}], handle, indent=4)
-        else:
+        elif not insitu:
             # ex00 through ex06 carry one; ex07 onward deliberately do not.
             # The text gate is a subset match with paths and timestamps
             # stripped, so on a vignette that already declares numeric

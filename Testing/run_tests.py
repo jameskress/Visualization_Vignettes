@@ -42,11 +42,13 @@
 import argparse
 import contextlib
 import csv
+import hashlib
 import json
 import math
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -711,9 +713,41 @@ def pm_energy(before, after):
     return used
 
 
-# Shorter than test_suite's STOP_GRACE, so a suite stopping run_tests gives
-# it time to stop the run's group first.
+# How long a stopped run has to end by itself before SIGKILL. test_suite.py
+# waits longer than this for run_tests.py to finish the stop.
 GROUP_STOP_GRACE = 5
+
+
+@contextlib.contextmanager
+def stop_signals_raise():
+    """Within this block the first SIGINT, SIGTERM or SIGHUP raises
+    (KeyboardInterrupt, or SystemExit for the other two) and later ones are
+    ignored, so the clean-up it starts is not cut short by a second Ctrl-C.
+    A signal already ignored (nohup, a background job) stays ignored."""
+    import signal
+
+    names = [n for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n)]
+    previous = {}
+
+    def stop(signum, _frame):
+        for number in previous:
+            signal.signal(number, signal.SIG_IGN)
+        if signum == signal.SIGINT:
+            raise KeyboardInterrupt
+        raise SystemExit(128 + signum)
+
+    try:
+        for number in (getattr(signal, name) for name in names):
+            if signal.getsignal(number) != signal.SIG_IGN:
+                previous[number] = signal.getsignal(number)
+                signal.signal(number, stop)
+    except ValueError:  # not the main thread, which alone may set handlers
+        previous.clear()
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 def _group_to_stop(pid):
@@ -738,19 +772,34 @@ def _stop_group(process, grace=GROUP_STOP_GRACE):
         process.kill()
         process.wait()
         return
-    with contextlib.suppress(OSError):
-        os.killpg(group, signal.SIGTERM)
+
+    def gone():
+        """True once no process of the group is left, False after the grace."""
+        while time.time() < deadline:
+            process.poll()  # reap the leader, or its zombie keeps the group
+            try:
+                os.killpg(group, 0)
+            except OSError:
+                return True
+            time.sleep(0.05)
+        return False
+
     deadline = time.time() + grace
-    while time.time() < deadline:
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            process.wait(timeout=0.1)
-        try:
-            os.killpg(group, 0)
-        except OSError:
-            return
-    with contextlib.suppress(OSError):
-        os.killpg(group, signal.SIGKILL)
-    process.wait()
+    ended = False
+    try:
+        with contextlib.suppress(OSError):
+            os.killpg(group, signal.SIGTERM)
+        ended = gone()
+    except BaseException:
+        # A signal while stopping (stop_signals_raise lets one through, when
+        # a timeout began the stop): the run still gets its whole grace.
+        ended = gone()
+        raise
+    finally:
+        if not ended:
+            with contextlib.suppress(OSError):
+                os.killpg(group, signal.SIGKILL)
+        process.wait()
 
 
 def _execute(
@@ -821,6 +870,7 @@ def _execute(
     sampler = None
     telemetry = None
     process = None
+    group_stopped = False
     try:
         with open(stdout_path, "w") as stdout_file, open(
             stderr_path, "w"
@@ -874,6 +924,7 @@ def _execute(
                     # 0.25 s) would otherwise leave the run going and its
                     # lock held (#269 review).
                     if own_group:
+                        group_stopped = True
                         _stop_group(process)
                     raise
             finally:
@@ -904,8 +955,9 @@ def _execute(
         # Ctrl-C, or the SIGTERM main() turns into SystemExit. A launch in its
         # own session no longer gets the terminal's or the parent's signal, so
         # stop it here rather than leave the ranks and run_local.sh's lock
-        # behind (#269 review).
-        if own_group and process is not None and process.poll() is None:
+        # behind (#269 review). Even when run_local.sh itself has ended: a
+        # rank may outlive it.
+        if own_group and process is not None and not group_stopped:
             _stop_group(process)
         raise
 
@@ -1679,6 +1731,26 @@ GS_BUILD_FILE = "gs_build.json"  # gs_vignette.BUILD_INFO_FILE
 INSITU_LAUNCHERS = ("mpiexec", "mpirun", "srun")
 
 
+def without_directories(spec):
+    """A launcher spec with the directory left out of every path in it. The
+    record is published, and a path can name a user or a private install."""
+    try:
+        words = shlex.split(spec)
+    except ValueError:
+        words = spec.split()
+    return " ".join(re.sub(r"(^|[=:,])[^=:,]*/", r"\1", word) for word in words)
+
+
+def _launcher_program(name, env_var):
+    """`name`, or its quoted path when $env_var's directory holds it. The bare
+    name is looked up on PATH at launch, after the build's MODULES.sh, whose
+    own MPI must win."""
+    found = find_executable(name, env_var) if os.environ.get(env_var) else None
+    if not found or found == shutil.which(name):
+        return name
+    return shlex.quote(found.replace("{", "{{").replace("}", "}}"))
+
+
 def resolve_insitu_launcher(launcher, nodes=1, threads=None):
     """The GS_LAUNCHER run_local.sh passes to the simulation, or None.
 
@@ -1704,20 +1776,25 @@ def resolve_insitu_launcher(launcher, nodes=1, threads=None):
                 None,
             )
     if launcher == "srun":
-        spec = "srun --kill-on-bad-exit=1 --nodes={0} --ntasks={{ranks}}".format(nodes)
+        spec = "{0} --kill-on-bad-exit=1 --nodes={1} --ntasks={{ranks}}".format(
+            _launcher_program("srun", "SRUN_PATH"), nodes
+        )
         if threads:
             spec += " --cpus-per-task={0}".format(threads)
         return spec
     if launcher in INSITU_LAUNCHERS:
-        return launcher
+        program = _launcher_program(launcher, "MPI_EXEC_PATH")
+        if threads and threads > 1:
+            # Open MPI binds each rank to a core or two, which the rank's
+            # threads would then share.
+            return program + " -n {ranks} --bind-to none"
+        return launcher if program == launcher else program + " -n {ranks}"
     return None
 
 
 def launcher_name(spec):
     """srun, mpiexec or mpirun when the GS_LAUNCHER spec runs one (also by
     path, or after env VAR=...), else its first word's name."""
-    import shlex
-
     try:
         words = [os.path.basename(w) for w in shlex.split(spec)]
     except ValueError:
@@ -1787,6 +1864,14 @@ def _number(text):
     except ValueError:
         return None
     return int(value) if value.is_integer() and "." not in str(text) else value
+
+
+def _install_id(install):
+    """A short id that tells one install from another without publishing where
+    it is, as build["id"] does for the other suites' executables."""
+    if not install:
+        return None
+    return hashlib.sha256(str(install).encode("utf-8")).hexdigest()[:12]
 
 
 def _perf_dir(run_dir):
@@ -1866,7 +1951,7 @@ def insitu_entries(output_root, ranks, document, started_at=None):
                 # Null until the launcher writes gs_build.json (#182).
                 "build_commit": build.get("commit"),
                 "build_modules": build.get("modules"),
-                "build_tree": build.get("install"),
+                "build_install_id": _install_id(build.get("install")),
                 "startup": meta.get("startup"),
                 "startup_after_loop": summary.get("startup_after_loop"),
             }
@@ -1959,7 +2044,7 @@ def run_local_insitu(test_dir, output_dir, args):
     )
     # The launcher's name, as for the other suites; the whole spec beside it.
     payload["launcher"] = launcher_name(env["GS_LAUNCHER"])
-    payload["launcher_spec"] = env["GS_LAUNCHER"]
+    payload["launcher_spec"] = without_directories(env["GS_LAUNCHER"])
     payload = _apply_insitu_verdict(payload, env["GS_OUTPUT"], args.ranks, started_at)
     write_run_result(output_dir, payload)
     if payload.get("skipped"):
@@ -2106,7 +2191,7 @@ def build_parser():
         type=int,
         default=None,
         help="Threads per rank. Defaults to $SLURM_CPUS_PER_TASK, then the "
-        "host CPU count.",
+        "host CPU count (for the in situ suite, then 1).",
     )
     parser.add_argument(
         "--launcher",
@@ -2196,25 +2281,13 @@ def main(argv=None):
     if tool == "auto" and "In_Situ_Vignettes" in test_dir.split(os.sep):
         tool = "insitu"
     if tool == "insitu":
-        # A SIGTERM (a job's end, timeout(1), the suite stopping) becomes
-        # SystemExit, so _execute stops the run's process group on the way out.
-        import signal
-
-        def _terminate(signum, _frame):
-            raise SystemExit(128 + signum)
-
-        previous = None
-        try:
-            previous = signal.signal(signal.SIGTERM, _terminate)
-        except (AttributeError, ValueError):  # no SIGTERM, or not the main thread
-            pass
         if not args.write_metrics:
             print("--no-metrics: this run will not be recorded in the history.")
-        try:
+        # Ctrl-C, a SIGTERM (a job's end, timeout(1), the suite stopping) or
+        # a SIGHUP (a closed terminal) raises, so _execute stops the run's
+        # process group on the way out.
+        with stop_signals_raise():
             payload = run_local_insitu(test_dir, output_dir, args)
-        finally:
-            if previous is not None:
-                signal.signal(signal.SIGTERM, previous)
         if not args.write_metrics:
             payload["metrics_suppressed"] = True
             write_run_result(output_dir, payload)

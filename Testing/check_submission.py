@@ -143,8 +143,35 @@ def base_document(repo, base, path):
     return document if isinstance(document, dict) else {}
 
 
+# An absolute or home path anywhere in a string: /home/me/x, --file=~/x,
+# C:\\Users\\me. "MB/s" and "https://..." are not.
+PRIVATE_PATH = re.compile(
+    r"""(?:^|[\s=:,'"(\[])(?:(?:~|/[^\s/:,'"=]+)/|[A-Za-z]:\\)[^\s]"""
+)
+
+
+def private_paths(value, where=""):
+    """The fields of a record that hold a path. A path can name a user or a
+    private install, and the record is published."""
+    if isinstance(value, dict):
+        items = value.items()
+    elif isinstance(value, list):
+        items = enumerate(value)
+    else:
+        found = isinstance(value, str) and PRIVATE_PATH.search(value)
+        return [where] if found else []
+    return [
+        path
+        for key, item in items
+        for path in private_paths(item, "{0}.{1}".format(where, key).lstrip("."))
+    ]
+
+
 def check_new_record(config, timestamp, record, now):
-    problems = []
+    problems = [
+        "{0} holds a file path, which would be published".format(field)
+        for field in private_paths(record)
+    ]
     schema = record.get("metrics_schema")
     if not isinstance(schema, int) or schema < MIN_COMPARABLE_SCHEMA:
         problems.append(
@@ -293,7 +320,7 @@ def check_file(repo, path, base=None, now=None):
 def baseline_problems(repo):
     """Per-site baseline directories whose names cannot be published."""
     problems = []
-    for _tool, suite in SUITES:
+    for suite in [suite for _tool, suite in SUITES] + [INSITU_SUITE]:
         pattern = os.path.join(repo, suite, "*", "Testing", "Baseline", "*")
         for directory in sorted(glob.glob(pattern)):
             if not os.path.isdir(directory):
