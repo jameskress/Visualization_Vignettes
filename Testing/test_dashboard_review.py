@@ -16,7 +16,7 @@ import speed_index  # noqa: E402
 
 
 class ExemptGate(unittest.TestCase):
-    """ex08 on a CPU-only machine passes as exempt, but its row read
+    """ex08 run with --non_gpu_machine passes as exempt, but its row read
     "pass" beside "Numeric FAIL" with no reason given."""
 
     verdicts = {"passed": True, "gpu_exempt": True, "image": "PASS", "numeric": "FAIL"}
@@ -37,7 +37,32 @@ class ExemptGate(unittest.TestCase):
         for said in (text, detail):
             self.assertNotIn("this machine", said)
             self.assertNotIn("used", said)
+            # ex00 and ex08 both run without a GPU; their baseline is from one.
+            self.assertNotIn("needs a GPU", said)
             self.assertIn("--non_gpu_machine", said)
+
+    def test_the_status_names_the_gates_that_failed(self):
+        # ex00's text gate has no column: all 30 exempt records failed it and
+        # no page said so (pre-review of #271).
+        for verdicts, named in (
+            ({"run": True, "numeric": "PASS", "text": False}, "text"),
+            ({"run": False}, "run"),
+            ({"run": True, "image": "FAIL", "numeric": "FAIL"}, "image, numeric"),
+        ):
+            verdicts = dict(verdicts, passed=True, gpu_exempt=True)
+            status, detail = dashboard.status_of({"verdicts": verdicts})
+            self.assertEqual(status, "pass")
+            self.assertIn("these failed: {0} (".format(named), detail)
+
+    def test_nothing_failed_is_not_called_exempt(self):
+        verdicts = {"run": True, "numeric": "PASS", "passed": True, "gpu_exempt": True}
+        self.assertEqual(
+            dashboard.status_of({"verdicts": verdicts}), ("pass", "all gates passed")
+        )
+
+    def test_the_pages_define_exempt(self):
+        # A title shows on hover only, so never on a phone.
+        self.assertIn("<dt>Exempt</dt>", dashboard.how_to_read())
 
     def test_the_machine_page_row_shows_the_label(self):
         import test_dashboard_redesign as redesign
@@ -50,7 +75,7 @@ class ExemptGate(unittest.TestCase):
         html = dashboard.render_tool_section(
             "ParaView", rows, state, dashboard.VersionStyle(["6.2.1"]), []
         )
-        self.assertIn("exempt (needs a GPU)", html)
+        self.assertIn("exempt (baseline is from a GPU)", html)
         self.assertNotIn("<td>FAIL</td>", html)
         # The image cell is a second call of its own.
         rec["verdicts"] = dict(self.verdicts, image="FAIL")
@@ -161,7 +186,7 @@ class ExemptVerdicts(unittest.TestCase):
             text = dashboard.verdict_text(
                 {"numeric": raw, "passed": True, "gpu_exempt": True}, "numeric"
             )
-            self.assertIn("exempt (needs a GPU)", text)
+            self.assertIn("exempt (baseline is from a GPU)", text)
             self.assertIn(raw, text)
 
     def test_pass_and_unexempt_failures_are_unchanged(self):

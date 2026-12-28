@@ -17,9 +17,13 @@
 #
 # Author: James Kress, <james@jameskress.com>
 
+import contextlib
 import datetime
+import io
+import json
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -87,6 +91,28 @@ class TheCommittedDescriptions(unittest.TestCase):
         published = dashboard.public_machines()
         self.assertIn("workstation", published)
         self.assertNotIn("KW61316", repr(published))
+
+    def test_a_broken_file_or_entry_does_not_stop_the_build(self):
+        # A push to master only reports a broken machines.json: the results
+        # must still be published (pre-review of #271).
+        good = machines.load()["ibex-cpu"]
+        broken = {"a": "text", "b": dict(good, energy=5), "c": {}, "good": good}
+        for text, described in (
+            ("{not json", []),
+            ("[]", []),
+            (json.dumps(broken), ["good"]),
+        ):
+            with self.subTest(text=text[:10]), tempfile.TemporaryDirectory() as root:
+                os.makedirs(os.path.join(root, "Testing"))
+                path = os.path.join(root, machines.MACHINES_FILE)
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):
+                    dashboard.build_site(os.path.join(root, "out"), repo_root=root)
+                    published = dashboard.public_machines(root)
+                self.assertEqual(sorted(published), described)
+                self.assertIn("WARNING: Testing/machines.json", said.getvalue())
 
 
 class HeadlineCounts(unittest.TestCase):

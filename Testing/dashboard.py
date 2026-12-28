@@ -680,17 +680,19 @@ STATUS = {
 STATUS_ORDER = ("pass", "fail", "ran_ok", "run_failed", "unknown")
 
 
+# Why a failed gate does not fail ex00 and ex08 on a --non_gpu_machine. It
+# repeats what the record holds, the flag: not that the vignette cannot run
+# without a GPU (both do), nor that the run used none (pre-review of #271).
+EXEMPT_REASON = (
+    "the saved result is from a GPU, and this run was started with "
+    "--non_gpu_machine, the test suite's option for machines without one"
+)
+
+
 def status_of(record):
     """(status key, explanation) for one record."""
     verdicts = record.get("verdicts")
     if isinstance(verdicts, dict):
-        if verdicts.get("passed"):
-            if verdicts.get("gpu_exempt"):
-                return "pass", (
-                    "exempt: needs a GPU, and the run was started with "
-                    "--non_gpu_machine"
-                )
-            return "pass", "all gates passed"
         failed = [
             name
             for name in ("image", "numeric", "csv")
@@ -700,6 +702,14 @@ def status_of(record):
             failed.insert(0, "run")
         if verdicts.get("text") is False:
             failed.append("text")
+        if verdicts.get("passed"):
+            # Exempt or not, the gates that failed are named: ex00's text gate
+            # has no column of its own, so nothing else on the page says so.
+            if verdicts.get("gpu_exempt") and failed:
+                return "pass", "exempt, although these failed: {0} ({1})".format(
+                    ", ".join(failed), EXEMPT_REASON
+                )
+            return "pass", "all gates passed"
         return "fail", "failed: " + (", ".join(failed) or "unknown gate")
     if record.get("run_succeeded") is True:
         return "ran_ok", "the run succeeded (gate verdicts are recorded from schema 6)"
@@ -2577,6 +2587,13 @@ HOW_TO_READ = (
         "in {0} days, or the last run used an older version than the one the suite "
         "tests by default.",
     ),
+    (
+        "Exempt",
+        "ex00 and ex08 report the graphics driver, and their saved results "
+        "(baselines) are from a GPU. Where the suite is told that a machine has "
+        "none (--non_gpu_machine), a difference from those does not fail them. "
+        "The check's own result stays beside the label.",
+    ),
 )
 
 
@@ -3161,21 +3178,19 @@ def verdict_text(verdicts, key):
     if not verdicts:
         return NOT_RECORDED
     value = verdicts.get(key) or ""
-    # A vignette that needs a GPU passes as exempt on a --non_gpu_machine; its
-    # failed gate is expected there, and a bare FAIL beside "pass" read as a
-    # contradiction. Any verdict other than PASS gets the label (ERROR,
-    # MISSING OUTPUT and NO BASELINE contradict "pass" the same way) and stays
-    # visible after it. The label repeats the flag and claims nothing about
-    # what the run used: that is measured elsewhere (CodeRabbit on #271).
+    # ex00 and ex08 pass as exempt on a --non_gpu_machine; a failed gate is
+    # expected there, and a bare FAIL beside "pass" read as a contradiction.
+    # Any verdict other than PASS gets the label (ERROR, MISSING OUTPUT and NO
+    # BASELINE contradict "pass" the same way) and stays visible after it
+    # (CodeRabbit on #271).
     if (
         value not in ("", "PASS")
         and verdicts.get("passed")
         and verdicts.get("gpu_exempt")
     ):
         label = (
-            "<span class='exempt' title='this vignette needs a GPU and the run "
-            "was started with --non_gpu_machine, so it passes whatever this "
-            "check found'>exempt (needs a GPU)</span>"
+            "<span class='exempt' title='{0}'>exempt (baseline is from a GPU)"
+            "</span>".format(esc(EXEMPT_REASON))
         )
         return "{0}: {1}".format(label, esc(value))
     return esc(value)
@@ -3412,11 +3427,35 @@ MACHINE_LABELS = (
 
 
 def public_machines(repo_root=REPO_ROOT):
-    """{public configuration name: entry with host names scrubbed}."""
-    return {
-        public_text(config): scrub(entry)
-        for config, entry in machines.load(repo_root).items()
-    }
+    """{public configuration name: entry with host names scrubbed}.
+
+    A file or an entry that cannot be read is left out with a warning, as
+    dashboard.yml promises for a push to master: the results must still be
+    published. A pull request is stopped by check_submission.py."""
+    try:
+        entries = machines.load(repo_root)
+    except (OSError, ValueError) as exc:
+        print(
+            "WARNING: {0} cannot be read, so no machine is described: "
+            "{1}".format(machines.MACHINES_FILE, exc),
+            file=sys.stderr,
+        )
+        return {}
+    out = {}
+    for config, entry in entries.items():
+        # Null numbers are fine here: check_submission.py knows which
+        # configurations are retired, and the page says "not recorded".
+        problems = machines.entry_problems(config, entry, retired=True)
+        if problems:
+            print(
+                "WARNING: {0}: not described: {1}".format(
+                    machines.MACHINES_FILE, "; ".join(problems)
+                ),
+                file=sys.stderr,
+            )
+            continue
+        out[public_text(config)] = scrub(entry)
+    return out
 
 
 def machine_value(key, value):

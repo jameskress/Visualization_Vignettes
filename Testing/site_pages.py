@@ -651,25 +651,34 @@ def insitu_vignettes(repo=REPO_ROOT):
     """[(id, title)] of the in situ vignettes the catalogue lists. The card
     named is00 alone after is01, gs01, gs02 and gs05 were added.
 
-    Empty for a catalogue that cannot be read: a pull request is stopped by
-    its own check, and on master one list must not keep the new results and
-    the gallery from being published (CodeRabbit on #271)."""
+    A catalogue, or an entry, that cannot be read is left out with a warning:
+    a pull request is stopped by its own check, and on master one list must
+    not keep the new results and the gallery from being published (CodeRabbit
+    on #271)."""
     try:
-        return [
-            (vid, entry.get("title", vid))
-            for vid, entry in catalogue.load(repo).items()
-            if any(
-                path.startswith("In_Situ_Vignettes/")
-                for path in entry.get("tools", {}).values()
-            )
-        ]
-    except (OSError, ValueError, AttributeError) as exc:
+        entries = catalogue.load(repo)
+    except (OSError, ValueError) as exc:
         print(
             "WARNING: {0} cannot be read, so the landing page lists no in situ "
             "vignettes: {1}".format(catalogue.CATALOGUE_FILE, exc),
             file=sys.stderr,
         )
         return []
+    listed = []
+    for vid, entry in entries.items():
+        try:
+            if any(
+                path.startswith("In_Situ_Vignettes/")
+                for path in entry.get("tools", {}).values()
+            ):
+                listed.append((vid, entry.get("title") or vid))
+        except AttributeError as exc:
+            print(
+                "WARNING: {0}: the entry {1} cannot be read, so the landing "
+                "page leaves it out: {2}".format(catalogue.CATALOGUE_FILE, vid, exc),
+                file=sys.stderr,
+            )
+    return listed
 
 
 def insitu_list(vignettes):

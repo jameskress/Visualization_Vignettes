@@ -10,6 +10,7 @@
 
 import contextlib
 import io
+import json
 import os
 import re
 import sys
@@ -371,7 +372,7 @@ class LandingInside(unittest.TestCase):
     def test_a_broken_catalogue_does_not_stop_the_site(self):
         # On master the records check only reports: the results and the
         # gallery must still be published (CodeRabbit on #271).
-        for text in ("{not json", "[]", '{"is00": "a string"}'):
+        for text in ("{not json", "[]", ""):
             with self.subTest(text=text):
                 root = tempfile.mkdtemp()
                 self.addCleanup(shutil.rmtree, root, True)
@@ -387,6 +388,20 @@ class LandingInside(unittest.TestCase):
                     self.assertTrue(
                         os.path.isfile(os.path.join(out, page, "index.html"))
                     )
+
+    def test_a_broken_entry_is_the_only_one_left_out(self):
+        good = {"title": "Good", "tools": {"Catalyst": "In_Situ_Vignettes/is01_x"}}
+        document = {"ex05": "a string", "is00": {"tools": None}, "is01": good}
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo, True)
+        with open(os.path.join(repo, "vignettes.json"), "w") as handle:
+            json.dump(document, handle)
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            listed = site_pages.insitu_vignettes(repo)
+        self.assertEqual(listed, [("is01", "Good")])
+        for vid in ("ex05", "is00"):
+            self.assertIn("the entry {0} cannot be read".format(vid), said.getvalue())
 
     def test_the_built_page_has_no_written_in_count(self):
         with open(os.path.join(self.out, "root", "index.html"), encoding="utf-8") as fh:
