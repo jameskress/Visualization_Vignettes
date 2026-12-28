@@ -611,7 +611,8 @@ back. It appends one line per submission (time, seed, run, nodes, Slurm job)
 to `<results-dir>/submissions.tsv`.
 
 `corpus_index.py` writes `<prefix>_repeats.csv` next to the index: per
-configuration, the number of runs and, for the reader and writer step,
+configuration (one row for each way it was launched: `fixed_addresses`,
+`catalyst_staged`), the number of runs and, for the reader and writer step,
 `Vis_Time`, `ADIOS_Wait` and io times, the median, minimum, maximum, spread
 and the outlier runs (further from the median than 3 scaled median absolute
 deviations, at least 10% of the median and at least 50 ms). With only two

@@ -26,7 +26,8 @@ results directories (a run is any <id>_job.sbat). Each row holds:
   when a run does not have it.
 
 Runs generated with repeats (<id>_r01 ...) carry repeat_of and repeat
-columns, and <out_prefix>_repeats.csv summarizes each configuration: the
+columns, and <out_prefix>_repeats.csv summarizes each configuration (a
+row for each way it was launched: fixed_addresses, catalyst_staged): the
 number of runs, and for each headline time its median, minimum, maximum,
 spread and the repeats that are outliers (further from the median than
 OUTLIER_MADS scaled median absolute deviations, and at least OUTLIER_FLOOR
@@ -555,15 +556,15 @@ def main(argv):
         )
     )
     for s in flagged:
+        name = s["config"]
+        if s["fixed_addresses"]:
+            name += " (fixed addresses)"
+        if s["catalyst_staged"]:
+            name += " (staged)"
         if s["outlier_runs"]:
-            print("  outlier: " + s["config"] + ": " + s["outlier_runs"])
+            print("  outlier: " + name + ": " + s["outlier_runs"])
         if s["few_runs_wide"]:
-            print(
-                "  two runs disagree (rerun): "
-                + s["config"]
-                + ": "
-                + s["few_runs_wide"]
-            )
+            print("  two runs disagree (rerun): " + name + ": " + s["few_runs_wide"])
     return 0
 
 
