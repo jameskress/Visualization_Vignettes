@@ -37,6 +37,7 @@ import sys
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import catalogue  # noqa: E402
 import dashboard  # noqa: E402
 from dashboard import (  # noqa: E402
     ABOUT,
@@ -579,12 +580,12 @@ def vignette_stat(found, with_results):
     if len(set(sizes)) == 1:
         caption = "vignettes, {0} in each tool".format(sizes[0])
     else:
-        caption = "vignettes: " + ", ".join(
+        caption = "vignette{0}: ".format("" if len(names) == 1 else "s") + ", ".join(
             "{0} {1}".format(len(per_tool[tool]), tool) for tool, _ in SUITES
         )
     missing = sum(1 for n in names if n not in with_results)
     if missing:
-        caption += "; {0} not yet recorded".format(missing)
+        caption += "; {0} with no recorded run yet".format(missing)
     return len(names), caption
 
 
@@ -619,11 +620,17 @@ def inside_kinds(how_numbers, check_numbers):
     """The sentence saying which numbers teach and which check."""
     parts = []
     if how_numbers:
-        parts.append("{0} show how to do a thing".format(number_ranges(how_numbers)))
+        parts.append(
+            "{0} show{1} how to do a thing".format(
+                number_ranges(how_numbers), "s" if len(how_numbers) == 1 else ""
+            )
+        )
     if check_numbers:
         parts.append(
-            "{0} check that a thing still works and fail the suite when it "
-            "changes".format(number_ranges(check_numbers))
+            "{0} check{1} that a thing still works and fail{1} the suite when it "
+            "changes".format(
+                number_ranges(check_numbers), "s" if len(check_numbers) == 1 else ""
+            )
         )
     return "; ".join(parts) + "." if parts else ""
 
@@ -636,13 +643,43 @@ def inside_heading(found):
     if len(set(sizes.values())) == 1:
         n = next(iter(sizes.values()))
         word = NUMBER_WORDS[n] if n < len(NUMBER_WORDS) else str(n)
-        return "{0} vignettes in each tool, and in situ examples".format(word)
-    return "Vignettes in {0}, and in situ examples".format(
-        " and ".join("{0} {1}".format(n, tool) for tool, n in sizes.items())
+        return "{0} vignette{1} in each tool, and in situ examples".format(
+            word, "" if n == 1 else "s"
+        )
+    # A tool that has none is not named; the last count decides the plural.
+    counts = [(n, tool) for tool, n in sizes.items() if n]
+    return "{0} vignette{1}, and in situ examples".format(
+        " and ".join("{0} {1}".format(n, tool) for n, tool in counts),
+        "" if counts[-1][0] == 1 else "s",
     )
 
 
-def render_landing(found, placed, numbers):
+def insitu_vignettes(repo=REPO_ROOT):
+    """[(id, title)] of the in situ vignettes the catalogue lists. The card
+    named is00 alone after is01, gs01, gs02 and gs05 were added."""
+    return [
+        (vid, entry.get("title", vid))
+        for vid, entry in catalogue.load(repo).items()
+        if any(
+            path.startswith("In_Situ_Vignettes/")
+            for path in entry.get("tools", {}).values()
+        )
+    ]
+
+
+def insitu_list(vignettes):
+    """The in situ card's vignette rows, or nothing when there are none."""
+    if not vignettes:
+        return ""
+    return "<div class='kind'>Vignettes</div><p class='note'>{0}</p>".format(
+        "<br>".join(
+            "<code>{0}</code> {1}".format(esc(vid), esc(title))
+            for vid, title in vignettes
+        )
+    )
+
+
+def render_landing(found, placed, numbers, insitu=()):
     pv, vi = numbers["versions"]["ParaView"], numbers["versions"]["VisIt"]
     stats = [
         vignette_stat(found, numbers["with_results"]),
@@ -771,8 +808,7 @@ compared against, ParaView then VisIt. Select one to open it in the gallery.</p>
    and MPI, rendering in situ or in transit.</p>
    <div class='kind'>Back ends</div><p class='note'>Ascent, Catalyst2 (ParaView),
    ADIOS2, Kombyne.</p>
-   <div class='kind'>Vignettes</div><p class='note'><code>is00</code> zero-copy
-   adapter: hand a simulation's arrays to a visualization library without copying.</p>
+   {insitu}
    <div class='kind'>Runs on</div><p class='note'>Docker, Codespaces, a workstation,
    Ibex and Shaheen III.</p></div>
  </div>
@@ -783,6 +819,7 @@ compared against, ParaView then VisIt. Select one to open it in the gallery.</p>
         docker=esc(DOCKER_CMD),
         blob=REPO_URL + "/blob/master/",
         inside=esc(inside_heading(found)),
+        insitu=insitu_list(insitu),
         kinds=esc(inside_kinds(how_numbers, check_numbers)),
         same=(
             "Each number is the same exercise in ParaView and in VisIt,"
@@ -814,7 +851,7 @@ def build(out, repo=REPO_ROOT):
         fh.write(render_gallery(found, placed, numbers["with_results"]))
     # The landing page links its strip into the gallery beside it.
     with open(os.path.join(root, "index.html"), "w", encoding="utf-8") as fh:
-        fh.write(render_landing(found, placed, numbers))
+        fh.write(render_landing(found, placed, numbers, insitu_vignettes(repo)))
     return len(found), len(placed)
 
 

@@ -329,8 +329,39 @@ class LandingInside(unittest.TestCase):
         )
         self.assertEqual(
             site_pages.inside_heading(self.found(range(16), visit=range(15))),
-            "Vignettes in 16 ParaView and 15 VisIt, and in situ examples",
+            "16 ParaView and 15 VisIt vignettes, and in situ examples",
         )
+        self.assertEqual(
+            site_pages.inside_heading(self.found(range(3), visit=[])),
+            "3 ParaView vignettes, and in situ examples",
+        )
+        self.assertEqual(
+            site_pages.inside_heading(self.found([0])),
+            "One vignette in each tool, and in situ examples",
+        )
+
+    def test_one_number_reads_as_one(self):
+        self.assertEqual(
+            site_pages.inside_kinds([0], [7]),
+            "ex00 shows how to do a thing; ex07 checks that a thing still works "
+            "and fails the suite when it changes.",
+        )
+
+    def test_the_checks_are_ex07_to_ex12(self):
+        # Written out: the built-page test takes its text from the constant.
+        self.assertEqual(sorted(site_pages.CHECK_NUMBERS), [7, 8, 9, 10, 11, 12])
+
+    def test_the_in_situ_card_lists_the_catalogue(self):
+        # It named is00 alone after four more were added (28 Dec 2026).
+        base = os.path.join(site_pages.REPO_ROOT, "In_Situ_Vignettes")
+        on_disk = {n[:4] for n in os.listdir(base) if re.match(r"(is|gs)\d\d_", n)}
+        self.assertEqual({v for v, _ in site_pages.insitu_vignettes()}, on_disk)
+        with open(os.path.join(self.out, "root", "index.html"), encoding="utf-8") as fh:
+            html = fh.read()
+        for vid in on_disk:
+            self.assertIn("<code>{0}</code>".format(vid), html)
+        self.assertEqual(site_pages.insitu_list([]), "")
+        self.assertIn("&lt;b&gt;", site_pages.insitu_list([("is99", "<b>")]))
 
     def test_the_built_page_has_no_written_in_count(self):
         with open(os.path.join(self.out, "root", "index.html"), encoding="utf-8") as fh:
@@ -411,14 +442,14 @@ class LandingCounts(unittest.TestCase):
         html = self.stat(site_pages.render_landing(found, {}, self.numbers(names[:-1])))
         self.assertIn("32 vignettes, 16 in each tool", html)
         self.assertNotIn("13 in each tool", html)
-        self.assertIn("1 not yet recorded", html)
+        self.assertIn("1 with no recorded run yet", html)
 
     def test_unequal_tools_are_named(self):
         found = self.found(16, 15)
         names = [d for e in found.values() for d in e["dir"].values()]
         html = self.stat(site_pages.render_landing(found, {}, self.numbers(names)))
         self.assertIn("31 vignettes: 16 ParaView, 15 VisIt", html)
-        self.assertNotIn("not yet recorded", html)
+        self.assertNotIn("no recorded run yet", html)
 
 
 if __name__ == "__main__":

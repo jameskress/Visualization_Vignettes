@@ -163,8 +163,8 @@ VIGNETTE_GROUPS = (
     ),
     (
         "Power and energy",
-        "Energy is per run, in J (kJ past 10 kJ); power is watts averaged over "
-        "the run. "
+        "Energy is per run (each row of panels shares one unit: J, or kJ past "
+        "10 kJ); power is watts averaged over the run. "
         "Each figure covers a different part of the machine, so they are "
         "never added: Energy and Mean node power are the whole node "
         "(whole-node jobs only; Mean node power on Cray nodes); Node energy "
@@ -182,11 +182,27 @@ VIGNETTE_GROUPS = (
         "GPU",
         "From <code>nvidia-smi</code> once a second during the vignette. "
         "Peak memory (MiB) and peak power (W) are the busiest GPU's; GPU energy "
-        "(J) is every GPU the job can see, idle ones included, and is part of "
+        "(each row of panels shares one unit: J, or kJ past 10 kJ) is every "
+        "GPU the job can see, idle ones included, and is part of "
         "the node's energy where both are recorded, not extra to it.",
         ("gpu_memory_peak_mib", "gpu_energy_joules", "gpu_power_peak_w"),
     ),
 )
+
+
+def floors_text(metrics):
+    """The floors below which a figure is not charted, in the recorded units
+    ("1 MB", "1 W or 1 J"). A row may be shown in GB or kJ, so "1 unit" beside
+    it read as 1 GB (pre-review of #271, 28 Dec 2026)."""
+    floors = []
+    for metric in metrics:
+        _, unit, floor = chart_info(metric)
+        text = "{0:g} {1}".format(floor, unit)
+        if text not in floors:
+            floors.append(text)
+    if len(floors) < 2:
+        return "".join(floors)
+    return ", ".join(floors[:-1]) + " or " + floors[-1]
 
 
 def chart_info(metric):
@@ -654,7 +670,7 @@ def status_of(record):
     if isinstance(verdicts, dict):
         if verdicts.get("passed"):
             if verdicts.get("gpu_exempt"):
-                return "pass", "exempt: needs a GPU, run on a non-GPU machine"
+                return "pass", "exempt: needs a GPU, and this run used none"
             return "pass", "all gates passed"
         failed = [
             name
@@ -2455,7 +2471,7 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                 "<details class='group'><summary><h2>{0}</h2> <span class='muted'>"
                 "{1} figure{2}</span></summary><p class='note'>{3} "
                 "Only machines that recorded the figure are shown; one whose every "
-                "value is under 1 unit (noise, such as the few bytes Slurm reports "
+                "value is under {5} (noise, such as the few bytes Slurm reports "
                 "for a vignette that writes nothing) is left out.</p>{4}"
                 "</details>".format(
                     esc(group),
@@ -2463,6 +2479,7 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                     "" if len(parts) == 1 else "s",
                     note,
                     "".join(parts),
+                    esc(floors_text(metrics)),
                 )
             )
     body = (
@@ -3127,8 +3144,9 @@ def verdict_text(verdicts, key):
         and verdicts.get("gpu_exempt")
     ):
         label = (
-            "<span class='muted' title='needs a GPU; this machine has none, "
-            "so the vignette passes as exempt'>exempt (no GPU)</span>"
+            "<span class='muted' title='this check needs a GPU and this run "
+            "used none (software rendering), so the vignette passes as "
+            "exempt'>exempt (no GPU used)</span>"
         )
         return label if value == "FAIL" else "{0}: {1}".format(label, esc(value))
     return esc(value)
@@ -3190,7 +3208,7 @@ def render_vignette_card(tool, vignette, rows, style, system):
         if not series:
             continue
         if max(value for _, _, value, _ in series) < floor:
-            hidden.append(title)
+            hidden.append("{0} (under {1})".format(title, floors_text([metric])))
             continue
         drifted = {
             ts: drift.describe(r)
@@ -3217,7 +3235,7 @@ def render_vignette_card(tool, vignette, rows, style, system):
             "<div class='note'>x is this machine's run number, colour and shape the "
             "tool version. Hollow: not comparable with the latest run (older vignette "
             "code, or measured differently).{0}</div>".format(
-                " Not charted, every value under 1 unit: {0}.".format(
+                " Not charted, every value too small to matter: {0}.".format(
                     esc(", ".join(hidden))
                 )
                 if hidden

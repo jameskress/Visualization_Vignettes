@@ -1,8 +1,9 @@
 """Display bugs found in the 13 Dec 2026 review of the published site."""
 
+import datetime
 import os
-import sys
 import re
+import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -21,6 +22,30 @@ class ExemptGate(unittest.TestCase):
         text = dashboard.verdict_text(self.verdicts, "numeric")
         self.assertNotEqual(text, "FAIL")
         self.assertIn("exempt", text)
+
+    def test_it_claims_nothing_about_the_hardware(self):
+        # shaheen3-mesa-ppn renders in software on a node with two L40 GPUs;
+        # "this machine has none" was false there (pre-review of #271, 28 Dec
+        # 2026). The record knows only that the run used no GPU.
+        text = dashboard.verdict_text(self.verdicts, "numeric")
+        _, detail = dashboard.status_of({"verdicts": self.verdicts})
+        for said in (text, detail):
+            self.assertNotIn("machine", said)
+            self.assertIn("used none", said)
+
+    def test_the_machine_page_row_shows_the_label(self):
+        import test_dashboard_redesign as redesign
+
+        rec = redesign.record("r0", "6.2.1")
+        rec["verdicts"] = self.verdicts
+        rows = {"ex08_x": [("2026-12-07T00:00:00", rec)]}
+        now = datetime.datetime(2026, 12, 8)
+        state = dashboard.config_state("ParaView", rows, now)
+        html = dashboard.render_tool_section(
+            "ParaView", rows, state, dashboard.VersionStyle(["6.2.1"]), []
+        )
+        self.assertIn("exempt (no GPU used)", html)
+        self.assertNotIn("<td>FAIL</td>", html)
 
     def test_other_gates_are_unchanged(self):
         self.assertEqual(dashboard.verdict_text(self.verdicts, "image"), "PASS")
@@ -55,6 +80,9 @@ class PValue(unittest.TestCase):
             "n_new": 3,
             "change": 0.34,
         }
+        table = dashboard.render_biggest("ParaView", "6.2.0", [cell])
+        self.assertIn("&lt; 0.001</td>", table)
+        self.assertNotIn("0.000", table)
         tip = dashboard.cell_tip(cell, "6.2.0", "6.2.1")
         self.assertNotIn("0.000", tip)
         self.assertIn("p < 0.001", tip)
@@ -81,7 +109,7 @@ class ExemptVerdicts(unittest.TestCase):
             text = dashboard.verdict_text(
                 {"numeric": raw, "passed": True, "gpu_exempt": True}, "numeric"
             )
-            self.assertIn("exempt (no GPU)", text)
+            self.assertIn("exempt (no GPU used)", text)
             self.assertIn(raw, text)
 
     def test_pass_and_unexempt_failures_are_unchanged(self):
@@ -128,6 +156,32 @@ class SharedUnit(unittest.TestCase):
         row = html.split("<h2>Peak memory</h2>")[1].split("<h2>")[0]
         units = re.findall(r"<div class='sub'>[^<]*&middot; (\w+)</div>", row)
         self.assertEqual(units, ["GB", "GB"])
+
+
+class NotesMatchTheUnits(unittest.TestCase):
+    """A row shown in GB or kJ sat above a note about "1 unit" and "kJ past
+    10 kJ" per panel (pre-review of #271, 28 Dec 2026)."""
+
+    def test_the_floor_is_named_in_its_own_unit(self):
+        self.assertEqual(dashboard.floors_text(["io_read_mb", "disk_read_mb"]), "1 MB")
+        self.assertEqual(
+            dashboard.floors_text(["power_mean_node_w", "energy_joules"]),
+            "1 W or 1 J",
+        )
+
+    def test_a_vignette_page_says_so(self):
+        import test_dashboard_redesign as redesign
+
+        html = redesign.VignettePagePanels().page(
+            {"io_read_mb": 8.0}, {"io_read_mb": 9000.0}
+        )
+        self.assertIn("value is under 1 MB (noise", html)
+        self.assertNotIn("1 unit", html)
+
+    def test_every_energy_note_says_the_row_shares_its_unit(self):
+        for group, note, metrics in dashboard.VIGNETTE_GROUPS:
+            if any(dashboard.chart_info(m)[1] == "J" for m in metrics):
+                self.assertIn("each row of panels shares one unit: J", note, group)
 
 
 class LatestBars(unittest.TestCase):
