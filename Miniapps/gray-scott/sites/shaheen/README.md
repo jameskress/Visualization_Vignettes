@@ -2062,19 +2062,23 @@ this generator wrote (`--catalyst-stage tar --catalyst-stage-inline
   nodes, has run inline once, at 8 nodes: the copy took 10.4 s and the images
   were identical. Give `--catalyst-stage tar` for large inline runs until
   `sbcast` has been timed at that size.
-* A second run on the same nodes started in 3.5 to 4.6 s from Lustre too:
-  the files were already in the nodes' memory. A start-up time is comparable
-  only between runs on nodes in the same state.
+* A start-up time is comparable only between runs on nodes in the same state:
+  a second run on the same nodes found the files in memory and started in 3.5
+  to 4.6 s from Lustre too at 8 nodes. At 256 nodes it still took 27 to 30 s
+  (3 runs).
 * With `DT_RPATH` instead of `DT_RUNPATH`, 92 ParaView files still came from
   Lustre and the start-up was 10.6 to 13.9 s.
-* The later outputs take a little longer: at 8 nodes 0.613 s against 0.602 s
-  (2%; 21 outputs a run, 3 runs or more each). In the one pair at 256 nodes it
-  was 0.73 s against 0.66 s, but with 2 outputs a run and both options changed
-  at once, which cannot tell a cause from noise. At 8 nodes the copy is not
-  the reason: a `RUNPATH` build that loads ParaView from Lustre shows the
-  same. The one library that differs is `libz`, which compresses the PNG and
-  then comes from ParaView's build instead of Ascent's; it is the likely
-  cause there, not a proven one. Compare runs of one build.
+* The first few outputs after the start are slower in a staged run: at 256
+  nodes the second and third took 0.72 to 0.73 s against 0.68 to 0.69 s with
+  the same program loading ParaView from Lustre. From the seventh on there is
+  no clear difference: 0.648 to 0.663 s against 0.647 to 0.651 s (21 outputs
+  a run, 3 staged runs and 4 from Lustre). Runs with 2 or 3 outputs measure
+  the slower ones.
+* The `RUNPATH` build itself costs about 2% per later output (0.613 s against
+  0.602 s at 8 nodes, 3 runs or more each), staged or not. The one library
+  that differs is `libz`, which compresses the PNG and then comes from
+  ParaView's build instead of Ascent's: the likely cause, not a proven one.
+  Compare runs of one build.
 * Not measured above 256 nodes.
 
 ## One slow rank
