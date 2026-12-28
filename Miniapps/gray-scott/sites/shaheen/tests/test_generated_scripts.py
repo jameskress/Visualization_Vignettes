@@ -333,9 +333,11 @@ class GeneratedScripts(unittest.TestCase):
 
     def test_ascent_render_runs_log_their_image_times(self):
         # #255: inline and in transit, and only runs that render with Ascent.
-        # The path is absolute, and the directory is made after an earlier
-        # job's is set aside, so no job adds to another's log.
-        line = "export ASCENT_IMAGE_TIMES=$OUTPUT_DIR/ascent_timers/images.txt"
+        # The path is absolute, and Ascent does not make the directory.
+        line = (
+            "mkdir -p $OUTPUT_DIR/ascent_timers\n"
+            "export ASCENT_IMAGE_TIMES=$OUTPUT_DIR/ascent_timers/images.txt\n"
+        )
         seen = {True: 0, False: 0}
         for job in self.jobs:
             i = os.path.basename(job)[:-5]
@@ -345,13 +347,39 @@ class GeneratedScripts(unittest.TestCase):
             )
             with self.subTest(job=i):
                 self.assertEqual(line in s, renders)
+                self.assertEqual("ASCENT_IMAGE_TIMES" in s, renders)
                 if not renders:
                     continue
                 seen["transit" in i] += 1
-                aside = s.index("for d in reader_timers catalyst_timers ascent_timers")
-                self.assertLess(aside, s.index(line))
                 self.assertLess(s.index(line), s.index("PHASE run_start"))
         self.assertTrue(seen[True] and seen[False], seen)
+
+    def test_a_rerun_leaves_the_timers_alone_until_the_reduction_is_done(self):
+        # A new job of a run waits for the reduction of the run's earlier job.
+        # Until then the timer directories are that reduction's: it reads
+        # them, archives them and deletes them. Made or moved earlier, the
+        # new job's were deleted or the old job's were lost.
+        for job in self.jobs:
+            s = self.read(job)
+            with self.subTest(job=os.path.basename(job)):
+                start = s.index("for i in $(seq 121)")
+                wait = s.index("\ndone\n", start)
+                self.assertGreater(s.index("for d in reader_timers"), wait)
+                for name in ("reader_timers", "catalyst_timers", "ascent_timers"):
+                    self.assertNotIn(name, s[:wait])
+                # A data run's reduction deletes data/ too, so it is made (and
+                # striped) after the wait as well.
+                self.assertNotIn("$OUTPUT_DIR/data", s[:wait])
+                self.assertIn(
+                    "mkdir -p $OUTPUT_DIR/data\nlfs setstripe -c -1 $OUTPUT_DIR/data\n",
+                    s[wait:],
+                )
+                made = s.find("mkdir -p $OUTPUT_DIR/ascent_timers")
+                if made >= 0:
+                    self.assertGreater(made, s.index("for d in reader_timers"))
+                self.assertLess(
+                    s.index("for d in reader_timers"), s.index("PHASE run_start")
+                )
 
     def reduce_ascent(self, run_id, log):
         """Run a render run's reduction with this image log (None: none)."""
@@ -381,6 +409,9 @@ class GeneratedScripts(unittest.TestCase):
                 d, out, rows = self.reduce_ascent(i, log)
                 try:
                     self.assertEqual([x["png_write_max"] for x in rows], [want])
+                    if log:
+                        self.assertEqual(rows[0]["png_encode"], "0.200000")
+                        self.assertEqual(rows[0]["png_file"], "0.050000")
                     # Archived, and restored when the same job reduces again.
                     archive = os.path.join(d, "ascent_timers.tar.gz")
                     self.assertTrue(os.path.exists(archive))
@@ -392,6 +423,13 @@ class GeneratedScripts(unittest.TestCase):
                     # Another job of the run never inherits them.
                     with open(os.path.join(d, "run_job.txt"), "w") as f:
                         f.write("200\n")
+                    self.run_reduce(i, 200)
+                    self.assertFalse(os.path.exists(out))
+                    self.assertFalse(os.path.exists(archive))
+                    self.assertTrue(
+                        os.path.exists(os.path.join(d, "ascent_timers.job100.tar.gz"))
+                    )
+                    # Nor when its reduction is run again.
                     self.run_reduce(i, 200)
                     self.assertFalse(os.path.exists(out))
                 finally:
@@ -802,7 +840,7 @@ class PatchesByteExact(unittest.TestCase):
     install the generator names can always be rebuilt from this tree."""
 
     SHA256 = {
-        "ascent-0.9.6-image-times.patch": "3b43acaf82d3ff5bee51a95b16252bd02ee99f25ae94844c4d4683477e4f3d86",
+        "ascent-0.9.6-image-times.patch": "e3da754d9df2af1519be1a46eb3feb08c94fb44ccf4a44bb4b660be1e24defe6",
         "ascent-0.9.6-local-mesh-index.patch": "930ee38cb97ebc86eed9cfe3893eb8eb9557626dfed099f5d8f935b612e529c8",
         "conduit-0.9.9-write-mesh-local-index.patch": "17413df826659551b63d53641d471fa59e7b91183ec31aed54a24c7d38e507d6",
         "paraview-6.2.1-blocksort.patch": "2ad289ac3561cd8ca91b96832bcdc15dd61ba739937ff1d480468e945e56265b",
@@ -916,6 +954,26 @@ class AscentImageTimes(unittest.TestCase):
         self.assertEqual([x["png_write_mean"] for x in rows], ["0.250000", "0.310000"])
         self.assertEqual([x["png_bytes"] for x in rows], ["1000", "2000"])
         self.assertEqual([x["ranks"] for x in rows], ["1", "1"])
+        self.assertEqual([x["png_encode"] for x in rows], ["0.200000", "0.300000"])
+        self.assertEqual([x["png_file"] for x in rows], ["0.050000", "0.010000"])
+
+    def test_images_with_no_time_are_named_not_blamed_on_the_patch(self):
+        # Devil Ray's extracts save through an encoder of their own, which the
+        # patch does not time: the log is there, so the patch is too.
+        r, rows = self.reduce(
+            "0.1 0.1 10 data/scene_000100.png\n",
+            ["scene_000100.png", "dray_000100.png"],
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((rows[0]["png_write_max"], rows[0]["images"]), ("", "2"))
+        self.assertNotIn("no image-times patch", r.stdout)
+        self.assertIn("dray_000100.png", r.stdout)
+
+    def test_an_image_saved_twice_counts_twice(self):
+        # Its times and bytes are both saves', so images is too.
+        r, rows = self.reduce("0.1 0.1 10 a_000100.png\n" * 2, ["a_000100.png"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((rows[0]["images"], rows[0]["png_bytes"]), ("2", "20"))
 
     def test_an_unpatched_ascent_records_null_never_zero(self):
         images = ["ascent_render_iso_000100.png", "ascent_render_iso_000200.png"]
@@ -953,6 +1011,65 @@ class AscentImageTimes(unittest.TestCase):
         r, rows = self.reduce(None, ["logo.png"])
         self.assertNotEqual(r.returncode, 0)
         self.assertIsNone(rows)
+
+
+class AscentPatches(unittest.TestCase):
+    """build-ascent.sh applies and records both patches; run here on a small
+    git tree with patches of the same names."""
+
+    def setUp(self):
+        with open(os.path.join(SHAHEEN, "build-ascent.sh")) as f:
+            self.script = f.read()
+
+    def apply(self, patch, before=("a\n", "b\n")):
+        """The script's own patch lines on a tree holding files 1 and 2."""
+        start = self.script.index("PATCHES=()")
+        lines = self.script[start : self.script.index("\ndone\n", start) + 6]
+        with tempfile.TemporaryDirectory() as d:
+            src, patches = os.path.join(d, "src"), os.path.join(d, "patches")
+            os.makedirs(src)
+            os.makedirs(patches)
+            for name, text in zip("12", before):
+                with open(os.path.join(src, name), "w") as f:
+                    f.write(text)
+            for name, old, file in (
+                ("local-mesh-index", "a", "1"),
+                ("image-times", "b", "2"),
+            ):
+                with open(f"{patches}/ascent-0.9.6-{name}.patch", "w") as f:
+                    f.write(
+                        f"--- a/{file}\n+++ b/{file}\n@@ -1 +1 @@\n-{old}\n+{old}{old}\n"
+                    )
+            subprocess.run(["git", "init", "-q", src], check=True)
+            r = subprocess.run(
+                ["bash", "-c", 'set -eu\nbp_die() { echo "$1"; exit 1; }\n' + lines],
+                env=dict(os.environ, HERE=d, SRC=src, PATCH=str(patch)),
+                capture_output=True,
+                text=True,
+            )
+            after = [open(os.path.join(src, n)).read() for n in "12"]
+            return r, tuple(after)
+
+    def test_both_are_applied_once(self):
+        both = ("aa\n", "bb\n")
+        for before in (("a\n", "b\n"), ("aa\n", "b\n"), both):
+            with self.subTest(before=before):
+                r, after = self.apply(1, before)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(after, both)
+
+    def test_no_patch_applies_neither(self):
+        r, after = self.apply(0)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(after, ("a\n", "b\n"))
+
+    def test_a_tree_neither_fits_stops_the_build(self):
+        r, _ = self.apply(1, ("a\n", "x\n"))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("image-times.patch neither applies", r.stdout)
+
+    def test_both_are_recorded(self):
+        self.assertIn('patch="${PATCHES[*]}"', self.script)
 
 
 class AuditRuns(unittest.TestCase):

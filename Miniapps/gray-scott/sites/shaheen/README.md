@@ -118,9 +118,12 @@ comparable with earlier ones.
 **The image-times patch** (`patches/ascent-0.9.6-image-times.patch`,
 28 Dec 2026, #255). Ascent encodes and saves an image inside the filter that
 renders it, so its own `timings` cannot tell the two apart. The patch times
-both steps in Ascent's PNG encoder, which every saved image goes through:
-scenes (slices, contours and volumes) and Rover's x-ray images (PNG output
-that Ascent 0.9.6 itself refuses as "currently broken"). With the
+both steps in Ascent's PNG encoder, which saves the images of scenes (slices,
+contours and volumes) and Rover's x-ray images (PNG output that Ascent 0.9.6
+itself refuses as "currently broken"). It does not time the Devil Ray extracts
+(`dray_pseudocolor`, `dray_3slice`, `dray_volume`), which have an encoder of
+their own and which no run here uses; a step with such an image has an empty
+`png_write`. With the
 environment variable `ASCENT_IMAGE_TIMES` set to a file name, each saved
 image appends one line to that file: seconds to encode, seconds to write,
 bytes, file name. Only the rank that saves the images writes, which is rank

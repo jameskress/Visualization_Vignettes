@@ -15,14 +15,19 @@ This script turns that file into one row per step:
   png_write    encode and file write together, the same scope as png_write in
                <id>_catalyst.csv ("Save captured image"); _mean and _max are
                over ranks, as there, so equal here
-  images       images of the step
+  images       images of the step (an image saved twice counts twice)
   png_encode   the encode part of png_write
   png_file     the file write part of png_write
   png_bytes    bytes written
 
 Several images in a step are summed. A step is timed only if every image it
 left on disk is: otherwise its numbers are empty (null), never 0. That is the
-case for all steps of an Ascent without the patch, which writes no file.
+case for all steps of an Ascent without the patch, which writes no file, and
+for steps with images from Devil Ray's extracts (dray_pseudocolor, dray_3slice,
+dray_volume), which the patch does not time.
+
+IMAGE_DIR is read as it is: images an earlier job of the run left there, for
+steps this one never reached, give rows without times.
 
 usage: ascent_timers.py IMAGE_TIMES_FILE IMAGE_DIR OUTPUT_CSV
 """
@@ -91,8 +96,9 @@ def rows(times, images):
         s = steps[step]
         disk = s.get("disk", set())
         row = dict.fromkeys(COLUMNS, "")
-        row.update(step=step, ranks=0, images=len(disk | s["names"]))
-        if disk <= s["names"]:
+        untimed = disk - s["names"]
+        row.update(step=step, ranks=0, images=len(s["timed"]) + len(untimed))
+        if not untimed:
             encode, save, size = (sum(v) for v in zip(*s["timed"]))
             write = f"{encode + save:.6f}"
             row.update(
@@ -112,7 +118,8 @@ def main():
         sys.exit(__doc__)
     log, image_dir, output = sys.argv[1:]
     images = os.listdir(image_dir) if os.path.isdir(image_dir) else []
-    table = rows(read_times(log), images)
+    times = read_times(log)
+    table = rows(times, images)
     if not table:
         sys.exit(f"{log}, {image_dir}: no image with a step in its name")
     with open(output, "w", newline="") as f:
@@ -121,8 +128,15 @@ def main():
         w.writerows(table)
     untimed = sum(1 for r in table if not r["ranks"])
     print(f"{len(table)} steps, {untimed} without a write time -> {output}")
-    if untimed == len(table):
-        print("No image times: this Ascent has no image-times patch (README, Ascent).")
+    if not times:
+        print(
+            "No image times: this Ascent has no image-times patch (README, Ascent), "
+            "or it could not write the file (then the run's log says so)."
+        )
+    elif untimed:
+        saved = {name for _, _, _, name in times}
+        missing = sorted(n for n in images if step_of(n) is not None and n not in saved)
+        print(f"{len(missing)} images have no time, e.g. {', '.join(missing[:3])}")
 
 
 if __name__ == "__main__":

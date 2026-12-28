@@ -1156,24 +1156,8 @@ EXE_SIM="{bin_path}/gray-scott"
 EXE_STAGE="{bin_path}/analysis-reader"
 OUTPUT_DIR="{output_dir}"
 
-# Ensure a clean slate for SST contact files
-rm -f $OUTPUT_DIR/data/*.sst
-
-mkdir -p $OUTPUT_DIR/data
-lfs setstripe -c -1 $OUTPUT_DIR/data
+mkdir -p $OUTPUT_DIR
 cd $OUTPUT_DIR
-# Timer directories an earlier job left unreduced (its reduction failed or
-# never ran) are set aside, so this job's reduction never takes them for this
-# job's: the Catalyst and Ascent timers carry no run record to check.
-for d in reader_timers catalyst_timers ascent_timers; do
-    if [ -d $OUTPUT_DIR/$d ]; then
-        # Unique, so a requeued job (same ID) never moves it inside an
-        # earlier set-aside directory.
-        aside=$OUTPUT_DIR/$d.before$SLURM_JOB_ID.$(date +%s)
-        mv $OUTPUT_DIR/$d $aside && echo "Set aside an earlier job's $d/ as $(basename $aside)"
-    fi
-done
-{ascent_image_times}
 # A stuck shutdown no longer needs a watchdog: both programs write their
 # results and timings first, then give teardown teardown_timeout_s seconds
 # (default 300) before exiting with status 0 (#75).
@@ -1212,6 +1196,25 @@ for i in $(seq 121); do
     echo "Waiting for reduction job $LOCK_JOB of an earlier run to finish ($i)"
     sleep 30
 done
+# After the wait: the reduction of an earlier data run deletes data/.
+# Ensure a clean slate for SST contact files.
+rm -f $OUTPUT_DIR/data/*.sst
+mkdir -p $OUTPUT_DIR/data
+lfs setstripe -c -1 $OUTPUT_DIR/data
+# Timer directories an earlier job left unreduced (its reduction failed or
+# never ran) are set aside, so this job's reduction never takes them for this
+# job's: the Catalyst and Ascent timers carry no run record to check. Only
+# after the wait above: a reduction still running reads, archives and deletes
+# these directories.
+for d in reader_timers catalyst_timers ascent_timers; do
+    if [ -d $OUTPUT_DIR/$d ]; then
+        # Unique, so a requeued job (same ID) never moves it inside an
+        # earlier set-aside directory.
+        aside=$OUTPUT_DIR/$d.before$SLURM_JOB_ID.$(date +%s)
+        mv $OUTPUT_DIR/$d $aside && echo "Set aside an earlier job's $d/ as $(basename $aside)"
+    fi
+done
+{ascent_image_times}
 # Which build made every library the two programs load (written only now, once
 # this job owns the run directory, so the report and the measurements beside
 # it always belong to the same job; the report also names its job): per program, each
