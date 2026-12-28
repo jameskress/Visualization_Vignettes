@@ -35,26 +35,55 @@ RANKS=${RANKS:-8}
 # Each vignette runs from a copy on node-local /tmp, and what it writes is
 # copied back afterwards (test_suite.py --stage-dir): writing to /scratch
 # must not enter a timing (James, 9 Dec 2026).
-# Only the per-job default is removed on exit: a VV_STAGE_DIR you set is yours.
-STAGE=${VV_STAGE_DIR:-/tmp/vv-stage-${SLURM_JOB_ID:-$$}}
+# Only a directory this script made is removed on exit (mktemp never takes one
+# that exists): a VV_STAGE_DIR you set is yours.
+STAGE=${VV_STAGE_DIR:-}
 STAGE_OWNED=
-[ -z "${VV_STAGE_DIR:-}" ] && STAGE_OWNED=$STAGE
+if [ -z "$STAGE" ]; then
+    STAGE=$(mktemp -d "/tmp/vv-stage-${SLURM_JOB_ID:-$$}.XXXXXX") || exit 1
+    STAGE_OWNED=$STAGE
+fi
 STAGE_REPO=$(dirname "$PWD")
 # Each vignette's run directory on the stage is removed once its files are
 # copied back, so anything left there at exit did not come back (a failed
 # copy, or the job killed mid-run). A compute node's /tmp is gone after the
 # job: such a stage is copied beside the clone first. No link scan: the
 # checkout never links into the stage.
+# The suite also keeps a stage whose ranks may still be writing. Every process
+# of a run carries the path of its launcher note, which is on the stage: those
+# still there are stopped before the copy, and the stage is removed only when
+# none is left and the copy is whole (CodeRabbit on #267).
+stage_writers() {
+    grep -lzsF "VV_LAUNCHER_NOTE=$STAGE_OWNED/" /proc/[0-9]*/environ |
+        sed 's,^/proc/,,; s,/environ$,,' | grep -vxE "[01]|$$" || true
+}
+stop_stage_writers() {
+    local signal pid
+    for signal in TERM KILL; do
+        for pid in $(stage_writers); do kill -s "$signal" "$pid" 2>/dev/null || true; done
+        for _ in $(seq 1 50); do
+            [ -z "$(stage_writers)" ] && return 0
+            sleep 0.2
+        done
+    done
+    return 1
+}
 stage_cleanup() {
     [ -n "$STAGE_OWNED" ] || return 0
     if [ -n "$(ls -A "$STAGE_OWNED" 2>/dev/null)" ]; then
         kept="$(dirname "$STAGE_REPO")/vv-stage-kept-${SLURM_JOB_ID:-$$}"  # beside the clone, never in it
-        if cp -a "$STAGE_OWNED" "$kept" 2>/dev/null; then
+        local writing=
+        stop_stage_writers || writing=1
+        if ! cp -a "$STAGE_OWNED" "$kept" 2>/dev/null; then
+            echo "the stage $STAGE_OWNED held files that were not copied back, and" \
+                 "copying it to $kept failed (quota?): what is there is partial, and" \
+                 "the rest is lost with this node's /tmp when the job ends" >&2
+        elif [ -n "$writing" ]; then
+            echo "processes of the run could not be stopped and may still write to" \
+                 "$STAGE_OWNED: it stays, and the copy in $kept may be partial" >&2
+        else
             rm -rf "$STAGE_OWNED"
             echo "the stage held files that were not copied back; a copy is in $kept" >&2
-        else
-            echo "the stage $STAGE_OWNED held files that were not copied back, and" \
-                 "copying it to $kept failed (quota?): it stays on this node" >&2
         fi
     else
         rm -rf "$STAGE_OWNED"

@@ -13,9 +13,11 @@
 # Author: James Kress, <james@jameskress.com>
 
 import os
+import signal
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -82,6 +84,44 @@ class RunWithDisplayEnvironment(unittest.TestCase):
         xvfb, cmd = self.run_script(VV_XVFB_KEEP_LD_LIBRARY_PATH="1")
         self.assertEqual(xvfb, "/module/paraview/lib")
         self.assertEqual(cmd, "/module/paraview/lib")
+
+    def test_a_stop_while_xvfb_starts_ends_it_and_starts_nothing(self):
+        # CodeRabbit on #267: until the handler was set, just after the
+        # command's start, a SIGTERM killed the wrapper alone: Xvfb and the
+        # command stayed, and the job script cleaned up under them.
+        slow = os.path.join(self.tmp, "Xvfb")
+        started = os.path.join(self.tmp, "started")
+        with open(slow, "w") as handle:
+            handle.write(
+                FAKE_XVFB.replace(
+                    'touch "$sock"',
+                    'echo $$ > "' + started + '"; sleep 1; touch "$sock"',
+                )
+            )
+        env = dict(
+            os.environ,
+            PATH=self.tmp + os.pathsep + os.environ.get("PATH", ""),
+            FAKE_XVFB_OUT=self.xvfb_out,
+        )
+        proc = subprocess.Popen(
+            ["bash", SCRIPT, "touch", self.cmd_out],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            if os.path.exists(started) and os.path.getsize(started):
+                break
+            time.sleep(0.02)
+        with open(started) as handle:
+            xvfb = int(handle.read())
+        self.assertGreater(xvfb, 1)
+        proc.send_signal(signal.SIGTERM)
+        self.assertEqual(proc.wait(timeout=30), 143)
+        self.assertFalse(os.path.exists(self.cmd_out))
+        with self.assertRaises(OSError):  # it was stopped and waited for
+            os.kill(xvfb, 0)
 
 
 if __name__ == "__main__":

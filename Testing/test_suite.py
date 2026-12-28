@@ -74,10 +74,11 @@ from node_telemetry import host_platform
 import verify
 from metrics import child_rusage_snapshot, detect_significant_changes, gather_metrics
 from plot_metrics import generate_individual_graphs
-from run_tests import RUN_RESULT_FILENAME  # noqa: E402
+from run_tests import RUN_RESULT_FILENAME, SUITE_RESULTS_FILES  # noqa: E402
 from run_tests import LAUNCHER_NOTE_ENV, LAUNCHER_OVER, LAUNCHER_RUNNING  # noqa: E402
 from run_tests import read_run_result as _read_run_result_file  # noqa: E402
 import storage_probe  # noqa: E402
+import vignette_common  # noqa: E402
 
 
 # Result artifacts written inside each vignette's Testing/ directory.
@@ -227,6 +228,25 @@ def forget_run_result(testing_dir):
     return _file_key(path)
 
 
+def cannot_forget_result(testing_dir):
+    """Remove or empty a vignette's previous result before its output changes;
+    why not, or None. One left whole on disk would vouch for the new output
+    in a later --generate-metrics --bless, when what this run found out is
+    known to nobody (CodeRabbit on #267)."""
+    if forget_run_result(testing_dir) is None:
+        return None
+    path = os.path.join(testing_dir, RUN_RESULT_FILENAME)
+    try:
+        # The file may be writable where its directory is not.
+        with open(path, "w"):
+            return None
+    except OSError as exc:
+        return (
+            "the earlier {0} can be neither removed nor emptied, and would be "
+            "read as this run's: {1}".format(path, exc)
+        )
+
+
 def _file_key(path):
     """(inode, size, mtime_ns) of a file, or None when there is none."""
     try:
@@ -254,11 +274,59 @@ def forget_comparisons(testing_dir, keep_images=False):
 
 def read_run_result(testing_dir):
     """This invocation's result for the vignette: the one it could not write,
-    else run_tests.py's file (None when there is none)."""
+    else run_tests.py's file (None when there is none), or what a submitted
+    job has left since."""
     kept = UNWRITTEN_RESULTS.get(os.path.realpath(testing_dir))
-    if kept is not None:
-        return dict(kept)
-    return _read_run_result_file(testing_dir)
+    result = dict(kept) if kept is not None else _read_run_result_file(testing_dir)
+    if isinstance(result, dict) and result.get("submitted_job"):
+        return _submitted_result(testing_dir, result)
+    return result
+
+
+def _vignette_results(testing_dir):
+    """{name: key} of the results files the vignette itself wrote."""
+    found = {}
+    with contextlib.suppress(OSError):
+        for name in sorted(os.listdir(testing_dir)):
+            if name.endswith(RESULTS_SUFFIX) and name not in SUITE_RESULTS_FILES:
+                key = _file_key(os.path.join(testing_dir, name))
+                found[name] = list(key) if key else None  # as JSON gives it back
+    return found
+
+
+def _submitted_result(testing_dir, submitted):
+    """The result of a vignette that --submit gave to Slurm. The job writes no
+    run_result.json; what it leaves is the vignette's own results file, the
+    last thing it writes. One that has changed since the submission says how
+    the vignette ended; until then the job has not finished, whatever older
+    output is there (CodeRabbit on #267)."""
+    result = dict(submitted, succeeded=False)
+    before = submitted.get("results_before") or {}
+    for name, key in _vignette_results(testing_dir).items():
+        if key is None or key == before.get(name):
+            continue
+        try:
+            with open(os.path.join(testing_dir, name)) as handle:
+                document = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(document, dict):
+            continue
+        status = document.get("status", "unknown")
+        result["vignette_status"] = status
+        result["succeeded"] = status in ("ok", "skipped")
+        if status == "skipped":
+            result["skipped"] = True
+            result["skip_reason"] = document.get("message") or "no reason given"
+        elif status != "ok":
+            result["error"] = document.get("message") or "vignette reported " + status
+        return result
+    result["job_pending"] = True
+    result["suite_error"] = (
+        "Slurm job {0} has left no results since it was submitted: it has not "
+        "finished, or it failed".format(submitted["submitted_job"])
+    )
+    return result
 
 
 STOP_GRACE = 10  # seconds a stopped vignette's processes get to exit
@@ -1733,6 +1801,11 @@ def not_blessable(run_result):
         )
     if suite_failure(run_result):
         return suite_failure(run_result)
+    if run_result.get("submitted_job"):
+        return (
+            "it ran as Slurm job {0}, whose end the suite did not see; run the "
+            "vignette with --bless".format(run_result["submitted_job"])
+        )
     if run_result.get("timed_out"):
         return "the run timed out, so its output may be partial"
     if run_result.get("skipped"):
@@ -2041,6 +2114,20 @@ def create_summary_report(
         # verdict as this one's. Only when this invocation ran vignettes
         # locally (LOCAL_RUN): --generate-metrics exists to read results
         # already on disk, and --submit has produced none yet.
+        if (
+            run_result is not None
+            and run_result.get("job_pending")
+            and os.path.realpath(testing_dir) not in SELECTED_THIS_RUN
+        ):
+            _report_not_run(
+                summary_report,
+                test_status,
+                subdir,
+                "submitted as Slurm job {0}, no results yet".format(
+                    run_result["submitted_job"]
+                ),
+            )
+            continue
         if (
             LOCAL_RUN
             and run_result is not None
@@ -2394,6 +2481,20 @@ def _copy_ignore(top):
     return ignore
 
 
+def _remove_stage(stage):
+    """Remove one run's stage. A read-only directory of the checkout was
+    copied with its mode, and nothing in it can be removed until that goes."""
+
+    def make_writable(function, path, _):
+        parent = os.path.dirname(path)
+        if function in (os.unlink, os.rmdir) and path != stage:
+            with contextlib.suppress(OSError):
+                os.chmod(parent, 0o700)
+                function(path)
+
+    shutil.rmtree(stage, onerror=make_writable)
+
+
 def stage_copy(test_dir, stage_root):
     """Make this run's directory on the stage; return (run_dir, snapshot).
 
@@ -2420,8 +2521,22 @@ def stage_copy(test_dir, stage_root):
         shutil.copytree(test_dir, run_dir, symlinks=True, ignore=_copy_ignore(test_dir))
         return run_dir, _snapshot(run_dir)
     except BaseException:
-        shutil.rmtree(stage, ignore_errors=True)
+        _remove_stage(stage)
         raise
+
+
+def _without_dotdot(path):
+    """The absolute path without "..", naming the same place: ".." is the
+    parent of what stands before it once links are followed, which normpath
+    does not do ("current/.." where `current` is a link; CodeRabbit on #267).
+    Links with no ".." after them stay in the path."""
+    here = os.sep
+    for part in path.split(os.sep):
+        if part == os.pardir:
+            here = os.path.dirname(os.path.realpath(here))
+        elif part not in ("", os.curdir):
+            here = os.path.join(here, part)
+    return here
 
 
 def _copy_file_back(src, dst, stage=None, repo=None):
@@ -2436,11 +2551,12 @@ def _copy_file_back(src, dst, stage=None, repo=None):
             target = os.readlink(src)
             inside = os.path.join(stage, "") if stage else None
             if inside and (target + os.sep).startswith(inside):
-                # Any other link is copied as it is: "current/.." means another
-                # place once normalised, where `current` is a link itself.
-                target = os.path.normpath(target)  # it may climb out with ".."
-                if (target + os.sep).startswith(inside):
-                    target = os.path.join(repo, os.path.relpath(target, stage))
+                # Any other link is copied as it is.
+                target = _without_dotdot(target)  # it may climb out with ".."
+                for top in (stage, os.path.realpath(stage)):
+                    if (target + os.sep).startswith(os.path.join(top, "")):
+                        target = os.path.join(repo, os.path.relpath(target, top))
+                        break
             os.symlink(target, part)
         else:
             # A part file of its own: another copy back into this checkout
@@ -2537,7 +2653,7 @@ def copy_back(run_dir, test_dir, snapshot):
         )
         _say("  STAGING: kept {0}; {1}".format(stage, problem))
         return [problem]
-    shutil.rmtree(stage, ignore_errors=True)
+    _remove_stage(stage)
     return []
 
 
@@ -2594,7 +2710,8 @@ def staged_run(test_dir, args, problems, on_ready=None, keep=None):
     Yields None when the copy could not be made; the reason is in
     `problems` and the checkout is unchanged. on_ready() runs once the run
     can start (clearing the checkout's old output), so a failed setup
-    leaves that output alone (CodeRabbit on #267). The caller starts and
+    leaves that output alone (CodeRabbit on #267); a reason it returns stops
+    the run before it starts, the same way. The caller starts and
     stops its clock inside the block: copying in and back is not the
     vignette's time. Problems copying back are appended to `problems`; they
     never replace an exception the block raised. A reason the caller
@@ -2603,9 +2720,10 @@ def staged_run(test_dir, args, problems, on_ready=None, keep=None):
     """
     stage_root = getattr(args, "stage_dir", None)
     if not stage_root:
-        if on_ready is not None:
-            on_ready()
-        yield test_dir
+        refused = on_ready() if on_ready is not None else None
+        if refused:
+            problems.append(refused)
+        yield None if refused else test_dir
         return
     try:
         run_dir, snapshot = stage_copy(test_dir, stage_root)
@@ -2616,11 +2734,16 @@ def staged_run(test_dir, args, problems, on_ready=None, keep=None):
         yield None
         return
     if on_ready is not None:
+        refused = True
         try:
-            on_ready()
-        except BaseException:
-            shutil.rmtree(os.path.dirname(os.path.dirname(run_dir)), True)
-            raise
+            refused = on_ready()
+        finally:
+            if refused:
+                _remove_stage(os.path.dirname(os.path.dirname(run_dir)))
+        if refused:
+            problems.append(refused)
+            yield None
+            return
     before = os.environ.get(STAGE_WRITE_ENV)
     left_running = None
     # A problem until the copy back has returned, so whatever cuts it short
@@ -2689,6 +2812,26 @@ def ranks_outside_group(args):
     of its own a group (pre-review of #267: two ranks were still writing
     after a timed-out mpirun run's stage had been removed)."""
     return _launcher(args) in ("slurm", "srun", "mpirun", "mpiexec")
+
+
+# What --vignette-arg must not set for a staged run: the runner has set them,
+# the suite judges the placement by them, and the last one given would win.
+STAGE_FIXED_ARGS = ("machine", "ranks", "nodes", "output_dir", "testing_dir")
+
+
+def stage_args_overridden(vignette_args):
+    """The STAGE_FIXED_ARGS that --vignette-arg sets, as flags. Read with the
+    vignettes' own parser, so "--rank=2" or "--ranks" "2" is not missed
+    (CodeRabbit on #267: --machine=shaheen there sent VisIt's engine to
+    another node, and --ranks=2 started one that nothing waited for)."""
+    parser = vignette_common.build_parser("vignette", "either")
+    for action in parser._actions:
+        action.default = argparse.SUPPRESS
+        action.type = action.choices = None  # a bad value is the vignette's error
+    given, _ = parser.parse_known_args(
+        [arg for arg in vignette_args if arg not in ("-h", "--help")]
+    )
+    return ["--" + n.replace("_", "-") for n in STAGE_FIXED_ARGS if hasattr(given, n)]
 
 
 def _job_nodes(environ):
@@ -2918,11 +3061,27 @@ def run_test(test_dir, dir_name, args):
         script = "{0}_{1}_runScript.sbat".format(
             prefix, "shaheen" if args.machine == "shaheen" else "ibex"
         )
+        # The job writes no run_result.json: an earlier local run's must not
+        # vouch for its output (pre-review of #267).
+        before = _vignette_results(testing_dir)
+        earlier = read_run_result(testing_dir)
+        cannot = cannot_forget_result(testing_dir)
+        if cannot:
+            print("  NOT SUBMITTED: {0}".format(cannot))
+            return
         job_id = submit_cluster_test(test_dir, script)
+        if not job_id and earlier is not None:
+            write_run_result_file(testing_dir, earlier)  # nothing has changed
         if job_id:
-            # The job writes no run_result.json: an earlier local run's must
-            # not vouch for its output (pre-review of #267).
-            forget_run_result(testing_dir)
+            write_run_result_file(
+                testing_dir,
+                {
+                    "submitted_job": job_id,
+                    "results_before": before,
+                    "succeeded": False,
+                    "returncode": None,
+                },
+            )
             print(
                 "Submitted job {0}. Comparison is skipped for submitted jobs; "
                 "re-run with --generate-metrics once the job completes.".format(job_id)
@@ -2950,21 +3109,25 @@ def run_test(test_dir, dir_name, args):
         repo_before = repo_state()
         staging_problems, keep = [], []
         run_dir, finished = None, False
+
+        def clear_old_run():
+            cannot = cannot_forget_result(testing_dir)
+            if not cannot:
+                clear_output_directory(test_dir)
+            return cannot
+
         try:
             with staged_run(
                 test_dir,
                 args,
                 staging_problems,
-                on_ready=lambda: (
-                    clear_output_directory(test_dir),
-                    forget_run_result(testing_dir),
-                ),
+                on_ready=clear_old_run,
                 keep=keep,
             ) as run_dir:
                 rusage_before = child_rusage_snapshot()
                 start_time = time.time()
                 if run_dir is None:
-                    # The copy could not be made; the checkout is unchanged.
+                    # The run could not be set up; the checkout is unchanged.
                     run_result = {
                         "succeeded": False,
                         "returncode": None,
@@ -3535,6 +3698,12 @@ def main(argv=None):
         if args.nodes > 1:
             # Ranks on the other nodes cannot see this node's storage.
             parser.error("--stage-dir needs --nodes 1: the stage is node-local")
+        overridden = stage_args_overridden(args.vignette_arg)
+        if overridden:
+            parser.error(
+                "--stage-dir: --vignette-arg must not set {0}; give the suite's "
+                "own option, where it has one".format(", ".join(overridden))
+            )
         elsewhere = stage_may_leave_this_node(args)
         if elsewhere:
             # srun, or VisIt's engine launcher, would start the vignette on

@@ -628,14 +628,20 @@ can be left over, and what to do:
   `srun` or `mpirun` was cut off, by the timeout or the OOM killer, while its
   ranks may still have been writing). That
   vignette failed, was not blessed and added nothing to the history; the
-  files are on the node's `/tmp` only for the rest of the job. The clone's
-  `output/` for it was emptied when the run started, so its image
-  comparisons report every image missing.
+  files are on the node's `/tmp` only for the rest of the job. Nothing is
+  compared, and the last run's comparison files are removed, so there is no
+  image verdict for it: `staging_error` in its `run_result.json` says why. The
+  clone's `output/` for it was emptied when the run started.
 - `vv-stage-kept-<job>/` beside the clone (not in it): the job ended with
-  files still on the stage, copied here before the node's `/tmp` went. Each
+  files still on the stage, copied here before the node's `/tmp` went. What the
+  run left running is stopped first. Each
   `vv-run-*/<suite>/<vignette>/` holds that vignette's run. Rerun the
   vignette rather than copying files back by hand: a run that was killed or
   failed to copy back is not a measurement. Delete the directory when done.
+  The end of the job's log says when this copy failed or may be partial; what
+  it lacks went with the node's `/tmp`. With `VV_STAGE_DIR` set there is no
+  such copy: the stage stays in that directory, and is yours to collect and
+  remove.
 - A `*.vv-copy` file in the clone: a copy back cut off by the node going
   away. Delete it; the vignette's run did not finish copying.
 - `"interrupted"` in a vignette's `run_result.json`: the suite was stopped
@@ -643,10 +649,12 @@ can be left over, and what to do:
   is never read as this run's.
 
 `scancel` and the time limit stop the running vignette and copy its files
-back first (the scripts get the time limit's SIGTERM 3 minutes early). A
-stopped or timed-out VisIt run with a compute engine is the exception: `visit`
-dies of the signal without waiting for its engine, so nothing is copied back and
-the stage is kept, in `vv-stage-kept-<jobid>/`. The
+back first (the scripts get the time limit's SIGTERM 3 minutes early). Nothing
+is copied back, and the stage is kept (in `vv-stage-kept-<jobid>/`), when
+something of the run may still be writing: its processes had to be killed with
+SIGKILL, its `srun` or `mpirun` did not end by itself, or a process of it is
+still there. A stopped or timed-out VisIt run with a compute engine always ends
+that way, because `visit` dies of the signal without waiting for its engine. The
 suite refuses `--stage-dir` when the vignette could run on another node than
 the stage's: outside the batch script or an `srun` step, in a job with
 more than one node, or with `mpirun` on more than one rank in a job with more
@@ -655,7 +663,9 @@ runner picks: `--launcher auto` on a pre/post GPU node with one rank runs
 `pvbatch` directly, so it needs no allocation. A `--machine` that is not `local`
 is always taken to go through Slurm. A staging failure fails that
 vignette only, and nothing compares, blesses or records it; the last run's
-comparison files go, so none is read as this run's.
+comparison files go, so none is read as this run's. The code before #267 reads
+staged records but does not tell them from unstaged ones: if #267 is ever
+reverted, take the staged records out of the histories with it.
 
 **pvbatch's stdout is lost on this build unless the vignette prints through
 `sys.__stdout__`.** ParaView's capture helper only hands text to the real

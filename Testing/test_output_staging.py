@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import argparse
 import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -252,6 +253,54 @@ class StageCopy(StagingBase):
             os.readlink(os.path.join(back, "climbs")),
             os.path.join(self.root, "elsewhere"),
         )
+
+    def test_dotdot_after_a_link_keeps_its_meaning(self):
+        # CodeRabbit on #267: "current/.." is where `current` points, one up.
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
+        out = os.path.join(run_dir, "output")
+        outside = os.path.join(self.root, "external")
+        self.write(os.path.join(outside, "payload"), "external")
+        os.makedirs(os.path.join(outside, "version"))
+        self.write(os.path.join(out, "run_001", "f.png"), "frame")
+        os.symlink(os.path.join(outside, "version"), os.path.join(out, "current"))
+        os.symlink("run_001", os.path.join(out, "latest"))
+        for name, target in (
+            ("away", ("current", "..", "payload")),
+            ("inside", ("latest", "..", "run_001", "f.png")),
+            ("plain", ("latest", "f.png")),
+        ):
+            os.symlink(os.path.join(out, *target), os.path.join(out, name))
+        self.assertEqual(test_suite.copy_back(run_dir, self.vignette, snapshot), [])
+        self.assertEqual(self.runs(), [])
+        back = os.path.join(self.vignette, "output")
+        for name, text in (
+            ("away", "external"),
+            ("inside", "frame"),
+            ("plain", "frame"),
+        ):
+            with open(os.path.join(back, name)) as handle:
+                self.assertEqual(handle.read(), text, name)
+        # A link on the way, with no ".." after it, is still followed.
+        self.assertEqual(
+            os.readlink(os.path.join(back, "plain")),
+            os.path.join(back, "latest", "f.png"),
+        )
+
+    def test_a_stage_reached_through_a_link_is_still_the_stage(self):
+        real = os.path.join(self.root, "real-stage")
+        os.makedirs(real)
+        linked = os.path.join(self.root, "linked-stage")
+        os.symlink(real, linked)
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, linked)
+        out = os.path.join(run_dir, "output")
+        self.write(os.path.join(out, "run_001", "f.png"), "frame")
+        os.symlink(
+            os.path.join(out, "run_001", "..", "run_001", "f.png"),
+            os.path.join(out, "last.png"),
+        )
+        self.assertEqual(test_suite.copy_back(run_dir, self.vignette, snapshot), [])
+        with open(os.path.join(self.vignette, "output", "last.png")) as handle:
+            self.assertEqual(handle.read(), "frame")
 
     def test_a_directory_is_never_written_through_a_link_of_the_checkout(self):
         os.symlink("Baseline", os.path.join(self.vignette, "Testing", "shared"))
@@ -722,8 +771,9 @@ class JobScriptCleanup(unittest.TestCase):
         with open(os.path.join(HERE, script)) as fh:
             text = fh.read()
         self.assertIn("set -o pipefail", text)
-        start = text.index("stage_cleanup() {")
-        return text[start : text.index("\n}\n", start) + 3]
+        start = text.index("stage_writers() {")
+        end = text.index("\n}\n", text.index("stage_cleanup() {", start)) + 3
+        return text[start:end]
 
     def run_cleanup(self, script, leftover):
         root = os.path.realpath(tempfile.mkdtemp())
@@ -767,6 +817,98 @@ class JobScriptCleanup(unittest.TestCase):
                     self.run_cleanup(script, leftover=False), (False, False)
                 )
 
+    def job(self, script, inside="", fake_cp=""):
+        """Run the script's cleanup on a stage it made, in a job of its own.
+        `inside` runs first, with $STAGE_OWNED set."""
+        root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        stage = os.path.join(root, "stage")
+        run = os.path.join(stage, "vv-run-0")
+        os.makedirs(run)
+        with open(os.path.join(run, "out"), "w") as handle:
+            handle.write("early")
+        body = "set -o pipefail\n{0}{1}{2}\nstage_cleanup\n".format(
+            self.cleanup_function(script), fake_cp, inside
+        )
+        env = dict(
+            os.environ,
+            STAGE_OWNED=stage,
+            STAGE_REPO=os.path.join(root, "repo"),
+            SLURM_JOB_ID="77",
+            ROOT=root,
+        )
+        done = subprocess.run(
+            ["bash", "-c", body], env=env, capture_output=True, text=True, timeout=60
+        )
+        return stage, os.path.join(root, "vv-stage-kept-77"), done.stderr
+
+    # A rank of the run in its own session, which writes when told to stop.
+    WRITER = (
+        "VV_LAUNCHER_NOTE=$STAGE_OWNED/vv-run-0/note setsid bash -c '"
+        'trap "sleep 0.5; echo late >> $STAGE_OWNED/vv-run-0/out; exit" TERM; '
+        "echo $$ > $ROOT/pid; while :; do sleep 0.1; done' >/dev/null 2>&1 &\n"
+        "while [ ! -s $ROOT/pid ]; do sleep 0.05; done\n"
+    )
+
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "/proc")
+    def test_what_still_writes_is_stopped_before_the_copy(self):
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                stage, kept, _ = self.job(script, self.WRITER)
+                with open(os.path.join(os.path.dirname(stage), "pid")) as handle:
+                    pid = int(handle.read())
+                self.assertGreater(pid, 1)
+                gone = not os.path.exists("/proc/{0}".format(pid))
+                if not gone:
+                    os.kill(pid, 9)
+                self.assertTrue(gone)
+                with open(os.path.join(kept, "vv-run-0", "out")) as handle:
+                    self.assertIn("late", handle.read())
+                self.assertFalse(os.path.exists(stage))
+
+    def test_a_writer_that_cannot_be_stopped_keeps_the_stage(self):
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                stage, kept, said = self.job(
+                    script, "stop_stage_writers() { return 1; }"
+                )
+                self.assertTrue(os.path.isdir(stage))
+                self.assertTrue(os.path.isdir(kept))
+                self.assertIn("may be partial", said)
+
+    def test_a_copy_that_failed_is_called_partial(self):
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                stage, _, said = self.job(script, fake_cp="cp() { return 1; }\n")
+                self.assertTrue(os.path.isdir(stage))
+                self.assertIn("what is there is partial", said)
+
+    def test_the_stage_is_one_the_script_made(self):
+        # CodeRabbit on #267: a directory already at a path made of the job's
+        # number would have been copied and removed with all that was in it.
+        for script in self.SCRIPTS:
+            with open(os.path.join(HERE, script)) as fh:
+                text = fh.read()
+            start = text.index("STAGE=${VV_STAGE_DIR")
+            block = text[start : text.index("STAGE_REPO=", start)]
+            for given in ("", "/some/where"):
+                with self.subTest(script=script, given=given):
+                    out = subprocess.run(
+                        ["bash", "-c", block + 'echo "$STAGE|$STAGE_OWNED"'],
+                        env=dict(os.environ, VV_STAGE_DIR=given, SLURM_JOB_ID="77x"),
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    ).stdout.strip()
+                    stage, owned = out.split("|")
+                    if given:
+                        self.assertEqual((stage, owned), (given, ""))
+                        continue
+                    self.addCleanup(shutil.rmtree, stage, True)
+                    self.assertEqual(stage, owned)
+                    self.assertTrue(stage.startswith("/tmp/vv-stage-77x."))
+                    self.assertEqual(os.listdir(stage), [])
+
     def test_the_time_limit_warns_the_script_first(self):
         # Pre-review of #267: the stop and the copy back need more than
         # Slurm's KillWait; the batch shell gets TERM 3 minutes early.
@@ -782,8 +924,7 @@ class JobScriptStop(unittest.TestCase):
     def blocks(self, script):
         with open(os.path.join(HERE, script)) as fh:
             text = fh.read()
-        start = text.index("stage_cleanup() {")
-        cleanup = text[start : text.index("\n}\n", start) + 3]
+        cleanup = JobScriptCleanup().cleanup_function(script)
         start = text.index("SUITE_PID=\n")
         end = text.index("\n}\n", text.index("run_suite() {", start)) + 3
         return cleanup, text[start:end]
@@ -2714,7 +2855,9 @@ class ThirdPreReview(StagingBase):
             test_suite, "submit_cluster_test", return_value="7"
         ), mock.patch("sys.stdout"):
             test_suite.run_test(self.vignette, "ex99_demo", self.args("--submit"))
-        self.assertIsNone(test_suite.read_run_result(self.testing))
+        result = test_suite.read_run_result(self.testing)
+        self.assertFalse(result["succeeded"])
+        self.assertNotIn("vignette_status", result)
 
     def execute(self, command, timeout):
         import run_tests
@@ -2974,9 +3117,11 @@ class StageOnTmp(unittest.TestCase):
         # staging is there to avoid.
         for script in JobScriptCleanup.SCRIPTS:
             with open(os.path.join(HERE, script)) as fh:
-                line = next(ln for ln in fh if ln.startswith("STAGE="))
+                text = fh.read()
+            start = text.index("STAGE=${VV_STAGE_DIR")
+            block = text[start : text.index("STAGE_REPO=", start)]
             for extra, expected in (
-                ({}, "/tmp/vv-stage-7"),
+                ({}, "/tmp/vv-stage-7."),
                 ({"VV_STAGE_DIR": "/nvme/x"}, "/nvme/x"),
             ):
                 env = {
@@ -2985,12 +3130,15 @@ class StageOnTmp(unittest.TestCase):
                     "PATH": "/bin:/usr/bin",
                 }
                 done = subprocess.run(
-                    ["bash", "-c", line + 'echo "$STAGE"'],
+                    ["bash", "-c", block + 'echo "$STAGE"'],
                     env=dict(env, **extra),
                     capture_output=True,
                     text=True,
                 )
-                self.assertEqual(done.stdout.strip(), expected, script)
+                stage = done.stdout.strip()
+                if not extra:
+                    self.addCleanup(shutil.rmtree, stage, True)
+                self.assertTrue(stage.startswith(expected), script)
 
 
 @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
@@ -3013,6 +3161,160 @@ def _kill_quietly(pid):
 
     with contextlib.suppress(OSError):
         os.kill(pid, signal.SIGKILL)
+
+
+class FourthReview(StagingBase):
+    """CodeRabbit's fourth review of #267 (28 Dec 2026), by class."""
+
+    def setUp(self):
+        super().setUp()
+        self.testing = os.path.join(self.vignette, "Testing")
+        self.addCleanup(test_suite.UNWRITTEN_RESULTS.clear)
+        self.addCleanup(test_suite.SELECTED_THIS_RUN.clear)
+        self.results = os.path.join(self.testing, "ex99_demo_results.json")
+
+    def args(self, *extra):
+        return test_suite.build_parser().parse_args(
+            [self.repo, "--test_type", "ParaView"] + list(extra)
+        )
+
+    # -- placement: judged by what the vignette will be told ----------------
+    def test_a_staged_run_refuses_placement_in_vignette_args(self):
+        for given in (
+            ["--machine=shaheen"],
+            ["--machine", "shaheen"],
+            ["--mach=ibex"],
+            ["--ranks=2"],
+            ["--rank", "2"],
+            ["--timesteps=3", "--nodes=2"],
+            ["--output-dir=/scratch/x"],
+            ["--testing-dir", "/scratch/x"],
+        ):
+            with self.subTest(given=given):
+                argv = [self.repo, "--test_type", "VisIt", "--stage-dir", self.stage]
+                argv += ["--vignette-arg=" + g for g in given]
+                err = io.StringIO()
+                with mock.patch("sys.stderr", err), mock.patch("sys.stdout"):
+                    with self.assertRaises(SystemExit) as stop:
+                        test_suite.main(argv)
+                self.assertEqual(stop.exception.code, 2)
+                self.assertIn("--vignette-arg must not set", err.getvalue())
+
+    def test_other_vignette_args_are_let_through(self):
+        for given in (
+            [],
+            ["--timesteps=3", "--verbose"],
+            ["--data-dir", "/data/ranks"],
+            ["--help"],
+            ["--my-own", "--ranks-are-not-this", "4"],
+        ):
+            with self.subTest(given=given):
+                self.assertEqual(test_suite.stage_args_overridden(given), [])
+
+    # -- an old verdict never outlives the output it was about --------------
+    @unittest.skipIf(
+        not hasattr(os, "geteuid") or os.geteuid() == 0, "root writes anywhere"
+    )
+    def test_a_run_whose_old_verdict_cannot_go_does_not_start(self):
+        old = {"succeeded": True, "vignette_status": "ok"}
+        image = os.path.join(self.vignette, "output", "old.png")
+        for staged in (True, False):
+            with self.subTest(staged=staged):
+                test_suite.UNWRITTEN_RESULTS.clear()
+                test_suite.write_run_result_file(self.testing, old)
+                self.write(image, "old")
+                result = os.path.join(self.testing, "run_result.json")
+                os.chmod(result, 0o444)
+                os.chmod(self.testing, 0o555)
+                try:
+                    with mock.patch.object(test_suite, "run_local_test") as ran:
+                        with mock.patch("sys.stdout"):
+                            args = self.args("--no-metrics", "--skip-preflight")
+                            args.stage_dir = self.stage if staged else None
+                            test_suite.run_test(self.vignette, "ex99_demo", args)
+                    ran.assert_not_called()
+                    self.assertTrue(test_suite.check_failure(self.testing, False))
+                finally:
+                    os.chmod(self.testing, 0o755)
+                    os.chmod(result, 0o644)
+                with open(image) as handle:  # what the old verdict is about
+                    self.assertEqual(handle.read(), "old")
+                self.assertEqual(self.runs(), [])
+
+    def test_an_old_verdict_that_can_only_be_emptied_is(self):
+        test_suite.write_run_result_file(self.testing, {"succeeded": True})
+        with mock.patch.object(test_suite.os, "remove", side_effect=OSError("no")):
+            self.assertIsNone(test_suite.cannot_forget_result(self.testing))
+        self.assertIsNone(test_suite.read_run_result(self.testing))
+
+    # -- a submitted job: neither "did not run" nor a verdict to bless ------
+    def submit(self, job="41"):
+        with mock.patch.object(
+            test_suite, "submit_cluster_test", lambda d, s: job
+        ), mock.patch("sys.stdout"):
+            test_suite.run_test(self.vignette, "ex99_demo", self.args("--submit"))
+
+    def collect(self, *extra):
+        """Whether --generate-metrics calls the vignette failed."""
+        args = self.args("--generate-metrics", "--no-metrics", *extra)
+        with mock.patch("sys.stdout"):
+            test_suite.run_test(self.vignette, "ex99_demo", args)
+            return test_suite.check_failure(self.testing, False)
+
+    def test_a_submitted_job_is_collected_once_it_has_finished(self):
+        shutil.rmtree(os.path.join(self.testing, "Baseline"))
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        test_suite.write_run_result_file(
+            self.testing, {"succeeded": True, "vignette_status": "ok"}
+        )
+        self.submit()
+        # The results there are the earlier run's.
+        self.assertTrue(self.collect())
+        self.assertIn(
+            "job 41", test_suite.suite_failure(test_suite.read_run_result(self.testing))
+        )
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}, "n": 2}))
+        result = test_suite.read_run_result(self.testing)
+        self.assertTrue(result["succeeded"])
+        self.assertIsNone(test_suite.suite_failure(result))
+        with mock.patch.object(test_suite, "bless_test") as bless:
+            self.collect("--bless")
+        bless.assert_not_called()
+        self.write(self.results, json.dumps({"status": "failed", "message": "bad"}))
+        self.assertTrue(self.collect())
+        self.assertEqual(test_suite.read_run_result(self.testing)["error"], "bad")
+
+    def test_a_submission_that_failed_leaves_the_last_result(self):
+        test_suite.write_run_result_file(self.testing, {"succeeded": True, "n": 1})
+        self.submit(job=None)
+        self.assertEqual(
+            test_suite.read_run_result(self.testing), {"succeeded": True, "n": 1}
+        )
+
+    def test_the_report_calls_a_waiting_job_not_run_unless_collected(self):
+        self.submit()
+        suites = os.path.dirname(self.vignette)
+        for selected in (False, True):
+            with self.subTest(selected=selected):
+                test_suite.SELECTED_THIS_RUN.clear()
+                if selected:
+                    test_suite.SELECTED_THIS_RUN.add(os.path.realpath(self.testing))
+                report = {}
+                real = json.dump
+
+                def dump(obj, *a, **k):
+                    if isinstance(obj, dict) and "any_tests_failed" in obj:
+                        report.update(obj)
+                    return real(obj, *a, **k)
+
+                with mock.patch.object(test_suite.json, "dump", dump), mock.patch(
+                    "sys.stdout"
+                ):
+                    test_suite.create_summary_report(
+                        suites, "ParaView", "m", False, check_performance=False
+                    )
+                self.assertEqual(report["any_tests_failed"], selected)
+                self.assertEqual(bool(report["skipped_tests"]), not selected)
 
 
 if __name__ == "__main__":
