@@ -33,6 +33,7 @@ except ImportError:  # pragma: no cover
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 VIGNETTE = os.path.join(ROOT, "In_Situ_Vignettes", "gs09_spotCounting")
+COMMON = os.path.join(ROOT, "In_Situ_Vignettes", "common", "gs_vignette.py")
 SPOTS_HEADER = ["step", "spots", "cells", "mean_cells", "largest_cells", "pieces"]
 
 
@@ -434,6 +435,7 @@ class CatalystScript(unittest.TestCase):
         for line in (
             'inside = Threshold(registrationName="inside", Input=producer)',
             'inside.Scalars = ["POINTS", "v"]',
+            'inside.ThresholdMethod = "Above Upper Threshold"',
             "inside.UpperThreshold = THRESHOLD",
             "inside.AllScalars = 1",
             'owned = RemoveGhostInformation(registrationName="owned", Input=inside)',
@@ -471,17 +473,20 @@ class Scripts(Temp):
         self.log = os.path.join(self.dir, "log")
         self.other = self.build("other")
         self.catalyst = self.build("catalyst")
-        self.pvpython = self.paraview("numpy", "")
+        self.without = self.paraview(
+            "without", "ModuleNotFoundError: No module named 'numpy'"
+        )
 
     def paraview(self, name, says):
-        """A ParaView's bin/, whose pvpython prints this and then fails."""
-        bin_dir = os.path.join(self.dir, "paraview-" + name)
-        os.makedirs(bin_dir)
-        path = os.path.join(bin_dir, "pvpython")
+        """The lib/catalyst of a ParaView whose pvpython prints this, and
+        fails."""
+        for part in ("bin", os.path.join("lib", "catalyst")):
+            os.makedirs(os.path.join(self.dir, name, part))
+        path = os.path.join(self.dir, name, "bin", "pvpython")
         with open(path, "w") as handle:
             handle.write('#!/bin/sh\necho "{0}" >&2\nexit 1\n'.format(says))
         os.chmod(path, 0o755)
-        return bin_dir
+        return os.path.join(self.dir, name, "lib", "catalyst")
 
     def build(self, name):
         """A build whose MODULES.sh names another binary, as a site's can."""
@@ -507,21 +512,28 @@ class Scripts(Temp):
         ):
             with open(path, "w") as handle:
                 handle.write(
-                    "import json, os, sys\n"
+                    "import importlib.util, json, os, sys\n"
                     "e, a = os.environ, sys.argv\n"
-                    "given = a[a.index('--gs-bin') + 1] if '--gs-bin' in a else ''\n"
-                    "with open({0!r}, 'a') as f:\n"
-                    "    f.write(json.dumps([{1!r}, e.get('LOADED', ''), "
+                    "if __name__ == '__main__':\n"
+                    "    given = a[a.index('--gs-bin') + 1] if '--gs-bin' in a else ''\n"
+                    "    with open({0!r}, 'a') as f:\n"
+                    "        f.write(json.dumps([{1!r}, e.get('LOADED', ''), "
                     "given or e.get('GS_BIN'), a[1:]]) + '\\n')\n"
-                    "sys.exit(int(e.get('{1}_RC', 0)))\n".format(self.log, name)
+                    "    sys.exit(int(e.get('{1}_RC', 0)))\n"
+                    # Imported, to ask where ParaView is: the real answer.
+                    "spec = importlib.util.spec_from_file_location('real', {2!r})\n"
+                    "real = importlib.util.module_from_spec(spec)\n"
+                    "spec.loader.exec_module(real)\n"
+                    "catalyst_library_dir = real.catalyst_library_dir\n".format(
+                        self.log, name, COMMON
+                    )
                 )
         clean = {
             k: v
             for k, v in os.environ.items()
             if not k.startswith(("GS_", "VV_", "SLURM_"))
-            and k not in ("LOADED", "RANKS")
+            and k not in ("LOADED", "RANKS", "CATALYST_LIB")
         }
-        clean["PATH"] = self.pvpython + os.pathsep + clean["PATH"]
         clean.update(env, GS_PYTHON=sys.executable, SLURM_SUBMIT_DIR=vignette)
         if os.path.exists(self.log):
             os.remove(self.log)
@@ -606,16 +618,14 @@ class Scripts(Temp):
         self.assertEqual(calls, [])
 
     def test_a_paraview_without_numpy_stops_the_sweep(self):
-        missing = "ModuleNotFoundError: No module named 'numpy'"
-        without = self.paraview("without", missing)
-        pvbatch = os.path.join(without, "pvbatch")
-        proc, calls = self.run_script(RANKS="1", GS_BIN=self.other, GS_PVBATCH=pvbatch)
+        env = dict(RANKS="1", GS_BIN=self.other, CATALYST_LIB=self.without)
+        proc, calls = self.run_script(**env)
         self.assertEqual(proc.returncode, 2, proc.stdout)
-        self.assertIn("ERROR: " + os.path.join(without, "pvpython"), proc.stdout)
+        self.assertRegex(proc.stdout, "ERROR: .*/without/.*has no NumPy")
         self.assertEqual(calls, [])
         # The one that the build's own MODULES.sh sets counts, here and in a job.
         with open(os.path.join(self.dir, "catalyst", "MODULES.sh"), "a") as handle:
-            handle.write("export GS_PVBATCH={0}\n".format(pvbatch))
+            handle.write("export CATALYST_LIB={0}\n".format(self.without))
         for script in (None, "gs09_ibex_runScript.sbat", "gs09_shaheen_runScript.sbat"):
             with self.subTest(script=script):
                 proc, calls = self.run_script(
@@ -623,11 +633,47 @@ class Scripts(Temp):
                 )
                 self.assertEqual(proc.returncode, 2, proc.stdout)
                 self.assertEqual(calls, [])
-        # A pvpython that fails in another way proves nothing: go on.
-        other = os.path.join(self.paraview("other", "no display"), "pvbatch")
-        proc, calls = self.run_script(RANKS="1", GS_BIN=self.other, GS_PVBATCH=other)
-        self.assertEqual(proc.returncode, 0, proc.stdout)
-        self.assertEqual(len(calls), 3)
+
+    def test_the_paraview_a_build_tree_names_is_asked(self):
+        # No CATALYST_LIB: the launcher reads the CMakeCache.txt beside the
+        # binary, so the check does too.
+        cmake = os.path.join(os.path.dirname(self.without), "cmake", "catalyst-2.0")
+        os.makedirs(cmake)
+        cache = os.path.join(os.path.dirname(self.other), "CMakeCache.txt")
+        with open(cache, "w") as handle:
+            handle.write("catalyst_DIR:PATH={0}\n".format(cmake))
+        proc, calls = self.run_script(RANKS="1", GS_BIN=self.other)
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("has no NumPy", proc.stdout)
+        self.assertEqual(calls, [])
+
+    def test_only_the_runs_own_paraview_can_stop_the_sweep(self):
+        # Another ParaView, first on PATH or named for the recount, says
+        # nothing about the one that runs the script; nor does a pvpython
+        # that fails in another way, or one that cannot be found.
+        other = os.path.join(os.path.dirname(self.without), "..", "bin")
+        path = other + os.pathsep + os.environ["PATH"]
+        for lib in (self.paraview("with", ""), self.paraview("odd", "no display"), ""):
+            with self.subTest(lib=lib):
+                proc, calls = self.run_script(
+                    RANKS="1",
+                    GS_BIN=self.other,
+                    PATH=path,
+                    GS_PVBATCH=os.path.join(other, "pvbatch"),
+                    CATALYST_LIB=lib,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                self.assertEqual(len(calls), 3)
+
+    def test_a_modules_file_that_refuses_is_not_a_paraview_without_numpy(self):
+        with open(os.path.join(self.dir, "catalyst", "MODULES.sh"), "w") as handle:
+            handle.write("echo the wrong ParaView; return 1\n")
+        proc, calls = self.run_script(
+            RANKS="1", GS_BIN_CATALYST=self.catalyst, CATALYST_LIB=self.without
+        )
+        self.assertNotIn("NumPy", proc.stdout)
+        self.assertIn("the wrong ParaView", proc.stdout)
+        self.assertEqual([c[0] for c in calls], ["VERDICT"])
 
     def test_one_sweep_at_a_time_uses_an_output_directory(self):
         out = os.path.join(self.dir, "out")

@@ -170,8 +170,8 @@ you count.
 **A serial filter that is not.** Inside ParaView, making a
 `vtkConnectivityFilter` in Python gives the parallel one behind Connectivity.
 It talks to the other ranks, so calling it only on the ranks that have a spot
-stops the run with an MPI error, or hangs it. That is why the script counts each rank's
-own spots (`pieces`) in a few lines of NumPy.
+stops the run with an MPI error, or hangs it. That is why the script counts
+each rank's own spots (`pieces`) in a few lines of NumPy.
 
 **A ParaView without NumPy.** ParaView can be built without it, and it does
 not use your own Python's packages. `run_local.sh` stops at the start if the
