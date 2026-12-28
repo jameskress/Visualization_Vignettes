@@ -431,10 +431,10 @@ project-include scripts that change the install location are not
 supported.
 
 A build stops before it configures if `DESTDIR` or `CMAKE_INSTALL_MODE` is
-set, by the caller or by a module:
-either one installs somewhere other than the prefix, or only links into it,
-and the record would then describe an older build's files
-(`bp_check_environment`). `build-gray-scott.sh` also refuses a set
+set, by the caller or by a module (`bp_check_environment`). `DESTDIR`
+installs somewhere other than the prefix, so the record would describe an
+older build's files; `CMAKE_INSTALL_MODE` can install links into the build
+directory instead of the files. `build-gray-scott.sh` also refuses a set
 `GS_SOURCE_DIR`, because its record describes the checkout it is in.
 
 Each one, before it configures, loads the environment with `module swap`

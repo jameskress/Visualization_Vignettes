@@ -22,6 +22,12 @@ NAME=${1:?usage: build-gray-scott.sh <build dir name> <install prefix> [CMake ar
 PREFIX=${2:?usage: build-gray-scott.sh <build dir name> <install prefix> [CMake args]}
 shift 2
 case "$NAME" in */*) echo "<build dir name> is a name under $GS, not a path" >&2; exit 2 ;; esac
+# config.bash configures $GS_SOURCE_DIR when it is set, but the record
+# describes the checkout this script is in.
+if [ -n "${GS_SOURCE_DIR:-}" ]; then
+    echo "GS_SOURCE_DIR is set ($GS_SOURCE_DIR), but this script builds $GS: unset it, or run that tree's own build-gray-scott.sh" >&2
+    exit 2
+fi
 # The install checks and build-provenance.json go to <install prefix>; an
 # extra argument naming CMAKE_INSTALL_PREFIX (the last -D wins), a -U
 # pattern that removes it, or --install-prefix would install elsewhere and
@@ -29,12 +35,6 @@ case "$NAME" in */*) echo "<build dir name> is a name under $GS, not a path" >&2
 # bp_check_prefix checks the prefix CMake recorded after configuring (a -C
 # cache script or a project include can set it too). --preset, -B and -S
 # would configure another build directory than the one built and checked.
-# config.bash configures $GS_SOURCE_DIR when it is set, but the record
-# describes the checkout this script is in.
-if [ -n "${GS_SOURCE_DIR:-}" ]; then
-    echo "GS_SOURCE_DIR is set ($GS_SOURCE_DIR), but this script builds $GS: unset it, or run that tree's own build-gray-scott.sh" >&2
-    exit 2
-fi
 prev=
 for a in "$@"; do
     pat=
