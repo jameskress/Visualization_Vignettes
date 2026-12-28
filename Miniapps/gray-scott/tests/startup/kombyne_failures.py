@@ -3,7 +3,7 @@
 
 Before the fix such a run finished with exit code 0 and wrote no output.
 Every build: the pipeline file is not set, missing, or not valid YAML. A stub
-build (ENABLE_KOMBYNE_STUB) as well: libkombyne.so is missing, lacks the
+build (ENABLE_KOMBYNE_STUB) as well: libkombyne.so cannot be loaded, lacks the
 Kombyne functions (on both ranks, or on one only: the other must not wait for
 it), is turned off with KB_ENABLED=0, or fails at a step. No case needs a real
 libkombyne.so, so a stub build runs its cases without Kombyne; the invalid
@@ -63,14 +63,16 @@ def main():
     if a.stub:
         # Keep the rest of LD_LIBRARY_PATH: MPI or the compiler may need it.
         path = [d for d in os.environ.get("LD_LIBRARY_PATH", "").split(":") if d]
-        without = ":".join(d for d in path if not Path(d, "libkombyne.so").exists())
+        # A file that is no library, found first: the loader stops there, so a
+        # Kombyne installed on the system cannot be found instead.
+        broken = ":".join(["broken", *path])
         fake = ":".join([a.fake_lib_dir, *path])
         failing = ":".join([a.failing_lib_dir, *path])
         cases += [
             (
-                "no library",
+                "no usable library",
                 "ok.yaml",
-                {"LD_LIBRARY_PATH": without},
+                {"LD_LIBRARY_PATH": broken},
                 "cannot load libkombyne.so",
             ),
             (
@@ -124,6 +126,8 @@ def main():
     failed = []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
+        (tmp / "broken").mkdir()
+        (tmp / "broken/libkombyne.so").write_text("not a library\n" * 100)
         (tmp / "ok.yaml").write_text("pipelines: []\n")
         (tmp / "bad.yaml").write_text('pipelines: [ {type: "slice", \n')
         for name, script, extra, want in cases:
