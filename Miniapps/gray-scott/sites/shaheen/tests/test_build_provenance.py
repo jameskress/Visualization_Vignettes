@@ -369,8 +369,8 @@ class CompiledObjects(unittest.TestCase):
             )
         setup = (
             "unset CFLAGS LDFLAGS CMAKE_PREFIX_PATH; "
-            "export CXXFLAGS='-O1 -g' CMAKE_TOOLCHAIN_FILE=/t.cmake Ascent_ROOT=/r "
-            "MY_SECRET=no; "
+            "export CXXFLAGS='-O1 -g' CMAKE_TOOLCHAIN_FILE=/t.cmake "
+            "SLURM_SUBMIT_DIR=/home/me MY_SECRET=no; "
         )
         r = self.run_bp(
             setup + 'BP_MANIFEST=%s bp_write %s gray-scott "" --' % (manifest, inst)
@@ -389,8 +389,9 @@ class CompiledObjects(unittest.TestCase):
         env = p["environment"]
         self.assertEqual(env["CXXFLAGS"], "-O1 -g")
         self.assertEqual(env["CMAKE_TOOLCHAIN_FILE"], "/t.cmake")
-        self.assertEqual(env["Ascent_ROOT"], "/r")
-        for name in ("CFLAGS", "MY_SECRET", "PATH", "HOME"):
+        # Every job's libraries report copies the record: no paths of the
+        # person's that say nothing about the build.
+        for name in ("CFLAGS", "MY_SECRET", "PATH", "HOME", "SLURM_SUBMIT_DIR"):
             self.assertNotIn(name, env)
 
     def test_programs_are_only_those_this_build_installed(self):

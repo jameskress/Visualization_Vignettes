@@ -241,9 +241,9 @@ for name in sorted(os.listdir(e["BP_DIR"])):
 # What the configure line does not show: variables that CMake or configure
 # read from the environment, and the values CMake ended up with (its cache
 # also keeps flags from an earlier configure of the same build directory).
+# No other variables: every job's libraries report copies this record.
 environment = {k: v for k, v in e.items() if v and re.fullmatch(
-    r"(C|CXX|CPP|F|FC|LD)FLAGS|CMAKE_\w+|\w+_(ROOT|DIR)", k)
-    and not k.startswith("BP_")}
+    r"(C|CXX|CPP|F|FC|LD)FLAGS|CMAKE_\w+", k)}
 cache = None
 if e["BP_MANIFEST"]:
     try:
