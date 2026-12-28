@@ -912,42 +912,73 @@ def prepare_and_run(args):
             file=sys.stderr,
         )
 
-    # A post hoc step, for a vignette that has one (gs02): read the files the
-    # simulation wrote and draw from them, on the same ranks. Its exit status
-    # and wall time, measured here so they include starting ParaView, go to
-    # posthoc_launch.json for the verdict.
-    posthoc = os.path.join(vignette_dir, "{0}_posthoc.py".format(prefix))
-    if args.variant == "pvti" and status == 0 and os.path.isfile(posthoc):
-        pvbatch = paraview_tool(ran, "pvbatch", args.pvbatch)
-        command = launcher_command(args.launcher, args.ranks) + [
-            pvbatch,
-            "--force-offscreen-rendering",
-            posthoc,
-            "--run-dir",
-            work,
-        ]
-        print(
-            "[{0}] post hoc: {1}".format(
-                name, " ".join(shlex.quote(c) for c in command)
-            )
-        )
-        sys.stdout.flush()
-        start = time.time()
-        with open(os.path.join(work, "posthoc.log"), "w") as log:
-            post_status = subprocess.call(
-                command, cwd=work, stdout=log, stderr=subprocess.STDOUT
-            )
-        wall = time.time() - start
-        with open(os.path.join(work, "posthoc_launch.json"), "w") as handle:
-            json.dump(
-                {"status": post_status, "wall_s": wall, "pvbatch": pvbatch}, handle
-            )
-        print(
-            "[{0}] post hoc exit status {1}, {2:.1f} s".format(name, post_status, wall)
-        )
-        if post_status != 0:
-            status = post_status
+    # A post hoc step on the files the simulation wrote, for a vignette that
+    # has one (gs02).
+    if args.variant == "pvti" and status == 0 and os.path.isfile(posthoc_script(args)):
+        status = launch_posthoc(args, work, ran)
     return status
+
+
+def posthoc_script(args):
+    vignette_dir = os.path.abspath(args.vignette_dir)
+    prefix = os.path.basename(vignette_dir).split("_")[0]
+    return os.path.join(vignette_dir, "{0}_posthoc.py".format(prefix))
+
+
+def launch_posthoc(args, work, ran, look=None):
+    """Run the vignette's post hoc script with pvbatch on the files in a run
+    directory, on the run's rank count; returns its exit status. The status
+    and the wall time, measured here so they include starting ParaView, go to
+    posthoc_launch.json for the verdict. A vignette that draws its files in
+    several ways (gs12) names a `look`: the script gets it as --look, and the
+    record is posthoc_<look>_launch.json."""
+    name = os.path.basename(os.path.abspath(args.vignette_dir))
+    label = "posthoc_" + look if look else "posthoc"
+    pvbatch = paraview_tool(ran, "pvbatch", args.pvbatch)
+    command = launcher_command(args.launcher, args.ranks) + [
+        pvbatch,
+        "--force-offscreen-rendering",
+        posthoc_script(args),
+        "--run-dir",
+        work,
+    ]
+    if look:
+        command += ["--look", look]
+    print("[{0}] post hoc: {1}".format(name, " ".join(shlex.quote(c) for c in command)))
+    sys.stdout.flush()
+    start = time.time()
+    with open(os.path.join(work, label + ".log"), "w") as log:
+        status = subprocess.call(
+            command, cwd=work, stdout=log, stderr=subprocess.STDOUT
+        )
+    wall = time.time() - start
+    with open(os.path.join(work, label + "_launch.json"), "w") as handle:
+        json.dump({"status": status, "wall_s": wall, "pvbatch": pvbatch}, handle)
+    print("[{0}] post hoc exit status {1}, {2:.1f} s".format(name, status, wall))
+    return status
+
+
+def posthoc_only(args):
+    """Draw from a finished run again, without running the simulation."""
+    work = os.path.abspath(args.work)
+    record = os.path.join(work, LAUNCH_RECORD)
+    if not (os.path.isfile(os.path.join(work, RUN_MARKER)) and os.path.isfile(record)):
+        raise SystemExit(
+            "error: {0} is not a finished gs run directory; run the simulation "
+            "first".format(work)
+        )
+    if read_json(record).get("status") != 0:
+        raise SystemExit(
+            "error: the simulation in {0} failed; there is nothing to draw "
+            "from".format(work)
+        )
+    if not re.match(r"[a-z0-9]+$", args.posthoc_look):
+        raise SystemExit(
+            "error: --posthoc-look {0!r}: a name of small letters and "
+            "digits".format(args.posthoc_look)
+        )
+    ran = os.path.realpath(gs_binary(args.gs_bin, args.variant))
+    return launch_posthoc(args, work, ran, args.posthoc_look)
 
 
 def main(argv=None):
@@ -967,12 +998,21 @@ def main(argv=None):
     parser.add_argument("--catalyst-lib", default=None)
     parser.add_argument("--pvbatch", default=None, help="for a post hoc step")
     parser.add_argument(
+        "--posthoc-look",
+        metavar="LOOK",
+        help="run no simulation: draw from the finished run in --work, with "
+        "the post hoc script's --look LOOK",
+    )
+    parser.add_argument(
         "--set",
         action="append",
         metavar="KEY=JSON",
         help="replace a settings key, e.g. --set L=128 (value parsed as JSON)",
     )
-    return prepare_and_run(parser.parse_args(argv))
+    args = parser.parse_args(argv)
+    if args.posthoc_look is not None:
+        return posthoc_only(args)
+    return prepare_and_run(args)
 
 
 # ---------------------------------------------------------------------------
