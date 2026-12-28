@@ -317,7 +317,9 @@ def _hold_sigterm():
 
     test_suite.py stops a run with one SIGTERM to its whole group. Dying of
     it at once would lose how the launcher ended. Only for a run the suite
-    started: it ends the group itself when this takes too long.
+    started: when the suite is stopping it, the suite ends the group itself
+    if this takes too long. A SIGTERM to the runner alone waits for the
+    launcher to end.
     """
     told = []
     if (
@@ -852,6 +854,11 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
                 env=env,
                 stdin=subprocess.PIPE if windows else None,
             )
+            if told:
+                # The stop came before there was a launcher to receive it;
+                # counted again, as this one may be its second.
+                told.append(1)
+                process.terminate()
             if windows:
                 try:
                     process.stdin.write(b"\n" * 8)

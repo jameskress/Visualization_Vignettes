@@ -2357,6 +2357,93 @@ class ThirdPreReview(StagingBase):
                     self.assertEqual(handle.read(), said)
                 self.assertIsNone(test_suite.read_run_result(self.testing))
 
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "/proc")
+    def test_a_rank_that_is_still_there_keeps_the_stage(self):
+        # mpirun told to stop twice, once by a signal the runner never saw,
+        # "ended by itself" and left its ranks writing; so did an engine's
+        # mpirun that was killed under a visit that ended normally.
+        pid = os.path.join(self.root, "pid")
+        for launcher, seconds, kept in (
+            ("mpirun", 60, True),
+            ("mpirun", 0.5, False),  # ending as its launcher returned
+            ("none", 0.5, False),
+        ):
+            with self.subTest(launcher=launcher, seconds=seconds):
+                keep = []
+                script = (
+                    "rm -f {1}; setsid sh -c 'echo $$ > {1}; exec sleep {0}' & "
+                    "while [ ! -s {1} ]; do sleep 0.05; done; "
+                    'printf "ended by itself" > "$VV_LAUNCHER_NOTE"'
+                ).format(seconds, pid)
+                try:
+                    self.local(
+                        self.writes({"succeeded": True}, script),
+                        self.ns(launcher),
+                        keep,
+                    )
+                finally:
+                    with open(pid) as handle:
+                        rank = int(handle.read())
+                    self.assertGreater(rank, 1)
+                    if kept:
+                        os.kill(rank, 9)
+                self.assertEqual(bool(keep), kept, keep)
+
+    def test_a_note_that_cannot_be_read_is_no_word(self):
+        gone = os.path.join(self.root, "no", "note")
+        self.assertTrue(test_suite._ranks_may_still_write(self.ns(), gone))
+
+    def told_runner(self, command, timeout, before="", signal_when=None):
+        """The runner on its own, in a group of its own, with one SIGTERM to
+        the group once `signal_when` exists: (its note, how long it took)."""
+        note = os.path.join(self.root, "note")
+        code = (
+            "import os, sys; sys.path.insert(0, {0!r}); import run_tests\n"
+            "run_tests.storage_probe.probe = lambda *a, **k: {{}}\n"
+            "run_tests.storage_probe.describe = lambda p: ''\n{1}\n"
+            "run_tests._execute({2!r}, {3!r}, dict(os.environ), {4!r})\n"
+        ).format(HERE, before, command, self.testing, timeout)
+        began = time.time()
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code],
+            env=dict(os.environ, VV_LAUNCHER_NOTE=note, VV_NO_NODE_TELEMETRY="1"),
+            stdout=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        if signal_when:
+            for _ in range(600):
+                if os.path.exists(signal_when):
+                    break
+                time.sleep(0.05)
+            test_suite._signal_group(proc.pid, 15)
+        self.assertEqual(proc.wait(timeout=40), -15)
+        with open(note) as handle:
+            return handle.read(), time.time() - began
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_stop_before_the_launcher_exists_is_passed_on(self):
+        said, took = self.told_runner(
+            ["sleep", "20"],
+            60,
+            "real = run_tests.subprocess.Popen\n"
+            "def late(*a, **k):\n"
+            "    os.kill(os.getpid(), 15)\n"
+            "    return real(*a, **k)\n"
+            "run_tests.subprocess.Popen = late",
+        )
+        self.assertLess(took, 15)
+        self.assertNotEqual(said, "ended by itself")
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_stop_during_the_timeouts_grace_is_the_second_one(self):
+        down = os.path.join(self.root, "down")
+        trap = "trap 'touch {0}; sleep 1; exit 0' TERM; while :; do sleep 0.1; done"
+        said, _ = self.told_runner(
+            ["bash", "-c", trap.format(down)], 1, signal_when=down
+        )
+        self.assertEqual(said, "told to stop 2 times")
+
     def test_the_runner_records_that_the_vignette_reached_its_end(self):
         import run_tests
 

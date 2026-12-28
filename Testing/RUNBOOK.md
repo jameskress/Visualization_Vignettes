@@ -643,7 +643,10 @@ can be left over, and what to do:
   is never read as this run's.
 
 `scancel` and the time limit stop the running vignette and copy its files
-back first (the scripts get the time limit's SIGTERM 3 minutes early). The
+back first (the scripts get the time limit's SIGTERM 3 minutes early). A
+stopped or timed-out VisIt run with a compute engine is the exception: `visit`
+dies of the signal without waiting for its engine, so nothing is copied back and
+the stage is kept, in `vv-stage-kept-<jobid>/`. The
 suite refuses `--stage-dir` when the vignette could run on another node than
 the stage's: outside the batch script or an `srun` step, in a job with
 more than one node, or with `mpirun` on more than one rank in a job with more

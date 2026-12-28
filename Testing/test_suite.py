@@ -430,6 +430,8 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
         if process is not None:  # else nothing was started
             try:
                 stopped = stop_process_group(process)
+                if RANKS_OUTSIDE not in left and _ranks_may_still_write(args, note):
+                    left.append(RANKS_OUTSIDE)
             except BaseException as again:
                 _mark_left_running(
                     again, "the suite was stopped while it was stopping the run"
@@ -437,8 +439,6 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
                 raise
             if not stopped and NEEDED_SIGKILL not in left:
                 left.append(NEEDED_SIGKILL)
-            if RANKS_OUTSIDE not in left and _ranks_may_still_write(args, note):
-                left.append(RANKS_OUTSIDE)
         if left:
             why = "the run (group {0}) was stopped, but ".format(process.pid)
             _mark_left_running(exc, why + " and ".join(left))
@@ -463,8 +463,8 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
 
 NEEDED_SIGKILL = "its processes had to be killed with SIGKILL"
 RANKS_OUTSIDE = (
-    "nothing shows that its launcher (srun or mpirun) waited for the ranks, "
-    "which are outside its process group and may still be writing"
+    "nothing shows that the ranks its launcher (srun or mpirun) started have "
+    "ended; they are outside its process group and may still be writing"
 )
 
 
@@ -473,14 +473,49 @@ def _ranks_may_still_write(args, note):
     end with their launcher, but only one that ended by itself waited for
     them, and only the runner saw how it ended: without its word they may
     (pre-review of #267: each list of the ways a launcher can be cut off
-    missed one)."""
+    missed one). Nor is its word enough: it does not see a signal sent to
+    mpirun alone, nor how the mpirun or srun that VisIt starts for its engine
+    ended. So no process of the run may be left either."""
     if not ranks_outside_group(args):
         return False
     try:
         with open(note) as handle:
-            return handle.read() != LAUNCHER_OVER
+            if handle.read() != LAUNCHER_OVER:
+                return True
     except (OSError, ValueError):
         return True
+    deadline = time.time() + RANKS_END_WAIT
+    while _processes_of_run(note):
+        if time.time() >= deadline:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+# How long ranks that are ending as their launcher returns are waited for.
+RANKS_END_WAIT = 2.0
+
+
+def _processes_of_run(note):
+    """This user's processes on this node that were started by the run: they
+    inherited the path of its launcher note, which no other run has. Empty
+    where there is no /proc (Windows)."""
+    wanted = os.fsencode("{0}={1}".format(LAUNCHER_NOTE_ENV, note))
+    found = []
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return found
+    for name in names:
+        if not name.isdigit() or int(name) == os.getpid():
+            continue
+        try:
+            with open("/proc/{0}/environ".format(name), "rb") as handle:
+                if wanted in handle.read().split(b"\0"):
+                    found.append(int(name))
+        except OSError:  # it has ended, or it is another user's
+            pass
+    return found
 
 
 def _mark_left_running(exc, why):

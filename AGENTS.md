@@ -116,7 +116,7 @@ Rules that are not negotiable:
 * **Deleting, blessing and "succeeded" need evidence that it is safe, never the
   absence of a known problem.** Start from "not safe" and let the step that
   finished clear it: a run's stage goes only when its launcher is known to have
-  ended by itself, output is blessed only when the vignette reported its end, a
+  ended by itself and no process of the run is left, output is blessed only when the vignette reported its end, a
   result stands only when every file came back. Lists of what can go wrong missed
   a case in three reviews in a row (#267).
 
