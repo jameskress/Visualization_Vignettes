@@ -352,6 +352,8 @@ like.
 A local run clears `output/` as it starts, and does not run if it cannot, so
 nothing an earlier run left there ends up in the baseline (`ex12` counts the
 files it produced). `--clean` only touches `Testing/`.
+`--generate-metrics --bless` clears nothing, and refuses when a file it would bless
+from is newer than `run_result.json`: another run may have written it.
 
 ### Updating a baseline
 

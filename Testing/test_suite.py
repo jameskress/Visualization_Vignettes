@@ -1195,12 +1195,24 @@ def snapshot_gate_files(testing_dir):
 
 
 def restore_gate_files(testing_dir, snapshot):
+    """Put an earlier pass's gate files back. output/ stays the last pass's:
+    when that pass cannot vouch for it, the restored result says so, and it
+    keeps the last result's time, or --generate-metrics --bless would take the
+    output as the restored pass's (pre-review of #267)."""
+    refused = not_blessable(read_run_result(testing_dir))
+    result_path = os.path.join(testing_dir, RUN_RESULT_FILENAME)
+    ended = None
+    with contextlib.suppress(OSError):
+        ended = os.stat(result_path).st_mtime_ns
+    now = _saved_result(testing_dir)
+    job_note = isinstance(now, dict) and now.get("submitted_job")
+    if refused and not job_note:  # a note stays, and is refused as it is
+        snapshot = _with_refusal(snapshot, refused)
     real = os.path.realpath(testing_dir)
     snapshot = dict(snapshot)
     held = snapshot.pop(UNWRITTEN_KEY, None)
     judged = snapshot.pop(JUDGED_KEY, None)
-    now = _saved_result(testing_dir)
-    if isinstance(now, dict) and now.get("submitted_job"):
+    if job_note:
         # A job was submitted meanwhile and is collected by this note: what the
         # pass found is reported from memory.
         content = snapshot.pop(RUN_RESULT_FILENAME, None)
@@ -1226,6 +1238,23 @@ def restore_gate_files(testing_dir, snapshot):
         else:
             with open(path, "wb") as handle:
                 handle.write(content)
+    if ended is not None and snapshot.get(RUN_RESULT_FILENAME) is not None:
+        # Only the owner may set it (a clone shared by a group).
+        with contextlib.suppress(OSError):
+            os.utime(result_path, ns=(ended, ended))
+
+
+def _with_refusal(snapshot, refused):
+    """snapshot, its result marked with why the output must not be blessed."""
+    marked = dict(snapshot)
+    if marked.get(UNWRITTEN_KEY) is not None:
+        marked[UNWRITTEN_KEY] = dict(marked[UNWRITTEN_KEY], output_refused=refused)
+    # A result that cannot be read is refused as it is.
+    with contextlib.suppress(TypeError, ValueError):
+        result = dict(json.loads(marked.get(RUN_RESULT_FILENAME)))
+        result["output_refused"] = refused
+        marked[RUN_RESULT_FILENAME] = json.dumps(result, indent=4).encode()
+    return marked
 
 
 TOOL_EXECUTABLES = ("pvbatch", "pvpython", "visit")
@@ -2081,6 +2110,10 @@ def not_blessable(run_result):
             "no {0}, so nothing says the run that wrote this output finished; "
             "run the vignette with --bless".format(RUN_RESULT_FILENAME)
         )
+    if run_result.get("output_refused"):
+        return "the output is the last pass's, not this result's, and {0}".format(
+            run_result["output_refused"]
+        )
     if suite_failure(run_result):
         return suite_failure(run_result)
     if run_result.get("submitted_job"):
@@ -2100,6 +2133,40 @@ def not_blessable(run_result):
             )
         )
     return None
+
+
+def newer_than_result(test_dir):
+    """Why output on disk is not the saved result's, or None: a file that
+    --bless reads is newer than run_result.json, which a run writes last. A
+    job sent with --submit writes output but no result, so an earlier run's
+    result would vouch for it, finished or not (CodeRabbit on #267)."""
+    testing_dir = os.path.join(test_dir, "Testing")
+    paths = [os.path.join(testing_dir, vignette_script_name(test_dir) + RESULTS_SUFFIX)]
+    try:
+        for root, _, names in os.walk(
+            os.path.join(test_dir, "output"), onerror=_unlisted
+        ):
+            paths.extend(os.path.join(root, name) for name in names)
+        written = os.stat(os.path.join(testing_dir, RUN_RESULT_FILENAME)).st_mtime_ns
+        for path in paths:
+            if os.path.exists(path) and os.stat(path).st_mtime_ns > written:
+                return (
+                    "{0} is newer than {1}, so another run (a submitted job, say) "
+                    "may have written it, and nothing says that run finished; "
+                    "run the vignette with --bless".format(
+                        os.path.relpath(path, test_dir), RUN_RESULT_FILENAME
+                    )
+                )
+    except OSError as exc:
+        return "cannot tell which run wrote the output: {0}".format(exc)
+    return None
+
+
+def _unlisted(exc):
+    # os.walk skips a directory it cannot list unless told; a missing output/
+    # has nothing to bless.
+    if not isinstance(exc, FileNotFoundError):
+        raise exc
 
 
 def gpu_exemption_applies(testing_dir, non_gpu_machine):
@@ -3729,12 +3796,16 @@ def run_test(test_dir, dir_name, args):
     # --generate-metrics has no run of its own: the saved verdict is the one
     # to check, or a partial copy back would be blessed (CodeRabbit on #267).
     verdict = run_result if run_result is not None else read_run_result(testing_dir)
-    if args.bless and not_blessable(verdict):
-        # Output that did not all come back, or a run the suite cannot vouch
-        # for, would replace baselines with a partial or unknown set.
-        print("  not blessed: {0}".format(not_blessable(verdict)))
-    elif args.bless and bless_test(test_dir, args):
-        BLESSED.append(dir_name)
+    if args.bless:
+        refused = not_blessable(verdict)
+        if not refused and run_result is None:
+            refused = newer_than_result(test_dir)
+        if refused:
+            # Output that did not all come back, or a run the suite cannot
+            # vouch for, would replace baselines with a partial or unknown set.
+            print("  not blessed: {0}".format(refused))
+        elif bless_test(test_dir, args):
+            BLESSED.append(dir_name)
 
     # Clear verdicts an earlier run left: the numeric, CSV and text files
     # below are written only when this run has something to compare, so a

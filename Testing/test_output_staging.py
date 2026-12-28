@@ -2551,6 +2551,140 @@ class ThirdPreReview(StagingBase):
                         )
                 self.assertEqual(bless.called, blessed)
 
+    def test_output_newer_than_the_saved_result_is_not_blessed(self):
+        # CodeRabbit on #267: a submitted job writes output but no result, so
+        # an earlier run's pass let --generate-metrics --bless record a job
+        # that was still running.
+        image = os.path.join(self.vignette, "output", "a.png")
+        nested = os.path.join(self.vignette, "output", "frames", "b.png")
+        numbers = os.path.join(
+            self.testing,
+            test_suite.vignette_script_name(self.vignette) + "_results.json",
+        )
+        saved = os.path.join(self.testing, "run_result.json")
+
+        def bless():
+            with mock.patch.object(test_suite, "bless_test") as recorded:
+                with mock.patch("sys.stdout"):
+                    test_suite.run_test(
+                        self.vignette,
+                        "ex99_demo",
+                        self.args("--generate-metrics", "--bless"),
+                    )
+            return recorded.called
+
+        ended = time.time_ns() + 60 * 10**9  # after the fixture's own files
+        for newer in (None, image, nested, numbers):
+            with self.subTest(newer=newer):
+                for path in (image, nested, numbers):
+                    self.write(path, "{}")
+                test_suite.write_run_result_file(
+                    self.testing, {"succeeded": True, "vignette_status": "ok"}
+                )
+                for path in (image, nested, numbers):
+                    os.utime(path, ns=(ended, ended))
+                os.utime(saved, ns=(ended, ended))
+                self.assertTrue(bless())  # the run's own output
+                if newer:
+                    os.utime(newer, ns=(ended + 10**6, ended + 10**6))
+                    self.assertFalse(bless())
+
+    def test_an_earlier_pass_does_not_vouch_for_a_crashed_ones_output(self):
+        # Pre-review of #267: --repeat puts the first failed pass's result
+        # back beside the last pass's output.
+        finished = {"succeeded": False, "vignette_status": "failed", "pass": 1}
+        image = os.path.join(self.vignette, "output", "a.png")
+        summary = mock.patch.object(test_suite, "create_summary_report")
+        for last, blessed in (
+            ({"succeeded": False, "returncode": -11}, False),
+            ({"succeeded": False, "timed_out": True}, False),
+            (dict(finished, staging_error="disk full"), False),
+            # Every pass finished and the images changed: that is what a
+            # bless is for.
+            (dict(finished, **{"pass": 2}), True),
+        ):
+            passes = [finished, last]
+
+            def run(test_dir, dir_name, args):
+                self.write(image, "from pass %d" % args.repeat_index)
+                self.write(os.path.join(self.testing, "ex99_demo_results.json"), "{}")
+                test_suite.write_run_result_file(
+                    self.testing, passes[args.repeat_index - 1]
+                )
+
+            argv = [self.repo, "--test_type", "ParaView", "--test_number", "1"]
+            argv += ["--no-metrics", "--skip-preflight", "--repeat", "2"]
+            with self.subTest(last=last), mock.patch.object(
+                test_suite, "run_test", run
+            ), summary, mock.patch.object(
+                test_suite, "check_failure", lambda *a: True
+            ), mock.patch.object(
+                test_suite, "FAILED_PASSES", {}
+            ), mock.patch.object(
+                test_suite, "LOCAL_RUN", False
+            ), mock.patch(
+                "sys.stdout"
+            ):
+                self.assertEqual(test_suite.main(argv), 13)
+            with self.subTest(last=last):
+                # The summary still reports the first failed pass ...
+                saved = test_suite.read_run_result(self.testing)
+                self.assertEqual(saved["pass"], 1)
+                # ... and the output on disk is the last one's.
+                with mock.patch.object(
+                    test_suite, "bless_test"
+                ) as recorded, mock.patch("sys.stdout"):
+                    test_suite.run_test(
+                        self.vignette,
+                        "ex99_demo",
+                        self.args("--generate-metrics", "--bless"),
+                    )
+                self.assertEqual(recorded.called, blessed)
+
+    def test_a_restored_result_keeps_the_last_passs_time(self):
+        test_suite.write_run_result_file(self.testing, {"succeeded": False})
+        first = test_suite.snapshot_gate_files(self.testing)
+        saved = os.path.join(self.testing, "run_result.json")
+        os.utime(saved, ns=(10**18, 10**18))
+        test_suite.restore_gate_files(self.testing, first)
+        self.assertEqual(os.stat(saved).st_mtime_ns, 10**18)
+        with mock.patch.object(
+            test_suite.os, "utime", side_effect=PermissionError(1, "not the owner")
+        ):  # a shared clone: the summary is still to come
+            test_suite.restore_gate_files(self.testing, first)
+
+    def test_a_plain_bless_does_not_ask_the_times(self):
+        # Its own run just ended; only --generate-metrics reads an old result.
+        with mock.patch.object(
+            test_suite,
+            "run_local_test",
+            lambda *a, **k: {"succeeded": True, "vignette_status": "ok"},
+        ), mock.patch.object(
+            test_suite, "newer_than_result", return_value="x"
+        ) as asked, mock.patch.object(
+            test_suite, "bless_test"
+        ) as recorded, mock.patch(
+            "sys.stdout"
+        ):
+            test_suite.run_test(
+                self.vignette,
+                "ex99_demo",
+                self.args("--bless", "--no-metrics"),
+            )
+        self.assertTrue(recorded.called)
+        self.assertFalse(asked.called)
+
+    def test_output_that_cannot_be_listed_is_not_blessed(self):
+        os.makedirs(os.path.join(self.vignette, "output"), exist_ok=True)
+        test_suite.write_run_result_file(
+            self.testing, {"succeeded": True, "vignette_status": "ok"}
+        )
+        self.assertIsNone(test_suite.newer_than_result(self.vignette))
+        with mock.patch.object(
+            test_suite.os, "scandir", side_effect=PermissionError(13, "denied")
+        ):
+            self.assertIn("cannot tell", test_suite.newer_than_result(self.vignette))
+
     def copy_back_with(self, result, broken=None):
         """Copy a run back; the names in the order they arrived."""
         run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
