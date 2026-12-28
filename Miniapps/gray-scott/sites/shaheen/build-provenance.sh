@@ -8,6 +8,8 @@
 #                           environment (MODULES.sh), then bp_check_compiler
 #   bp_check_environment    stop if a variable is set that would install
 #                           outside the prefix, or only links into it
+#   bp_lock DIR...          stop if another build holds DIR, else hold it
+#                           until this script ends
 #   bp_check_compiler       stop unless the compiler really is GCC $BP_GCC_MAJOR:
 #                           PE_ENV, the module list, both wrappers' --version,
 #                           and a probe compiled with -fopenmp, read back
@@ -58,6 +60,39 @@ bp_check_environment() {
     for name in DESTDIR CMAKE_INSTALL_MODE; do
         [ -z "${!name:-}" ] \
             || bp_die "$name is set (${!name}): the install would not be the files in the prefix that are checked and recorded; unset $name"
+    done
+}
+
+# bp_lock DIR...
+# Hold each DIR (an install prefix, a build directory) until this script
+# ends, however it ends short of SIGKILL. Without it a second build with the
+# same prefix can install between this one's checks and its record, which
+# then pairs that build's program with this one's modules. A directory is
+# the lock: mkdir is atomic on every file system the builds use, between
+# nodes too.
+BP_LOCKS=()
+bp_unlock() {
+    local lock
+    for lock in "${BP_LOCKS[@]}"; do
+        rm -f "$lock/owner" || true
+        rmdir "$lock" || true
+    done
+    BP_LOCKS=()
+}
+bp_lock() {
+    local dir lock held
+    trap bp_unlock EXIT
+    for dir in "$@"; do
+        lock=$(realpath "$dir")/.build-lock
+        for held in "${BP_LOCKS[@]}"; do
+            [ "$held" != "$lock" ] || continue 2
+        done
+        if ! mkdir "$lock"; then
+            [ -d "$lock" ] || bp_die "cannot make $lock"
+            bp_die "$lock exists ($(cat "$lock/owner" 2>/dev/null || echo "no owner recorded")): another build is using this directory, or one was killed there. If none is running, remove $lock"
+        fi
+        BP_LOCKS+=("$lock")
+        echo "$(hostname) pid $$ since $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$lock/owner"
     done
 }
 
@@ -241,16 +276,48 @@ for name in sorted(os.listdir(e["BP_DIR"])):
 # What the configure line does not show: variables that CMake or configure
 # read from the environment, and the values CMake ended up with (its cache
 # also keeps flags from an earlier configure of the same build directory).
-# No other variables: every job's libraries report copies this record.
-environment = {k: v for k, v in e.items() if v and re.fullmatch(
-    r"(C|CXX|CPP|F|FC|LD)FLAGS|CMAKE_\w+", k)}
+# What may leave the build environment, since every job's libraries report
+# copies this record: the compiler flags and the variables CMake itself
+# documents, by name; of any other CMAKE_ variable only that it was set, and
+# of no other variable anything. A value (of these, of the cache, or an
+# argument) that names a token, a password or a key, or is a URL with a user
+# in it, is withheld whole.
+WITHHELD = "<...>"
+SECRET = re.compile(r"(?i)token|secret|passw|passphrase|credential"
+                    r"|(api|access|private|auth|encryption|signing)[_-]?key|://[^/\s]*@")
+KNOWN = re.compile(
+    r"(C|CXX|CPP|F|FC|LD)FLAGS|CMAKE_("
+    r"(PREFIX|INCLUDE|LIBRARY|PROGRAM|FRAMEWORK|APPBUNDLE)_PATH"
+    r"|BUILD_TYPE|CONFIGURATION_TYPES|CONFIG_TYPE|TOOLCHAIN_FILE"
+    r"|GENERATOR(_\w+)?|(BUILD|INSTALL)_PARALLEL_LEVEL|INSTALL_PREFIX"
+    r"|POLICY_VERSION_MINIMUM|(C|CXX|Fortran)_COMPILER(_LAUNCHER)?)")
+
+def public(value):
+    return WITHHELD if SECRET.search(value) else value
+
+def public_arguments(args):
+    out, before = [], ""
+    for a in args:
+        name, eq, value = a.partition("=")
+        if SECRET.search(before) and before.startswith("-") and "=" not in before:
+            a = WITHHELD   # --api-key VALUE
+        elif eq and SECRET.search(name + "=" + value):
+            a = (WITHHELD if "://" in name else name) + "=" + WITHHELD
+        elif not a.startswith("-"):
+            a = public(a)
+        out.append(a)
+        before = a
+    return out
+
+environment = {k: public(v) if KNOWN.fullmatch(k) else WITHHELD
+               for k, v in e.items() if v and (KNOWN.fullmatch(k) or re.fullmatch(r"CMAKE_\w+", k))}
 cache = None
 if e["BP_MANIFEST"]:
     try:
         with open(os.path.join(os.path.dirname(e["BP_MANIFEST"]), "CMakeCache.txt"),
                   encoding="utf-8", errors="replace") as f:
             entries = re.findall(r"(?m)^([\w.+]+):[A-Z]+=(.*)$", f.read())
-        cache = {k: v for k, v in entries if v and re.fullmatch(
+        cache = {k: public(v) for k, v in entries if v and re.fullmatch(
             r"CMAKE_(BUILD_TYPE|TOOLCHAIN_FILE|PREFIX_PATH"
             r"|(C|CXX|EXE_LINKER|SHARED_LINKER)_FLAGS\w*|(C|CXX)_COMPILER)"
             r"|\w+_(ROOT|DIR)", k)}
@@ -284,7 +351,7 @@ record = {
             else ("GS_SOURCE_COMMIT" if given else None)),
         "diff_stat": git("diff", "--stat", "HEAD") if head else None,
     },
-    "configure": sys.argv[1:],
+    "configure": public_arguments(sys.argv[1:]),
     "environment": environment,
     "cmake_cache": cache,
     "programs": programs,

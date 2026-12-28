@@ -1005,27 +1005,56 @@ class BuildCheck(Temp):
         self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
 
     def test_checkout_commit_of_this_repository(self):
-        head = subprocess.run(
-            ["git", "-C", ROOT, "rev-parse", "HEAD"],
-            stdout=subprocess.PIPE,
-            universal_newlines=True,
-            env=verdict_git_env(),
-        ).stdout.strip()
-        if not head:
-            self.skipTest("not a git checkout")
-        self.assertEqual(gs_vignette.checkout_commit(), head)
-        # The same with the caller's shell pointing git at another
-        # repository: the verdict and the reference both ignore it.
+        def ask(*args):
+            return subprocess.run(
+                ["git", "-C", ROOT] + list(args),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                universal_newlines=True,
+                env=verdict_git_env(),
+            ).stdout.strip()
+
+        # git's HEAD is the reference only where git has these sources: an
+        # archive unpacked inside another checkout has that one's HEAD.
+        cmake = os.path.join("Miniapps", "gray-scott", "cmake")
+        with open(os.path.join(ROOT, cmake, "git_archive_commit.txt")) as handle:
+            exported = not handle.read().startswith("$Format")
+        own = os.path.join(cmake, "gs_build_info.cmake")
+        if exported or not ask("ls-tree", "--name-only", "HEAD", "--", own):
+            self.skipTest("not a git checkout of this repository")
+        self.assertEqual(gs_vignette.checkout_commit(), ask("rev-parse", "HEAD"))
+
+    def test_a_git_dir_in_the_shell_does_not_name_the_commit(self):
+        # The caller's shell points git at another repository.
+        other = os.path.join(self.dir, ".git")
+        self.assertNotEqual(git_in(self.dir, "rev-parse", "HEAD"), self.head)
         self.addCleanup(self.restore_env, "GIT_DIR", os.environ.get("GIT_DIR"))
-        os.environ["GIT_DIR"] = os.path.join(self.tree, ".git")
-        again = subprocess.run(
-            ["git", "-C", ROOT, "rev-parse", "HEAD"],
+        os.environ["GIT_DIR"] = other
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "named pipes")
+    def test_a_pipe_in_place_of_a_file_does_not_hang_the_run(self):
+        # Opening a pipe that nobody writes to waits for ever: the install
+        # can change while the simulation runs (CodeRabbit on #286). In a
+        # child, so that a hang is a failure and not a stuck test.
+        for name in ("gray-scott", "build-provenance.json", "CMakeCache.txt"):
+            os.mkfifo(os.path.join(self.dir, name))
+        code = (
+            "import sys; sys.path.insert(0, sys.argv[1]); import gs_vignette as g\n"
+            "d = sys.argv[2]\n"
+            "print(g._file_sha256(d + '/gray-scott'),\n"
+            "      g._build_record(d + '/gray-scott', 'ab' * 20, 'cd' * 32),\n"
+            "      g._cmake_cache_value(d, 'catalyst_DIR'))\n"
+        )
+        common = os.path.dirname(os.path.abspath(gs_vignette.__file__))
+        out = subprocess.run(
+            [sys.executable, "-c", code, common, self.dir],
             stdout=subprocess.PIPE,
             universal_newlines=True,
-            env=verdict_git_env(),
-        ).stdout.strip()
-        self.assertEqual(again, head)
-        self.assertEqual(gs_vignette.checkout_commit(), head)
+            timeout=8,
+            check=True,
+        ).stdout
+        self.assertEqual(out.strip(), "None (None, {}) None")
 
     def test_an_export_names_its_commit_over_git(self):
         # As cmake/gs_build_info.cmake does: an exported tree unpacked

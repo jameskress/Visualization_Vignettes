@@ -460,15 +460,22 @@ take that checkout's commit; for a gray-scott source copied another way, or
 one git gives no commit for, `GS_SOURCE_COMMIT`, `describe`
 "GS_SOURCE_COMMIT", which the gs verdicts do not take for a checkout git
 refuses or has staged without a commit), the configure
-arguments, the compiler flags and `CMAKE_*` variables set
-in the environment (`environment`), for gray-scott also the flags and
+arguments, the compiler flags and CMake's own variables set
+in the environment (`environment`; of any other `CMAKE_` variable only that
+it was set), for gray-scott also the flags and
 package paths CMake ended up with (`cmake_cache`), the SHA-256 of
 each program installed at the top of the install directory (`programs`,
 which a run's `gs_build.json` is matched by; for gray-scott only the
 programs in this install's `install_manifest.txt`, not an older one left
 there), the script and its
 checksum, the log, the host, the user, the date and the install check's
-result. `build-gray-scott.sh` also runs the library check below on the
+result. Every job copies the record into its libraries report, so a value
+that names a token, a password or a key, or a URL with a user in it, is
+recorded as `<...>`. `build-gray-scott.sh` holds its install prefix and its
+build directory (`.build-lock` in each) from before it configures until the
+record is written, and stops if another build holds one; after a build that
+was killed with `SIGKILL`, remove the `.build-lock` its message names. It
+also runs the library check below on the
 installed programs and stops if they mix builds, so the CCE-built Ascent
 would have been refused when the sweep's `install-meshindex` was linked.
 

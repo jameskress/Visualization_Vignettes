@@ -394,6 +394,90 @@ class CompiledObjects(unittest.TestCase):
         for name in ("CFLAGS", "MY_SECRET", "PATH", "HOME", "SLURM_SUBMIT_DIR"):
             self.assertNotIn(name, env)
 
+    def test_the_record_withholds_what_could_be_a_secret(self):
+        # Every job's libraries report copies the record (CodeRabbit on
+        # #286): a value that names a token or a password, or a URL with a
+        # user in it, stays in the build environment.
+        inst = os.path.join(self.t, "install")
+        build = os.path.join(self.t, "build")
+        os.makedirs(inst)
+        os.makedirs(build)
+        manifest = os.path.join(build, "install_manifest.txt")
+        open(manifest, "w").close()
+        with open(os.path.join(build, "CMakeCache.txt"), "w") as f:
+            f.write(
+                "CMAKE_CXX_FLAGS:STRING=-O2 -DAPI_TOKEN=hush\n"
+                "CMAKE_C_FLAGS:STRING=-O2\n"
+                "Foo_DIR:PATH=https://me:hush@host/foo\n"
+            )
+        r = self.run_bp(
+            "export CFLAGS='-O2 \"-DDB_PASSWORD=a hush\"' CXXFLAGS=-O2 "
+            "CMAKE_MINE=hush CMAKE_PREFIX_PATH=/a:/b "
+            "CMAKE_CXX_COMPILER_LAUNCHER=ccache; "
+            'BP_MANIFEST=%s bp_write %s gray-scott "" -- cfg -DCMAKE_BUILD_TYPE=Release '
+            "'-DMY_SECRET=a hush' --api-key hush -DX=git+https://hush@host/x -DY=1 "
+            "https://me:hush@host/x 'https://me:hush@host/x?a=b'" % (manifest, inst)
+        )
+        self.assertEqual(r.returncode, 0, r.stdout)
+        with open(os.path.join(inst, "build-provenance.json")) as f:
+            text = f.read()
+        self.assertNotIn("hush", text)
+        p = json.loads(text)
+        self.assertEqual(
+            p["configure"],
+            [
+                "cfg",
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DMY_SECRET=<...>",
+                "--api-key",
+                "<...>",
+                "-DX=<...>",
+                "-DY=1",
+                "<...>",
+                "<...>=<...>",
+            ],
+        )
+        self.assertEqual(
+            p["cmake_cache"],
+            {
+                "CMAKE_CXX_FLAGS": "<...>",
+                "CMAKE_C_FLAGS": "-O2",
+                "Foo_DIR": "<...>",
+            },
+        )
+        env = p["environment"]
+        self.assertEqual(env["CFLAGS"], "<...>")
+        self.assertEqual(env["CXXFLAGS"], "-O2")
+        # CMake's own variables are recorded; of any other CMAKE_ name, only
+        # that it was set.
+        self.assertEqual(env["CMAKE_PREFIX_PATH"], "/a:/b")
+        self.assertEqual(env["CMAKE_CXX_COMPILER_LAUNCHER"], "ccache")
+        self.assertEqual(env["CMAKE_MINE"], "<...>")
+
+    def test_one_build_at_a_time_uses_a_directory(self):
+        # Two builds of one commit with the same prefix: the second could
+        # install between the first's checks and its record, which would
+        # then pair the second's program with the first's modules
+        # (CodeRabbit on #286).
+        inst = os.path.join(self.t, "install")
+        lock = os.path.join(inst, ".build-lock")
+        os.makedirs(inst)
+        # A second build, in a shell of its own while the first holds it.
+        other = "bash -c 'source %s; bp_lock %s; echo BOTH' || true; " % (BP, inst)
+        r = self.run_bp("bp_lock %s; %stest -d %s; echo HELD" % (inst, other, lock))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("BUILD STOPPED: %s exists" % lock, r.stdout)
+        self.assertIn(" pid ", r.stdout)
+        self.assertIn("HELD", r.stdout)
+        self.assertNotIn("BOTH", r.stdout)
+        self.assertFalse(os.path.exists(lock))
+        # Freed by a build that stops, too; the same directory named twice
+        # (a prefix that is the build directory) is one lock.
+        r = self.run_bp("bp_lock %s; bp_lock %s/.; echo TWICE; false" % (inst, inst))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("TWICE", r.stdout)
+        self.assertFalse(os.path.exists(lock))
+
     def test_programs_are_only_those_this_build_installed(self):
         # The prefix may hold an older build's analysis-reader or a copy of
         # an earlier gray-scott: neither is this build's.
@@ -795,6 +879,26 @@ class BuildScripts(unittest.TestCase):
             self.assertEqual(r.returncode, 2, r.stdout)
             self.assertIn("GS_SOURCE_DIR", r.stdout)
             self.assertFalse(os.path.exists(prefix))
+            # Another build is using the prefix: this one stops before it
+            # makes or changes anything, and leaves that build's lock.
+            lock = os.path.join(prefix, ".build-lock")
+            os.makedirs(lock)
+            r = subprocess.run(
+                ["bash", script, "build-x", prefix],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+                env=env,
+            )
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("BUILD STOPPED: %s exists" % lock, r.stdout)
+            self.assertEqual(os.listdir(prefix), [".build-lock"])
+            self.assertFalse(
+                os.path.exists(os.path.join(SHAHEEN, "..", "..", "build-x"))
+            )
+        # Both directories are held before CMake configures.
+        self.assertLess(s.index('bp_lock "$PREFIX"'), configure)
+        self.assertLess(s.index('bp_lock "$GS/$NAME"'), configure)
 
     def test_build_paraview_takes_a_patched_source_tree(self):
         # The patched ParaView (README "ParaView") is built by build-paraview.sh

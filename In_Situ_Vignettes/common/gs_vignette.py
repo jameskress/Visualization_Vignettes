@@ -27,6 +27,7 @@
 # Author: James Kress, <james@jameskress.com>
 
 import argparse
+import errno
 import glob
 import hashlib
 import json
@@ -35,6 +36,7 @@ import re
 import shlex
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -438,11 +440,23 @@ def check_build(meta, checkout=REPO_ROOT):
     return True, "built from {0}".format(_commit(built)[:12]), notes
 
 
+def _open_file(path, *mode):
+    """open() for reading a file of an install, which can change while a run
+    uses it: anything but a regular file is an OSError. A named pipe in its
+    place would otherwise block the open for ever."""
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError(errno.EINVAL, "not a regular file", path)
+    return open(fd, *mode)
+
+
 def _file_sha256(path):
     """The SHA-256 of a file, or None if it cannot be read."""
     digest = hashlib.sha256()
     try:
-        with open(path, "rb") as handle:
+        with _open_file(path, "rb") as handle:
             for block in iter(lambda: handle.read(1 << 20), b""):
                 digest.update(block)
     except OSError:
@@ -534,7 +548,7 @@ def _cmake_cache_value(build_dir, key):
     """One value from the CMakeCache.txt beside the binary, or None."""
     cache = os.path.join(build_dir, "CMakeCache.txt")
     try:
-        with open(cache) as handle:
+        with _open_file(cache) as handle:
             for line in handle:
                 name, _, value = line.partition("=")
                 if name.split(":")[0] == key:
@@ -946,7 +960,7 @@ def perf_base(run_dir):
 def read_json(path):
     """A JSON file's contents. Nesting deeper than Python's recursion limit
     is unreadable like invalid JSON: ValueError, not RecursionError."""
-    with open(path) as handle:
+    with _open_file(path) as handle:
         try:
             return json.load(handle)
         except RecursionError:

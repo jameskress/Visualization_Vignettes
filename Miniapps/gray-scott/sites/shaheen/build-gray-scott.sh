@@ -58,8 +58,12 @@ PREFIX=$(cd "$PREFIX" && pwd)
 
 # shellcheck source=/dev/null
 source "$HERE/build-provenance.sh"
-bp_env_gnu
+# No other build may use the prefix or the build directory until this one has
+# written its record.
+bp_lock "$PREFIX"
 mkdir -p "$GS/$NAME"
+bp_lock "$GS/$NAME"
+bp_env_gnu
 cd "$GS/$NAME"
 ARGS=(-DCMAKE_C_COMPILER=cc -DCMAKE_CXX_COMPILER=CC -DCMAKE_INSTALL_PREFIX="$PREFIX" "$@")
 bash "$HERE/config.bash" "${ARGS[@]}"
