@@ -156,7 +156,7 @@ def write_result(suite, name):
     return os.path.realpath(testing)
 
 
-def call(suite, selected, merge, token):
+def call(suite, selected, merge, token, local=True):
     env = {test_suite.SUMMARY_RUN_ENV: token} if token else {}
     out = io.StringIO()
     with mock.patch.dict(os.environ, env, clear=False):
@@ -164,7 +164,7 @@ def call(suite, selected, merge, token):
             os.environ.pop(test_suite.SUMMARY_RUN_ENV, None)
         with mock.patch.object(
             test_suite, "SELECTED_THIS_RUN", set(selected)
-        ), mock.patch.object(test_suite, "LOCAL_RUN", True):
+        ), mock.patch.object(test_suite, "LOCAL_RUN", local):
             with contextlib.redirect_stdout(out):
                 report = test_suite.create_summary_report(
                     suite, "VisIt", MACHINE, False, check_performance=False, merge=merge
@@ -176,12 +176,17 @@ class TwoCalls(unittest.TestCase):
     def setUp(self):
         self.suite = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.suite, True)
-        self.addCleanup(lambda: os.path.exists(REPORT) and os.remove(REPORT))
+        self.addCleanup(self.remove_reports)
         self.ex00 = write_result(self.suite, "ex00_demo")
         self.ex11 = write_result(self.suite, "ex11_slice")
 
-    def read(self):
-        with open(REPORT) as f:
+    def remove_reports(self):
+        for name in os.listdir(HERE):
+            if name.startswith("VisIt_" + MACHINE):
+                os.remove(os.path.join(HERE, name))
+
+    def read(self, path=REPORT):
+        with open(path) as f:
             return json.load(f)
 
     def test_the_ex11_call_merges_into_its_own_run(self):
@@ -202,6 +207,40 @@ class TwoCalls(unittest.TestCase):
         self.assertTrue(report["test_results"]["ex00_demo"].get("skipped"))
         self.assertIn("another run", report["merge_not_done"])
         self.assertTrue(report["any_tests_failed"])
+
+    def test_two_jobs_each_get_their_own_ex11(self):
+        # Job B finished before job A's ex11 was run by hand (CodeRabbit on
+        # #268): A's call must not destroy B's report, nor B's then A's.
+        kept = os.path.join(
+            HERE, "VisIt_{0}.{1}_summary_report.json".format(MACHINE, "{0}")
+        )
+        call(self.suite, {self.ex00}, False, "jobB")
+        _, printed = call(self.suite, {self.ex11}, True, "jobA")
+        self.assertIn("another run", self.read()["merge_not_done"])
+        self.assertIn(kept.format("jobB"), printed)
+        self.assertEqual(self.read(kept.format("jobB"))["summary_run"], "jobB")
+        call(self.suite, {self.ex11}, True, "jobB")
+        merged = self.read()
+        self.assertEqual(merged["summary_run"], "jobB")
+        self.assertNotIn("merge_not_done", merged)
+        self.assertEqual(merged["skipped_tests"], [])
+        self.assertFalse(os.path.exists(kept.format("jobB")))
+        self.assertEqual(self.read(kept.format("jobA"))["summary_run"], "jobA")
+
+    def test_a_token_cannot_name_another_directory(self):
+        path = test_suite.run_report_path("/x/VisIt_m_summary_report.json", "../a b")
+        self.assertEqual(path, "/x/VisIt_m..._a_b_summary_report.json")
+
+    def test_a_dropped_failure_does_not_fail_the_run(self):
+        # --generate-metrics reads the old result of a vignette it did not
+        # select; the merge drops that entry, so its failure goes too.
+        call(self.suite, {self.ex00}, False, "job7")
+        old = write_result(self.suite, "ex09_mesh")
+        with open(os.path.join(old, test_suite.RUN_RESULT_FILENAME), "w") as f:
+            json.dump({"succeeded": False, "returncode": 1}, f)
+        report, _ = call(self.suite, {self.ex11}, True, "job7", local=False)
+        self.assertEqual(report["failed_runs"], [])
+        self.assertFalse(report["any_tests_failed"])
 
     def test_no_earlier_report_is_said_in_the_report(self):
         # The first call died before writing one: the ex11-only report must
@@ -279,6 +318,7 @@ class TwoCalls(unittest.TestCase):
             {"summary_run": "job7"},
             {"summary_run": "job7", "test_results": [1]},
             {"summary_run": "job7", "test_results": {}, "failed_runs": "oops"},
+            {"summary_run": "job7", "test_results": {}, "any_tests_failed": []},
         ):
             with open(REPORT, "w") as f:
                 json.dump(bad, f)

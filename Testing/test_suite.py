@@ -1511,7 +1511,9 @@ def merge_summary(earlier, later, ran):
             if status["baseline_ref"] not in refs:
                 refs.append(status["baseline_ref"])
     merged["baseline_refs"] = refs
-    merged["any_tests_failed"] = bool(later.get("any_tests_failed")) or any(
+    # From the merged lists alone: the later call's own flag may come from an
+    # entry dropped above (CodeRabbit on #268).
+    merged["any_tests_failed"] = any(
         merged.get(key)
         for key in (
             "failed_image_comparisons",
@@ -1552,12 +1554,15 @@ def read_earlier_report(path):
 
 def shape_problem(earlier, later):
     """Why `earlier` does not have the shape of a summary report, or None:
-    test_results must be an object and every list `later` has a list."""
+    test_results must be an object, and a field both reports have is a list
+    in both or in neither (CodeRabbit on #268)."""
     if not isinstance(earlier.get("test_results"), dict):
         return "malformed (test_results is missing or not an object)"
     for key, value in later.items():
-        if isinstance(value, list) and not isinstance(earlier.get(key, []), list):
-            return "malformed ({0} is not a list)".format(key)
+        if isinstance(value, list) != isinstance(earlier.get(key, value), list):
+            return "malformed ({0} is {1}a list)".format(
+                key, "not " if isinstance(value, list) else ""
+            )
     return None
 
 
@@ -1570,6 +1575,31 @@ def merge_decision(earlier, token):
             earlier.get("summary_run"), token
         )
     return None
+
+
+def run_report_path(path, token):
+    """Where the report at `path` of the run `token` is kept once another
+    run's --merge-summary call has written its own there."""
+    folder, name = os.path.split(path)
+    stem = name[: -len("_summary_report.json")]
+    return os.path.join(
+        folder,
+        "{0}.{1}_summary_report.json".format(stem, re.sub(r"[^\w.-]", "_", token)),
+    )
+
+
+def set_other_report_aside(path, token):
+    """Keep another run's report before this run's is written over it: that
+    run may still have a call to merge into it (CodeRabbit on #268)."""
+    other, _ = read_earlier_report(path)
+    owner = (other or {}).get("summary_run")
+    if isinstance(owner, str) and owner and owner != token:
+        kept = run_report_path(path, owner)
+        try:
+            replace_file(path, kept)
+            print("  the other run's report was kept as {0}".format(kept))
+        except OSError as err:
+            print("  WARNING: the other run's report could not be kept: " + str(err))
 
 
 def replace_file(source, target, attempts=5, wait=0.2):
@@ -1958,8 +1988,14 @@ def create_summary_report(
     if merge:
         ran = {os.path.basename(os.path.dirname(t)) for t in SELECTED_THIS_RUN}
         earlier, why_not = None, "there is no earlier report"
-        if os.path.isfile(summary_report_path):
-            earlier, unreadable = read_earlier_report(summary_report_path)
+        earlier_path = summary_report_path
+        if token is not None:
+            # Set aside when another run wrote its own in the meantime.
+            aside = run_report_path(summary_report_path, token)
+            if os.path.isfile(aside):
+                earlier_path = aside
+        if os.path.isfile(earlier_path):
+            earlier, unreadable = read_earlier_report(earlier_path)
             why_not = (
                 unreadable
                 or merge_decision(earlier, token)
@@ -1969,7 +2005,7 @@ def create_summary_report(
             # Nothing to add: this run's report stays as it is.
             print(
                 "\nThis call ran no vignettes; the earlier report of this run is "
-                "unchanged: {0}".format(summary_report_path)
+                "unchanged: {0}".format(earlier_path)
             )
             return earlier
         if why_not is None:
@@ -1981,7 +2017,10 @@ def create_summary_report(
             print("  WARNING: not merged, the report covers this call only: " + why_not)
             summary_report["merge_not_done"] = why_not
             summary_report["any_tests_failed"] = True
+        set_other_report_aside(summary_report_path, token)
     write_json_atomic(summary_report_path, summary_report)
+    if merge and why_not is None and earlier_path != summary_report_path:
+        os.remove(earlier_path)  # its results are in the merged report now
 
     print("\nSummary report saved at: {0}".format(summary_report_path))
     if token is not None:
@@ -2337,7 +2376,8 @@ def build_parser():
         "the one whose $VV_SUMMARY_RUN matches; otherwise the report covers "
         "this call only and says so (merge_not_done, any_tests_failed). The "
         "exit code covers this call's own vignettes only: check the earlier "
-        "call's too.",
+        "call's too. Calls of one run must follow each other: of two that "
+        "overlap, one can lose the other's results.",
     )
 
     history_group = parser.add_argument_group("performance history")

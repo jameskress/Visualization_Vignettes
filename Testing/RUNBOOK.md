@@ -481,16 +481,18 @@ What the job scripts work around, so you do not rediscover it:
   xauth -f "$XAUTHORITY" add "$DISPLAY" . "$(mcookie)"
   Xvfb "$DISPLAY" -auth "$XAUTHORITY" -screen 0 1280x1280x24 -nolisten tcp &
   XVFB_PID=$!
-  # then the modules, the venv, and from Testing/. The job's report carries its
-  # token; without it, the job's results are missing from the merged report:
-  #   export VV_SUMMARY_RUN=$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["summary_run"])' \
-  #       ParaView_<machine_name>_summary_report.json)
+  # then the modules, the venv, and from Testing/. The token says which job's
+  # report ex11 belongs to, so take it from that job's own log, not from the
+  # report on disk, which a later job may have written. Without it, the job's
+  # results are missing from the merged report:
+  #   export VV_SUMMARY_RUN=$(sed -n 's/^  summary_run: //p' vv-pv-suite.<jobid>.out | tail -n 1)
   #   python -E test_suite.py ../ --test_type ParaView ... --test_number 11 --no-offscreen --merge-summary
   kill "$XVFB_PID"; rm -f "$XAUTHORITY"
   ```
 
-  VisIt 3.5.0's ex11 runs the same way, with `--test_type VisIt` (and
-  without `--no-offscreen`).
+  VisIt 3.5.0's ex11 runs the same way, with the VisIt job's log
+  (`vv-visit-suite.<jobid>.out`) and `--test_type VisIt`, without
+  `--no-offscreen`.
 
 ### Submission scripts instead of an interactive session
 
