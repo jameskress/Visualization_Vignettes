@@ -123,6 +123,8 @@ fi
 gs_bin=()
 if [ -n "${GS_BIN_CATALYST:-${GS_BIN:-}}" ]; then
   gs_bin=(--gs-bin "${GS_BIN_CATALYST:-$GS_BIN}")
+  [ -n "${GS_BIN_CATALYST:-}" ] && from=GS_BIN_CATALYST || from=GS_BIN
+  echo "gray-scott: ${gs_bin[1]} ($from)"
 fi
 
 failed=0

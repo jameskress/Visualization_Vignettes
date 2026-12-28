@@ -1980,6 +1980,8 @@ class Gs03SiteScripts(Temp):
                 "own,",
                 self.catalyst,
             ),
+            # GS_BIN too, when the file exports a GS_BIN of its own.
+            (dict(GS_BIN=self.other, GS_MODULES_CATALYST=self.own), "own,", self.other),
         )
 
     def test_each_set_up_loads_the_binarys_own_modules_once(self):
@@ -2015,11 +2017,16 @@ class Gs03SiteScripts(Temp):
     def test_run_local_loads_a_catalyst_builds_own_modules(self):
         # As gs01's does: GS_BIN's environment is the caller's.
         for env, loaded, binary in self.cases():
-            if "GS_BIN_CATALYST" not in env:
+            if not {"GS_BIN_CATALYST", "GS_MODULES_CATALYST"} & set(env):
                 loaded = ""
+            named = "GS_BIN_CATALYST" if "GS_BIN_CATALYST" in env else "GS_BIN"
             with self.subTest(env=sorted(env)):
                 proc, calls = self.local(RANKS="1", **env)
                 self.assertEqual(proc.returncode, 0, proc.stdout)
+                # The variable, as a bad path is reported as --gs-bin's.
+                self.assertIn(
+                    "gray-scott: {0} ({1})".format(binary, named), proc.stdout
+                )
                 sims = [c for c in calls if c[0] == "SIM"]
                 self.assertEqual({(c[1], c[2]) for c in sims}, {(loaded, binary)})
                 verdicts = [c for c in calls if c[0] == "VERDICT"]
