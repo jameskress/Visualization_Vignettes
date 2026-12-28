@@ -135,7 +135,8 @@ performance gate refuses to compare across a schema boundary.
 
 **`any_tests_failed` in the summary report can be `true` while the suite exits
 0**, and that is not a contradiction. The five correctness gates feed the exit
-code; the *performance* gate does not. It flags any metric that moved more than
+code; the *performance* gate does not, and neither does `merge_not_done` (an
+earlier call's results are missing from the report). It flags any metric that moved more than
 10% against the previous run, and on a shared workstation `cpu_usage_percent`
 crosses that on the short vignettes routinely. Read the exit code for pass/fail
 and the performance section as a prompt to look. It will mean much more on a
@@ -202,7 +203,7 @@ OK   this machine is ready
   safe on a machine that has only ParaView or only VisIt.
 * It will not start the 4.3 GB `fetchData.sh` download on its own. It tells you
   when ex06's data is absent and leaves that decision to you. If you run the
-  suite without it, ex06 reports SKIPPED and the other twelve run normally;
+  suite without it, ex06 reports SKIPPED and the others run normally;
   the suite still exits 0 and the skip is listed under `skipped_tests` in the
   summary report. That is the state CI runs in permanently.
 

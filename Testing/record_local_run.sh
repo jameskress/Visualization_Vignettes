@@ -36,9 +36,8 @@ echo "=== ParaView $(date)"
 # it merges only into a report carrying this run's token, set once, here.
 VV_SUMMARY_RUN="${SLURM_JOB_ID:-${GITHUB_RUN_ID:-local}}-$(date +%s)-$$"
 export VV_SUMMARY_RUN
-# A suite that stops before writing its summary must not leave the previous
-# run's summary to be read below as this run's.
-rm -f "ParaView_${MACHINE}_summary_report.json" "VisIt_${MACHINE}_summary_report.json"
+# An earlier run's report stays where it is: test_suite.py keeps it if that run
+# is unfinished, and the token check below never reads it as this run's.
 python3 test_suite.py ../ --test_type ParaView --paraview_version "$PV_VERSION" --machine_name "$MACHINE" --run-id "$RUN_ID" --repeat "$REPEAT" --timeout 1800 > "record_${RUN_ID}_paraview.log" 2>&1
 pv_exit=$?   # read at once: the next command replaces it
 echo "ParaView exit=$pv_exit"
