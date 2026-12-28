@@ -27,6 +27,25 @@ checks that layout). Each passed an 8-rank smoke job with a clean exit.
 - **Ascent build without the ParaView module:** its VTK config defines the `viskores::` targets, and Ascent's config then can't complete (`viskores::rendering` not found).
 - **PYTHONPATH:** the 2026.12 module puts ParaView's `site-packages` there itself, so the `_paraview.zip` / `_vtk.zip` workaround of the static build is gone.
 
+## AdiosCatalyst (#224)
+
+v0.2 with the site stack `ibex-rl9-gpu.2026.12.4`: Catalyst 2.1.0, ADIOS2
+2.13.0 and a ParaView 6.2.1 built against both (system GCC 11.4, Open MPI
+4.1.4). Checked in a one-node job on 28 Dec 2026.
+
+```bash
+S=/sw/vis2/ibex-rl9-gpu.2026.12.4
+module use $S/modules
+module load cmake/3.28.4/gnu-11.3.1 paraview/6.2.1-gnu-mesa catalyst/2.1.0 adios2/2.13.0
+sites/build-adioscatalyst.sh <source dir> <install>   # catalyst_DIR, ADIOS2_DIR: from the modules
+```
+
+Configure the miniapp in the same environment with `-Dcatalyst_DIR=$catalyst_DIR
+-DADIOS2_DIR=$ADIOS2_DIR -DVTK_DIR=$EBROOTPARAVIEW/lib/cmake/paraview-6.2/vtk` and
+`-DTBB_DIR=$S/tbb-2021.13.1/install/lib/cmake/TBB`. Without `TBB_DIR` it links
+the system's older `libtbb.so.2` beside the stack's. Load ParaView before
+Catalyst. How to run it: [in situ backends](../../docs/in-situ-backends.md).
+
 ## Building software to run gray-scott
 
 System openmpi does not include the mpi_cxx that is needed for kombyne.

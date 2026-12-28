@@ -31,8 +31,8 @@ Backends and how they count:
             (ParaView Catalyst) on fewer or as many ranks as the simulation,
             fed by the simulation's AdiosCatalyst over SST. The ghost flags
             travel as the vtkGhostType field, so the count must equal the in
-            situ one. More replay ranks than simulation ranks crashes
-            AdiosReplay v0.1, so that case is not run.
+            situ one. More replay ranks than simulation ranks crashed
+            AdiosReplay v0.1 (fixed in v0.2), so that case is not run.
   adios     the BP5 output read with bpls; U holds every global point once,
             so the count is computed directly on the periodic global array
             (the reference: no ghost handling involved). It records both the

@@ -66,6 +66,34 @@ the SST rendezvous never happens. Configure that build with
 All 17 tests passed this way on 22 Nov 2026 (ParaView 6.2.1 superbuild dev
 tree, 1 to 4 ranks).
 
+# AdiosCatalyst (#224)
+
+v0.2 with the site stack `shaheen3.2026.12.3`: Catalyst 2.1.0, ADIOS2 2.13.0
+and a ParaView 6.2.1 built against both. This is not the Paper 2 stack in
+`config.bash`, whose ParaView has Catalyst 2.0. Checked in a one-node debug
+job on 28 Dec 2026.
+
+```bash
+S=/sw/vis2/shaheen3.2026.12.3
+source sites/shaheen/MODULES.sh
+module use $S/modules
+module load paraview/6.2.1-mesa catalyst/2.1.0 adios2/2.13.0
+# The ParaView module's own pkg-config hides the system's, and cc then fails
+# with "Package 'xpmem' not found":
+export PKG_CONFIG_PATH=$PKG_CONFIG_PATH:/usr/lib64/pkgconfig
+CC=cc CXX=CC sites/build-adioscatalyst.sh <source dir> <install>
+```
+
+`git` on login5 refuses https: clone AdiosCatalyst at tag v0.2 elsewhere and
+copy the checkout, `.git` included, to `<source dir>`. The miniapp's
+nlohmann_json needs the same (`-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=<copy>`).
+Configure the miniapp in the same environment with `-DCMAKE_C_COMPILER=cc
+-DCMAKE_CXX_COMPILER=CC -Dcatalyst_DIR=$catalyst_DIR -DADIOS2_DIR=$ADIOS2_DIR
+-DVTK_DIR=$PARAVIEW_DIR/lib/cmake/paraview-6.2/vtk
+-DTBB_DIR=$S/tbb-2021.13.1/install/lib/cmake/TBB
+-DViskores_DIR=$S/viskores-1.2.0/install/lib/cmake/viskores-1.2`.
+How to run it: [in situ backends](../../docs/in-situ-backends.md).
+
 # Building Ascent
 Ascent 0.9.6 from its tag, with our patch, in Release (`build_ascent.sh`
 defaults to Debug), GCC 13, MPI, OpenMP and 32-bit IDs, with
