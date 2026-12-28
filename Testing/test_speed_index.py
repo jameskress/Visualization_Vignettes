@@ -39,11 +39,11 @@ def build(histories, until=datetime.datetime(2026, 11, 24)):
 class OwnDraws(unittest.TestCase):
     def test_another_machine_or_vignette_does_not_change_a_range(self):
         def vignettes(*numbers):
-            # Seven uneven repeats each, so a range depends on the draws.
+            # Twelve uneven repeats each, so a range depends on the draws.
             return {
                 "ex{0:02d}_x".format(n): [
-                    (ts(10, i), rec(2 + (i * i * (n + 3)) % 11 / 7.0, "6.2.1"))
-                    for i in range(7)
+                    (ts(10, i), rec(2 + ((i + 1) * (n + 3) * 37) % 101 / 50.0, "6.2.1"))
+                    for i in range(12)
                 ]
                 for n in numbers
             }
