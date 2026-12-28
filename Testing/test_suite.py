@@ -2455,7 +2455,47 @@ def check_stage_dir(stage_dir, repo_root):
             "--stage-dir {0} overlaps the repository {1}; use node-local "
             "storage outside it, such as /tmp".format(stage, repo)
         )
+    others = _others_can_change(stage)
+    if others:
+        raise ValueError("--stage-dir: {0}".format(others))
     return stage
+
+
+def _others_can_change(path):
+    """Why another user could swap what is under `path` (a resolved path), or
+    None. Who may write to a directory may rename what is in it, whoever owns
+    that, unless the directory is sticky; and the vignette's script runs from
+    the stage. So it, and each directory above it, must be ours or the
+    system's, and writable by nobody else or sticky, as /tmp is
+    (/security-review of #267). What does not exist yet is not judged."""
+    if not hasattr(os, "geteuid"):
+        return None
+    # "/" shows the system's IDs where a user namespace maps root to nobody.
+    top = os.stat("/")
+    while True:
+        try:
+            st = os.stat(path)
+        except FileNotFoundError:
+            st = None
+        except OSError as exc:
+            return "cannot tell who may write to {0}: {1}".format(path, exc)
+        if st is not None:
+            if st.st_uid not in (os.geteuid(), 0, top.st_uid):
+                return "{0} belongs to another user, who could replace the run's files".format(
+                    path
+                )
+            shared = st.st_mode & stat.S_IWOTH or (
+                st.st_mode & stat.S_IWGRP and st.st_gid not in (0, top.st_gid)
+            )
+            if shared and not st.st_mode & stat.S_ISVTX:
+                return (
+                    "others can write to {0} and could replace the run's files; "
+                    "use /tmp, or chmod go-w it".format(path)
+                )
+        parent = os.path.dirname(path)
+        if parent == path:
+            return None
+        path = parent
 
 
 def _linked_dirs(root, dirs):
@@ -2517,7 +2557,11 @@ def stage_copy(test_dir, stage_root):
     suite_dir = os.path.dirname(test_dir)
     repo = os.path.dirname(suite_dir)
     suite, vignette = os.path.basename(suite_dir), os.path.basename(test_dir)
-    os.makedirs(stage_root, exist_ok=True)
+    os.makedirs(stage_root, mode=0o700, exist_ok=True)
+    # Again, now that all of it exists: somebody else may have made it since.
+    others = _others_can_change(os.path.realpath(stage_root))
+    if others:
+        raise ValueError(others)
     stage = tempfile.mkdtemp(prefix=STAGE_PREFIX, dir=stage_root)
     try:
         for name in os.listdir(repo):
@@ -3442,9 +3486,10 @@ def build_parser():
     parser.add_argument(
         "--stage-dir",
         default=None,
-        help="Node-local directory (e.g. /tmp/vv-$SLURM_JOB_ID), outside the "
-        "repository. Each vignette runs from a copy of its directory there, so "
-        "everything it writes (output/, logs, movies) is on node-local storage "
+        help="Node-local directory outside the repository, such as /tmp; not one "
+        "that others can write to, unless it is sticky as /tmp is. Each "
+        "vignette runs from a copy of its directory there, so everything it "
+        "writes (output/, logs, movies) is on node-local storage "
         "while it is timed; what it wrote is copied back afterwards. Its data "
         "reads still go to the checkout. One node only; not on Windows. Off by "
         "default.",

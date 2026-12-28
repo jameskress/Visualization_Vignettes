@@ -535,7 +535,9 @@ phase makes it true; update the line when that changes)
   `mkdir -m 700` and use or archive an existing one only if it is a
   directory, not a symlink, owned by the job user (`[ -d ] && [ ! -L ] &&
   [ -O ]`); otherwise skip that output (#262 review,
-  `test_counters_dir_must_be_ours_and_not_a_link`).
+  `test_counters_dir_must_be_ours_and_not_a_link`). A directory that code is
+  run from must also have no parent that others can write to, unless that one
+  is sticky (`test_suite._others_can_change`, #267).
 * **A timeout on one side of a coupled run must not count time spent
   waiting for the other side.** In an MPMD job the simulation and the
   reader share one MPI job: when one side exits early, the other dies in

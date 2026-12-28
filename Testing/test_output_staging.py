@@ -288,7 +288,7 @@ class StageCopy(StagingBase):
 
     def test_a_stage_reached_through_a_link_is_still_the_stage(self):
         real = os.path.join(self.root, "real-stage")
-        os.makedirs(real)
+        os.makedirs(real, 0o700)
         linked = os.path.join(self.root, "linked-stage")
         os.symlink(real, linked)
         run_dir, snapshot = test_suite.stage_copy(self.vignette, linked)
@@ -599,6 +599,78 @@ class StageDirChecks(unittest.TestCase):
 
     def test_main_refuses_it(self):
         self.main("--stage-dir", self.repo)
+
+    def refused(self, stage):
+        with self.assertRaises(ValueError):
+            test_suite.check_stage_dir(stage, self.repo)
+        # And once more as the run starts: it may have come after the check.
+        vignette = os.path.join(self.repo, "ParaView_Vignettes", "ex99_demo")
+        os.makedirs(vignette, exist_ok=True)
+        before = os.listdir(stage)
+        with self.assertRaises(ValueError):
+            test_suite.stage_copy(vignette, stage)
+        self.assertEqual(os.listdir(stage), before)
+
+    def test_a_stage_others_can_write_to_is_refused(self):
+        # /security-review of #267: its writer could rename the run's
+        # directory and put their own script in its place.
+        stage = os.path.join(self.root, "open")
+        below = os.path.join(stage, "below")
+        os.makedirs(below)
+        link = os.path.join(self.root, "link")
+        os.symlink(stage, link)
+        for mode in (0o777, 0o702, 0o770):
+            os.chmod(stage, mode)
+            real = os.stat
+            # A group of the user's own, whatever group the test runs with.
+            with mock.patch.object(
+                test_suite.os, "stat", lambda p, **k: self.regrouped(p, real(p, **k))
+            ):
+                for path in (stage, below, link):
+                    with self.subTest(mode=oct(mode), path=path):
+                        self.refused(path)
+
+    @staticmethod
+    def regrouped(path, st):
+        if path == "/" or st.st_gid:
+            return st
+        return os.stat_result(st[:5] + (12345,) + st[6:])
+
+    def test_a_stage_of_another_user_is_refused(self):
+        stage = os.path.join(self.root, "theirs")
+        os.mkdir(stage, 0o755)
+        real = os.stat
+
+        def stat(path, **kwargs):
+            st = real(path, **kwargs)
+            if os.path.realpath(path) == stage:
+                st = os.stat_result(st[:4] + (st.st_uid + 54321,) + st[5:])
+            return st
+
+        with mock.patch.object(test_suite.os, "stat", stat):
+            self.refused(stage)
+
+    def test_a_stage_that_cannot_be_judged_is_refused(self):
+        with open(os.path.join(self.root, "file"), "w"):
+            pass
+        with self.assertRaises(ValueError):
+            test_suite.check_stage_dir(os.path.join(self.root, "file", "x"), self.repo)
+
+    def test_a_private_or_a_sticky_stage_is_taken(self):
+        for mode in (0o700, 0o755, 0o1777):
+            stage = os.path.join(self.root, "s{0:o}".format(mode))
+            os.mkdir(stage)
+            os.chmod(stage, mode)
+            self.assertEqual(test_suite.check_stage_dir(stage, self.repo), stage)
+        self.assertIsNone(test_suite._others_can_change("/tmp"))
+
+    def test_a_new_stage_is_private_whatever_the_umask(self):
+        vignette = os.path.join(self.repo, "ParaView_Vignettes", "ex99_demo")
+        os.makedirs(vignette)
+        stage = os.path.join(self.root, "new")
+        self.addCleanup(os.umask, os.umask(0))
+        test_suite.stage_copy(vignette, stage)
+        self.assertEqual(os.stat(stage).st_mode & 0o777, 0o700)
 
     def test_more_than_one_node_is_refused(self):
         self.main("--stage-dir", os.path.join(self.root, "stage"), "--nodes", "2")
@@ -923,7 +995,7 @@ class JobScriptCleanup(unittest.TestCase):
         # run's processes, and the suite put the resolved one there.
         root = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, True)
-        os.makedirs(os.path.join(root, "real"))
+        os.mkdir(os.path.join(root, "real"), 0o700)
         os.symlink("real", os.path.join(root, "tmp"))
         for script in self.SCRIPTS:
             with self.subTest(script=script), open(os.path.join(HERE, script)) as fh:
