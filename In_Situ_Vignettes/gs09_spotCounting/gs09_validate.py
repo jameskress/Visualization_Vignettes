@@ -49,6 +49,8 @@ VARIANTS = ("catalyst", "pvti")
 SPOTS_CSV = "gs09_spots.csv"
 SIZES_CSV = "gs09_sizes.csv"
 RECOUNT = "gs09_recount.json"
+# v at or above this is inside a spot: gs09_catalyst.py's and gs09_posthoc.py's
+THRESHOLD = 0.25
 
 
 def read_spots(run_dir):
@@ -72,10 +74,9 @@ def read_sizes(run_dir):
     return steps
 
 
-def read_recount(run_dir):
-    """The recount in the same form as read_sizes."""
+def read_recount(record):
+    """The recount's sizes in the same form as read_sizes."""
     steps = {}
-    record = gs_vignette.read_json(os.path.join(run_dir, RECOUNT))
     for step, spots in record["sizes"].items():
         sizes = steps.setdefault(int(step), {})
         for cells in spots:
@@ -180,8 +181,9 @@ def judge_reference(ctx, reference, rows, sizes):
     )
 
 
-def judge_recount(ctx, run, insitu_expected, sizes):
-    """The recount from files: it ran, on every saved step, and agrees."""
+def judge_recount(ctx, run, insitu_expected, rows, sizes):
+    """The recount from files: it ran, on every saved step, and agrees with
+    the in situ rows and sizes (None when there are none)."""
     run_dir, expected = run["run_dir"], run["expected"]
     launch_path = os.path.join(run_dir, "posthoc_launch.json")
     launch = gs_vignette.read_json(launch_path) if os.path.isfile(launch_path) else None
@@ -194,15 +196,21 @@ def judge_recount(ctx, run, insitu_expected, sizes):
         if launch
         else "pvbatch did not run (the simulation failed?)",
     ):
-        return None
-    recount = read_recount(run_dir)
+        return
+    record = gs_vignette.read_json(os.path.join(run_dir, RECOUNT))
+    ctx.assert_true(
+        "pvti: the recount used the same threshold",
+        record["threshold"] == THRESHOLD,
+        "{0}, not {1}".format(record["threshold"], THRESHOLD),
+    )
+    recount = read_recount(record)
     ctx.assert_true(
         "pvti: every saved step was recounted",
         sorted(recount) == expected,
         "recounted {0}, saved {1}".format(sorted(recount), expected),
     )
     if sizes is None:
-        return launch
+        return
     both = [step for step in expected if step in insitu_expected]
     differ = differing_steps(sizes, recount, both)
     ctx.assert_true(
@@ -210,7 +218,18 @@ def judge_recount(ctx, run, insitu_expected, sizes):
         bool(both) and not differ,
         shown(differ) if differ else "{0} steps compared: {1}".format(len(both), both),
     )
-    return launch
+    ours = {row["step"]: row["pieces"] for row in rows}
+    pieces = {int(step): n for step, n in record["pieces"].items()}
+    wrong = [
+        "step {0}: {1}, not {2}".format(step, ours.get(step), pieces.get(step))
+        for step in both
+        if step not in ours or ours[step] != pieces.get(step)
+    ]
+    ctx.assert_true(
+        "in situ and recounted from files: the same per-rank counts, added up",
+        bool(both) and not wrong,
+        shown(wrong),
+    )
 
 
 def report(ctx, rows, ranks):
@@ -266,7 +285,7 @@ def main(argv=None):
             rows, sizes = [], None
             ctx.assert_true("catalyst: the spots were counted", False, str(exc))
         files = gs_vignette.judge_run(ctx, args, "pvti")
-        judge_recount(ctx, files, insitu["expected"], sizes)
+        judge_recount(ctx, files, insitu["expected"], rows, sizes)
 
         report(ctx, rows, args.ranks)
         tables = gs_vignette.files_bytes(

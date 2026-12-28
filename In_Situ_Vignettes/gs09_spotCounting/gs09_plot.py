@@ -79,7 +79,7 @@ def main():
     ax.set_ylim(bottom=0)
     ax.grid(axis="y", color=GRID, linewidth=0.8)
     ax.set_axisbelow(True)
-    ax.tick_params(colors=MUTED, length=0)
+    ax.tick_params(colors=MUTED, length=0, pad=9)  # clear of the circle at 0
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)
     ax.spines["bottom"].set_color(GRID)

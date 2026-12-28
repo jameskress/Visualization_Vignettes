@@ -9,7 +9,9 @@
 # It shares nothing with the Catalyst script but the definition of a spot: it
 # puts the whole grid together on one process, so no spot is ever split, and
 # labels the cells in plain Python, with none of ParaView's filters. The
-# sizes go to gs09_recount.json: {"threshold": ..., "sizes": {step: [...]}}.
+# sizes go to gs09_recount.json, with what each rank would count alone, added
+# up over the ranks (each rank's block is a file of its own):
+#   {"threshold": ..., "sizes": {step: [...]}, "pieces": {step: n}}
 
 import argparse
 import glob
@@ -20,7 +22,7 @@ import re
 import numpy as np
 from paraview.vtk import vtkMultiProcessController
 from vtkmodules.util.numpy_support import vtk_to_numpy
-from vtkmodules.vtkIOXML import vtkXMLPImageDataReader
+from vtkmodules.vtkIOXML import vtkXMLImageDataReader, vtkXMLPImageDataReader
 
 THRESHOLD = 0.25  # as in gs09_catalyst.py
 
@@ -57,8 +59,10 @@ def spot_sizes(cells):
 
 
 def read_v(path):
-    """v on every point of the grid, from one .pvti file."""
-    reader = vtkXMLPImageDataReader()
+    """v on every point of the grid, from a .pvti file, or on every point of
+    one rank's block, from a .vti file."""
+    whole = path.endswith(".pvti")
+    reader = vtkXMLPImageDataReader() if whole else vtkXMLImageDataReader()
     reader.SetFileName(path)
     reader.Update()
     image = reader.GetOutput()
@@ -75,13 +79,19 @@ def main():
     paths = glob.glob(os.path.join(run_dir, "gs-*.pvti"))
     if not paths:
         raise SystemExit("error: no gs-*.pvti in {0}".format(run_dir))
-    sizes = {}
+    sizes, pieces = {}, {}
     for path in sorted(paths):
         step = int(re.search(r"(\d+)\.pvti$", path).group(1))
         sizes[step] = spot_sizes(cells_inside(read_v(path), THRESHOLD))
+        blocks = glob.glob(os.path.join(path[: -len(".pvti")], "*.vti"))
+        if not blocks:
+            raise SystemExit("error: no rank's block beside {0}".format(path))
+        pieces[step] = sum(
+            len(spot_sizes(cells_inside(read_v(block), THRESHOLD))) for block in blocks
+        )
         print("step {0}: {1} spots".format(step, len(sizes[step])))
     with open(os.path.join(run_dir, "gs09_recount.json"), "w") as handle:
-        json.dump({"threshold": THRESHOLD, "sizes": sizes}, handle)
+        json.dump({"threshold": THRESHOLD, "sizes": sizes, "pieces": pieces}, handle)
 
 
 # The launcher starts pvbatch on as many ranks as the simulation; one counts.

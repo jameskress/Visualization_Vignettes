@@ -15,7 +15,7 @@
 # make the count right on any number of ranks, in this order:
 #
 #   1. Threshold keeps the cells inside a spot.
-#   2. The halo cells go. Each rank's block has copies of its neighbours'
+#   2. The ghost cells go. Each rank's block has copies of its neighbours'
 #      cells on its low side, and at the edge of the grid copies from the
 #      opposite side (the grid is periodic). Left in, the copies would be
 #      counted twice, and copies at the edge could join two separate spots.
@@ -23,6 +23,9 @@
 #      points on the ranks' common faces, so the parts of one spot get one
 #      number on every rank. The parts still sit on different ranks: their
 #      sizes have to be added up over the ranks.
+#
+# "pieces" is the wrong answer, kept to compare with: each rank counts the
+# spots of its own cells alone, and the counts are added up.
 
 import csv
 
@@ -41,7 +44,10 @@ THRESHOLD = 0.25
 SPOTS_CSV = "gs09_spots.csv"
 SIZES_CSV = "gs09_sizes.csv"
 
-producer = TrivialProducer(registrationName="grid")  # Gray-Scott's channel
+# The simulation's own data, u and v on this rank's block of the grid. The
+# simulation hands it to Catalyst under the name "grid"; a producer with that
+# name is where a script picks it up.
+producer = TrivialProducer(registrationName="grid")
 
 inside = Threshold(registrationName="inside", Input=producer)
 inside.Scalars = ["POINTS", "v"]
@@ -72,18 +78,41 @@ def over_ranks(values, operation):
     return vtk_to_numpy(result).copy()
 
 
-def region_ids(data):
-    """The group number of each of this rank's cells; empty on a rank that
-    holds no part of a spot."""
+def my_cells(data):
+    """This rank's meshes of cells inside a spot; none on a rank that holds no
+    part of one."""
     found = []
     blocks = data.NewIterator()  # ParaView hands over a set of meshes
     blocks.InitTraversal()
     while not blocks.IsDoneWithTraversal():
-        array = blocks.GetCurrentDataObject().GetCellData().GetArray("RegionId")
-        if array is not None:
-            found.append(vtk_to_numpy(array).astype(np.int64))
+        mesh = blocks.GetCurrentDataObject()
+        if mesh.GetNumberOfCells():
+            found.append(mesh)
         blocks.GoToNextItem()
-    return np.concatenate(found) if found else np.zeros(0, np.int64)
+    return found
+
+
+def region_ids(meshes):
+    """The number that Connectivity gave the group of each of these cells."""
+    ids = [vtk_to_numpy(m.GetCellData().GetArray("RegionId")) for m in meshes]
+    return np.concatenate(ids).astype(np.int64) if ids else np.zeros(0, np.int64)
+
+
+def count_alone(mesh):
+    """How many connected groups this rank finds in its own cells alone.
+
+    Every corner point starts with a number of its own, and all corners of a
+    cell take the lowest among them, until nothing changes: a group then has
+    one number. Not VTK's vtkConnectivityFilter: in ParaView that name makes
+    the parallel filter, which waits for ranks that never call it."""
+    corners = vtk_to_numpy(mesh.GetCells().GetConnectivityArray()).reshape(-1, 8)
+    number = np.arange(mesh.GetNumberOfPoints())
+    while True:
+        before = number.copy()
+        lowest = number[corners].min(axis=1)
+        np.minimum.at(number, corners, lowest[:, None])
+        if np.array_equal(number, before):
+            return len(np.unique(number[corners]))
 
 
 def write_rows(path, mode, rows):
@@ -100,20 +129,24 @@ def catalyst_initialize():
 
 
 def catalyst_execute(info):
+    """On every output step, on every rank."""
     # Nothing here draws or writes an extract, so nothing else would run the
-    # filters. Every rank must: Connectivity talks to the other ranks. On a
-    # rank with no cell inside a spot it prints "No points in data set" and
-    # "An error occurred on at least one process". Harmless: the ranks that
-    # have cells number the spots among themselves (README, "Traps").
+    # filters. Every rank must: Connectivity talks to the other ranks. When
+    # some ranks hold cells of a spot and rank 0 holds none, it prints "No
+    # points in data set" and "An error occurred on at least one process".
+    # Harmless: the ranks that have cells number the spots among themselves
+    # (README, "Traps").
     spots.UpdatePipeline(info.time)
-    ids = region_ids(spots.GetClientSideObject().GetOutputDataObject(0))
+    meshes = my_cells(spots.GetClientSideObject().GetOutputDataObject(0))
+    ids = region_ids(meshes)
 
     # Each rank's cells per group, added up over the ranks: the parts of a
     # spot that crosses a rank boundary become one size.
     highest = over_ranks([ids.max() if len(ids) else -1], vtkCommunicator.MAX_OP)[0]
     sizes = np.bincount(ids, minlength=highest + 1)
-    # What adding up per-rank counts would give, to compare with.
-    pieces = over_ranks([np.count_nonzero(sizes)], vtkCommunicator.SUM_OP)[0]
+    # The wrong answer: each rank's count of its own cells alone, added up.
+    alone = sum(count_alone(mesh) for mesh in meshes)
+    pieces = over_ranks([alone], vtkCommunicator.SUM_OP)[0]
     if highest >= 0:
         sizes = over_ranks(sizes, vtkCommunicator.SUM_OP)
 

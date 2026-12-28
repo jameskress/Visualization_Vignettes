@@ -1,6 +1,7 @@
 # gs09 Count the spots while the simulation runs
 
-The Gray-Scott pattern starts as one block of chemical and breaks up into
+The Gray-Scott miniapp simulates two chemicals, U and V, that react and
+spread through a box. The pattern starts as one block of V and breaks up into
 spots. How many are there, and how big? That question needs no picture. In
 this vignette ParaView Catalyst counts and measures the spots inside the
 running simulation, every 100 steps, and saves two small tables instead of
@@ -17,6 +18,11 @@ sometimes falls: spots also join up and fade.
 **A spot, here,** is a connected group of grid cells whose eight corners all
 have a V concentration of 0.25 or more. Cells that share even one corner are
 connected. A spot's size is its number of cells.
+
+**Three words used below.** The simulation runs as several processes, called
+**ranks**; the grid is cut into blocks and each rank computes one. So that it
+can compute the cells at its block's edge, a rank also keeps copies of its
+neighbours' cells next to them: **ghost cells**.
 
 ## What you will learn
 
@@ -72,24 +78,42 @@ python3 gs09_plot.py --catalyst output/runs/catalyst_np4 --pvti output/runs/pvti
 | `cells` | how many cells they have in all |
 | `mean_cells` | cells per spot, on average (empty if there are no spots) |
 | `largest_cells` | cells in the largest spot |
-| `pieces` | what adding up each rank's own count would give: the wrong answer, kept to compare with |
+| `pieces` | each rank counts the spots in its own cells alone, and the counts are added up: the wrong answer, kept to compare with |
 
 `gs09_sizes.csv` has the whole distribution: `step, cells, spots` says that at
 this step so many spots have that many cells.
 
-For the 31 output steps the two files are 3.9 kB together. One step of u and
-v on the whole grid is about 6 MB. The time per output step is in the
-verdict: on 4 ranks of the workstation the count took 8 ms after a first call
-of 0.8 s, most of which is loading ParaView's Python; a simulation step takes
-0.9 ms.
+## What it costs
+
+On the workstation (KW61316, ParaView 6.2.1, 28 Dec 2026), the whole run of
+3001 steps, with the count every 100 steps and with no output at all
+(`output_type` `none`). Each time is the middle one of three runs:
+
+| Ranks | No output, s | With the count, s | Of that, in Catalyst, s |
+| ---: | ---: | ---: | ---: |
+| 1 | 9.1 | 10.3 | 1.5 |
+| 2 | 4.8 | 6.0 | 1.2 |
+| 4 | 2.6 | 3.9 | 1.1 |
+
+- *No output* and *With the count* are the time of the simulation's main loop.
+- *In Catalyst* is the time in the 31 output calls (`write_step`, slowest
+  rank). Most of it is the first call, which loads ParaView's Python: 0.8 s
+  on 4 ranks, and then 10 ms per call. One simulation step takes 0.9 ms
+  there.
+- **Written to disk:** the two tables are 3.9 kB together. Saving U and V at
+  the same 31 steps would take about 190 MB (6 MB a step, like the recount's
+  files).
 
 ## How the script counts
 
-[`gs09_catalyst.py`](gs09_catalyst.py), step by step:
+The simulation calls Catalyst on every output step and hands over its block
+of the grid, with U and V on it, under the name `grid`. Catalyst loads
+[`gs09_catalyst.py`](gs09_catalyst.py) once, at the start, and calls its
+`catalyst_execute` at each of those steps, on every rank. There:
 
 1. **Threshold** keeps the cells inside a spot. *All Scalars* is on, so all
    eight corners must be at or above 0.25, not just one.
-2. **Remove Ghost Information** drops the ghost cells (the first trap below).
+2. **Remove Ghost Information** drops the ghost cells (see the traps below).
 3. **Connectivity** gives every connected group a number, `RegionId`, that
    is the same on every rank.
 4. **NumPy** counts this rank's cells for each number (`numpy.bincount`).
@@ -102,19 +126,21 @@ make the filters run: `UpdatePipeline` in `catalyst_execute` does.
 ## Traps
 
 **Counting on each rank.** The grid is split between the ranks, and a spot on
-a boundary is on two of them or more. Each rank counts its part as a spot.
-At step 3000 of this run:
+a boundary is on two of them or more. A rank that looks only at its own cells
+counts its part as a spot, or as two when the part that joins them is on
+another rank. At step 3000 of this run:
 
-| Ranks | Spots | Each rank's count, added up |
+| Ranks | Spots | Each rank's own count, added up (`pieces`) |
 | ---: | ---: | ---: |
 | 1 | 1337 | 1337 |
 | 2 | 1337 | 1363 |
 | 4 | 1337 | 1392 |
 | 12 | 1337 | 1456 |
 
-The error grows with the number of ranks, and on 1 rank there is none, so a
-test on 1 rank does not show it. The average size is wrong too: the parts of
-a spot are counted as small spots.
+More ranks mean more boundaries and usually a larger error (not always: here
+4 ranks do better at step 3000 than 3, 1392 against 1398). On 1 rank there
+is none, so a test on 1 rank does not show it. The average size is wrong too:
+the parts of a spot are counted as small spots.
 
 **Ghost cells.** Each rank's block also has copies of its neighbours' cells
 on its low side. Left in, they are counted twice. At the edge of the grid the
@@ -130,9 +156,16 @@ parts as two spots. So does the recount, so the check does not show it. If
 your question needs them joined, match the groups on opposite faces before
 you count.
 
+**A serial filter that is not.** Inside ParaView, making a
+`vtkConnectivityFilter` in Python gives the parallel one behind Connectivity.
+It talks to the other ranks, so calling it only on the ranks that have a spot
+stops the run with an MPI error. That is why the script counts each rank's
+own spots (`pieces`) in a few lines of NumPy.
+
 **Error messages that are not errors.** With many ranks, some hold no part of
 a spot in the early steps. ParaView 6.2.1's Connectivity then prints this in
-`simulation.log`, when rank 0 is one of them (on 12 ranks here, up to step 400):
+`simulation.log`, when rank 0 is one of them and others have cells (on 12
+ranks here, up to step 400):
 
 ```text
 vtkPConnectivityFilter: No points in data set
@@ -153,15 +186,16 @@ JSON, as every other vignette does. It fails when:
 - `gs09_spots.csv` does not have exactly one row per output step;
 - a step's number of spots, cells, mean or largest does not match its sizes
   in `gs09_sizes.csv`;
-- the recount did not run on every saved step, or finds another number of
-  spots or other sizes at any step that both runs have (every 500);
+- the recount did not run on every saved step or used another threshold, or
+  it finds another number of spots, other sizes or other per-rank counts at
+  any step that both runs have (every 500);
 - any step differs from the first rank count's;
 - there are 100 spots or fewer at the last step: the pattern did not form.
 
 The recount ([`gs09_posthoc.py`](gs09_posthoc.py)) shares only the definition
 of a spot with the Catalyst script. It reads the whole grid on one process, so
 no spot is split, and finds the groups in plain Python with none of ParaView's
-filters.
+filters. For `pieces` it counts again in each rank's own file.
 
 There is no picture to compare, so this vignette has no baseline.
 
@@ -175,3 +209,4 @@ There is no picture to compare, so this vignette has no baseline.
 | `gs09_posthoc.py` | the recount from the saved grid, run by `pvbatch` |
 | `gs09_validate.py` | the verdict |
 | `gs09_plot.py` | draws `gs09_spots.png`, the figure above |
+| `run_local.sh`, `gs09_*_runScript.sbat` | run both simulations, the recount and the verdict on each rank count: on one machine, on Shaheen III, on Ibex |
