@@ -940,7 +940,9 @@ def restore_gate_files(testing_dir, snapshot):
             with open(path, "wb") as handle:
                 handle.write(content)
     if ended is not None and snapshot.get(RUN_RESULT_FILENAME) is not None:
-        os.utime(result_path, ns=(ended, ended))
+        # Only the owner may set it (a clone shared by a group).
+        with contextlib.suppress(OSError):
+            os.utime(result_path, ns=(ended, ended))
 
 
 def _with_refusal(snapshot, refused):

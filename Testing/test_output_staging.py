@@ -2648,6 +2648,10 @@ class ThirdPreReview(StagingBase):
         os.utime(saved, ns=(10**18, 10**18))
         test_suite.restore_gate_files(self.testing, first)
         self.assertEqual(os.stat(saved).st_mtime_ns, 10**18)
+        with mock.patch.object(
+            test_suite.os, "utime", side_effect=PermissionError(1, "not the owner")
+        ):  # a shared clone: the summary is still to come
+            test_suite.restore_gate_files(self.testing, first)
 
     def test_a_plain_bless_does_not_ask_the_times(self):
         # Its own run just ended; only --generate-metrics reads an old result.
