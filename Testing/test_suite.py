@@ -1579,7 +1579,7 @@ def merge_decision(earlier, token):
 
 def run_report_path(path, token):
     """Where the report at `path` of the run `token` is kept once another
-    run's --merge-summary call has written its own there."""
+    run has written its own there."""
     folder, name = os.path.split(path)
     stem = name[: -len("_summary_report.json")]
     return os.path.join(
@@ -1589,11 +1589,17 @@ def run_report_path(path, token):
 
 
 def set_other_report_aside(path, token):
-    """Keep another run's report before this run's is written over it: that
-    run may still have a call to merge into it (CodeRabbit on #268)."""
+    """Keep another run's report before this run's is written over it, while
+    it still has vignettes left out: that run may have a call to come that
+    merges them in (CodeRabbit on #268). A complete report is replaced."""
     other, _ = read_earlier_report(path)
     owner = (other or {}).get("summary_run")
-    if isinstance(owner, str) and owner and owner != token:
+    if (
+        isinstance(owner, str)
+        and owner
+        and owner != token
+        and other.get("skipped_tests")
+    ):
         kept = run_report_path(path, owner)
         try:
             replace_file(path, kept)
@@ -1985,14 +1991,16 @@ def create_summary_report(
     token = summary_run_token()
     if token is not None:
         summary_report["summary_run"] = token
+    aside = run_report_path(summary_report_path, token) if token else None
+    why_not = None
     if merge:
         ran = {os.path.basename(os.path.dirname(t)) for t in SELECTED_THIS_RUN}
         earlier, why_not = None, "there is no earlier report"
         earlier_path = summary_report_path
-        if token is not None:
+        if aside is not None and os.path.isfile(aside):
             # Set aside when another run wrote its own in the meantime.
-            aside = run_report_path(summary_report_path, token)
-            if os.path.isfile(aside):
+            current, _ = read_earlier_report(summary_report_path)
+            if (current or {}).get("summary_run") != token:
                 earlier_path = aside
         if os.path.isfile(earlier_path):
             earlier, unreadable = read_earlier_report(earlier_path)
@@ -2017,10 +2025,10 @@ def create_summary_report(
             print("  WARNING: not merged, the report covers this call only: " + why_not)
             summary_report["merge_not_done"] = why_not
             summary_report["any_tests_failed"] = True
-        set_other_report_aside(summary_report_path, token)
+    set_other_report_aside(summary_report_path, token)
     write_json_atomic(summary_report_path, summary_report)
-    if merge and why_not is None and earlier_path != summary_report_path:
-        os.remove(earlier_path)  # its results are in the merged report now
+    if aside is not None and why_not is None and os.path.isfile(aside):
+        os.remove(aside)  # merged into the report just written, or replaced by it
 
     print("\nSummary report saved at: {0}".format(summary_report_path))
     if token is not None:

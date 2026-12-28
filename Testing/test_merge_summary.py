@@ -227,6 +227,44 @@ class TwoCalls(unittest.TestCase):
         self.assertFalse(os.path.exists(kept.format("jobB")))
         self.assertEqual(self.read(kept.format("jobA"))["summary_run"], "jobA")
 
+    def kept(self, token):
+        return os.path.join(
+            HERE, "VisIt_{0}.{1}_summary_report.json".format(MACHINE, token)
+        )
+
+    def test_a_later_jobs_first_call_keeps_an_unfinished_report(self):
+        # The runbook's case: job B starts and finishes before job A's ex11 is
+        # run by hand. B's ordinary first call wrote over A's report.
+        for later in ("jobB", None):
+            with self.subTest(later=later):
+                call(self.suite, {self.ex00}, False, "jobA")
+                call(self.suite, {self.ex00}, False, later)
+                self.assertTrue(os.path.isfile(self.kept("jobA")))
+                call(self.suite, {self.ex11}, True, "jobA")
+                merged = self.read()
+                self.assertEqual(merged["summary_run"], "jobA")
+                self.assertNotIn("merge_not_done", merged)
+                self.assertFalse(os.path.exists(self.kept("jobA")))
+
+    def test_a_complete_report_is_replaced_not_kept(self):
+        call(self.suite, {self.ex00, self.ex11}, False, "jobA")
+        self.assertEqual(self.read()["skipped_tests"], [])
+        call(self.suite, {self.ex00}, False, "jobB")
+        self.assertFalse(os.path.exists(self.kept("jobA")))
+
+    def test_the_runs_newest_report_is_the_one_merged_into(self):
+        call(self.suite, {self.ex00}, False, "jobA")
+        call(self.suite, {self.ex00}, False, "jobB")
+        call(self.suite, {self.ex00}, False, "jobA")  # started over
+        self.assertFalse(os.path.exists(self.kept("jobA")))
+        # Even with a stale copy left behind, the report in place wins.
+        stale = dict(self.read(), test_results={"stale": {}})
+        with open(self.kept("jobA"), "w") as handle:
+            json.dump(stale, handle)
+        call(self.suite, {self.ex11}, True, "jobA")
+        self.assertNotIn("stale", self.read()["test_results"])
+        self.assertFalse(os.path.exists(self.kept("jobA")))
+
     def test_a_token_cannot_name_another_directory(self):
         path = test_suite.run_report_path("/x/VisIt_m_summary_report.json", "../a b")
         self.assertEqual(path, "/x/VisIt_m..._a_b_summary_report.json")
