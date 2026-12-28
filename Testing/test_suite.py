@@ -59,6 +59,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -292,9 +293,9 @@ def stop_process_group(process, grace=None):
     """SIGTERM a child's whole process group, then SIGKILL what is left.
 
     True only when the group ended on SIGTERM. False when it needed SIGKILL:
-    under srun the ranks are slurmstepd's children, not in this group, and
-    an srun client killed outright does not wait for them, so they may still
-    be writing (pre-review of #267); or something was still there KILL_WAIT
+    ranks under srun are slurmstepd's children and under Open MPI's mpirun
+    lead groups of their own, and a launcher killed outright does not wait
+    for them, so they may still be writing (pre-review of #267); or something was still there KILL_WAIT
     seconds after SIGKILL (a process stuck in kernel I/O).
     """
     import signal
@@ -308,8 +309,14 @@ def stop_process_group(process, grace=None):
     # what is left (round 3 of the #267 review).
     with contextlib.suppress(OSError):
         _signal_group(process.pid, signal.SIGTERM)
-    if _group_gone(process.pid, STOP_GRACE if grace is None else grace, process):
-        return True
+    try:
+        if _group_gone(process.pid, STOP_GRACE if grace is None else grace, process):
+            return True
+    except BaseException:
+        # A second Ctrl-C: do not wait longer, but leave nothing running.
+        with contextlib.suppress(OSError):
+            _signal_group(process.pid, signal.SIGKILL)
+        raise
     with contextlib.suppress(OSError):
         _signal_group(process.pid, signal.SIGKILL)
     # The leader's wait reaps only the leader: poll the group itself.
@@ -381,35 +388,93 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
     if run_dir != test_dir:
         cwd = os.path.dirname(os.path.dirname(run_dir))
     keep.append(UNSETTLED)
-    process = subprocess.Popen(
-        cmd, env=env, cwd=cwd, start_new_session=hasattr(os, "killpg")
-    )
+    process, judged, left = None, False, []
     try:
+        # Stops are held while it starts: one that landed inside Popen left
+        # the child running with nothing to stop it by (pre-review of #267).
+        with _stops_held():
+            process = subprocess.Popen(
+                cmd, env=env, cwd=cwd, start_new_session=hasattr(os, "killpg")
+            )
         process.wait()
+        payload = _runners_verdict(run_testing, process.returncode, stale)
+        if _launcher_was_killed(payload) and ranks_outside_group(args):
+            left.append(RANKS_OUTSIDE)
+        judged = True
+        # run_tests.py has exited; what it started may not have (it returns
+        # on a setup error without stopping its child). Whatever is left of
+        # the group is stopped (pre-review of #267: an exited runner is not
+        # an ended run).
+        if hasattr(os, "killpg") and not _group_gone(process.pid, 0, process):
+            if not stop_process_group(process):
+                left.append("its processes had to be killed with SIGKILL")
     except BaseException as exc:
-        if stop_process_group(process):
+        why = None
+        if process is not None:  # else nothing was started
+            exited = getattr(process, "returncode", None) is not None
+            try:
+                stopped = stop_process_group(process)
+            except BaseException as again:
+                _mark_left_running(
+                    again, "the suite was stopped while it was stopping the run"
+                )
+                raise
+            if not stopped:
+                why = (
+                    "the run (group {0}) had to be killed with SIGKILL; its "
+                    "processes, or ranks outside the group, may still be "
+                    "writing".format(process.pid)
+                )
+            elif left:
+                why = " and ".join(left)
+            elif exited and not judged and ranks_outside_group(args):
+                # It may have ended by its timeout: nothing says it did not.
+                why = "the suite was stopped before it read the result, and "
+                why += RANKS_OUTSIDE
+        if why is None:
             keep.remove(UNSETTLED)
         else:
-            with contextlib.suppress(AttributeError, TypeError):
-                setattr(
-                    exc,
-                    LEFT_RUNNING,
-                    "the run (group {0}) had to be killed with SIGKILL; its "
-                    "processes, or srun's ranks, may still be writing".format(
-                        process.pid
-                    ),
-                )
+            _mark_left_running(exc, why)
         raise
-    completed = process
+    if left:
+        payload["processes_left_running"] = "{0} and {1}".format(
+            "the run timed out" if payload.get("timed_out") else "run_tests.py exited",
+            " and ".join(left),
+        )
+        keep.append(payload["processes_left_running"])
+    keep.remove(UNSETTLED)
+    return payload
 
-    testing_dir = os.path.join(run_dir, "Testing")
+
+RANKS_OUTSIDE = (
+    "the ranks its launcher (srun or mpirun) started are outside its process "
+    "group and may still be writing"
+)
+
+
+def _mark_left_running(exc, why):
+    """Say on the exception that stopped a run what may still be writing."""
+    with contextlib.suppress(AttributeError, TypeError):
+        setattr(exc, LEFT_RUNNING, why)
+
+
+def _launcher_was_killed(payload):
+    """Whether the run ended with its launcher stopped from outside, at the
+    timeout or by SIGKILL (the OOM killer), so nothing waited for its ranks."""
+    return bool(payload.get("timed_out")) or payload.get("returncode") == -9
+
+
+def _runners_verdict(testing_dir, returncode, stale):
+    """The result run_tests.py wrote for this run, or the suite's own when it
+    wrote none or its exit code contradicts it. `stale` is the key of an old
+    result that could not be removed before the run."""
     payload = _read_run_result_file(testing_dir)
     if (
         stale is not None
         and _file_key(os.path.join(testing_dir, RUN_RESULT_FILENAME)) == stale
     ):
         payload = None  # the old file, untouched by this run
-    if payload is None:
+    if not isinstance(payload, dict):
         # run_tests.py always writes this file; its absence means the launch
         # itself failed in a way that must not be silently swallowed.
         # Without its verdict nothing says the run worked, whatever the exit
@@ -417,44 +482,22 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
         # (CodeRabbit on #267). The exit code stays for diagnosis.
         payload = {
             "succeeded": False,
-            "returncode": completed.returncode,
+            "returncode": returncode,
             "timed_out": False,
             "error": "run_tests.py wrote no {0}".format(RUN_RESULT_FILENAME),
             "suite_error": "run_tests.py exited {0} without writing {1}".format(
-                completed.returncode, RUN_RESULT_FILENAME
+                returncode, RUN_RESULT_FILENAME
             ),
         }
         write_run_result_file(testing_dir, payload)
-    # run_tests.py has exited; what it started may not have (it returns on
-    # a setup error without stopping its child, and a timeout kills only its
-    # own child). Whatever is left of the group is stopped, and when that
-    # needed SIGKILL or srun's ranks are outside the group, the stage is kept
-    # (pre-review of #267: an exited runner is not an ended run).
-    timed_out = isinstance(payload, dict) and bool(payload.get("timed_out"))
-    left = []
-    try:
-        if hasattr(os, "killpg") and not _group_gone(process.pid, 0, process):
-            if not stop_process_group(process):
-                left.append("its processes had to be killed with SIGKILL")
-    except BaseException as exc:
-        # Stopped while stopping what was left: nothing says it is gone.
-        with contextlib.suppress(AttributeError, TypeError):
-            setattr(
-                exc,
-                LEFT_RUNNING,
-                "the suite was stopped while the run's leftover processes "
-                "were being stopped",
-            )
-        raise
-    if timed_out and vignette_uses_slurm(args):
-        left.append("srun's ranks are outside its process group")
-    if left:
-        payload["processes_left_running"] = "{0} and {1}".format(
-            "the run timed out" if timed_out else "run_tests.py exited",
-            " and ".join(left),
+    elif payload.get("succeeded") and returncode != 0:
+        # It exits 0 for a success. Anything else: it died after writing the
+        # file, so the file is not its last word (pre-review of #267).
+        payload["succeeded"] = False
+        payload["suite_error"] = "run_tests.py wrote a success but exited {0}".format(
+            returncode
         )
-        keep.append(payload["processes_left_running"])
-    keep.remove(UNSETTLED)
+        write_run_result_file(testing_dir, payload)
     return payload
 
 
@@ -1575,6 +1618,24 @@ def suite_failure(run_result):
     return None
 
 
+def not_blessable(run_result):
+    """Why a run's output must not become baselines, or None. A failed
+    comparison is no reason (new baselines are for that); output that may be
+    partial, or that no run vouches for, is (pre-review of #267)."""
+    if not run_result:
+        return (
+            "no {0}, so nothing says the run that wrote this output finished; "
+            "run the vignette with --bless".format(RUN_RESULT_FILENAME)
+        )
+    if suite_failure(run_result):
+        return suite_failure(run_result)
+    if run_result.get("timed_out"):
+        return "the run timed out, so its output may be partial"
+    if run_result.get("skipped"):
+        return "the vignette was skipped, so it wrote no output"
+    return None
+
+
 def gpu_exemption_applies(testing_dir, non_gpu_machine):
     """The GPU exemption excuses a GPU result on a CPU machine, never a
     vignette that did not run. One rule for the exit status (check_failure)
@@ -2245,13 +2306,45 @@ def stage_copy(test_dir, stage_root):
         raise
 
 
+def _copy_file_back(src, dst):
+    """Copy one file over dst, which is whole at every moment: the old file
+    or the new one."""
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    part = None
+    try:
+        if os.path.islink(src):
+            part = dst + "." + uuid.uuid4().hex[:8] + COPY_SUFFIX
+        else:
+            # A part file of its own: another copy back into this checkout
+            # never renames or removes it (CodeRabbit on #267).
+            fd, part = tempfile.mkstemp(
+                dir=os.path.dirname(dst),
+                prefix=os.path.basename(dst) + ".",
+                suffix=COPY_SUFFIX,
+            )
+            os.close(fd)
+        shutil.copy2(src, part, follow_symlinks=False)
+        os.replace(part, dst)
+    except OSError:
+        if part is not None:
+            with contextlib.suppress(OSError):
+                os.remove(part)
+        raise
+
+
 def copy_back(run_dir, test_dir, snapshot):
     """Copy every file the run created or changed back to the checkout,
     outside the timed run; remove the run's stage when all of it arrived.
 
+    The runner's verdict (run_result.json) comes last, and only when every
+    other file arrived: a suite killed part way must not leave "succeeded"
+    beside half the frames (pre-review of #267).
+
     Never raises; returns the problems. With a problem the stage is kept,
     because files are still only there.
     """
+    result_file = os.path.join("Testing", RUN_RESULT_FILENAME)
+    result_changed = False
     stage = os.path.dirname(os.path.dirname(run_dir))
     copied, failed = 0, []
 
@@ -2281,30 +2374,23 @@ def copy_back(run_dir, test_dir, snapshot):
                 st = os.lstat(src)
                 if snapshot.get(rel) == (st.st_size, st.st_mtime_ns):
                     continue  # as copied in
-                dst = os.path.join(test_dir, rel)
-                part = None
+                if rel == result_file:
+                    result_changed = True
+                    continue
                 try:
-                    os.makedirs(os.path.dirname(dst), exist_ok=True)
-                    if os.path.islink(src):
-                        part = dst + "." + uuid.uuid4().hex[:8] + COPY_SUFFIX
-                    else:
-                        # A part file of its own: another copy back into this
-                        # checkout never renames or removes it (CodeRabbit
-                        # on #267).
-                        fd, part = tempfile.mkstemp(
-                            dir=os.path.dirname(dst),
-                            prefix=os.path.basename(dst) + ".",
-                            suffix=COPY_SUFFIX,
-                        )
-                        os.close(fd)
-                    shutil.copy2(src, part, follow_symlinks=False)
-                    os.replace(part, dst)
+                    _copy_file_back(src, os.path.join(test_dir, rel))
                     copied += 1
                 except OSError as exc:
                     failed.append("{0} ({1})".format(rel, exc))
-                    if part is not None:
-                        with contextlib.suppress(OSError):
-                            os.remove(part)
+        if result_changed and not failed:
+            try:
+                _copy_file_back(
+                    os.path.join(run_dir, result_file),
+                    os.path.join(test_dir, result_file),
+                )
+                copied += 1
+            except OSError as exc:
+                failed.append("{0} ({1})".format(result_file, exc))
     except Exception as exc:  # noqa: BLE001 - one vignette's failure, not the suite's
         failed.append("the stage could not be read: {0}".format(exc))
     if failed:
@@ -2320,7 +2406,7 @@ def copy_back(run_dir, test_dir, snapshot):
 
 @contextlib.contextmanager
 def _stops_held():
-    """Hold SIGTERM and SIGINT until the block ends: a stop that arrives
+    """Hold SIGTERM, SIGHUP and SIGINT until the block ends: a stop that arrives
     while copying back would leave part of the files and a part file in the
     checkout, with nothing recorded (pre-review of #267). A held signal is
     raised again when the block ends, to the handler that was there.
@@ -2340,12 +2426,17 @@ def _stops_held():
     # scripts start the suite with "&", which ignores SIGINT).
     before = {
         n: signal.getsignal(n)
-        for n in (signal.SIGTERM, signal.SIGINT)
+        for n in _stop_signals() + (signal.SIGINT,)
         # None: a handler set outside Python, which cannot be put back.
         if signal.getsignal(n) not in (signal.SIG_IGN, None)
     }
+
+    def hold(signum, frame):
+        _drop_lost_output(signum)
+        held.append(signum)
+
     for n in before:
-        signal.signal(n, lambda signum, frame: held.append(signum))
+        signal.signal(n, hold)
     try:
         yield
     finally:
@@ -2427,7 +2518,9 @@ def _launcher(args):
     """The launcher the run uses, as run_tests.py chooses it (CodeRabbit on
     #267: one selection, not a second guess). VisIt: "slurm" when its
     engine goes through Slurm (--machine is not local), "mpirun" for a
-    local parallel engine, else "none"."""
+    local parallel engine, else "none". ParaView with a --machine that is
+    not local is taken to go through Slurm whatever its launcher: the
+    runner may pick another, and this errs on the safe side."""
     machine = getattr(args, "machine", "local")
     if str(getattr(args, "test_type", "")).lower() == "visit":
         if machine != "local":
@@ -2446,15 +2539,18 @@ def _launcher(args):
     )
 
 
-def vignette_uses_slurm(args):
-    """Whether the vignette's processes are started through Slurm.
+def ranks_outside_group(args):
+    """Whether a launcher starts the vignette's ranks outside the runner's
+    process group: srun's are slurmstepd's children, and Open MPI gives each
+    of its own a group (pre-review of #267: two ranks were still writing
+    after a timed-out mpirun run's stage had been removed)."""
+    return _launcher(args) in ("slurm", "srun", "mpirun", "mpiexec")
 
-    VisIt: its compute engine goes through Slurm when --machine is not
-    local; the --launcher choice is ParaView's (run_tests.run_local_visit
-    never wraps VisIt in mpirun or srun; CodeRabbit on #267). ParaView: a
-    cluster machine, or the launcher run_tests.py picks is srun.
-    """
-    return _launcher(args) in ("slurm", "srun")
+
+def _job_nodes(environ):
+    """How many nodes the Slurm job has; 1 when nothing says."""
+    nodes = environ.get("SLURM_JOB_NUM_NODES") or environ.get("SLURM_NNODES") or "1"
+    return int(nodes) if nodes.isdigit() else 1
 
 
 def stage_may_leave_this_node(args, environ=None):
@@ -2477,8 +2573,7 @@ def stage_may_leave_this_node(args, environ=None):
                 "suite must run on the job's node (in the batch script or an "
                 "srun step)".format(launcher)
             )
-        nodes = environ.get("SLURM_JOB_NUM_NODES", "1")
-        if getattr(args, "nodes", 1) > 1 or (nodes.isdigit() and int(nodes) > 1):
+        if getattr(args, "nodes", 1) > 1 or _job_nodes(environ) > 1:
             return (
                 "{0} on {1} ranks may place some on the job's other nodes, "
                 "where the stage is not".format(launcher, getattr(args, "ranks", 1))
@@ -2492,31 +2587,66 @@ def stage_may_leave_this_node(args, environ=None):
             "Slurm, so the suite must run on the job's node (in the batch "
             "script or an srun step)".format(args.machine, args.launcher)
         )
-    nodes = environ.get("SLURM_JOB_NUM_NODES", "1")
-    if nodes.isdigit() and int(nodes) > 1:
-        return "the job has {0} nodes; srun may pick another".format(nodes)
+    if _job_nodes(environ) > 1:
+        return "the job has {0} nodes; srun may pick another".format(
+            _job_nodes(environ)
+        )
     return None
 
 
-def _raise_on_sigterm(signum, frame):
-    """scancel and the time limit send SIGTERM; Python would otherwise exit
-    without running finally blocks, and so without copying output back.
+def _stop_signals():
+    """The signals that stop the suite from outside: SIGTERM (scancel, the
+    time limit) and, where there is one, SIGHUP (the terminal closed or the
+    SSH connection dropped)."""
+    import signal
+
+    return tuple(
+        getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)
+    )
+
+
+def _drop_lost_output(signum):
+    """After SIGHUP the terminal, or the pipe to a program that got SIGHUP
+    too, is gone, and a print to it would raise in the middle of the clean
+    up: send what follows nowhere. Output to a file is kept."""
+    import signal
+
+    if signum != getattr(signal, "SIGHUP", None):
+        return
+    for name in ("stdout", "stderr"):
+        try:
+            if not stat.S_ISREG(os.fstat(getattr(sys, name).fileno()).st_mode):
+                setattr(sys, name, open(os.devnull, "w"))
+        except (OSError, ValueError, AttributeError):
+            pass  # not a real file: a test's buffer
+
+
+def _raise_on_stop(signum, frame):
+    """scancel and the time limit send SIGTERM, a closed terminal SIGHUP;
+    Python would otherwise exit without running finally blocks, and so
+    without stopping the vignette (in a session of its own, it no longer
+    gets the terminal's SIGHUP itself) or copying output back.
 
     Once: Slurm and the job script's run_suite both send one, and a second
     SystemExit inside the stop or the copy back would cut it off.
     """
     import signal
 
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    for n in _stop_signals():
+        signal.signal(n, signal.SIG_IGN)
+    _drop_lost_output(signum)
     raise SystemExit(128 + signum)
 
 
-def install_sigterm_handler():
+def install_stop_handlers():
     import signal
     import threading
 
     if threading.current_thread() is threading.main_thread():
-        signal.signal(signal.SIGTERM, _raise_on_sigterm)
+        for n in _stop_signals():
+            # Ignored: started under nohup, to outlive the terminal.
+            if n == signal.SIGTERM or signal.getsignal(n) != signal.SIG_IGN:
+                signal.signal(n, _raise_on_stop)
 
 
 # ---------------------------------------------------------------------------
@@ -2616,7 +2746,9 @@ def _in_checkout(run_result, run_dir, test_dir):
     for key in ("stdout_log", "stderr_log"):
         value = moved.get(key)
         if isinstance(value, str) and value.startswith(prefix):
-            moved[key] = os.path.join(test_dir, os.path.relpath(value, run_dir))
+            moved[key] = os.path.join(
+                os.path.abspath(test_dir), os.path.relpath(value, run_dir)
+            )
     return moved
 
 
@@ -2818,10 +2950,10 @@ def run_test(test_dir, dir_name, args):
     # --generate-metrics has no run of its own: the saved verdict is the one
     # to check, or a partial copy back would be blessed (CodeRabbit on #267).
     verdict = run_result if run_result is not None else read_run_result(testing_dir)
-    if args.bless and suite_failure(verdict):
+    if args.bless and not_blessable(verdict):
         # Output that did not all come back, or a run the suite cannot vouch
         # for, would replace baselines with a partial or unknown set.
-        print("  not blessed: {0}".format(suite_failure(verdict)))
+        print("  not blessed: {0}".format(not_blessable(verdict)))
     elif args.bless:
         bless_test(test_dir, args)
 
@@ -3265,7 +3397,7 @@ def main(argv=None):
     # scancel and the time limit send SIGTERM: every run, staged or not,
     # stops its vignette's group and records that it was stopped (pre-review
     # of #267).
-    install_sigterm_handler()
+    install_stop_handlers()
 
     test_directory = os.path.join(args.root_directory, args.test_type + "_Vignettes")
     if not os.path.isdir(test_directory):

@@ -74,6 +74,7 @@ HELPER_PREFIXES = ("make_", "run_", "conftest")
 DEFAULT_TIMEOUT_SECONDS = 3600
 
 RUN_RESULT_FILENAME = "run_result.json"
+TERMINATE_GRACE = 10  # seconds a timed-out vignette gets to stop its ranks
 
 
 # ---------------------------------------------------------------------------
@@ -823,8 +824,15 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
                 if telemetry is not None:
                     telemetry.stop()
     except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
+        # SIGTERM first: srun and mpirun pass it on to their ranks and wait
+        # for them; killed outright, they leave the ranks writing (pre-review
+        # of #267).
+        process.terminate()
+        try:
+            process.wait(timeout=TERMINATE_GRACE)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
         sampler.stop()
         if telemetry is not None:
             telemetry.stop()
@@ -943,7 +951,11 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
             payload["vignette_status"] = "skipped"
             payload["skip_reason"] = document.get("message") or "no reason given"
 
-    write_run_result(output_dir, payload)
+    # Not for a caller that decides the verdict itself (VisIt): a process
+    # killed in between would leave the exit code's "succeeded" as the
+    # result, and on Ibex VisIt exits 0 pass or fail (pre-review of #267).
+    if announce_verdict:
+        write_run_result(output_dir, payload)
 
     # VisIt's launcher exits 250 (0 on Ibex) pass or fail, so for that path
     # the exit code says nothing and announcing it as a failure here would

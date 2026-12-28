@@ -101,11 +101,18 @@ Rules that are not negotiable:
   as another uses that one's directory with `--baseline-machine` rather than a
   copy (`ibex-gpu` VisIt uses `ibex-cpu`'s): one baseline per site per renderer.
 * **`metrics_schema` gets bumped whenever a recorded field changes meaning.**
-  It is 7. The performance gate, the drift check, the plots and the
-  dashboard all refuse to compare below `MIN_COMPARABLE_SCHEMA` (5), which is
-  the only thing stopping a definition change from reading as a regression.
-  A schema that only adds fields (6 and 7 did) bumps `METRICS_SCHEMA` and leaves
-  `MIN_COMPARABLE_SCHEMA` alone.
+  The number and its history are in `Testing/metrics.py`. The performance gate,
+  the drift check, the plots and the dashboard all refuse to compare below
+  `MIN_COMPARABLE_SCHEMA` (5), which is the only thing stopping a definition
+  change from reading as a regression. A schema that only adds fields bumps
+  `METRICS_SCHEMA` and leaves `MIN_COMPARABLE_SCHEMA` alone.
+* **Code that signals a process group refuses any id of 1 or less, and its own
+  group.** `killpg(1)` is `kill(-1)`: every process of the user. A test's fake
+  child with `pid = 1` logged the workstation's owner out three times (15 and
+  28 Dec 2026). Signal through `test_suite._signal_group`, give fakes a pid that
+  cannot exist, and run a test that sends signals in its own PID namespace
+  (`bwrap --dev-bind / / --unshare-pid --proc /proc --die-with-parent ...`). A
+  test killed by a signal is diagnosed by reading the code, never by rerunning it.
 
 ---
 

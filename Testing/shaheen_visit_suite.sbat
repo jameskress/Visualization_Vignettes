@@ -36,7 +36,7 @@ RANKS=${RANKS:-8}
 # copied back afterwards (test_suite.py --stage-dir): writing to /scratch
 # must not enter a timing (James, 9 Dec 2026).
 # Only the per-job default is removed on exit: a VV_STAGE_DIR you set is yours.
-STAGE=${VV_STAGE_DIR:-${TMPDIR:-/tmp}/vv-stage-${SLURM_JOB_ID:-$$}}
+STAGE=${VV_STAGE_DIR:-/tmp/vv-stage-${SLURM_JOB_ID:-$$}}
 STAGE_OWNED=
 [ -z "${VV_STAGE_DIR:-}" ] && STAGE_OWNED=$STAGE
 STAGE_REPO=$(dirname "$PWD")

@@ -624,8 +624,9 @@ machine's staged and unstaged runs are never compared with each other. What
 can be left over, and what to do:
 
 - `STAGING: kept ...` in a vignette's output: some files did not copy back
-  (quota, an unreadable directory, a run that had to be killed, or one that
-  timed out under `srun`, whose ranks may still have been writing). That
+  (quota, an unreadable directory, a run that had to be killed, or one whose
+  `srun` or `mpirun` was cut off, by the timeout or the OOM killer, while its
+  ranks may still have been writing). That
   vignette failed, was not blessed and added nothing to the history; the
   files are on the node's `/tmp` only for the rest of the job. The clone's
   `output/` for it was emptied when the run started, so its image
@@ -646,9 +647,10 @@ back first (the scripts get the time limit's SIGTERM 3 minutes early). The
 suite refuses `--stage-dir` when the vignette could run on another node than
 the stage's: outside the batch script or an `srun` step, in a job with
 more than one node, or with `mpirun` on more than one rank in a job with more
-than one node (mpirun takes its hosts from the job). It asks the question
-the runner does: `--launcher auto` on a pre/post GPU node with one rank runs
-`pvbatch` directly, so it needs no allocation. A staging failure fails that
+than one node (mpirun takes its hosts from the job). The launcher is the one the
+runner picks: `--launcher auto` on a pre/post GPU node with one rank runs
+`pvbatch` directly, so it needs no allocation. A `--machine` that is not `local`
+is always taken to go through Slurm. A staging failure fails that
 vignette only, and nothing compares, blesses or records it; the last run's
 comparison files go, so none is read as this run's.
 

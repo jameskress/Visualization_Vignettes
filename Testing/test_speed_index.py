@@ -325,10 +325,6 @@ class Memory(unittest.TestCase):
         self.assertEqual(m["refs"]["ex01_x"], 400.0)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class EmptyFrozenSelection(unittest.TestCase):
     """CodeRabbit on #267: an empty frozen selection is an answer; live
     samples must not stand in for it."""
@@ -341,3 +337,7 @@ class EmptyFrozenSelection(unittest.TestCase):
         refs, moving = speed_index.references(samples, until, frozen_samples={})
         self.assertEqual(refs["ex01"], 16.0)
         self.assertIn("ex01", moving)
+
+
+if __name__ == "__main__":
+    unittest.main()

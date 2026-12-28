@@ -86,13 +86,16 @@ echo "run_with_display.sh: Xvfb running on :${display_num} (${XVFB_SCREEN})"
 # background command would otherwise lose.
 DISPLAY=":${display_num}" "$@" <&0 &
 cmd_pid=$!
-trap 'kill -TERM "${cmd_pid}" 2>/dev/null' TERM INT
+stopped=0
+trap 'stopped=1; kill -TERM "${cmd_pid}" 2>/dev/null' TERM INT
 rc=0
 while :; do
+    stopped=0
     wait "${cmd_pid}" && rc=0 || rc=$?
-    # A wait cut short by the TERM trap returns early: wait again until the
-    # command is gone (bash keeps its exit status for the last wait).
-    kill -0 "${cmd_pid}" 2>/dev/null || break
+    # A wait cut short by the trap returns the signal's status, not the
+    # command's: wait again. bash keeps the status of a command that has
+    # ended meanwhile.
+    [ "${stopped}" -eq 1 ] || break
 done
 trap - TERM INT
 

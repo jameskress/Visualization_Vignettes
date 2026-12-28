@@ -366,10 +366,10 @@ had one run per vignette, so its noise is unknown.</dd>
 output to node-local storage while it runs, and the output is copied to the shared
 file system afterwards. A slow shared file system then does not enter any measure
 (reading data still does), and the CPU time, memory and energy of writing change
-too, so a machine's staged and unstaged runs are never mixed: a machine whose latest
-runs are staged shows only its staged runs, at every version, and its older,
-unstaged versions are left out until they are rerun staged. Across machines staged
-and unstaged runs are compared, and the tooltip says when a cell was staged.</dd>
+too, so a machine's staged and unstaged runs of a vignette are never mixed: where a
+machine's latest run of a vignette is staged, only its staged runs of it are used, at
+every version, and older, unstaged versions are
+left out until they are rerun staged. Across machines staged and unstaged runs are compared, and the tooltip says when a cell was staged.</dd>
 <dt>Peak memory</dt><dd>Only runs measured as PSS, the memory the processes doing
 the work hold, which means the same on every machine. Slurm-sampled memory is left
 out.</dd>

@@ -54,6 +54,18 @@ def tearDownModule():
         os.killpg = _real_killpg
 
 
+def stop_handlers(test):
+    """The suite's stop handlers, with every signal they touch put back after
+    the test: one left ignored is inherited by a later test's children."""
+    import signal
+
+    for name in ("SIGTERM", "SIGHUP", "SIGINT"):
+        if hasattr(signal, name):
+            number = getattr(signal, name)
+            test.addCleanup(signal.signal, number, signal.getsignal(number))
+    test_suite.install_stop_handlers()
+
+
 class StagingBase(unittest.TestCase):
     def setUp(self):
         self.root = os.path.realpath(tempfile.mkdtemp())
@@ -223,9 +235,7 @@ class StagedRun(StagingBase):
     def test_sigterm_copies_back(self):
         import signal
 
-        old = signal.getsignal(signal.SIGTERM)
-        self.addCleanup(signal.signal, signal.SIGTERM, old)
-        test_suite.install_sigterm_handler()
+        stop_handlers(self)
         args = mock.Mock(stage_dir=self.stage)
         with self.assertRaises(SystemExit) as caught:
             with test_suite.staged_run(self.vignette, args, []) as run_dir:
@@ -240,9 +250,7 @@ class StagedRun(StagingBase):
         # and a .vv-copy in the checkout.
         import signal
 
-        old = signal.getsignal(signal.SIGTERM)
-        self.addCleanup(signal.signal, signal.SIGTERM, old)
-        test_suite.install_sigterm_handler()
+        stop_handlers(self)
         real, calls = shutil.copy2, []
 
         def copy2(*a, **k):
@@ -269,9 +277,7 @@ class StagedRun(StagingBase):
         # /code-review of #267: Slurm and run_suite each send one.
         import signal
 
-        old = signal.getsignal(signal.SIGTERM)
-        self.addCleanup(signal.signal, signal.SIGTERM, old)
-        test_suite.install_sigterm_handler()
+        stop_handlers(self)
         real = test_suite.copy_back
 
         def copy_back(*a):
@@ -818,9 +824,7 @@ class GroupStop(unittest.TestCase):
                 pidfile
             )
         )
-        old = signal.getsignal(signal.SIGTERM)
-        self.addCleanup(signal.signal, signal.SIGTERM, old)
-        test_suite.install_sigterm_handler()
+        stop_handlers(self)
 
         def kill_when_started():
             for _ in range(600):  # up to 30 s on a loaded runner
@@ -1173,10 +1177,6 @@ class GateScope(unittest.TestCase):
         self.assertEqual(why[1][3], "")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SecondReview(StagingBase):
     """CodeRabbit's second review of #267 (15 Dec 2026), by class."""
 
@@ -1506,9 +1506,7 @@ class SecondReviewPreReview(StagingBase):
             os.kill(os.getpid(), signal.SIGTERM)  # held until the copy ends
             return real_back(*a)
 
-        old = signal.getsignal(signal.SIGTERM)
-        self.addCleanup(signal.signal, signal.SIGTERM, old)
-        test_suite.install_sigterm_handler()
+        stop_handlers(self)
         args = test_suite.build_parser().parse_args(
             [self.repo, "--test_type", "ParaView", "--no-metrics"]
         )
@@ -1527,7 +1525,7 @@ class SecondReviewPreReview(StagingBase):
 
     def test_every_local_run_installs_the_stop_handler(self):
         with mock.patch.object(
-            test_suite, "install_sigterm_handler"
+            test_suite, "install_stop_handlers"
         ) as installed, mock.patch("sys.stdout"), mock.patch("sys.stderr"):
             try:
                 test_suite.main([self.root, "--test_type", "NoSuchTool"])
@@ -1877,7 +1875,7 @@ class ThirdReview(StagingBase):
     def test_a_timed_out_srun_run_is_kept_before_it_returns(self):
         keep = []
         with self.timed_out(), mock.patch.object(
-            test_suite, "vignette_uses_slurm", lambda a: True
+            test_suite, "ranks_outside_group", lambda a: True
         ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None):
             test_suite.run_local_test(
                 self.vignette, mock.Mock(), run_dir=self.vignette, keep=keep
@@ -2079,6 +2077,370 @@ class ThirdReviewPreReview(StagingBase):
         self.assertIsNone(test_suite.stage_may_leave_this_node(args, env))
 
 
+class ThirdPreReview(StagingBase):
+    """Third pre-review of #267 (28 Dec 2026), by class."""
+
+    def setUp(self):
+        super().setUp()
+        self.testing = os.path.join(self.vignette, "Testing")
+        self.addCleanup(lambda: getattr(test_suite, "UNWRITTEN_RESULTS", {}).clear())
+
+    def args(self, *extra):
+        args = test_suite.build_parser().parse_args(
+            [self.repo, "--test_type", "ParaView"] + list(extra)
+        )
+        if "--stage-dir" not in extra:
+            args.stage_dir = None
+        return args
+
+    def runner(self, script):
+        return mock.patch.object(
+            test_suite,
+            "build_run_command",
+            lambda d, a: (["bash", "-c", script], __file__),
+        )
+
+    def local(self, script, args=None, keep=None):
+        with self.runner(script), mock.patch.object(
+            test_suite, "BASELINE_REF_ROOT", None
+        ), mock.patch("sys.stdout"):
+            return test_suite.run_local_test(
+                self.vignette, args or mock.Mock(), run_dir=self.vignette, keep=keep
+            )
+
+    def writes(self, result, then="true"):
+        path = os.path.join(self.testing, "run_result.json")
+        return "echo '{0}' > {1}; {2}".format(json.dumps(result), path, then)
+
+    # -- only a whole run is blessed ----------------------------------------
+    def test_only_output_a_finished_run_vouches_for_is_blessed(self):
+        for result, blessed in (
+            (None, False),
+            ({"succeeded": False, "timed_out": True}, False),
+            ({"succeeded": True, "skipped": True}, False),
+            ({"succeeded": True}, True),
+            ({"succeeded": False, "returncode": 1}, True),  # a gate to rebless
+        ):
+            with self.subTest(result=result):
+                test_suite.forget_run_result(self.testing)
+                if result is not None:
+                    test_suite.write_run_result_file(self.testing, result)
+                with mock.patch.object(test_suite, "bless_test") as bless:
+                    with mock.patch("sys.stdout"):
+                        test_suite.run_test(
+                            self.vignette,
+                            "ex99_demo",
+                            self.args("--generate-metrics", "--bless"),
+                        )
+                self.assertEqual(bless.called, blessed)
+
+    def copy_back_with(self, result, broken=None):
+        """Copy a run back; the names in the order they arrived."""
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
+        for i in range(3):
+            self.write(os.path.join(run_dir, "output", "f%d.png" % i), "new")
+        self.write(os.path.join(run_dir, "Testing", "z_results.json"), "{}")
+        self.write(os.path.join(run_dir, "Testing", "run_result.json"), result)
+        order, real = [], os.replace
+
+        def replace(src, dst):
+            name = os.path.basename(dst)
+            if name == broken:
+                raise OSError(122, "Disk quota exceeded")
+            order.append(name)
+            real(src, dst)
+
+        with mock.patch.object(test_suite.os, "replace", replace):
+            with mock.patch("sys.stdout"):
+                problems = test_suite.copy_back(run_dir, self.vignette, snapshot)
+        return order, problems
+
+    def test_the_verdict_comes_back_last(self):
+        order, problems = self.copy_back_with('{"succeeded": true}')
+        self.assertEqual(problems, [])
+        self.assertEqual(order[-1], "run_result.json")
+        self.assertEqual(len(order), 5)
+
+    def test_no_verdict_comes_back_beside_missing_files(self):
+        order, problems = self.copy_back_with('{"succeeded": true}', broken="f1.png")
+        self.assertTrue(problems)
+        self.assertNotIn("run_result.json", order)
+        self.assertIsNone(test_suite.read_run_result(self.testing))
+
+    # -- ranks a launcher started outside the group -------------------------
+    def test_a_timed_out_run_is_kept_under_every_launcher_with_ranks(self):
+        for launcher, kept in (
+            ("srun", True),
+            ("mpirun", True),
+            ("none", False),
+        ):
+            with self.subTest(launcher=launcher):
+                args = argparse.Namespace(
+                    test_type="ParaView",
+                    machine="local",
+                    launcher=launcher,
+                    ranks=2,
+                    nodes=1,
+                )
+                keep = []
+                self.local(
+                    self.writes({"succeeded": False, "timed_out": True}), args, keep
+                )
+                self.assertEqual(bool(keep), kept, keep)
+                keep = []  # the launcher itself killed, e.g. by the OOM killer
+                self.local(
+                    self.writes({"succeeded": False, "returncode": -9}), args, keep
+                )
+                self.assertEqual(bool(keep), kept, keep)
+
+    def execute(self, command, timeout):
+        import run_tests
+
+        with mock.patch.object(
+            run_tests.storage_probe, "probe", return_value={}
+        ), mock.patch.object(
+            run_tests.storage_probe, "describe", return_value=""
+        ), mock.patch.object(
+            run_tests, "job_owns_its_nodes", return_value=False
+        ), mock.patch(
+            "sys.stdout"
+        ):
+            return run_tests._execute(
+                command, self.testing, dict(os.environ), timeout, announce_verdict=False
+            )
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_timeout_lets_the_launcher_stop_its_ranks(self):
+        told = os.path.join(self.root, "told")
+        ready = os.path.join(self.root, "ready")
+        script = (
+            "trap 'touch {0}; kill $c; exit 1' TERM; sleep 60 & c=$!; "
+            "touch {1}; wait".format(told, ready)
+        )
+        payload = self.execute(["bash", "-c", script], 2)
+        self.assertTrue(os.path.exists(ready))
+        self.assertTrue(payload["timed_out"])
+        self.assertTrue(os.path.exists(told))
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_command_that_ignores_sigterm_is_still_killed(self):
+        import run_tests
+
+        with mock.patch.object(run_tests, "TERMINATE_GRACE", 0.3):
+            payload = self.execute(
+                ["bash", "-c", "trap '' TERM; while :; do :; done"], 1
+            )
+        self.assertTrue(payload["timed_out"])
+
+    # -- every signal that stops the suite ----------------------------------
+    def restore_signals(self):
+        import signal
+
+        for n in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            self.addCleanup(signal.signal, n, signal.getsignal(n))
+        for name in ("stdout", "stderr"):
+            self.addCleanup(setattr, sys, name, getattr(sys, name))
+        return signal
+
+    @unittest.skipUnless(hasattr(__import__("signal"), "SIGHUP"), "POSIX signals")
+    def test_a_closed_terminal_stops_the_run_and_copies_back(self):
+        signal = self.restore_signals()
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        test_suite.install_stop_handlers()
+        self.assertNotEqual(signal.getsignal(signal.SIGHUP), signal.SIG_DFL)
+        with self.assertRaises(SystemExit) as stopped:
+            with test_suite.staged_run(
+                self.vignette, mock.Mock(stage_dir=self.stage), []
+            ) as run_dir:
+                self.write(os.path.join(run_dir, "output", "f0.png"), "0")
+                os.kill(os.getpid(), signal.SIGHUP)
+        self.assertEqual(stopped.exception.code, 128 + signal.SIGHUP)
+        self.assertTrue(os.path.isfile(os.path.join(self.vignette, "output", "f0.png")))
+        # Slurm and the job script each send one: the next is ignored.
+        for n in (signal.SIGTERM, signal.SIGHUP):
+            self.assertEqual(signal.getsignal(n), signal.SIG_IGN)
+
+    @unittest.skipUnless(hasattr(__import__("signal"), "SIGHUP"), "POSIX signals")
+    def test_a_run_under_nohup_outlives_the_terminal(self):
+        signal = self.restore_signals()
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        test_suite.install_stop_handlers()
+        self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+
+    @unittest.skipUnless(hasattr(__import__("signal"), "SIGHUP"), "POSIX signals")
+    def test_a_closed_terminal_during_the_copy_back_waits_for_it(self):
+        signal = self.restore_signals()
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        test_suite.install_stop_handlers()
+        reached = []
+        with self.assertRaises(SystemExit):
+            with test_suite._stops_held():
+                os.kill(os.getpid(), signal.SIGHUP)
+                reached.append(1)
+        self.assertEqual(reached, [1])
+
+    @unittest.skipUnless(hasattr(__import__("signal"), "SIGHUP"), "POSIX signals")
+    def test_printing_after_the_terminal_closed_does_not_raise(self):
+        self.restore_signals()
+        code = (
+            "import os, signal, sys; sys.path.insert(0, {0!r}); import test_suite\n"
+            "signal.signal(signal.SIGHUP, signal.SIG_DFL)\n"
+            "test_suite.install_stop_handlers()\n"
+            "try:\n"
+            "    os.kill(os.getpid(), signal.SIGHUP); signal.pause()\n"
+            "except SystemExit:\n"
+            "    print('x' * 100000, flush=True)\n"
+            "    open({1!r}, 'w').close()\n"
+        ).format(HERE, os.path.join(self.root, "cleaned"))
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            restore_signals=True,
+        )
+        proc.stdout.close()  # the reader went with the terminal
+        proc.wait(timeout=60)
+        self.assertTrue(os.path.exists(os.path.join(self.root, "cleaned")))
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_stop_while_the_run_starts_leaves_nothing_running(self):
+        signal = self.restore_signals()
+        test_suite.install_stop_handlers()
+        real, started = subprocess.Popen, []
+
+        def popen(*a, **k):
+            started.append(real(*a, **k))
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(0.05)
+            return started[0]
+
+        with mock.patch.object(test_suite.subprocess, "Popen", popen):
+            with self.assertRaises(SystemExit):
+                self.local("sleep 60")
+        alive = started[0].poll() is None
+        if alive:
+            started[0].kill()
+        self.assertFalse(alive)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_second_ctrl_c_still_kills_what_ignores_sigterm(self):
+        proc = subprocess.Popen(
+            ["bash", "-c", "trap '' TERM; echo up; while :; do sleep 0.1; done"],
+            stdout=subprocess.PIPE,
+            start_new_session=True,
+        )
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        proc.stdout.readline()
+        with mock.patch.object(
+            test_suite, "_group_gone", side_effect=KeyboardInterrupt
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                test_suite.stop_process_group(proc)
+        self.assertEqual(proc.wait(timeout=10), -9)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_second_sigterm_does_not_cut_the_shutdown(self):
+        signal = self.restore_signals()
+        test_suite.install_stop_handlers()
+        with self.assertRaises(SystemExit):
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(0.05)
+        os.kill(os.getpid(), signal.SIGTERM)  # ignored, or this ends the test
+        time.sleep(0.05)
+
+    # -- the runner's verdict and its exit code agree -----------------------
+    def test_a_success_with_a_failing_exit_code_is_a_suite_failure(self):
+        result = self.local(self.writes({"succeeded": True}, "exit 1"))
+        self.assertFalse(result["succeeded"])
+        self.assertIn("exited 1", test_suite.suite_failure(result))
+        saved = test_suite.read_run_result(self.testing)
+        self.assertFalse(saved["succeeded"])
+
+    def test_leftovers_that_needed_sigkill_keep_the_stage(self):
+        keep = []
+        with mock.patch.object(
+            test_suite, "_group_gone", lambda *a: False
+        ), mock.patch.object(test_suite, "stop_process_group", lambda p: False):
+            result = self.local(self.writes({"succeeded": True}), keep=keep)
+        self.assertIn("SIGKILL", result["processes_left_running"])
+        self.assertEqual(len(keep), 1)
+
+    def test_visit_leaves_no_provisional_success(self):
+        # VisIt exits 0 pass or fail on Ibex; killed before its verdict was
+        # worked out, the exit code's "succeeded" stayed as the result.
+        self.execute([sys.executable, "-c", "pass"], 60)
+        self.assertIsNone(test_suite.read_run_result(self.testing))
+
+    # -- what is recorded ---------------------------------------------------
+    def test_what_goes_into_the_history(self):
+        for staged in (True, False):
+            for result, recorded in (
+                ({"succeeded": True}, True),
+                ({"succeeded": False, "suite_error": "no verdict"}, False),
+            ):
+                with self.subTest(staged=staged, result=result):
+                    extra = ["--stage-dir", self.stage] if staged else []
+                    with mock.patch.object(
+                        test_suite, "run_local_test", lambda *a, **k: dict(result)
+                    ), mock.patch.object(
+                        test_suite, "repo_state", lambda: None
+                    ), mock.patch.object(
+                        test_suite, "log_performance"
+                    ) as log, mock.patch(
+                        "sys.stdout"
+                    ):
+                        test_suite.run_test(
+                            self.vignette, "ex99_demo", self.args(*extra)
+                        )
+                    self.assertEqual(log.called, recorded)
+                    if recorded:
+                        record = log.call_args[0][1]
+                        self.assertEqual(record.get("output_staged", False), staged)
+
+    def test_paths_given_to_the_runner_are_absolute(self):
+        # The runner starts in the stage, not where the user typed the path.
+        cmd, _ = test_suite.build_run_command(
+            self.vignette, self.args("--data-dir", "some/data")
+        )
+        self.assertTrue(os.path.isabs(cmd[cmd.index("--data-dir") + 1]))
+        inside = test_suite._in_checkout({"stdout_log": "/s/run/a.log"}, "/s/run", "ex")
+        self.assertTrue(os.path.isabs(inside["stdout_log"]))
+
+    def test_either_slurm_variable_says_how_many_nodes(self):
+        args = argparse.Namespace(
+            test_type="ParaView", machine="local", launcher="mpirun", ranks=4, nodes=1
+        )
+        for name in ("SLURM_JOB_NUM_NODES", "SLURM_NNODES"):
+            env = {"SLURMD_NODENAME": "n1", name: "2"}
+            self.assertTrue(test_suite.stage_may_leave_this_node(args, env), name)
+
+
+class StageOnTmp(unittest.TestCase):
+    def test_the_job_scripts_stage_on_tmp_whatever_tmpdir_says(self):
+        # A site may point TMPDIR at the shared file system, which is what
+        # staging is there to avoid.
+        for script in JobScriptCleanup.SCRIPTS:
+            with open(os.path.join(HERE, script)) as fh:
+                line = next(ln for ln in fh if ln.startswith("STAGE="))
+            for extra, expected in (
+                ({}, "/tmp/vv-stage-7"),
+                ({"VV_STAGE_DIR": "/nvme/x"}, "/nvme/x"),
+            ):
+                env = {
+                    "TMPDIR": "/shared",
+                    "SLURM_JOB_ID": "7",
+                    "PATH": "/bin:/usr/bin",
+                }
+                done = subprocess.run(
+                    ["bash", "-c", line + 'echo "$STAGE"'],
+                    env=dict(env, **extra),
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(done.stdout.strip(), expected, script)
+
+
 @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
 class OnlyAChildsGroupIsSignalled(unittest.TestCase):
     """killpg(1) is kill(-1): every process of the user (28 Dec 2026). The
@@ -2099,3 +2461,7 @@ def _kill_quietly(pid):
 
     with contextlib.suppress(OSError):
         os.kill(pid, signal.SIGKILL)
+
+
+if __name__ == "__main__":
+    unittest.main()
