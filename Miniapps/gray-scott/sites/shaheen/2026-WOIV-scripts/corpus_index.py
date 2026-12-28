@@ -438,16 +438,27 @@ def index_run(results_dir, run_id, fallback_topology=None, run_dir=None):
 
 
 def summarize_repeats(rows):
-    """One row per configuration (repeat_of): counts, medians, spread, outliers."""
+    """One row per configuration (repeat_of): counts, medians, spread, outliers.
+
+    Runs of one configuration launched differently (fixed addresses, staged
+    Catalyst; from separate results directories) get a row each.
+    """
     groups = {}
     for row in rows:
         if row.get("counters"):
             continue  # perf and DXT ran in it: not one of the timed repeats
-        groups.setdefault(row.get("repeat_of") or row["id"], []).append(row)
+        key = (
+            row.get("repeat_of") or row["id"],
+            bool(row.get("fixed_addresses")),
+            bool(row.get("catalyst_staged")),
+        )
+        groups.setdefault(key, []).append(row)
     out = []
-    for config, members in sorted(groups.items()):
+    for (config, fixed, staged), members in sorted(groups.items()):
         summary = {
             "config": config,
+            "fixed_addresses": fixed,
+            "catalyst_staged": staged,
             "runs": len(members),
             "ids": " ".join(sorted(m["id"] for m in members)),
         }

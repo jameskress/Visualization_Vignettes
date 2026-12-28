@@ -265,7 +265,7 @@ TRANSIT_DATA_OVERWRITE = False
 CATALYST_STAGE_SBCAST_MIN_NODES = 128
 # --catalyst-stage-inline: with --catalyst-stage, also stage the inline
 # Catalyst runs, on all their nodes. Set-up plus the first output took 62 s
-# from Lustre and 3 s staged at 256 nodes, with identical images (28 Dec
+# from Lustre and 4 s staged at 256 nodes, with identical images (28 Dec
 # 2026; sites/shaheen/README.md, "Catalyst node-local staging"). gray-scott
 # must be built with GS_SIM_RUNPATH=ON.
 CATALYST_STAGE_INLINE = False
@@ -2374,45 +2374,50 @@ _REPEAT_DIRS = {}
 
 
 def check_repeats_launched_alike(results_dir, exp):
-    """Refuse a repeat launched unlike the repeats already in results_dir.
+    """Refuse a run launched unlike its configuration's runs in results_dir.
 
-    corpus_index.py takes the median over a configuration's repeats, so a
-    staged or fixed-address repeat beside others would shift it unseen.
+    corpus_index.py summarises a configuration's runs together, whatever
+    --repeats made them. The configuration is found by its rule: repeat_of,
+    or the run ID without _rNN.
     """
-    if "repeat_of" not in exp:
-        return
-    now = {
-        "catalyst_stage": catalyst_stage(exp)["enabled"],
-        "fixed_addresses": fixed_addresses(exp),
-    }
+    config = exp.get("repeat_of") or re.sub(r"_r\d{2,}$", "", exp["id"])
     # One listing for all runs: the directory holds thousands, on Lustre.
     if results_dir not in _REPEAT_DIRS:
         dirs = {}
         if os.path.isdir(results_dir):
             for name in sorted(os.listdir(results_dir)):
-                match = re.fullmatch(r"(.+)_r\d{2,}", name)
-                if match:
-                    dirs.setdefault(match.group(1), []).append(name)
+                dirs.setdefault(re.sub(r"_r\d{2,}$", "", name), []).append(name)
         _REPEAT_DIRS[results_dir] = dirs
-    for name in _REPEAT_DIRS[results_dir].get(exp["repeat_of"], []):
+    for name in _REPEAT_DIRS[results_dir].get(config, []):
         path = os.path.join(results_dir, name, "settings.json")
         if not os.path.exists(path):
             continue
-        with open(path) as f:
-            settings = json.load(f)
-        if settings.get("repeat_of") != exp["repeat_of"]:
-            continue
-        then = {
-            "catalyst_stage": (settings.get("catalyst_stage") or {}).get(
-                "enabled", False
+        try:
+            with open(path) as f:
+                settings = json.load(f)
+        except ValueError as err:
+            raise SystemExit(
+                f"{path} cannot be parsed ({err}), so {exp['id']} cannot be "
+                "checked against it. Repair or move that run's directory."
+            )
+        stage = settings.get("catalyst_stage") or {}
+        for key, then, now in (
+            (
+                "catalyst_stage",
+                stage.get("enabled", False),
+                catalyst_stage(exp)["enabled"],
             ),
-            "fixed_addresses": settings.get("fixed_addresses", False),
-        }
-        for key, value in now.items():
-            if then[key] != value:
+            (
+                "fixed_addresses",
+                settings.get("fixed_addresses", False),
+                fixed_addresses(exp),
+            ),
+        ):
+            if then != now:
                 raise SystemExit(
-                    f"{path} has {key} {then[key]}; {exp['id']} would have {value}, "
-                    "and their medians would mix the two. Use another --results-dir."
+                    f"{path} has {key} {then}; {exp['id']} would have {now}, and runs "
+                    "of one configuration must be launched alike. Use another "
+                    "--results-dir."
                 )
 
 

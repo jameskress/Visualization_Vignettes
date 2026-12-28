@@ -1184,6 +1184,31 @@ class StagedInlineAndFixedAddresses(unittest.TestCase):
         r = self.generate("mix", *flags, "--fixed-addresses")
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_runs_the_corpus_groups_are_checked_together(self):
+        # As corpus_index.py groups them: an old repeat whose settings lack
+        # repeat_of, and a run made without --repeats.
+        only = os.path.join(self.tmp, "only-group.txt")
+        config = "paper2_strong_N0256_baseline"
+        for case, first in (("norepeatof", config + "_r01"), ("single", config)):
+            run = os.path.join(self.tmp, case, "runs", first)
+            os.makedirs(run)
+            with open(os.path.join(run, "settings.json"), "w") as f:
+                json.dump({"L": 4096}, f)
+            with open(only, "w") as f:
+                f.write(config + "_r02\n")
+            r = self.generate(case, "--only-runs", only, "--fixed-addresses")
+            self.assertNotEqual(r.returncode, 0, case)
+            self.assertIn("fixed_addresses", r.stderr)
+            r = self.generate(case, "--only-runs", only)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        # A damaged settings.json is named, not a bare traceback.
+        with open(os.path.join(run, "settings.json"), "w") as f:
+            f.write("{")
+        r = self.generate(case, "--only-runs", only)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("cannot be parsed", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
     def test_a_staged_repeat_never_joins_unstaged_ones(self):
         only = os.path.join(self.tmp, "only-stage.txt")
         for run, flags, ok in (

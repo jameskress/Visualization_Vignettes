@@ -1954,7 +1954,8 @@ telemetry's `ldd.txt` shows the job-wide environment). The reader then loads Cat
 `LD_LIBRARY_PATH`. `catalyst_lib_path` in the run's settings stays the
 Lustre install, which names the build; `catalyst_stage` beside it records
 the method, the directory, the tarball and its sha256, and the generator
-refuses to mix staged and unstaged runs in one results directory. In
+refuses to put staged and unstaged runs of one configuration in one results
+directory (`corpus_index.py` summarises them apart). In
 transit, only Catalyst readers launched as one MPMD `srun` are staged: the
 two-step launch does not fix which nodes the reader gets. Inline Catalyst
 runs are staged with `--catalyst-stage-inline` ("Staging inline runs" below).
@@ -2066,8 +2067,9 @@ this generator wrote (`--catalyst-stage tar --catalyst-stage-inline
 * With `DT_RPATH` instead of `DT_RUNPATH`, 92 ParaView files still came from
   Lustre and the start-up was 10.6 to 13.9 s.
 * The later outputs take a little longer: at 8 nodes 0.613 s against 0.602 s
-  (2%; 21 outputs a run, 3 runs or more each), and in the one pair at 256
-  nodes 0.73 s against 0.66 s (2 outputs a run). At 8 nodes the copy is not
+  (2%; 21 outputs a run, 3 runs or more each). In the one pair at 256 nodes it
+  was 0.73 s against 0.66 s, but with 2 outputs a run and both options changed
+  at once, which cannot tell a cause from noise. At 8 nodes the copy is not
   the reason: a `RUNPATH` build that loads ParaView from Lustre shows the
   same. The one library that differs is `libz`, which compresses the PNG and
   then comes from ParaView's build instead of Ascent's; it is the likely
