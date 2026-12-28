@@ -2107,12 +2107,16 @@ class ThirdPreReview(StagingBase):
             lambda d, a: (["bash", "-c", script], __file__),
         )
 
-    def local(self, script, args=None, keep=None):
+    def local(self, script, args=None, keep=None, checkout=None):
+        """run_local_test on the vignette; staged from `checkout` when given."""
         with self.runner(script), mock.patch.object(
             test_suite, "BASELINE_REF_ROOT", None
         ), mock.patch("sys.stdout"):
             return test_suite.run_local_test(
-                self.vignette, args or mock.Mock(), run_dir=self.vignette, keep=keep
+                checkout or self.vignette,
+                args or mock.Mock(),
+                run_dir=self.vignette,
+                keep=keep,
             )
 
     def writes(self, result, then="true"):
@@ -2363,34 +2367,72 @@ class ThirdPreReview(StagingBase):
         # "ended by itself" and left its ranks writing; so did an engine's
         # mpirun that was killed under a visit that ended normally.
         pid = os.path.join(self.root, "pid")
-        for launcher, seconds, wait, kept in (
-            ("mpirun", 60, 0.5, True),
+        daemon = os.path.join(self.root, "dbus-daemon")
+        shutil.copy(shutil.which("sleep"), daemon)
+        checkout = os.path.join(self.root, "checkout", "ex99_demo")
+        for launcher, program, seconds, wait, staged, kept in (
+            ("mpirun", "sleep", 60, 0.5, True, True),
             # An engine told to close, still going when visit has returned.
-            ("mpirun", 4, test_suite.RANKS_END_WAIT, False),
-            ("none", 0.5, 0.5, False),
+            ("mpirun", "sleep", 4, test_suite.RANKS_END_WAIT, True, False),
+            ("none", "sleep", 0.5, 0.5, True, False),
+            # A session helper that VisIt's GUI left is no writer.
+            ("mpirun", daemon, 60, test_suite.RANKS_END_WAIT, True, False),
+            # Not staged: nothing goes after the run, so nothing waits for it.
+            ("mpirun", "sleep", 60, test_suite.RANKS_END_WAIT, False, False),
         ):
-            with self.subTest(launcher=launcher, seconds=seconds), mock.patch.object(
-                test_suite, "RANKS_END_WAIT", wait
-            ):
+            with self.subTest(
+                launcher=launcher, program=program, seconds=seconds, staged=staged
+            ), mock.patch.object(test_suite, "RANKS_END_WAIT", wait):
                 keep = []
                 script = (
-                    "rm -f {1}; setsid sh -c 'echo $$ > {1}; exec sleep {0}' & "
+                    "rm -f {1}; setsid sh -c 'echo $$ > {1}; exec {2} {0}' & "
                     "while [ ! -s {1} ]; do sleep 0.05; done; "
                     'printf "ended by itself" > "$VV_LAUNCHER_NOTE"'
-                ).format(seconds, pid)
+                ).format(seconds, pid, program)
+                began = time.time()
                 try:
                     self.local(
                         self.writes({"succeeded": True}, script),
                         self.ns(launcher),
                         keep,
+                        checkout if staged else None,
                     )
                 finally:
                     with open(pid) as handle:
                         rank = int(handle.read())
                     self.assertGreater(rank, 1)
-                    if kept:
+                    if seconds == 60:
                         os.kill(rank, 9)
+                self.assertLess(time.time() - began, 20)
                 self.assertEqual(bool(keep), kept, keep)
+                if kept:  # the message names it
+                    self.assertIn("{0} (sleep)".format(rank), keep[0])
+
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "/proc")
+    def test_only_this_runs_processes_are_its_own(self):
+        note = os.path.join(self.root, "stage-a", "run_result.json.launcher")
+        started = []
+        for path in (note, note.replace("stage-a", "stage-b")):
+            started.append(
+                subprocess.Popen(
+                    ["sleep", "30"], env=dict(os.environ, VV_LAUNCHER_NOTE=path)
+                )
+            )
+            self.addCleanup(started[-1].wait)
+            self.addCleanup(started[-1].kill)
+        for _ in range(100):  # until both have exec'd
+            found = test_suite._processes_of_run(note)
+            if "sleep" in found.values():
+                break
+            time.sleep(0.05)
+        self.assertEqual(found, {started[0].pid: "sleep"})
+
+    def test_a_stopped_suite_is_done_before_slurm_kills_it(self):
+        # KillWait is 30 s by default: from the job's SIGTERM to its SIGKILL.
+        self.assertLess(
+            test_suite.STOP_GRACE + test_suite.KILL_WAIT + test_suite.RANKS_STOP_WAIT,
+            30,
+        )
 
     def test_a_note_that_cannot_be_read_is_no_word(self):
         gone = os.path.join(self.root, "no", "note")
@@ -2426,17 +2468,21 @@ class ThirdPreReview(StagingBase):
 
     @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_a_stop_before_the_launcher_exists_is_passed_on(self):
+        # A launcher that ends well on the signal: only the count can say
+        # that it was told to stop.
         said, took = self.told_runner(
-            ["sleep", "20"],
+            ["bash", "-c", "trap 'exit 0' TERM; while :; do sleep 0.1; done"],
             60,
             "real = run_tests.subprocess.Popen\n"
             "def late(*a, **k):\n"
             "    os.kill(os.getpid(), 15)\n"
-            "    return real(*a, **k)\n"
+            "    child = real(*a, **k)\n"
+            "    run_tests.time.sleep(0.5)\n"  # its trap is set by then
+            "    return child\n"
             "run_tests.subprocess.Popen = late",
         )
         self.assertLess(took, 15)
-        self.assertNotEqual(said, "ended by itself")
+        self.assertEqual(said, "told to stop 2 times")
 
     @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_a_stop_during_the_timeouts_grace_is_the_second_one(self):

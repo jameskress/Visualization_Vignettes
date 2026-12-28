@@ -405,7 +405,8 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
     keep.append(UNSETTLED)
     # What may still be writing. Each entry goes in before the step that
     # rules it out, so a stop at any moment finds it here.
-    process, left = None, []
+    process, left, ranks = None, [], None
+    staged = run_dir != test_dir
     try:
         # Stops are held while it starts: one that landed inside Popen left
         # the child running with nothing to stop it by (pre-review of #267).
@@ -424,16 +425,19 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
             left.append(NEEDED_SIGKILL)
             if stop_process_group(process):
                 left.remove(NEEDED_SIGKILL)
-        if _ranks_may_still_write(args, note, RANKS_END_WAIT):
-            left.append(RANKS_OUTSIDE)
+        ranks = _ranks_may_still_write(args, note, RANKS_END_WAIT if staged else None)
+        if ranks:
+            left.append(ranks)
     except BaseException as exc:
         if process is not None:  # else nothing was started
             try:
                 stopped = stop_process_group(process)
-                if RANKS_OUTSIDE not in left and _ranks_may_still_write(
-                    args, note, RANKS_STOP_WAIT
-                ):
-                    left.append(RANKS_OUTSIDE)
+                if ranks is None:  # not asked, or cut short while asking
+                    ranks = _ranks_may_still_write(
+                        args, note, RANKS_STOP_WAIT if staged else None
+                    )
+                    if ranks:
+                        left.append(ranks)
             except BaseException as again:
                 _mark_left_running(
                     again, "the suite was stopped while it was stopping the run"
@@ -471,28 +475,35 @@ RANKS_OUTSIDE = (
 
 
 def _ranks_may_still_write(args, note, wait):
-    """Whether ranks outside the runner's group may outlive the run. They
+    """Why ranks outside the runner's group may outlive the run, or "". They
     end with their launcher, but only one that ended by itself waited for
     them, and only the runner saw how it ended: without its word they may
     (pre-review of #267: each list of the ways a launcher can be cut off
     missed one). Nor is its word enough: it does not see a signal sent to
     mpirun alone, nor how the mpirun or srun that VisIt starts for its engine
     ended. So no process of the run may be left either; those that are ending
-    get `wait` seconds."""
+    get `wait` seconds. With `wait` None (not staged: nothing is moved or
+    removed after the run) only the launcher's word is asked."""
     if not ranks_outside_group(args):
-        return False
+        return ""
     try:
         with open(note) as handle:
             if handle.read() != LAUNCHER_OVER:
-                return True
+                return RANKS_OUTSIDE
     except (OSError, ValueError):
-        return True
+        return RANKS_OUTSIDE
+    if wait is None:
+        return ""
     deadline = time.time() + wait
-    while _processes_of_run(note):
+    while True:
+        found = _processes_of_run(note)
+        if not found:
+            return ""
         if time.time() >= deadline:
-            return True
-        time.sleep(0.05)
-    return False
+            return "these processes of the run are still there: " + "; ".join(
+                "{0} ({1})".format(pid, name) for pid, name in sorted(found.items())
+            )
+        time.sleep(0.2)  # each look reads every process of the node
 
 
 # After a run that ended, nothing is timed any more, and a VisIt engine told to
@@ -502,12 +513,20 @@ RANKS_END_WAIT = 60.0
 RANKS_STOP_WAIT = 2.0
 
 
+# Session helpers that a GUI library may start and leave behind (VisIt under
+# Xvfb where there is no session bus). They write nothing in the run's
+# directory, and never end by themselves.
+NOT_WRITERS = ("dbus-daemon", "dbus-launch")
+
+
 def _processes_of_run(note):
-    """This user's processes on this node that were started by the run: they
-    inherited the path of its launcher note, which no other run has. Empty
-    where there is no /proc (Windows)."""
+    """{pid: name} of this user's processes on this node that the run started:
+    they inherited the path of its launcher note, which no other staged run
+    has. It cannot see one started with a cleaned environment, or one whose
+    environment this user may not read; for those the launcher's word stands
+    alone, as it does where there is no /proc (Windows, macOS)."""
     wanted = os.fsencode("{0}={1}".format(LAUNCHER_NOTE_ENV, note))
-    found = []
+    found = {}
     try:
         names = os.listdir("/proc")
     except OSError:
@@ -517,8 +536,12 @@ def _processes_of_run(note):
             continue
         try:
             with open("/proc/{0}/environ".format(name), "rb") as handle:
-                if wanted in handle.read().split(b"\0"):
-                    found.append(int(name))
+                if wanted not in handle.read().split(b"\0"):
+                    continue
+            with open("/proc/{0}/comm".format(name), errors="replace") as handle:
+                comm = handle.read().strip()
+            if comm not in NOT_WRITERS:
+                found[int(name)] = comm
         except OSError:  # it has ended, or it is another user's
             pass
     return found
