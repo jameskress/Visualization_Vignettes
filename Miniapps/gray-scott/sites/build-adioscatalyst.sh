@@ -44,9 +44,11 @@ BUILD=$(mktemp -d "$SRC-build.XXXXXX")
 # Run paths to Catalyst and ADIOS2 stay in the install, so both programs load
 # the libraries they were built with. lib, not lib64, on every site: settings
 # and tests name <prefix>/lib/catalyst.
-cmake -S "$SRC" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+# The caller's arguments come before the paths checked above, so those win and
+# the build record is right.
+cmake -S "$SRC" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release "$@" -DCMAKE_INSTALL_PREFIX="$PREFIX" \
     -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON \
-    -Dcatalyst_DIR="$catalyst_DIR" -DADIOS2_DIR="$ADIOS2_DIR" "$@"
+    -Dcatalyst_DIR="$catalyst_DIR" -DADIOS2_DIR="$ADIOS2_DIR"
 cmake --build "$BUILD" -j "${JOBS:-16}"
 cmake --install "$BUILD"
 LIB=$PREFIX/lib/catalyst/libcatalyst-adios.so

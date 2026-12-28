@@ -38,7 +38,7 @@ class Scripts(unittest.TestCase):
         self.run_dir = self.d / "run"
         (self.d / "ac/lib/catalyst").mkdir(parents=True)
         (self.d / "pv/lib/catalyst").mkdir(parents=True)
-        self.programs("echo $1", "echo $* $CATALYST_IMPLEMENTATION_PATHS")
+        self.programs("echo $*", "echo $* $CATALYST_IMPLEMENTATION_PATHS")
         self.env = dict(
             os.environ,
             GS_EXE=str(self.d / "gray-scott"),
@@ -70,6 +70,8 @@ class Scripts(unittest.TestCase):
         self.assertEqual(s["catalyst_lib_path"], str(self.d / "ac/lib/catalyst"))
         for key in ("adios_config", "catalyst_script_path"):
             self.assertTrue((self.run_dir / s[key]).is_file(), key)
+        simulation = (self.run_dir / "simulation.log").read_text().split()
+        self.assertEqual(simulation, ["--settings-file=settings.json"])
         replay = (self.run_dir / "replay.log").read_text().split()
         self.assertEqual(
             replay,
