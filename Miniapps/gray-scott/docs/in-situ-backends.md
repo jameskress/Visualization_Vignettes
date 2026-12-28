@@ -211,6 +211,11 @@ CATALYST_IMPLEMENTATION_PATHS=<paraview>/lib/catalyst \
 wait
 ```
 
+`sites/run-adioscatalyst.sh` does this in a new run directory, and stops the
+other program if one fails. For the clusters, `sites/shaheen/run-adioscatalyst.sbat`
+and `sites/ibex/run-adioscatalyst.sbat` are ready job scripts: the simulation
+runs on all nodes but the last, AdiosReplay on the last.
+
 * Both programs read the same XML. AdiosCatalyst declares the IO `Writer` and
   AdiosReplay declares `Reader`; the shipped file uses SST, one step in flight, Block.
 * The writer passes the simulation's communicator as `catalyst/mpi_comm`.

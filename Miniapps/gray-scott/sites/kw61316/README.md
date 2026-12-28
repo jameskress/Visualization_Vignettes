@@ -157,7 +157,8 @@ sites/build-adioscatalyst.sh <source dir> <install>
 
 Configure the miniapp with the same `catalyst_DIR` and `ADIOS2_DIR`, and
 `VTK_DIR=$S/build/paraview/install/lib/cmake/paraview-6.2/vtk`. AdiosReplay
-runs with `CATALYST_IMPLEMENTATION_PATHS=$S/build/paraview/install/lib/catalyst`.
+runs with `CATALYST_IMPLEMENTATION_PATHS=$S/build/paraview/install/lib/catalyst`
+(`PARAVIEW_CATALYST_LIB` for `sites/run-adioscatalyst.sh`).
 How to run it: [in situ backends](../../docs/in-situ-backends.md).
 
 # Running locally

@@ -92,7 +92,14 @@ Configure the miniapp in the same environment with `-DCMAKE_C_COMPILER=cc
 -DVTK_DIR=$PARAVIEW_DIR/lib/cmake/paraview-6.2/vtk
 -DTBB_DIR=$S/tbb-2021.13.1/install/lib/cmake/TBB
 -DViskores_DIR=$S/viskores-1.2.0/install/lib/cmake/viskores-1.2`.
-How to run it: [in situ backends](../../docs/in-situ-backends.md).
+
+Run both programs on two debug nodes, from `Miniapps/gray-scott`:
+
+```bash
+GS_EXE=<build>/gray-scott ADIOSCATALYST_DIR=<install> sbatch sites/shaheen/run-adioscatalyst.sbat
+```
+
+Settings and options: [in situ backends](../../docs/in-situ-backends.md).
 
 # Building Ascent
 Ascent 0.9.6 from its tag, with our patch, in Release (`build_ascent.sh`

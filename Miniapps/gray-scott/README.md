@@ -530,7 +530,9 @@ where every corner has u <= 0.3, and integrates their volume:
 * Catalyst runs a threshold and integration in situ.
 * AdiosCatalyst runs the same script in transit, in AdiosReplay, on 1, 1,
   2 and 3 replay ranks. The test is registered only when CMake gets an
-  AdiosCatalyst build: `-DGS_ADIOSCATALYST_DIR=<adioscatalyst build>`.
+  AdiosCatalyst build: `-DGS_ADIOSCATALYST_DIR=<adioscatalyst build>`
+  (`sites/build-adioscatalyst.sh`; site versions and job scripts are in the
+  site READMEs).
 * PVTI and Kombyne output is read back with pvpython.
 * ADIOS2 output is read with `bpls` and counted directly on the global
   array.

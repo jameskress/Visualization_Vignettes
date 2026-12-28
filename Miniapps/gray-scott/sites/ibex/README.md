@@ -31,7 +31,8 @@ checks that layout). Each passed an 8-rank smoke job with a clean exit.
 
 v0.2 with the site stack `ibex-rl9-gpu.2026.12.4`: Catalyst 2.1.0, ADIOS2
 2.13.0 and a ParaView 6.2.1 built against both (system GCC 11.4, Open MPI
-4.1.4). Checked in a one-node job on 28 Dec 2026.
+4.1.4). Checked on 28 Dec 2026 on one node (ghost volume test) and on two
+(the job script below).
 
 ```bash
 S=/sw/vis2/ibex-rl9-gpu.2026.12.4
@@ -44,7 +45,18 @@ Configure the miniapp in the same environment with `-Dcatalyst_DIR=$catalyst_DIR
 -DADIOS2_DIR=$ADIOS2_DIR -DVTK_DIR=$EBROOTPARAVIEW/lib/cmake/paraview-6.2/vtk` and
 `-DTBB_DIR=$S/tbb-2021.13.1/install/lib/cmake/TBB`. Without `TBB_DIR` it links
 the system's older `libtbb.so.2` beside the stack's. Load ParaView before
-Catalyst. How to run it: [in situ backends](../../docs/in-situ-backends.md).
+Catalyst.
+
+Run both programs on two nodes, from `Miniapps/gray-scott`:
+
+```bash
+GS_EXE=<build>/gray-scott ADIOSCATALYST_DIR=<install> sbatch sites/ibex/run-adioscatalyst.sbat
+```
+
+Between nodes SST uses UCX. AdiosReplay then ends with one "UCX Error closing
+Writer Rank ... endpoint" line per simulation rank, after the last step: all
+images are written and it exits with 0. Settings and options:
+[in situ backends](../../docs/in-situ-backends.md).
 
 ## Building software to run gray-scott
 

@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+#
+# Visualization Vignettes
+#
+# test_adioscatalyst_scripts.py -- the AdiosCatalyst build, run and job
+# scripts of every site (#224)
+#
+# Stand-ins replace gray-scott, AdiosReplay and the launchers, so this needs
+# only Python and bash. What the real programs do is the ghost volume test's.
+#
+# Author: James Kress, <james@jameskress.com>
+
+import json
+import os
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+SITES = Path(__file__).resolve().parents[2]
+RUN = SITES / "run-adioscatalyst.sh"
+BUILD = SITES / "build-adioscatalyst.sh"
+
+
+def write_exe(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/bash\n" + body)
+    path.chmod(0o755)
+
+
+class Scripts(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.d = Path(tmp.name).resolve()
+        self.run_dir = self.d / "run"
+        (self.d / "ac/lib/catalyst").mkdir(parents=True)
+        (self.d / "pv/lib/catalyst").mkdir(parents=True)
+        self.programs("echo $1", "echo $* $CATALYST_IMPLEMENTATION_PATHS")
+        self.env = dict(
+            os.environ,
+            GS_EXE=str(self.d / "gray-scott"),
+            ADIOSCATALYST_DIR=str(self.d / "ac"),
+            PARAVIEW_CATALYST_LIB=str(self.d / "pv/lib/catalyst"),
+            SIM_LAUNCH="env",
+            REPLAY_LAUNCH="env",
+        )
+
+    def programs(self, simulation, replay):
+        write_exe(self.d / "gray-scott", simulation + "\n")
+        write_exe(self.d / "ac/bin/AdiosReplay", replay + "\n")
+
+    def bash(self, *args, **env):
+        return subprocess.run(
+            ["bash", *map(str, args)],
+            cwd=SITES.parent,
+            env=dict(self.env, **env),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    def test_both_programs_share_one_prepared_directory(self):
+        r = self.bash(RUN, self.run_dir)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        s = json.loads((self.run_dir / "settings.json").read_text())
+        self.assertEqual(s["catalyst_implementation"], "adios")
+        self.assertEqual(s["catalyst_lib_path"], str(self.d / "ac/lib/catalyst"))
+        for key in ("adios_config", "catalyst_script_path"):
+            self.assertTrue((self.run_dir / s[key]).is_file(), key)
+        replay = (self.run_dir / "replay.log").read_text().split()
+        self.assertEqual(
+            replay,
+            [
+                s["adios_config"],
+                s["output_file_name"],
+                self.env["PARAVIEW_CATALYST_LIB"],
+            ],
+        )
+
+    def test_a_failed_program_stops_the_other(self):
+        for simulation, replay in (
+            ("exit 7", "exec sleep 50"),
+            ("exec sleep 50", "exit 7"),
+        ):
+            with self.subTest(simulation=simulation):
+                self.programs(simulation, replay)
+                start = time.monotonic()
+                r = self.bash(RUN, self.d / f"run-{simulation.split()[0]}")
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("status 7", r.stdout)
+                self.assertLess(time.monotonic() - start, 20)
+
+    def test_a_late_failure_is_reported(self):
+        self.programs("exit 0", "sleep 1; exit 7")
+        r = self.bash(RUN, self.run_dir)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("AdiosReplay status 7", r.stdout)
+
+    def test_an_existing_directory_is_refused(self):
+        self.run_dir.mkdir()
+        r = self.bash(RUN, self.run_dir)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("must be a new directory", r.stderr)
+
+    def job(self, site, nodes, **env):
+        """Run a site's job script with stand-ins for Slurm and the modules;
+        returns the result and the launch command of each program."""
+        log = self.d / "launch.log"
+        log.unlink(missing_ok=True)
+        launcher = f'echo "$*" >> {log}\n'
+        for name in ("srun", "mpirun"):
+            write_exe(self.d / "bin" / name, launcher)
+        write_exe(self.d / "bin/scontrol", f"printf '%s\\n' {nodes}\n")
+        pv = str(self.d / "pv")
+        r = self.bash(
+            SITES / site / "run-adioscatalyst.sbat",
+            PATH=f"{self.d / 'bin'}:{os.environ['PATH']}",
+            PARAVIEW_DIR=pv,
+            EBROOTPARAVIEW=pv,
+            PE_ENV="GNU",
+            SLURM_JOB_ID="1",
+            SLURM_JOB_NODELIST="x",
+            SLURM_NTASKS_PER_NODE="8",
+            RUN_DIR=str(self.run_dir),
+            **{"BASH_FUNC_module%%": "() { :; }"},
+            **env,
+        )
+        lines = log.read_text().splitlines() if log.exists() else []
+        sim = [x for x in lines if "gray-scott" in x]
+        replay = [x for x in lines if "AdiosReplay" in x]
+        return r, sim, replay
+
+    def test_jobs_put_the_programs_on_separate_nodes(self):
+        want = {
+            "shaheen": ("--nodelist=n1,n2 --nodes=2 ", "--nodelist=n3 --nodes=1 "),
+            "ibex": ("--host n1:8,n2:8 ", "--host n3:8 "),
+        }
+        for site, (sim_nodes, replay_node) in want.items():
+            with self.subTest(site=site):
+                self.run_dir = self.d / site
+                r, sim, replay = self.job(site, "n1 n2 n3")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual((len(sim), len(replay)), (1, 1))
+                self.assertIn(sim_nodes, sim[0])
+                self.assertIn(replay_node, replay[0])
+
+    def test_jobs_refuse_one_node(self):
+        for site in ("shaheen", "ibex"):
+            with self.subTest(site=site):
+                r, sim, replay = self.job(site, "n1")
+                self.assertNotEqual(r.returncode, 0)
+                self.assertEqual(sim + replay, [])
+
+    def test_build_refuses_catalyst_2_0(self):
+        cat, adios = self.d / "catalyst", self.d / "adios2"
+        for f in (cat / "catalyst-config.cmake", adios / "adios2-config.cmake"):
+            f.parent.mkdir()
+            f.touch()
+        (cat / "catalyst-config-version.cmake").write_text(
+            'set(PACKAGE_VERSION "2.0.0")\n'
+        )
+        r = self.bash(
+            BUILD,
+            self.d / "src",
+            self.d / "install",
+            catalyst_DIR=str(cat),
+            ADIOS2_DIR=str(adios),
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("needs 2.1 or newer", r.stderr)
+        self.assertFalse((self.d / "src").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

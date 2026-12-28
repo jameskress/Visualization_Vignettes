@@ -3,8 +3,9 @@ name: Workstation build script tests
 # Tests for the workstation's gray-scott build and run scripts
 # (Miniapps/gray-scott/sites/kw61316/tests): a misspelt --only part, an
 # ADIOS2 source left half prepared, an interrupted Ascent install, and a run
-# environment that reports success without its libraries. They run the
-# scripts against shim cmake and git, need only Python, bash and git, take
+# environment that reports success without its libraries. Also the
+# AdiosCatalyst build and job scripts of every site (#224). They run the
+# scripts against stand-in programs, need only Python, bash and git, take
 # about a second, and run on a GitHub-hosted runner, so they put no load on
 # the shared self-hosted one.
 on:
@@ -12,11 +13,17 @@ on:
     branches: [ master ]
     paths:
       - 'Miniapps/gray-scott/sites/kw61316/**'
+      - 'Miniapps/gray-scott/sites/*adioscatalyst.sh'
+      - 'Miniapps/gray-scott/sites/*/run-adioscatalyst.sbat'
+      - 'Miniapps/gray-scott/configs/miniapp-settings/settings-catalyst-adios.json'
       - '.github/workflows/workstation-build-tests.yml'
   pull_request:
     branches: [ '**' ]
     paths:
       - 'Miniapps/gray-scott/sites/kw61316/**'
+      - 'Miniapps/gray-scott/sites/*adioscatalyst.sh'
+      - 'Miniapps/gray-scott/sites/*/run-adioscatalyst.sbat'
+      - 'Miniapps/gray-scott/configs/miniapp-settings/settings-catalyst-adios.json'
       - '.github/workflows/workstation-build-tests.yml'
   workflow_dispatch:
 
