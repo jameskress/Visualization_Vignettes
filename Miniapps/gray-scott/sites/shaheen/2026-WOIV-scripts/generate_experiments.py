@@ -2551,10 +2551,19 @@ def ascent_renders(exp):
 # appends each image's encode and write time to this file (#255); any other
 # ignores the variable. Only the rank that saves the images writes (rank 0).
 # One file per job, emptied first: a requeued job keeps its ID, and Ascent
-# appends. The reduction takes a run without this file for one that does not
-# render with Ascent.
+# appends. The times are optional: if the file cannot be emptied or made (no
+# inodes left), the run renders without it, and has no <id>_ascent.csv. Only
+# an earlier attempt's file that cannot be removed either stops the job: its
+# times would be taken for this one's.
 ASCENT_IMAGE_TIMES = """export ASCENT_IMAGE_TIMES=$OUTPUT_DIR/ascent_images_$SLURM_JOB_ID.txt
-: > $ASCENT_IMAGE_TIMES || exit 1
+if ! : > $ASCENT_IMAGE_TIMES; then
+    if ! rm -f $ASCENT_IMAGE_TIMES; then
+        echo "JOB ABORTED: could not empty or remove $ASCENT_IMAGE_TIMES."
+        exit 1
+    fi
+    echo "WARNING: could not write $ASCENT_IMAGE_TIMES; this run's image write times are not recorded."
+    unset ASCENT_IMAGE_TIMES
+fi
 """
 
 

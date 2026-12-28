@@ -1297,7 +1297,8 @@ cancels the run's queued reductions. The reduction job writes
   the step's images, the same scope as `png_write` in `<id>_catalyst.csv`
   plus Ascent's conversion to 8 bits (a few percent of the encode), and its
   two parts. Empty for an Ascent without the image-times patch
-  ("Building Ascent");
+  ("Building Ascent"); not written if the job could not make the `.txt` file
+  (its log then has a `WARNING`, and the run renders as usual);
 * `perf/`, `reader_timers/` and `catalyst_timers/` are then compressed to
   `.tar.gz`, to save inodes.
 * every Paper 2 data run writes every output step, inline and in transit

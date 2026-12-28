@@ -336,7 +336,7 @@ class GeneratedScripts(unittest.TestCase):
         # The path is absolute and names the job.
         line = (
             "export ASCENT_IMAGE_TIMES=$OUTPUT_DIR/ascent_images_$SLURM_JOB_ID.txt\n"
-            ": > $ASCENT_IMAGE_TIMES || exit 1\n"
+            "if ! : > $ASCENT_IMAGE_TIMES; then\n"
         )
         seen = {True: 0, False: 0}
         for job in self.jobs:
@@ -353,6 +353,58 @@ class GeneratedScripts(unittest.TestCase):
                 seen["transit" in i] += 1
                 self.assertLess(s.index(line), s.index("PHASE run_start"))
         self.assertTrue(seen[True] and seen[False], seen)
+
+    def test_a_run_renders_without_its_image_times_file(self):
+        # The times are optional: a file that cannot be made (no inodes left)
+        # must not stop the render. A requeued job keeps its ID, so an earlier
+        # attempt's file that cannot be emptied is removed; only if that fails
+        # too does the job stop, or its times would be taken for this run's.
+        sys.path.insert(0, os.path.join(SHAHEEN, "2026-WOIV-scripts"))
+        import generate_experiments as ge
+
+        script = ge.ASCENT_IMAGE_TIMES + 'echo "RENDER [${ASCENT_IMAGE_TIMES-unset}]"\n'
+
+        def run(out, before=""):
+            return subprocess.run(
+                ["bash", "-c", before + script],
+                env=dict(os.environ, OUTPUT_DIR=out, SLURM_JOB_ID="7"),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log = os.path.join(tmp, "ascent_images_7.txt")
+            with open(log, "w") as f:
+                f.write("an earlier attempt's times\n")
+            r = run(tmp)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn(f"RENDER [{log}]", r.stdout)
+            self.assertNotIn("WARNING", r.stdout)
+            self.assertEqual(os.path.getsize(log), 0)
+
+            # It cannot be made.
+            missing = os.path.join(tmp, "missing")
+            r = run(missing)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn("RENDER [unset]", r.stdout)
+            self.assertIn("WARNING", r.stdout)
+
+            # It cannot be emptied, but it can be removed (noclobber refuses
+            # to write to a file that exists).
+            with open(log, "w") as f:
+                f.write("an earlier attempt's times\n")
+            r = run(tmp, "set -o noclobber\n")
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn("RENDER [unset]", r.stdout)
+            self.assertFalse(os.path.exists(log))
+
+            # Neither: rm -f does not remove a directory.
+            os.mkdir(log)
+            r = run(tmp)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertNotIn("RENDER", r.stdout)
+            self.assertIn("JOB ABORTED", r.stdout)
 
     def test_a_rerun_leaves_the_timers_alone_until_the_reduction_is_done(self):
         # A new job of a run waits for the reduction of the run's earlier job.
