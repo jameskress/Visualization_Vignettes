@@ -1520,6 +1520,7 @@ def merge_summary(earlier, later, ran):
             "failed_csv_comparisons",
             "failed_runs",
             "significant_performance_changes",
+            "merge_not_done",
         )
     )
     return merged
@@ -1552,25 +1553,36 @@ def read_earlier_report(path):
 def shape_problem(earlier, later):
     """Why `earlier` does not have the shape of a summary report, or None:
     test_results must be an object and every list `later` has a list."""
-    if not isinstance(earlier.get("test_results", {}), dict):
-        return "malformed (test_results is not an object)"
+    if not isinstance(earlier.get("test_results"), dict):
+        return "malformed (test_results is missing or not an object)"
     for key, value in later.items():
         if isinstance(value, list) and not isinstance(earlier.get(key, []), list):
             return "malformed ({0} is not a list)".format(key)
     return None
 
 
-def merge_decision(earlier, token, ran):
+def merge_decision(earlier, token):
     """Why `earlier` must not be merged into, or None if it may be."""
     if token is None:
         return "${0} is not set".format(SUMMARY_RUN_ENV)
-    if not ran:
-        return "this call ran no vignettes"
     if earlier.get("summary_run") != token:
         return "it belongs to another run (summary_run {0!r}, this run {1!r})".format(
             earlier.get("summary_run"), token
         )
     return None
+
+
+def replace_file(source, target, attempts=5, wait=0.2):
+    """os.replace, tried again while Windows refuses it because another
+    process (an editor, a virus scanner) has `target` open."""
+    for attempt in range(1, attempts + 1):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts:
+                raise
+            time.sleep(wait)
 
 
 def write_json_atomic(path, payload):
@@ -1579,7 +1591,7 @@ def write_json_atomic(path, payload):
     try:
         with open(tmp, "w") as handle:
             json.dump(payload, handle, indent=4)
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.remove(tmp)
@@ -1943,22 +1955,38 @@ def create_summary_report(
     token = summary_run_token()
     if token is not None:
         summary_report["summary_run"] = token
-    if merge and os.path.isfile(summary_report_path):
-        earlier, unreadable = read_earlier_report(summary_report_path)
+    if merge:
         ran = {os.path.basename(os.path.dirname(t)) for t in SELECTED_THIS_RUN}
-        why_not = (
-            unreadable
-            or merge_decision(earlier, token, ran)
-            or shape_problem(earlier, summary_report)
-        )
+        earlier, why_not = None, "there is no earlier report"
+        if os.path.isfile(summary_report_path):
+            earlier, unreadable = read_earlier_report(summary_report_path)
+            why_not = (
+                unreadable
+                or merge_decision(earlier, token)
+                or shape_problem(earlier, summary_report)
+            )
+        if why_not is None and not ran:
+            # Nothing to add: this run's report stays as it is.
+            print(
+                "\nThis call ran no vignettes; the earlier report of this run is "
+                "unchanged: {0}".format(summary_report_path)
+            )
+            return earlier
         if why_not is None:
             summary_report = merge_summary(earlier, summary_report, ran)
             print("  merged into the earlier report of this run")
         else:
-            print("  WARNING: the existing report was replaced, not merged: " + why_not)
+            # The run's other results are missing from this report, so it must
+            # not read as a run that passed, to a reader without the log too.
+            print("  WARNING: not merged, the report covers this call only: " + why_not)
+            summary_report["merge_not_done"] = why_not
+            summary_report["any_tests_failed"] = True
     write_json_atomic(summary_report_path, summary_report)
 
     print("\nSummary report saved at: {0}".format(summary_report_path))
+    if token is not None:
+        # What a later --merge-summary call has to export as VV_SUMMARY_RUN.
+        print("  summary_run: {0}".format(token))
     return summary_report
 
 
@@ -2306,7 +2334,10 @@ def build_parser():
         help="Merge this call's results into the summary report an earlier "
         "call of the same run wrote (e.g. the separate ex11 call), instead "
         "of replacing it. It merges only into a report written by the same run, "
-        "the one whose $VV_SUMMARY_RUN matches; any other report is replaced.",
+        "the one whose $VV_SUMMARY_RUN matches; otherwise the report covers "
+        "this call only and says so (merge_not_done, any_tests_failed). The "
+        "exit code covers this call's own vignettes only: check the earlier "
+        "call's too.",
     )
 
     history_group = parser.add_argument_group("performance history")

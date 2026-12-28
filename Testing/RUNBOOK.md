@@ -144,7 +144,7 @@ cd Testing
 export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 call merges into this report
 python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
   --machine_name $(hostname) \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 ex11 separately, because it verifies the on-display path a GUI user takes and
@@ -168,7 +168,7 @@ python3 prepare_machine.py --tool VisIt --force   # after a VisIt version change
 export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 call merges into this report
 python test_suite.py ../ --test_type VisIt --visit_version 3.5.0 \
   --machine_name $(hostname) \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 
 XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh \
   python test_suite.py ../ --test_type VisIt --visit_version 3.5.0 \
@@ -282,7 +282,7 @@ python3 prepare_machine.py --check
 python test_suite.py ../ --test_type ParaView --paraview_version <version> \
   --machine_name ibex-cpu --machine ibex --launcher mpirun \
   --image-tolerance 0.0075 --non_gpu_machine \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 ```bash
@@ -291,7 +291,7 @@ source $SCRATCH/testing_visit_env/bin/activate
 python test_suite.py ../ --test_type VisIt --visit_version 3.5.0 \
   --machine_name ibex-cpu --machine ibex --launcher mpirun \
   --image-tolerance 0.0075 \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 `--paraview_version <version>` must match what `MODULES.sh` actually loaded.
@@ -315,7 +315,7 @@ source $SCRATCH/testing_paraview_env/bin/activate
 cd Testing
 python test_suite.py ../ --test_type ParaView --paraview_version <version> \
   --machine_name ibex-egl-<gpu> --machine ibex --launcher mpirun \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 Name the machine after the GPU, continuing the convention already in the
@@ -481,9 +481,11 @@ What the job scripts work around, so you do not rediscover it:
   xauth -f "$XAUTHORITY" add "$DISPLAY" . "$(mcookie)"
   Xvfb "$DISPLAY" -auth "$XAUTHORITY" -screen 0 1280x1280x24 -nolisten tcp &
   XVFB_PID=$!
-  # then the modules, the venv, and from Testing/:
-  #   python -E test_suite.py ../ --test_type ParaView ... --test_number 11 --no-offscreen \
-  #     --merge-summary   # with the first call's VV_SUMMARY_RUN exported
+  # then the modules, the venv, and from Testing/. The job's report carries its
+  # token; without it, the job's results are missing from the merged report:
+  #   export VV_SUMMARY_RUN=$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["summary_run"])' \
+  #       ParaView_<machine_name>_summary_report.json)
+  #   python -E test_suite.py ../ --test_type ParaView ... --test_number 11 --no-offscreen --merge-summary
   kill "$XVFB_PID"; rm -f "$XAUTHORITY"
   ```
 
@@ -547,7 +549,7 @@ cd Testing
 python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
   --machine_name shaheen3-cpu --machine shaheen --launcher srun \
   --image-tolerance 0.0075 --non_gpu_machine \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 ```bash
@@ -557,7 +559,7 @@ python3 Testing/prepare_machine.py --tool VisIt
 python test_suite.py ../ --test_type VisIt --visit_version 3.5.0 \
   --machine_name shaheen3-cpu --machine shaheen --launcher srun \
   --nodes 1 --ranks 8 --image-tolerance 0.0075 \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 `VisIt_Vignettes/MODULES.sh` loads `visit/3.5.0` from
@@ -734,7 +736,7 @@ cd Testing
 python3 prepare_machine.py --check
 python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
   --machine_name shaheen3-ppn-gpu-L40 --machine shaheen --launcher srun \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 ```bash
@@ -742,7 +744,7 @@ source VisIt_Vignettes/MODULES.sh
 source $SCRATCH/testing_visit_env/bin/activate
 python test_suite.py ../ --test_type VisIt --visit_version 3.5.0 \
   --machine_name shaheen3-ppn --machine shaheen --launcher srun \
-  --nodes 1 --ranks 8 --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --nodes 1 --ranks 8 --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 Three machine names already exist in the history for Shaheen and they mean
@@ -948,7 +950,7 @@ python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
   --test_number 8 --no-metrics              # prove the backend first
 python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
   --machine_name shaheen3-ppn-gpu-L40 --machine shaheen --launcher srun \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 Generate the fixtures with the same module variant you will run under. They

@@ -278,7 +278,7 @@ python test_suite.py ../ \
   --paraview_version 6.2.0 \
   --machine_name KW61316.kaust.edu.sa \
   --run-id pv620-local-$(date +%Y-%m-%d) \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 \
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 \
   --timeout 1800
 ```
 
@@ -299,7 +299,8 @@ XVFB_SCREEN=1280x1280x24 ../Scripts/run_with_display.sh \
 Pass the **same `--run-id`** to both so `manage_metrics.py --remove-run` can
 undo the pair as one unit. Run both in the same shell: `--merge-summary` adds
 ex11 to the summary report the first call wrote only when `VV_SUMMARY_RUN` is
-the same; otherwise it replaces the report and says so.
+the same; otherwise the report covers ex11 alone and is marked
+`merge_not_done` and `any_tests_failed`.
 
 ### VisIt
 
@@ -312,16 +313,16 @@ export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 cal
 python test_suite.py ../ --test_type VisIt --visit_version 3.4.2 \
   --machine_name KW61316.kaust.edu.sa \
   --run-id visit342-local-$(date +%Y-%m-%d) \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 \
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 \
   --timeout 1800
 ```
 
-Twelve here and ex11 on its own, the same split ParaView uses, so that one run id
+Fifteen here and ex11 on its own, the same split ParaView uses, so that one run id
 writes exactly one record per vignette. VisIt's ex11 is not the trap ParaView's
 is: ParaView's ex11 *fails* when forced offscreen, VisIt's merely warns and
 renders anyway. It is worth wrapping all the same, because the display path is
 what that vignette exists to cover, and the warning in its log is easy to scroll
-past. Running all thirteen here **and** the command below would file ex11 twice
+past. Running all sixteen here **and** the command below would file ex11 twice
 under one run id, which is what `--test_number` above avoids:
 
 ```bash
@@ -1923,14 +1924,14 @@ cd $SCRATCH/Visualization_Vignettes/Testing
 python test_suite.py ../ --test_type ParaView --paraview_version 6.1.0 \
   --machine_name shaheen3-cpu --machine shaheen --launcher srun \
   --image-tolerance 0.0075 --non_gpu_machine \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 
 # --- Shaheen, GPU (ppn, EGL/L40) -------------------------------------------
 source ParaView_Vignettes/MODULES.sh egl
 srun --cpus-per-task=32 --ntasks=1 -p ppn -G 1 --time=00:40:00 --mem=200G -A k01 --pty /bin/bash
 python test_suite.py ../ --test_type ParaView --paraview_version 6.1.0 \
   --machine_name shaheen3-ppn-gpu-L40 --machine shaheen \
-  --image-tolerance 0.0075 --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --image-tolerance 0.0075 --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 Before the first run on each machine:

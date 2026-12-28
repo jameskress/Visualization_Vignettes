@@ -98,7 +98,7 @@ python3 prepare_machine.py
 # versions. That is the font engine, not the vignette, and no honest
 # tolerance covers it while still catching a real change.
 # The ex11 call below merges into this run's summary report (--merge-summary);
-# it merges only into a report carrying this run's token, set here for every job.
+# it merges only into a report carrying this run's token, set once, here.
 VV_SUMMARY_RUN="${SLURM_JOB_ID:-${GITHUB_RUN_ID:-local}}-$(date +%s)-$$"
 export VV_SUMMARY_RUN
 python3 test_suite.py ../ --test_type ParaView \

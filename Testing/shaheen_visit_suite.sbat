@@ -31,7 +31,7 @@ python Testing/prepare_machine.py --tool VisIt --skip-data-checks || { echo "pre
 cd Testing
 RANKS=${RANKS:-8}
 # The ex11 call below merges into this run's summary report (--merge-summary);
-# it merges only into a report carrying this run's token, set here for every job.
+# it merges only into a report carrying this run's token, set once, here.
 VV_SUMMARY_RUN="${SLURM_JOB_ID:-${GITHUB_RUN_ID:-local}}-$(date +%s)-$$"
 export VV_SUMMARY_RUN
 COMMON="../ --test_type VisIt --visit_version $VISIT_VERSION --machine_name shaheen3-cpu --machine shaheen --launcher srun --nodes 1 --ranks $RANKS --image-tolerance 0.0075 ${EXTRA:---no-metrics} --timeout 1800"

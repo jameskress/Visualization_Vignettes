@@ -18,7 +18,9 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -28,6 +30,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import test_suite  # noqa: E402
+from test_suite_test_lists import scripts_with_lists  # noqa: E402
+
+REPO = os.path.dirname(HERE)
 
 
 def report(results, **lists):
@@ -125,13 +130,10 @@ class Merge(unittest.TestCase):
 
     def test_merge_decision(self):
         mine = {"summary_run": "job1"}
-        self.assertIsNone(test_suite.merge_decision(mine, "job1", {"ex11_s"}))
-        self.assertIn(
-            "another run", test_suite.merge_decision(mine, "job2", {"ex11_s"})
-        )
-        self.assertIn("another run", test_suite.merge_decision({}, "job1", {"ex11_s"}))
-        self.assertIn("not set", test_suite.merge_decision(mine, None, {"ex11_s"}))
-        self.assertIn("no vignettes", test_suite.merge_decision(mine, "job1", set()))
+        self.assertIsNone(test_suite.merge_decision(mine, "job1"))
+        self.assertIn("another run", test_suite.merge_decision(mine, "job2"))
+        self.assertIn("another run", test_suite.merge_decision({}, "job1"))
+        self.assertIn("not set", test_suite.merge_decision(mine, None))
 
     def test_the_option_exists(self):
         args = test_suite.build_parser().parse_args(
@@ -195,8 +197,67 @@ class TwoCalls(unittest.TestCase):
     def test_another_runs_report_is_replaced(self):
         call(self.suite, {self.ex00}, False, "job7")
         _, printed = call(self.suite, {self.ex11}, True, "job8")
-        self.assertIn("replaced, not merged", printed)
-        self.assertTrue(self.read()["test_results"]["ex00_demo"].get("skipped"))
+        self.assertIn("not merged", printed)
+        report = self.read()
+        self.assertTrue(report["test_results"]["ex00_demo"].get("skipped"))
+        self.assertIn("another run", report["merge_not_done"])
+        self.assertTrue(report["any_tests_failed"])
+
+    def test_no_earlier_report_is_said_in_the_report(self):
+        # The first call died before writing one: the ex11-only report must
+        # not read as the whole run's (pre-review of #268, 28 Dec 2026).
+        _, printed = call(self.suite, {self.ex11}, True, "job7")
+        report = self.read()
+        self.assertIn("WARNING", printed)
+        self.assertIn("no earlier report", report["merge_not_done"])
+        self.assertTrue(report["any_tests_failed"])
+        # Still marked after a later call of the same run merges into it.
+        call(self.suite, {self.ex00}, True, "job7")
+        report = self.read()
+        self.assertIn("no earlier report", report["merge_not_done"])
+        self.assertTrue(report["any_tests_failed"])
+
+    def test_a_call_that_ran_nothing_leaves_the_runs_report(self):
+        call(self.suite, {self.ex00}, False, "job7")
+        with open(REPORT) as f:
+            before = f.read()
+        returned, printed = call(self.suite, set(), True, "job7")
+        with open(REPORT) as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(returned, json.loads(before))
+        self.assertIn("ran no vignettes", printed)
+
+    def test_the_token_is_printed(self):
+        _, printed = call(self.suite, {self.ex00}, False, "job7")
+        self.assertIn("summary_run: job7", printed)
+
+    def test_main_passes_the_option_on(self):
+        # Through main(): with merge=False there, every other test passed.
+        os.makedirs(os.path.join(self.suite, "VisIt_Vignettes"))
+        argv = [self.suite, "--test_type", "VisIt", "--no-metrics"]
+        argv.append("--skip-preflight")
+        for extra, expected in (([], False), (["--merge-summary"], True)):
+            with mock.patch.object(
+                test_suite, "create_summary_report"
+            ) as create, contextlib.redirect_stdout(io.StringIO()):
+                # main() sets LOCAL_RUN; patched, it is put back afterwards.
+                with mock.patch.object(test_suite, "LOCAL_RUN", False):
+                    test_suite.main(argv + extra)
+            self.assertIs(create.call_args[1]["merge"], expected)
+
+    def test_a_locked_report_is_tried_again(self):
+        real, calls = os.replace, []
+
+        def busy_once(source, target):
+            calls.append(target)
+            if len(calls) == 1:
+                raise PermissionError("in use")
+            real(source, target)
+
+        with mock.patch.object(test_suite.os, "replace", busy_once):
+            with mock.patch.object(test_suite.time, "sleep"):
+                test_suite.write_json_atomic(REPORT, {"a": 1})
+        self.assertEqual((len(calls), self.read()), (2, {"a": 1}))
 
     def test_no_token_never_merges(self):
         call(self.suite, {self.ex00}, False, None)
@@ -215,6 +276,7 @@ class TwoCalls(unittest.TestCase):
         # string where a list belongs was merged character by character
         # (re-review of #268, 14 Dec 2026).
         for bad in (
+            {"summary_run": "job7"},
             {"summary_run": "job7", "test_results": [1]},
             {"summary_run": "job7", "test_results": {}, "failed_runs": "oops"},
         ):
@@ -250,6 +312,120 @@ class TwoCalls(unittest.TestCase):
             n for n in os.listdir(HERE) if n.startswith(os.path.basename(REPORT) + ".")
         ]
         self.assertEqual(leftovers, [])
+
+
+def suite_lines(path):
+    """The script's lines, continuations joined, comments dropped."""
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read().replace("\\\n", " ")
+    return [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+
+
+class ScriptsMerge(unittest.TestCase):
+    """Every script with a separate ex11 call sets the token before its first
+    call and merges that call. With both dropped from all seven scripts every
+    other test stayed green (pre-review of #268, 28 Dec 2026)."""
+
+    def test_the_separate_ex11_call_merges(self):
+        checked = []
+        for script in scripts_with_lists(REPO):
+            lines = suite_lines(os.path.join(REPO, script))
+            calls = [
+                (n, ln)
+                for n, ln in enumerate(lines)
+                if re.search(r"python3?( -E)? test_suite\.py", ln)
+            ]
+            ex11 = [c for c in calls if re.search(r"--test_number 11(\s|$)", c[1])]
+            if not ex11:
+                continue
+            checked.append(script)
+            with self.subTest(script=script):
+                for call_ in calls:
+                    self.assertEqual("--merge-summary" in call_[1], call_ in ex11)
+                exports = [
+                    n for n, ln in enumerate(lines) if "export VV_SUMMARY_RUN" in ln
+                ]
+                self.assertTrue(exports and exports[0] < calls[0][0])
+        self.assertGreaterEqual(len(checked), 7)
+
+
+@unittest.skipIf(os.name == "nt", "a bash script")
+class Recorder(unittest.TestCase):
+    """record_local_run.sh run for real, with stand-ins for the tools. When
+    the suite stopped at the preflight it printed an earlier run's report as
+    this run's, "gates failing on none", and exited 0 (28 Dec 2026)."""
+
+    SUITE = r"""
+import json, os, sys
+a = sys.argv
+stub = os.environ["STUB"]
+if stub == "stop":
+    sys.exit(2)
+ok = {k + "_comparison_passed": True for k in ("image", "text", "numeric", "csv")}
+ok["run_succeeded"] = True
+if stub == "csv":
+    ok["csv_comparison_passed"] = False
+report = {"summary_run": os.environ["VV_SUMMARY_RUN"], "test_results": {"ex00_q": ok}}
+if stub == "incomplete":
+    report["merge_not_done"] = "there is no earlier report"
+tool = a[a.index("--test_type") + 1]
+with open(tool + "_box_summary_report.json", "w") as f:
+    json.dump(report, f)
+"""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        with open(os.path.join(HERE, "record_local_run.sh")) as handle:
+            recorder = handle.read()
+        old = {"summary_run": "OLD", "test_results": {}}  # an earlier run's
+        for name, text in (
+            ("Testing/record_local_run.sh", recorder),
+            ("Testing/test_suite.py", self.SUITE),
+            ("Testing/manage_metrics.py", ""),
+            ("Testing/ParaView_box_summary_report.json", json.dumps(old)),
+            ("Testing/VisIt_box_summary_report.json", json.dumps(old)),
+            ("Scripts/run_with_display.sh", '#!/bin/bash\n"$@"\n'),
+            ("bin/pvbatch", "#!/bin/bash\necho paraview version 6.2.1\n"),
+            ("bin/visit", "#!/bin/bash\necho The current version is 3.5.0.\n"),
+        ):
+            path = os.path.join(self.root, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as handle:
+                handle.write(text)
+            os.chmod(path, 0o755)
+
+    def record(self, stub):
+        tools = os.path.join(self.root, "bin")
+        script = os.path.join(self.root, "Testing", "record_local_run.sh")
+        done = subprocess.run(
+            ["bash", script, "id", "box"],
+            env=dict(os.environ, PARAVIEW_PATH=tools, VISIT_PATH=tools, STUB=stub),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            timeout=60,
+        )
+        return done.returncode, done.stdout
+
+    def test_a_suite_that_stops_is_not_reported_as_the_earlier_run(self):
+        code, out = self.record("stop")
+        self.assertNotIn("gates failing on none", out)
+        self.assertEqual(out.count("no summary report from this run"), 2, out)
+        self.assertEqual(code, 2)
+
+    def test_a_run_that_passes(self):
+        code, out = self.record("pass")
+        self.assertEqual(out.count("gates failing on none"), 2, out)
+        self.assertEqual(code, 0)
+
+    def test_a_failed_csv_gate_is_listed(self):
+        _, out = self.record("csv")
+        self.assertEqual(out.count("gates failing on ['ex00_q']"), 2, out)
+
+    def test_an_incomplete_report_says_so(self):
+        _, out = self.record("incomplete")
+        self.assertEqual(out.count("INCOMPLETE"), 2, out)
 
 
 if __name__ == "__main__":
