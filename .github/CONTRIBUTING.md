@@ -109,7 +109,12 @@ later one. If it was already pushed, treat it as public: replace it at the
 service it belongs to. If the match is a false alarm, such as a made-up value
 in a test, add the comment `gitleaks:allow` to that line in the commit that
 added it (amend or rebase, because the scan reads each commit as it was
-written), and say why in the pull request.
+written), and say why in the pull request. A JSON file cannot hold a comment:
+add a line `path:rule:line` to `.gitleaksignore` instead, with the file, rule
+and line number from the report.
+
+The commit-time check finds nothing if git is set to always use color
+(`color.ui=always`); use `auto`, the default.
 
 ### 5. Commit and Push Your Changes
 

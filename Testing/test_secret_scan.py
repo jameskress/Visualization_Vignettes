@@ -7,12 +7,16 @@
 #   python3 -m unittest -v Testing/test_secret_scan.py
 #
 # The Lint job runs gitleaks over the commits of a pull request, and a
-# pre-commit hook runs it at commit time (#291). While it was written, four
+# pre-commit hook runs it at commit time (#291). While it was written, several
 # faults left the job green or put a secret in the public log. These tests
-# run the step's own script with a stand-in gitleaks and hold the fixes:
+# run the steps' own scripts with stand-in tools and hold the fixes:
 #
 #   * a commit range git cannot read stops the step (gitleaks itself passes);
-#   * merge commits are compared with their parents (-m);
+#   * when git warns, gitleaks logs an error, stops and passes: the step fails;
+#   * merge commits are compared with their parents (-m), and files marked
+#     binary are read (--text);
+#   * the step fails when gitleaks finds something, and it is not skipped:
+#     the step before it hands over the pull request's commits;
 #   * --redact alone still prints the rest of the line, a second secret
 #     included; --no-color prints the redacted match only;
 #   * the hook reads staged changes, so in CI the step must do the work, with
@@ -40,6 +44,7 @@ class SecretScan(unittest.TestCase):
     def setUp(self):
         with open(os.path.join(REPO, ".github/workflows/lint.yml")) as handle:
             steps = yaml.safe_load(handle)["jobs"]["pre-commit"]["steps"]
+        self.hooks = next(s for s in steps if s.get("id") == "hooks")
         self.step = next(
             s for s in steps if s.get("name") == "Scan the commits for secrets"
         )
@@ -53,7 +58,48 @@ class SecretScan(unittest.TestCase):
     def test_the_hook_does_not_print_the_rest_of_the_line(self):
         self.assertIn("--no-color", self.repo["hooks"][0].get("args", []))
 
-    def run_step(self, commit_range):
+    def test_the_job_fails_with_the_step(self):
+        self.assertNotIn("continue-on-error", self.step)
+
+    def test_the_hooks_step_hands_over_the_pull_requests_commits(self):
+        self.assertIn("steps.hooks.outputs.commits != ''", self.step["if"])
+        self.assertEqual(
+            self.step["env"]["RANGE"], "${{ steps.hooks.outputs.commits }}"
+        )
+        self.assertEqual(
+            self.hooks["env"]["PR_HEAD"], "${{ github.event.pull_request.head.sha }}"
+        )
+        top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, top)
+        subprocess.run(GIT + ["init", "-q"], cwd=top, check=True)
+        subprocess.run(
+            GIT + ["commit", "-q", "--allow-empty", "-m", "one"], cwd=top, check=True
+        )
+        output = os.path.join(top, "output")
+        for event, want in (("pull_request", "HEAD..abc"), ("push", "HEAD..HEAD")):
+            open(output, "w").close()
+            env = dict(
+                os.environ,
+                EVENT=event,
+                PR_BASE="HEAD",
+                PR_HEAD="abc",
+                PUSH_BEFORE="HEAD",
+                PUSH_SHA="HEAD",
+                RUNNER_TEMP=top,
+                GITHUB_OUTPUT=output,
+            )
+            subprocess.run(
+                ["bash", "-e", "-c", self.hooks["run"]],
+                cwd=top,
+                env=env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+                timeout=60,
+            )
+            with open(output) as handle:
+                self.assertEqual(handle.read(), "commits=" + want + "\n")
+
+    def run_step(self, commit_range, gitleaks=""):
         """Run the step in a two-commit repository; return (code, gitleaks args)."""
         top = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, top)
@@ -70,7 +116,10 @@ class SecretScan(unittest.TestCase):
         # The download, the checksum and the unpacking are not under test.
         for name in ("curl", "sha256sum", "tar"):
             self.script(os.path.join(fakes, name), "cat > /dev/null < /dev/null")
-        self.script(os.path.join(temp, "gitleaks"), 'printf "%s\\n" "$@" > ' + log)
+        self.script(
+            os.path.join(temp, "gitleaks"),
+            'printf "%s\\n" "$@" > ' + log + "\n" + gitleaks,
+        )
         env = dict(
             os.environ,
             PATH=fakes + os.pathsep + os.environ["PATH"],
@@ -102,9 +151,16 @@ class SecretScan(unittest.TestCase):
     def test_scans_the_range_with_merges_and_without_printing_secrets(self):
         code, args = self.run_step("HEAD~1..HEAD")
         self.assertEqual(code, 0)
-        self.assertIn("--log-opts=-m HEAD~1..HEAD", args)
+        self.assertIn("--log-opts=-m --text HEAD~1..HEAD", args)
         self.assertIn("--redact", args)
         self.assertIn("--no-color", args)
+
+    def test_a_finding_fails_the_step(self):
+        self.assertNotEqual(self.run_step("HEAD~1..HEAD", "exit 1")[0], 0)
+
+    def test_a_scan_that_stopped_early_fails_the_step(self):
+        said = "echo '7:00AM ERR error=\"stderr is not empty\"' >&2"
+        self.assertNotEqual(self.run_step("HEAD~1..HEAD", said)[0], 0)
 
     def test_a_range_git_cannot_read_fails_the_step(self):
         code, args = self.run_step("nosuchcommit..HEAD")

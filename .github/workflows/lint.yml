@@ -46,6 +46,7 @@ jobs:
           SKIP: gitleaks
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_SHA: ${{ github.sha }}
         run: |
@@ -55,6 +56,9 @@ jobs:
             # are in the merged tree (a file renamed on the base is checked
             # at its new path).
             range="$PR_BASE..HEAD"
+            # The secret scan reads the pull request's own commits. GitHub's
+            # merge commit would add everything the base gained since.
+            commits="$PR_BASE..$PR_HEAD"
           elif [ -n "$PUSH_BEFORE" ] && ! [[ "$PUSH_BEFORE" =~ ^0+$ ]] &&
                git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
             range="$PUSH_BEFORE..$PUSH_SHA"
@@ -62,7 +66,7 @@ jobs:
             # First push, or the previous tip is gone (history rewrite).
             range="$PUSH_SHA~1..$PUSH_SHA"
           fi
-          echo "range=$range" >> "$GITHUB_OUTPUT"
+          echo "commits=${commits:-$range}" >> "$GITHUB_OUTPUT"
           # Added, copied, modified or renamed files that still exist. A
           # failing diff must fail the job, not pass it with nothing checked.
           # NUL-separated, so unusual file names (spaces, non-ASCII,
@@ -85,9 +89,9 @@ jobs:
       # secret could show. Runs when the hooks failed too, so one push shows
       # both results. Testing/test_secret_scan.py tests this step.
       - name: Scan the commits for secrets
-        if: ${{ !cancelled() && steps.hooks.outputs.range != '' }}
+        if: ${{ !cancelled() && steps.hooks.outputs.commits != '' }}
         env:
-          RANGE: ${{ steps.hooks.outputs.range }}
+          RANGE: ${{ steps.hooks.outputs.commits }}
           # The same version as in .pre-commit-config.yaml. The checksum is
           # from the release's gitleaks_<version>_checksums.txt.
           GITLEAKS_VERSION: 8.30.1
@@ -105,4 +109,16 @@ jobs:
           echo "Scanning $count commit(s) in $RANGE"
           # -m: git log shows no diff for a merge commit without it, so a
           # secret added while resolving a conflict would go unseen.
-          "$RUNNER_TEMP/gitleaks" git --redact --no-color --verbose --no-banner --log-opts="-m $RANGE" .
+          # --text: also read files that git, or a .gitattributes line, calls
+          # binary.
+          status=0
+          "$RUNNER_TEMP/gitleaks" git --redact --no-color --verbose --no-banner \
+            --log-opts="-m --text $RANGE" . 2> "$RUNNER_TEMP/gitleaks.log" || status=$?
+          cat "$RUNNER_TEMP/gitleaks.log"
+          # When git warns about anything, gitleaks logs an error, stops
+          # reading and still passes.
+          if grep -Eq ' (ERR|FTL) |partial scan' "$RUNNER_TEMP/gitleaks.log"; then
+            echo "gitleaks did not read every commit; fix the error above"
+            exit 1
+          fi
+          exit "$status"
