@@ -3017,6 +3017,18 @@ class ThirdPreReview(StagingBase):
         self.assertEqual(result["returncode"], 127)
         self.assertEqual(keep, [])
 
+    def test_a_submitted_job_is_not_judged_by_an_older_local_run(self):
+        test_suite.write_run_result_file(
+            self.testing, {"succeeded": True, "vignette_status": "ok"}
+        )
+        with mock.patch.object(
+            test_suite, "submit_cluster_test", return_value="7"
+        ), mock.patch("sys.stdout"):
+            test_suite.run_test(self.vignette, "ex99_demo", self.args("--submit"))
+        result = test_suite.read_run_result(self.testing)
+        self.assertFalse(result["succeeded"])
+        self.assertNotIn("vignette_status", result)
+
     def execute(self, command, timeout):
         import run_tests
 
@@ -3392,6 +3404,21 @@ class FourthReview(StagingBase):
         self.testing = os.path.join(self.vignette, "Testing")
         self.addCleanup(test_suite.UNWRITTEN_RESULTS.clear)
         self.addCleanup(test_suite.SELECTED_THIS_RUN.clear)
+        self.addCleanup(self.next_invocation)
+        self.results = os.path.join(self.testing, "ex99_demo_results.json")
+
+    # main() writes its summary report beside test_suite.py: under a machine
+    # name that no real report has.
+    SCRATCH = ["--machine_name", "m"]
+
+    def next_invocation(self):
+        """Forget what only the process of one invocation knows."""
+        test_suite.JUDGED.clear()
+        test_suite.REFUSED_HERE.clear()
+        test_suite.NOT_SUBMITTED.clear()
+        test_suite.NOT_BLESSED.clear()
+        test_suite.SQUEUE_SILENT.clear()
+        test_suite.FAILED_PASSES.clear()
 
     def args(self, *extra):
         return test_suite.build_parser().parse_args(
@@ -3466,6 +3493,535 @@ class FourthReview(StagingBase):
         with mock.patch.object(test_suite.os, "remove", side_effect=OSError("no")):
             self.assertIsNone(test_suite.cannot_forget_result(self.testing))
         self.assertIsNone(test_suite.read_run_result(self.testing))
+
+    # -- a submitted job: neither "did not run" nor a verdict to bless ------
+    def numbers_only(self):
+        """Leave one baseline, which a job that ends well agrees with."""
+        shutil.rmtree(os.path.join(self.testing, "Baseline"))
+        os.mkdir(os.path.join(self.testing, "Baseline"))
+        self.write(
+            os.path.join(self.testing, "Baseline", os.path.basename(self.results)),
+            json.dumps({"status": "ok", "metrics": {}}),
+        )
+
+    def in_queue(self, active):
+        """active: True, False, or None where nobody can be asked."""
+        says = {True: "Slurm job 41 is still in the queue", False: "", None: None}
+        return mock.patch.object(test_suite, "_still_at_work", lambda job: says[active])
+
+    def submit(self, job="41", active=False):
+        with mock.patch.object(
+            test_suite, "submit_cluster_test", return_value=job
+        ) as sbatch, self.in_queue(active), mock.patch("sys.stdout"):
+            test_suite.run_test(self.vignette, "ex99_demo", self.args("--submit"))
+        return sbatch.called
+
+    def collect(self, *extra, active=False):
+        """Whether --generate-metrics calls the vignette failed."""
+        args = self.args("--generate-metrics", "--no-metrics", *extra)
+        with self.in_queue(active), mock.patch("sys.stdout"):
+            test_suite.run_test(self.vignette, "ex99_demo", args)
+            return test_suite.check_failure(self.testing, False)
+
+    def test_a_job_that_ends_during_the_collection_is_not_passed(self):
+        # CodeRabbit on #267: the old output was compared while the job was
+        # waiting, and the success it wrote next was joined to that.
+        self.numbers_only()
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        self.submit()
+        real = test_suite.judge_saved_run
+
+        def then_the_job_ends(testing_dir):
+            judged = real(testing_dir)
+            self.write(self.results, json.dumps({"status": "ok", "n": 2}))
+            return judged
+
+        with mock.patch.object(
+            test_suite, "judge_saved_run", then_the_job_ends
+        ), mock.patch.object(test_suite, "compare_images") as compared:
+            self.assertTrue(self.collect())
+        compared.assert_not_called()
+        report = self.report(selected=True)
+        self.assertTrue(report["any_tests_failed"])
+        self.assertFalse(self.collect())  # the next collection sees it whole
+
+    def test_a_job_still_in_the_queue_is_not_collected(self):
+        self.numbers_only()
+        self.submit()
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        self.assertTrue(self.collect(active=True))
+        self.assertIn(
+            "still in the queue",
+            test_suite.suite_failure(test_suite.read_run_result(self.testing)),
+        )
+        for active in (False, None):
+            self.assertFalse(self.collect(active=active))
+
+    def test_nothing_runs_over_a_job_still_at_work(self):
+        # Its results would be read as the new job's, or its output judged by
+        # the new run's verdict (CodeRabbit on #267).
+        self.submit("41")
+        for active in (True, None):
+            with self.subTest(active=active):
+                self.assertFalse(self.submit("42", active=active))
+                with self.in_queue(active), mock.patch.object(
+                    test_suite, "run_local_test"
+                ) as ran, mock.patch("sys.stdout"):
+                    test_suite.run_test(
+                        self.vignette, "ex99_demo", self.args("--no-metrics")
+                    )
+                ran.assert_not_called()
+                self.assertIn(
+                    "not run: Slurm job 41",
+                    test_suite.suite_failure(test_suite.read_run_result(self.testing)),
+                )
+                self.next_invocation()
+                self.assertEqual(
+                    test_suite._saved_result(self.testing)["submitted_job"], "41"
+                )
+        # With its results there and no squeue to ask, it has ended.
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        self.assertTrue(self.submit("42", active=None))
+
+    def test_the_note_is_there_before_the_job(self):
+        # CodeRabbit on #267: a stop, or a full disk, between Slurm's yes and
+        # the note left a job that nothing could collect.
+        test_suite.write_run_result_file(self.testing, {"succeeded": True, "n": 1})
+
+        def stopped(test_dir, script):
+            raise KeyboardInterrupt
+
+        with mock.patch.object(test_suite, "submit_cluster_test", stopped), mock.patch(
+            "sys.stdout"
+        ), self.assertRaises(KeyboardInterrupt):
+            test_suite.run_test(self.vignette, "ex99_demo", self.args("--submit"))
+        result = test_suite.read_run_result(self.testing)
+        self.assertTrue(result["job_pending"])
+        self.assertIn("number not recorded", test_suite.suite_failure(result))
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        self.assertTrue(test_suite.read_run_result(self.testing)["succeeded"])
+
+    def test_no_note_no_job(self):
+        test_suite.write_run_result_file(self.testing, {"succeeded": True, "n": 1})
+        with mock.patch.object(
+            test_suite.tempfile, "mkstemp", side_effect=OSError("quota")
+        ):
+            self.assertFalse(self.submit())
+        self.assertEqual(
+            test_suite.read_run_result(self.testing), {"succeeded": True, "n": 1}
+        )
+
+    def test_what_squeue_and_sbatch_say(self):
+        done = test_suite.subprocess.CompletedProcess
+        invalid = "slurm_load_jobs error: Invalid job id specified"
+        silent = done([], 1, "", "Unable to contact slurm controller")
+        late = test_suite.subprocess.TimeoutExpired("squeue", 60)
+        for answers, says in (
+            ([done([], 0, "RUNNING\n", "")], "still in the queue"),
+            ([done([], 0, "", "")], ""),
+            ([done([], 1, "", invalid)], ""),
+            ([silent, late, silent], "squeue fails"),  # never "it has ended"
+            ([silent, done([], 0, "", "")], ""),
+            ([FileNotFoundError("squeue")], None),
+        ):
+            with mock.patch.object(
+                test_suite.subprocess, "run", side_effect=answers
+            ) as asked, mock.patch.object(test_suite.time, "sleep"), mock.patch.dict(
+                os.environ, SQUEUE_STATES="RUNNING"
+            ):
+                heard = test_suite._still_at_work("41")
+            if says:
+                self.assertIn(says, heard)
+            else:
+                self.assertEqual(heard, says)
+            self.assertNotIn("SQUEUE_STATES", asked.call_args.kwargs["env"])
+            test_suite.SQUEUE_SILENT.clear()
+        with mock.patch.object(
+            test_suite.subprocess, "run", return_value=silent
+        ) as asked, mock.patch.object(test_suite.time, "sleep"):
+            for job in ("41", "42"):  # the second one does not wait again
+                self.assertIn(job, test_suite._still_at_work(job))
+            self.assertEqual(asked.call_count, test_suite.SQUEUE_TRIES)
+        test_suite.SQUEUE_SILENT.clear()
+        for number in (test_suite.JOB_NUMBER_UNKNOWN, test_suite.JOB_UNCLEAR):
+            self.assertIsNone(test_suite._still_at_work(number))
+        self.write(os.path.join(self.vignette, "s.sbat"), "")
+        failed = "sbatch: error: Batch job submission failed: "
+        for answer, job in (
+            (done([], 0, "Submitted batch job 41\n", ""), "41"),
+            (done([], 0, "", ""), test_suite.JOB_NUMBER_UNKNOWN),
+            (done([], 1, "", failed + "Invalid qos specification"), None),
+            (
+                done(
+                    [],
+                    1,
+                    "",
+                    failed + "Requested node configuration is not " "available",
+                ),
+                None,
+            ),
+            (
+                done([], 1, "", failed + "Socket timed out on send/recv operation"),
+                test_suite.JOB_UNCLEAR,
+            ),
+            (
+                done([], 1, "", failed + "Unable to contact slurm controller"),
+                test_suite.JOB_UNCLEAR,
+            ),
+            (
+                done(
+                    [], 1, "", "unknown option in plugstack.conf\n" + failed + "Timeout"
+                ),
+                test_suite.JOB_UNCLEAR,
+            ),
+            (done([], 1, "", "sbatch: unrecognized option '--x'"), None),
+            (done([], 1, "", ""), test_suite.JOB_UNCLEAR),
+            (FileNotFoundError("sbatch"), None),
+        ):
+            with mock.patch.object(
+                test_suite.subprocess, "run", side_effect=[answer]
+            ), mock.patch("sys.stdout"):
+                self.assertEqual(
+                    test_suite.submit_cluster_test(self.vignette, "s.sbat"), job
+                )
+
+    def test_the_script_is_found_from_a_relative_repository_path(self):
+        # On Shaheen, 28 Dec 2026: with "../" as the repository, as the README
+        # gives it, sbatch could not open any script.
+        self.write(os.path.join(self.vignette, "s.sbat"), "")
+        bin_dir = os.path.join(self.root, "bin")
+        sbatch = os.path.join(bin_dir, "sbatch")
+        self.write(
+            sbatch,
+            '#!/bin/bash\n[ -r "$1" ] || { echo "Unable to open file $1" >&2; exit 1; }\n'
+            'echo "Submitted batch job 41"\n',
+        )
+        os.chmod(sbatch, 0o755)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(os.path.join(self.repo, "Testing"))
+        path = bin_dir + os.pathsep + os.environ["PATH"]
+        with mock.patch.dict(os.environ, PATH=path), mock.patch("sys.stdout"):
+            for root in ("..", self.repo):
+                vignette = os.path.join(root, "ParaView_Vignettes", "ex99_demo")
+                self.assertEqual(
+                    test_suite.submit_cluster_test(vignette, "s.sbat"), "41"
+                )
+
+    def test_a_submission_nobody_can_vouch_for_keeps_its_note(self):
+        # Pre-review of #267: sbatch can time out after the controller has
+        # queued the job. The old local result was put back, and vouched for
+        # what that job wrote.
+        test_suite.write_run_result_file(
+            self.testing, {"succeeded": True, "vignette_status": "ok"}
+        )
+        self.submit(test_suite.JOB_UNCLEAR)
+        self.assertEqual(test_suite.NOT_SUBMITTED, ["ex99_demo"])
+        self.assertFalse(self.submit("42", active=None))
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        with mock.patch.object(test_suite, "bless_test") as blessed:
+            self.collect("--bless", active=None)
+        blessed.assert_not_called()
+
+    def test_an_earlier_runs_output_is_not_collected_as_the_jobs(self):
+        # Pre-review of #267: an image the job no longer makes was compared
+        # from the earlier run, and passed.
+        from PIL import Image
+
+        def make_png(path):
+            Image.new("RGB", (8, 8), "red").save(path)
+
+        image = os.path.join(self.vignette, "output", "a.png")
+        for path in (image, os.path.join(self.testing, "Baseline", "a.png")):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            make_png(path)
+        old = [
+            os.path.join(self.vignette, "output", "frames", "old.png"),
+            os.path.join(self.testing, "output.log"),
+            os.path.join(self.testing, "other_results.json"),
+        ]
+        os.makedirs(os.path.dirname(old[0]))
+        for path in old:
+            self.write(path, "{}")
+        self.write(
+            os.path.join(self.testing, "Baseline", os.path.basename(self.results)),
+            json.dumps({"status": "ok", "metrics": {}}),
+        )
+        self.submit()
+        self.assertTrue(os.path.exists(image))  # until the job has ended
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        self.assertTrue(self.collect(active=True))
+        self.assertTrue(os.path.exists(image))
+        self.assertTrue(self.collect())
+        for path in [image] + old:
+            self.assertFalse(os.path.exists(path), path)
+        self.assertTrue(os.path.exists(self.results))
+        make_png(image)  # the job does make it
+        self.assertFalse(self.collect())
+        self.assertTrue(os.path.exists(image))
+
+    def test_a_note_without_the_earlier_output_is_not_compared(self):
+        self.numbers_only()
+        self.submit()
+        note = test_suite._saved_result(self.testing)
+        del note["output_before"]
+        test_suite.write_run_result_file(self.testing, note)
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        self.assertTrue(self.collect())
+
+    def test_a_link_the_job_makes_again_is_the_jobs(self):
+        self.numbers_only()
+        output = os.path.join(self.vignette, "output")
+        links = {n: os.path.join(output, n) for n in ("again", "through", "old")}
+        targets = {n: os.path.join(self.root, n) for n in links}
+        for name, link in links.items():
+            self.write(targets[name], "1")
+            os.symlink(targets[name], link)
+            # Not of this very clock tick, as an earlier run's never are.
+            for path in (link, targets[name]):
+                os.utime(path, (1, 1), follow_symlinks=False)
+        self.submit()
+        os.remove(links["again"])
+        os.symlink(targets["again"], links["again"])
+        self.write(targets["through"], "22")
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        self.collect()
+        self.assertEqual(
+            [os.path.lexists(links[n]) for n in ("again", "through", "old")],
+            [True, True, False],
+        )
+        self.assertTrue(os.path.exists(targets["old"]))
+
+    def test_output_that_cannot_be_cleared_stops_the_local_run(self):
+        # Pre-review of #267: the run went on, and an image it did not make
+        # was compared from the earlier run.
+        real = os.remove
+
+        def refuse(path, *args, **kwargs):
+            if path.endswith("old.png"):
+                raise PermissionError(path)
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(test_suite.os, "remove", refuse), mock.patch.object(
+            test_suite, "run_local_test"
+        ) as ran, mock.patch("sys.stdout"):
+            test_suite.run_test(self.vignette, "ex99_demo", self.args("--no-metrics"))
+            self.assertTrue(test_suite.check_failure(self.testing, False))
+        ran.assert_not_called()
+        self.assertIn(
+            "cannot be removed",
+            test_suite.suite_failure(test_suite.read_run_result(self.testing)),
+        )
+
+    def test_a_deleted_file_that_nfs_keeps_does_not_stop_the_run(self):
+        # /code-review of #267: a viewer that still had an image open.
+        output = os.path.join(self.vignette, "output")
+        kept = [os.path.join(output, *p) for p in ((".nfs01",), ("frames", ".nfs02"))]
+        real_file = os.path.join(output, "frames", "a.png")
+        for path in kept + [real_file, os.path.join(output, "frames", "0.png")]:
+            self.write(path, "x")
+        stuck = {".nfs01", ".nfs02"}
+        real = os.unlink
+
+        def busy(path, *args, **kwargs):
+            if os.path.basename(path) in stuck:
+                raise OSError(16, "Device or resource busy", path)
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(test_suite.os, "remove", busy), mock.patch.object(
+            test_suite.os, "unlink", busy
+        ), mock.patch("sys.stdout"):
+            self.assertIsNone(test_suite.clear_output_directory(self.vignette))
+            self.assertFalse(os.path.exists(real_file))
+            self.assertTrue(os.path.exists(kept[1]))
+            self.write(real_file, "x")
+            stuck.add("a.png")
+            left = test_suite.clear_output_directory(self.vignette)
+        self.assertIn("frames cannot be removed", left)
+
+    def test_a_refused_bless_is_not_reported_as_recorded(self):
+        # On Shaheen, 28 Dec 2026: "not blessed", then "Baselines recorded".
+        self.numbers_only()
+        self.submit()
+        argv = [self.repo, "--test_type", "ParaView"] + self.SCRATCH
+        argv += ["--no-metrics", "--bless", "--test_number", "1"]
+        for active, extra in (
+            (True, []),
+            (True, ["--generate-metrics"]),
+            (False, ["--generate-metrics"]),
+        ):
+            if not active:
+                self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+            self.next_invocation()
+            out = io.StringIO()
+            with self.in_queue(active), mock.patch("sys.stdout", out):
+                test_suite.main(argv + extra + ["--skip-preflight"])
+            self.assertIn("Not blessed (see above)", out.getvalue())
+            self.assertNotIn("Baselines recorded", out.getvalue())
+
+    def test_old_output_that_cannot_be_removed_fails_the_collection(self):
+        self.numbers_only()
+        os.makedirs(os.path.join(self.vignette, "output"), exist_ok=True)
+        self.write(os.path.join(self.vignette, "output", "old.csv"), "1")
+        self.write(os.path.join(self.vignette, "output", ".nfs01"), "1")
+        self.submit()
+        note = test_suite._saved_result(self.testing)["output_before"]
+        self.assertIn("output/old.csv", note)
+        self.assertNotIn("output/.nfs01", note)
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        with mock.patch.object(test_suite, "_output_files", side_effect=OSError("x")):
+            self.assertTrue(self.collect())
+            self.assertFalse(self.submit("42"))
+        self.assertFalse(self.collect())
+
+    def test_a_job_that_ends_between_two_passes_keeps_its_note(self):
+        # Pre-review of #267: the second pass ran and its result was replaced
+        # by the note, so the summary called a failed run passed.
+        self.submit()
+        argv = [self.repo, "--test_type", "ParaView"] + self.SCRATCH
+        argv += ["--no-metrics"]
+        argv += ["--skip-preflight", "--repeat", "2", "--test_number", "1"]
+        says = iter(["Slurm job 41 is still in the queue", ""])
+        with mock.patch.object(
+            test_suite, "_still_at_work", lambda job: next(says)
+        ), mock.patch.object(test_suite, "run_local_test") as ran, mock.patch(
+            "sys.stdout"
+        ):
+            self.assertEqual(test_suite.main(argv), 13)
+        ran.assert_not_called()
+        report = self.report(selected=True)
+        self.assertTrue(report["any_tests_failed"])
+        self.assertEqual(test_suite._saved_result(self.testing)["submitted_job"], "41")
+
+    def test_an_earlier_failed_pass_does_not_replace_a_jobs_note(self):
+        test_suite.write_run_result_file(self.testing, {"succeeded": False, "n": 1})
+        failed = test_suite.snapshot_gate_files(self.testing)
+        self.submit()
+        test_suite.restore_gate_files(self.testing, failed)
+        self.assertEqual(test_suite._saved_result(self.testing)["submitted_job"], "41")
+        self.assertEqual(
+            test_suite.read_run_result(self.testing), {"succeeded": False, "n": 1}
+        )
+
+    def test_clean_leaves_a_job_at_work_its_note(self):
+        argv = [self.repo, "--test_type", "ParaView", "--clean"]
+        self.submit()
+        note = os.path.join(self.testing, "run_result.json")
+        with mock.patch.object(test_suite, "clean_test_files") as cleaned:
+            with self.in_queue(True), mock.patch("sys.stdout"):
+                self.assertEqual(test_suite.main(argv), 13)
+            self.assertNotIn(mock.call(self.testing), cleaned.call_args_list)
+            with self.in_queue(False), mock.patch("sys.stdout"):
+                self.assertEqual(test_suite.main(argv), 0)
+            self.assertIn(mock.call(self.testing), cleaned.call_args_list)
+        self.assertTrue(os.path.exists(note))
+
+    def test_a_vignette_named_twice_is_submitted_once(self):
+        argv = [self.repo, "--test_type", "ParaView"] + self.SCRATCH
+        argv += ["--submit", "--no-metrics"]
+        argv += ["--skip-preflight", "--test_number", "0", "0"]
+        with mock.patch.object(
+            test_suite, "submit_cluster_test", return_value="41"
+        ) as sbatch, self.in_queue(True), mock.patch("sys.stdout"):
+            self.assertEqual(test_suite.main(argv), 0)
+        self.assertEqual(sbatch.call_count, 1)
+
+    def test_a_submission_that_was_refused_does_not_exit_0(self):
+        argv = [self.repo, "--test_type", "ParaView"] + self.SCRATCH
+        argv += ["--submit", "--no-metrics"]
+        for job, code in (("41", 0), (None, 13)):
+            test_suite.NOT_SUBMITTED.clear()
+            with mock.patch.object(
+                test_suite, "submit_cluster_test", return_value=job
+            ), self.in_queue(False), mock.patch("sys.stdout"):
+                self.assertEqual(test_suite.main(argv + ["--skip-preflight"]), code)
+        test_suite.NOT_SUBMITTED.clear()
+
+    def test_a_submitted_job_is_collected_once_it_has_finished(self):
+        self.numbers_only()
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        test_suite.write_run_result_file(
+            self.testing, {"succeeded": True, "vignette_status": "ok"}
+        )
+        self.submit()
+        # The results there are the earlier run's.
+        self.assertTrue(self.collect())
+        self.assertIn(
+            "job 41", test_suite.suite_failure(test_suite.read_run_result(self.testing))
+        )
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}, "n": 2}))
+        self.assertFalse(self.collect())
+        result = test_suite.read_run_result(self.testing)
+        self.assertTrue(result["succeeded"])
+        self.assertIsNone(test_suite.suite_failure(result))
+        with mock.patch.object(test_suite, "bless_test") as bless:
+            self.collect("--bless")
+        bless.assert_not_called()
+        self.write(self.results, json.dumps({"status": "failed", "message": "bad"}))
+        self.assertTrue(self.collect())
+        self.assertEqual(test_suite.read_run_result(self.testing)["error"], "bad")
+
+    def test_a_submission_that_failed_leaves_the_last_result(self):
+        test_suite.write_run_result_file(self.testing, {"succeeded": True, "n": 1})
+        self.submit(job=None)
+        self.assertEqual(
+            test_suite.read_run_result(self.testing), {"succeeded": True, "n": 1}
+        )
+
+    def test_a_finished_job_nobody_collected_is_no_pass(self):
+        # Pre-review of #267: the summary paired the job's own "ok" with the
+        # comparisons of an earlier run, and called the vignette passed.
+        compared = os.path.join(self.testing, "results_comparison.json")
+        self.write(compared, json.dumps({"status": "PASS"}))
+        self.submit()
+        self.assertFalse(os.path.exists(compared))
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        self.write(compared, json.dumps({"status": "PASS"}))
+        for selected in (False, True):
+            with self.subTest(selected=selected):
+                report = self.report(selected)
+                self.assertEqual(bool(report["skipped_tests"]), not selected)
+                run = report["test_results"]["ex99_demo"]
+                self.assertEqual(run["run_succeeded"], selected)
+
+    def report(self, selected):
+        """The summary report; `selected`: this invocation chose the vignette."""
+        test_suite.SELECTED_THIS_RUN.clear()
+        if selected:
+            test_suite.SELECTED_THIS_RUN.add(os.path.realpath(self.testing))
+        report, real = {}, json.dump
+
+        def dump(obj, *a, **k):
+            if isinstance(obj, dict) and "any_tests_failed" in obj:
+                report.update(obj)
+            return real(obj, *a, **k)
+
+        with mock.patch.object(test_suite.json, "dump", dump), mock.patch("sys.stdout"):
+            test_suite.create_summary_report(
+                os.path.dirname(self.vignette),
+                "ParaView",
+                "m",
+                False,
+                check_performance=False,
+            )
+        return report
+
+    def test_a_refused_resubmission_does_not_fail_the_waiting_job(self):
+        self.submit()
+        self.submit(job=None)
+        self.assertTrue(test_suite.read_run_result(self.testing)["job_pending"])
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        result = test_suite.read_run_result(self.testing)
+        self.assertTrue(result["succeeded"])
+        self.assertIsNone(test_suite.suite_failure(result))
+        self.assertNotIn("job_pending", result)
+
+    def test_the_report_calls_a_waiting_job_not_run_unless_collected(self):
+        self.submit()
+        for selected in (False, True):
+            with self.subTest(selected=selected):
+                report = self.report(selected)
+                self.assertEqual(report["any_tests_failed"], selected)
+                self.assertEqual(bool(report["skipped_tests"]), not selected)
 
 
 if __name__ == "__main__":

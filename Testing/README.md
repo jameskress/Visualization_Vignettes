@@ -349,8 +349,9 @@ structured results JSON, and any declared numeric CSV extracts. Review the diff
 before committing: a blessed baseline is an assertion about what correct looks
 like.
 
-A local run clears `output/` as it starts. `--generate-metrics --bless` does not:
-what is in `output/` then ends up in the baseline, an older run's files included.
+A local run clears `output/` as it starts, and does not run if it cannot, so
+nothing an earlier run left there ends up in the baseline (`ex12` counts the
+files it produced). `--clean` only touches `Testing/`.
 
 ### Updating a baseline
 
@@ -387,9 +388,22 @@ Useful related flags:
 | `--threads N` | Threads per rank. Defaults to `$SLURM_CPUS_PER_TASK`. |
 | `--timeout N` | Seconds before a vignette is killed and marked failed. Default 3600. |
 | `--stage-dir DIR` | Node-local directory outside the repository, such as `/tmp`. One that belongs to another user, or that others can write to, is refused (a sticky one, as `/tmp` is, is fine), because the vignette's script runs from there. Each vignette runs from a copy of its directory there, so everything it writes (`output/`, logs, movies) goes to node-local storage while it is timed, and what it wrote is copied back afterwards: writing to a slow shared file system is not timed (reading the data still is). Setting up the stage changes no output in the checkout (a setup that fails is recorded as the vignette's result); as the run starts, the vignette's `output/` and its previous `run_result.json` there are cleared, and nothing more changes until the copy back. One node only, and on the job's node (the batch script or an srun step) when the run goes through Slurm or mpirun spans the job's nodes; not on Windows. The vignette runs from the stage, so give `--vignette-arg` paths absolute; `--vignette-arg` must not set `--machine`, `--ranks`, `--nodes`, `--output-dir` or `--testing-dir`: the suite judges by its own `--machine`, `--ranks` and `--nodes`, and output must go to the stage. The Shaheen suites pass one. Staging changes the whole run, so a machine's staged runs have their own history for every figure; across machines they are compared, marked as staged. A failed copy back keeps the stage and fails that vignette only (no comparison, no blessing, nothing added to the history); so does a run whose `srun` or `mpirun` did not end by itself (killed at a timeout or by the OOM killer, or stopped twice), whose ranks may still be writing. |
+| `--submit` | Submit each vignette's own `.sbat` script to Slurm instead of running it here. The suite notes the job in the vignette's `run_result.json`; collect it with `--generate-metrics`. Exit code 13 when a vignette was not submitted, or when `sbatch` failed in a way that does not show whether Slurm took the job. |
+| `--generate-metrics` | Judge the output already on disk without running anything. For a submitted vignette, run it in the same checkout and on the same cluster once the job has ended: until then the vignette is not compared and counts as failed. Files in `output/`, results files and logs that were there before the submission and that the job did not write again are removed first, so they are not judged as the job's. The old text comparison (ex00 to ex06) does not apply: it reads a log that only a local run writes. |
 | `--no-offscreen` | Do not force offscreen rendering. Required by `ex11`, which runs under `Scripts/run_with_display.sh`. |
 | `--image-tolerance F` | Fraction of pixels allowed to be different. Default `0.001`. |
 | `--vignette-arg ARG` | Forward an extra flag verbatim to every vignette. Repeatable. |
+
+**One run of a vignette at a time.** While a submitted job is in the queue, the
+suite refuses to submit that vignette again, to run it here, or to `--clean` it,
+because the job writes into the same checkout. It asks `squeue`; if that fails,
+it takes the job to be still at work. Where it cannot ask (no `squeue`, or a job
+whose number it never learned), the job counts as ended once its results are
+there. To give up a job (it left no results, it never existed, or `squeue` will
+not answer again), remove the vignette's `Testing/run_result.json`, which the
+message names; that job can then no longer be collected. The suite does not notice
+a local run that is still going in the same checkout: do not submit or start
+that vignette until it has ended.
 
 ### Rendering determinism
 

@@ -487,15 +487,13 @@ python test_suite.py ../ ... --test_number 7 --bless --no-metrics
 
 `--generate-metrics --bless` blesses from outputs already on disk without
 re-running, which is useful after a long suite run you have already inspected.
-It blesses only where `run_result.json` says that the last local run finished: not
-after a crash, a timeout or a skip. A job sent with `--submit` writes no such file,
-so an earlier local run's counts for the job when it is collected: one that finished
-vouches for the job's output, even while the job is still writing it, and one that
-was stopped fails the job. Bless a job's output by running the suite with `--bless`
-inside the job.
+It blesses only what `run_result.json` says a finished local run wrote: not a
+crash, a timeout or a skip, and not the output of a job sent with `--submit`,
+for which the file holds only the suite's note about the job.
 
-A local run clears `output/` as it starts, so a blessing run does not record what an
-earlier one left (ex12 counts files it produced). `--generate-metrics` clears nothing.
+A local run clears `output/` as it starts, and does not run if it cannot, so a
+blessing run never records what an earlier one left (ex12 counts files it
+produced).
 
 ---
 
