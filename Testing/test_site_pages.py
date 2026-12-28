@@ -42,6 +42,7 @@ def make_repo(root):
     ):
         base = os.path.join(root, suite, name, "Testing", "Baseline")
         os.makedirs(base)
+        open(os.path.join(root, suite, name, name + ".py"), "w").close()
         open(os.path.join(base, "known_good_value.txt"), "w").close()
         for image in images:
             with open(os.path.join(base, image), "wb") as fh:
@@ -104,7 +105,7 @@ class Baselines(unittest.TestCase):
                 )
             )
         )
-        self.assertIn("No image: this vignette checks numbers.", gallery)
+        self.assertIn("No baseline image.", gallery)
         self.assertIn("(+1 site-specific set)", gallery)
         # The per-site image itself is not copied.
         self.assertFalse(
@@ -209,6 +210,8 @@ class Baselines(unittest.TestCase):
             "Baseline",
         )
         os.makedirs(base)
+        script = os.path.join(base, "..", "..", "ex10_visitColormapFidelity.py")
+        open(script, "w").close()
         with open(os.path.join(base, "frame#1 a.png"), "wb") as fh:
             fh.write(PNG)
         out = os.path.join(self.repo, "_site")

@@ -126,17 +126,19 @@ class VignetteCount(unittest.TestCase):
                     with open(os.path.join(path, metrics), "w") as handle:
                         json.dump({"2026-12-01T10:00:00": record}, handle)
             # A directory left behind by an old run holds no script.
-            os.makedirs(os.path.join(root, "VisIt_Vignettes/ex99_old/Testing"))
+            os.makedirs(os.path.join(root, "VisIt_Vignettes/ex99_old/Testing/Baseline"))
             out = os.path.join(root, "site")
-            dashboard.build_site(out, repo_root=root)
-            with open(os.path.join(out, "index.html")) as handle:
+            dashboard.build_site(os.path.join(out, "dashboard"), repo_root=root)
+            site_pages.build(out, root)
+            with open(os.path.join(out, "dashboard", "index.html")) as handle:
                 self.assertIn(
                     "1 ParaView and 2 VisIt vignettes on 1 active", handle.read()
                 )
-
-    def test_the_landing_page_and_the_dashboard_say_the_same(self):
-        total, _ = site_pages.vignette_stat(site_pages.baselines(), set())
-        self.assertEqual(total, sum(dashboard.vignettes_in_repo().values()))
+            # Neither page asks for a baseline: none of these has one.
+            with open(os.path.join(out, "root", "index.html")) as handle:
+                landing = handle.read()
+            self.assertIn("1 ParaView, 2 VisIt; 1 with no recorded run", landing)
+            self.assertIn("1 ParaView and 2 VisIt vignettes, and in situ", landing)
 
 
 class SpeedIndexKey(unittest.TestCase):

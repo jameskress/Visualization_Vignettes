@@ -44,7 +44,6 @@ from dashboard import (  # noqa: E402
     REPO_ROOT,
     REPO_URL,
     SUITES,
-    VIGNETTE_RE,
     css,
     esc,
     site_header,
@@ -276,30 +275,24 @@ def page(title, body, footer, here, script=""):
     )
 
 
-def vignette_number(name):
-    match = VIGNETTE_RE.match(name)
-    return int(match.group(1)) if match else None
-
-
 def baselines(repo=REPO_ROOT):
     """{number: {"dir": {tool: name}, "images": {tool: [path]}, "sites": {tool: n}}}
 
-    Paths are relative to the repository. Images are the default set only;
+    Every vignette in the repository (dashboard.vignettes_in_repo), so one that
+    has no baseline yet is counted and shown without images. Paths are relative
+    to the repository. Images are the default set only;
     "sites" counts the per-site subdirectories that hold their own set.
     """
     found = {}
+    in_repo = dashboard.vignettes_in_repo(repo)
     for tool, suite in SUITES:
-        root = os.path.join(repo, suite)
-        if not os.path.isdir(root):
-            continue
-        for name in sorted(os.listdir(root)):
-            number = vignette_number(name)
-            base = os.path.join(root, name, "Testing", "Baseline")
-            if number is None or not os.path.isdir(base):
-                continue
+        for number, name in sorted(in_repo[tool].items()):
+            base = os.path.join(repo, suite, name, "Testing", "Baseline")
             entry = found.setdefault(number, {"dir": {}, "images": {}, "sites": {}})
             entry["dir"][tool] = name
-            entries = sorted(os.listdir(base), key=natural_key)
+            entries = (
+                sorted(os.listdir(base), key=natural_key) if os.path.isdir(base) else []
+            )
             entry["images"][tool] = [
                 os.path.join(suite, name, "Testing", "Baseline", f)
                 for f in entries
@@ -371,7 +364,7 @@ def url(path):
 
 def _frames(paths, placed, tool, title):
     if not paths:
-        return "<p class='note'>No image: this vignette checks numbers.</p>"
+        return "<p class='note'>No baseline image.</p>"
     figures = []
     for path in paths:
         full, preview, size = placed[path]

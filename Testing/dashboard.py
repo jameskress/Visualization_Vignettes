@@ -406,18 +406,19 @@ def load_histories(repo_root=REPO_ROOT):
 
 
 def vignettes_in_repo(repo_root=REPO_ROOT):
-    """{tool: number of vignettes in the repository}, recorded or not: the
-    ex* directories that hold a script (an empty leftover is no vignette)."""
-    return {
-        tool: len(
-            {
-                os.path.dirname(path)
-                for path in glob.glob(os.path.join(repo_root, suite_dir, "ex*", "*.py"))
-                if VIGNETTE_RE.match(os.path.basename(os.path.dirname(path)))
-            }
-        )
-        for tool, suite_dir in SUITES
-    }
+    """{tool: {number: directory name}} of the vignettes in the repository,
+    with or without a recorded run or a baseline: the ex* directories that hold
+    a script (a leftover without one is no vignette). The one rule behind every
+    count on the site: the front page, the landing page and the gallery."""
+    found = {tool: {} for tool, _ in SUITES}
+    for tool, suite_dir in SUITES:
+        for path in sorted(
+            glob.glob(os.path.join(repo_root, suite_dir, "ex*", "*.py"))
+        ):
+            name = os.path.basename(os.path.dirname(path))
+            if VIGNETTE_RE.match(name):
+                found[tool][vignette_number(name)] = name
+    return found
 
 
 def load_retired(repo_root=REPO_ROOT):
@@ -2746,7 +2747,7 @@ def render_freshness(states, configs, now):
 
 
 def render_index(histories, states, generated, now=None, in_repo=None):
-    """The dashboard's front page. in_repo: vignettes_in_repo's counts; a new
+    """The dashboard's front page. in_repo: vignettes_in_repo's result; a new
     vignette is in the suite before its first recorded run (28 Dec 2026: the
     page said 15 VisIt vignettes while the repository had 16)."""
     speed_section, speed_script = render_speed_index(histories, states)
@@ -2779,8 +2780,8 @@ def render_index(histories, states, generated, now=None, in_repo=None):
         "<p class='lede'>{0} ParaView and {1} VisIt vignettes on {2} active "
         "configurations at {3} sites, each shown at its own latest run. "
         "<a href='machines.html'>What each machine is</a>.</p>".format(
-            in_repo["ParaView"],
-            in_repo["VisIt"],
+            len(in_repo["ParaView"]),
+            len(in_repo["VisIt"]),
             len(active),
             len({site_of(c) for c in active}),
         ),
