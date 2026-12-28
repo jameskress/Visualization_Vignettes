@@ -142,7 +142,8 @@ def main():
         print(
             "No image times: this Ascent has no image-times patch (README, Ascent), "
             "the run ended before its first image (these are an earlier job's), or "
-            "it could not write the file (then the run's log says so)."
+            "it could not open the file (then the run's log says so) or write to it "
+            "(a full disk or quota, which nothing reports)."
         )
     elif untimed:
         saved = {name: size for _, _, size, name in times}

@@ -483,7 +483,7 @@ class GeneratedScripts(unittest.TestCase):
             self.assertEqual(
                 self.read(os.path.join(out, "ascent_images_300.txt")), "a line\n"
             )
-            # No log, no run: the reduction would take it for one without images.
+            # One that can be neither emptied nor removed stops the job.
             os.remove(os.path.join(out, "ascent_images_400.txt"))
             os.mkdir(os.path.join(out, "ascent_images_400.txt"))
             r = self.prepare(out, 400)
