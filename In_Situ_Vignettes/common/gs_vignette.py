@@ -801,12 +801,18 @@ def run_settings(template, overrides):
 
 def launcher_command(launcher, ranks):
     """The MPI launcher as a list: "mpiexec" -> mpiexec -n R; "srun" ->
-    srun -n R; anything else is used as given with {ranks} filled in. One
-    that cannot be found is refused here, not after the last run is gone."""
-    if launcher in ("mpiexec", "mpirun", "srun"):
-        command = [launcher, "-n", str(ranks)]
-    else:
-        command = shlex.split(launcher.format(ranks=ranks))
+    srun -n R; anything else is used as given with {ranks} filled in."""
+    if launcher in ("mpiexec", "mpirun"):
+        return [launcher, "-n", str(ranks)]
+    if launcher == "srun":
+        return ["srun", "-n", str(ranks)]
+    return shlex.split(launcher.format(ranks=ranks))
+
+
+def find_launcher(launcher, ranks):
+    """launcher_command() for a launch from another directory. One that
+    cannot be found is refused here, not after the last run is gone."""
+    command = launcher_command(launcher, ranks)
     if not command or not shutil.which(command[0]):
         raise SystemExit(
             "error: the launcher {0!r} is not a program that can be run. Set "
@@ -863,7 +869,7 @@ def prepare_and_run(args):
     posthoc = os.path.join(vignette_dir, "{0}_posthoc.py".format(prefix))
     if args.variant == "pvti" and os.path.isfile(posthoc):
         pvbatch = paraview_tool(ran, "pvbatch", args.pvbatch)
-    launcher = launcher_command(args.launcher, args.ranks)
+    launcher = find_launcher(args.launcher, args.ranks)
 
     if os.path.exists(work):
         # A run directory is the evidence for one verdict. Mixing an old
