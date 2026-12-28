@@ -300,8 +300,9 @@ XVFB_SCREEN=1280x1280x24 ../Scripts/run_with_display.sh \
 Pass the **same `--run-id`** to both so `manage_metrics.py --remove-run` can
 undo the pair as one unit. Run both in the same shell: `--merge-summary` adds
 ex11 to the summary report the first call wrote only when `VV_SUMMARY_RUN` is
-the same; otherwise the report covers ex11 alone and is marked
-`merge_not_done` and `any_tests_failed`.
+the same. Otherwise ex11's results go to a report of their own, named
+`...+refused_summary_report.json` and marked `merge_not_done` and
+`any_tests_failed`, and the first call's report stays without them.
 
 ### VisIt
 

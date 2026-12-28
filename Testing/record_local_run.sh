@@ -59,7 +59,7 @@ try:
 except (FileNotFoundError, ValueError):  # none, or an old one cut short
     d = {}
 if d.get("summary_run") != os.environ["VV_SUMMARY_RUN"]:
-    print("%s: no summary report from this run: the suite stopped before writing one (see the record_*.log files)" % t)
+    print("%s: no summary report from this run: the suite stopped before writing one, or its ex11 call was not merged (see the record_*.log files)" % t)
     sys.exit(1)
 if d.get("merge_not_done"):
     print("%s: INCOMPLETE, an earlier call's results are missing from the report: %s" % (t, d["merge_not_done"]))

@@ -1581,17 +1581,29 @@ def merge_decision(earlier, token):
     return None
 
 
-def run_report_path(path, token):
+def run_report_path(path, token, kind=""):
     """The run's own copy of its report at `path`, written by no other run and
     kept until the run is finished. A token that does not fit a file name is
-    shortened and told apart by a hash."""
+    shortened and told apart by a hash. With `kind` REFUSED, the file for the
+    results of its calls that could not merge."""
+    token = token or ""
     folder, name = os.path.split(path)
     stem = name[: -len("_summary_report.json")]
     safe = re.sub(r"[^\w.-]", "_", token)
     if safe != token or len(safe) > 80:
         digest = hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
         safe = "{0}-{1}".format(safe[:60], digest[:12])
-    return os.path.join(folder, "{0}.{1}_summary_report.json".format(stem, safe))
+    return os.path.join(
+        folder, "{0}.{1}{2}_summary_report.json".format(stem, safe, kind)
+    )
+
+
+# No token's file name can end in this: "+" is replaced in run_report_path.
+REFUSED = "+refused"
+
+
+def waits(status):
+    return isinstance(status, dict) and bool(status.get("not_run"))
 
 
 def unfinished(report):
@@ -1599,76 +1611,110 @@ def unfinished(report):
     later call may come to merge it in. One that skipped itself (its input is
     not downloaded) is not waited for."""
     results = report.get("test_results")
-    return isinstance(results, dict) and any(
-        isinstance(status, dict) and status.get("not_run")
-        for status in results.values()
-    )
+    return isinstance(results, dict) and any(map(waits, results.values()))
 
 
-def report_to_merge_into(path, own, token, later):
-    """(this run's earlier report, None), or (None, why there is none to
-    merge `later` into). The run's own copy comes first: the report at `path`
-    may be another run's by now (CodeRabbit on #268)."""
-    source = own if own is not None and os.path.isfile(own) else path
-    if not os.path.isfile(source):
+def read_run_report(path, token, later, refused=False):
+    """(the report at `path`, None), or (None, why `later` cannot be merged
+    into it). One marked merge_not_done lacks its run's other results, so it
+    serves only as a file of `refused` results."""
+    if not os.path.isfile(path):
         return None, "there is no earlier report"
-    earlier, unreadable = read_earlier_report(source)
-    why_not = (
-        unreadable or merge_decision(earlier, token) or shape_problem(earlier, later)
-    )
-    if why_not is not None:
-        return None, why_not
-    if source == own and not earlier.get("merge_not_done"):
-        # A call that was refused in between left its results at `path` alone.
-        partial, _ = read_earlier_report(path)
-        if (
-            partial
-            and partial.get("merge_not_done")
-            and merge_decision(partial, token) is None
-            and shape_problem(partial, later) is None
-        ):
-            results = partial["test_results"]
-            did = {n for n, s in results.items() if not (s or {}).get("not_run")}
-            earlier = merge_summary(earlier, partial, did)
-            del earlier["merge_not_done"]
-    return earlier, None
+    report, why_not = read_earlier_report(path)
+    why_not = why_not or merge_decision(report, token) or shape_problem(report, later)
+    if why_not is None and not refused and report.get("merge_not_done"):
+        why_not = str(report["merge_not_done"])
+    return (None, why_not) if why_not else (report, None)
 
 
-def write_reports(path, own, token, report, refused):
-    """Write the report to `path`, and to the run's own copy while the run is
-    unfinished. A call that was refused a merge replaces neither its run's
-    own copy nor another run's report: it may have named the wrong run
-    (pre-review of #268). Returns where the report is, None if nowhere."""
-    if own is None and refused:
-        own = run_report_path(path, "no-token")
-        has_own = False  # nothing is merged into this one
+def report_to_merge_into(path, token, later):
+    """(this run's earlier report, where it is, None), or (None, None, why
+    there is none). The run's own copy comes first: the report at `path` may
+    be another run's by now (CodeRabbit on #268)."""
+    own = run_report_path(path, token) if token else None
+    reasons = []
+    for source in (own, path) if own and os.path.isfile(own) else (path,):
+        earlier, why_not = read_run_report(source, token, later)
+        if earlier is not None:
+            break
+        reasons.append(why_not)
     else:
-        has_own = own is not None and os.path.isfile(own)
-    keep_own = refused or unfinished(report)
+        return None, None, reasons[0]
+    left, _ = read_run_report(
+        run_report_path(path, token, REFUSED), token, later, refused=True
+    )
+    if left is not None:
+        # What refused calls ran. Only what this run still waits for: they
+        # may be older than its other results.
+        left.pop("merge_not_done", None)
+        known = earlier["test_results"]
+        did = {
+            name
+            for name, status in left["test_results"].items()
+            if not waits(status) and (name not in known or waits(known[name]))
+        }
+        earlier = merge_summary(earlier, left, did)
+    return earlier, source, None
+
+
+def drop(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    except OSError as err:
+        print("  WARNING: could not remove {0}: {1}".format(path, err))
+
+
+def write_run_report(path, token, report):
+    """Write `report` to `path`, and to the run's own copy while the run is
+    unfinished. The own copy goes first and nothing is removed until `path`
+    is written, so a call cut short anywhere loses no results."""
+    own = run_report_path(path, token) if token else None
     wrote_own = False
-    if own is not None and keep_own and not (refused and has_own):
+    if own is not None:
         try:
             write_json_atomic(own, report)
             wrote_own = True
         except OSError as err:
             print("  WARNING: could not write {0}: {1}".format(own, err))
-            with contextlib.suppress(OSError):
-                os.remove(own)  # an older copy must not be merged into
-    if refused:
-        current, _ = read_earlier_report(path)
-        owner = (current or {}).get("summary_run")
-        if owner is not None and owner != token:
-            print("  the report of the run {0!r} stays at {1}".format(owner, path))
-            return own if wrote_own else None
     write_json_atomic(path, report)
-    if own is not None and not keep_own:
-        try:
-            os.remove(own)
-        except FileNotFoundError:
-            pass
-        except OSError as err:  # it holds nothing that is not in the report
-            print("  WARNING: could not remove {0}: {1}".format(own, err))
-    return path
+    if own is not None:
+        drop(run_report_path(path, token, REFUSED))
+        if not wrote_own or not unfinished(report):
+            drop(own)  # out of date, or no longer needed
+
+
+def write_refused_report(path, token, report, ran):
+    """Write the report of a call that was refused a merge: (it, where it is
+    or None). It may have named the wrong run, so it replaces neither its
+    run's own copy nor another run's report (pre-review of #268). Its results
+    join those of the run's other refused calls, for the next merge."""
+    refused = run_report_path(path, token, REFUSED)
+    left, _ = read_run_report(refused, token, report, refused=True)
+    if left is not None:
+        report = merge_summary(left, report, ran)
+    written = None
+    try:
+        write_json_atomic(refused, report)
+        written = refused
+    except OSError as err:
+        print("  WARNING: could not write {0}: {1}".format(refused, err))
+    current, _ = read_earlier_report(path)
+    if current is not None:
+        owner = current.get("summary_run")
+        if token is None or owner != token:
+            print("  the report of the run {0!r} stays at {1}".format(owner, path))
+            return report, written
+        own = run_report_path(path, token)
+        if not current.get("merge_not_done") and not os.path.isfile(own):
+            try:
+                replace_file(path, own)  # the only copy: a retry may read it
+            except OSError as err:
+                print("  WARNING: {0} stays as it is: {1}".format(path, err))
+                return report, written
+    write_json_atomic(path, report)
+    return report, path
 
 
 def replace_file(source, target, attempts=5, wait=0.2):
@@ -2054,18 +2100,17 @@ def create_summary_report(
     token = summary_run_token()
     if token is not None:
         summary_report["summary_run"] = token
-    own = run_report_path(summary_report_path, token) if token else None
     why_not = None
     if merge:
         ran = {os.path.basename(os.path.dirname(t)) for t in SELECTED_THIS_RUN}
-        earlier, why_not = report_to_merge_into(
-            summary_report_path, own, token, summary_report
+        earlier, source, why_not = report_to_merge_into(
+            summary_report_path, token, summary_report
         )
         if why_not is None and not ran:
             # Nothing to add: this run's report stays as it is.
             print(
                 "\nThis call ran no vignettes; the earlier report of this run is "
-                "unchanged: {0}".format(summary_report_path)
+                "unchanged: {0}".format(source)
             )
             return earlier
         if why_not is None:
@@ -2077,9 +2122,13 @@ def create_summary_report(
             print("  WARNING: not merged, the report covers this call only: " + why_not)
             summary_report["merge_not_done"] = why_not
             summary_report["any_tests_failed"] = True
-    written = write_reports(
-        summary_report_path, own, token, summary_report, why_not is not None
-    )
+    if why_not is None:
+        write_run_report(summary_report_path, token, summary_report)
+        written = summary_report_path
+    else:
+        summary_report, written = write_refused_report(
+            summary_report_path, token, summary_report, ran
+        )
 
     if written is None:
         print(
@@ -2437,8 +2486,9 @@ def build_parser():
         help="Merge this call's results into the summary report an earlier "
         "call of the same run wrote (e.g. the separate ex11 call), instead "
         "of replacing it. It merges only into a report written by the same run, "
-        "the one whose $VV_SUMMARY_RUN matches; otherwise the report covers "
-        "this call only and says so (merge_not_done, any_tests_failed). The "
+        "the one whose $VV_SUMMARY_RUN matches; otherwise this call's results "
+        "go to a report of their own that says so (merge_not_done, "
+        "any_tests_failed), and another run's report stays. The "
         "exit code covers this call's own vignettes only: check the earlier "
         "call's too. Calls of one run must follow each other: of two that "
         "overlap, one can lose the other's results.",
