@@ -144,11 +144,11 @@ def base_document(repo, base, path):
 
 
 # An absolute or home path anywhere in a string: /home/me/x, --file=~/x,
-# -L/home/me/lib, file:///home/me, ~me/x, C:\Users\me, \\server\share. "MB/s",
-# "and/or" and "https://..." are not.
+# -L/home/me/lib, -isystem/home/me, file:///home/me, ~me/x, $HOME/x,
+# C:\Users\me, \\server\share. "MB/s", "and/or" and "https://..." are not.
 PRIVATE_PATH = re.compile(
-    r"""(?:(?:^|[\s=:,;|@`'"(\[{<>])(?:-[A-Za-z])?|file://)"""
-    r"""(?:(?:~(?:[A-Za-z][\w.-]*)?|/[^\s/:,'"=]+)/|[A-Za-z]:[\\/]|\\\\\w)[^\s]"""
+    r"""(?:(?:^|[\s=:,;|@`'"(\[{<>+&%*])(?:-[A-Za-z]+)?|file://)"""
+    r"""(?:(?:\$\{?[A-Za-z_]\w*\}?|~(?:[A-Za-z][\w.-]*)?|/[^\s/:,'"=]+)/|[A-Za-z]:[\\/]|\\\\\w)[^\s]"""
 )
 
 
@@ -162,11 +162,14 @@ def private_paths(value, where=""):
     else:
         found = isinstance(value, str) and PRIVATE_PATH.search(value)
         return [where] if found else []
-    return [
-        path
-        for key, item in items
-        for path in private_paths(item, "{0}.{1}".format(where, key).lstrip("."))
-    ]
+    found = []
+    for key, item in items:
+        if isinstance(key, str) and PRIVATE_PATH.search(key):
+            # Not named: this message can end up in a public log.
+            found.append("a key in {0}".format(where or "the record"))
+            key = "<...>"
+        found += private_paths(item, "{0}.{1}".format(where, key).lstrip("."))
+    return found
 
 
 def check_new_record(config, timestamp, record, now):

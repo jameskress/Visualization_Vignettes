@@ -299,6 +299,8 @@ def insitu_lock_stale(lock):
         return False
     if host != socket.gethostname() or user != getpass.getuser() or not pid.isdigit():
         return False
+    if sys.platform == "win32":
+        return False  # signal 0 is Ctrl-C there, not a question
     try:
         os.kill(int(pid), 0)
     except ProcessLookupError:

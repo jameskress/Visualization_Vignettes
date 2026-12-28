@@ -80,16 +80,17 @@ SCHEMA_FREE = ("execution_time",)
 
 def _backend_versions(record):
     """An in situ record's version: each variant's backend and its version
-    ("ascent 0.9.6, catalyst 6.2.1"), or None. The run has no one tool.
+    ("ascent 0.9.6, catalyst 6.2.1"), or None when any of them is unknown: a
+    list one short would read as another version. The run has no one tool.
     Catalyst's is what gray-scott records, the Catalyst API and VTK versions:
     two ParaViews that share both read as one version."""
     entries = record.get("insitu")
-    named = {
-        "{0} {1}".format(entry["backend"], entry["backend_version"])
-        for entry in (entries if isinstance(entries, list) else ())
-        if entry.get("backend") and entry.get("backend_version")
-    }
-    return ", ".join(sorted(named)) or None
+    if not isinstance(entries, list):
+        return None
+    named = [(entry.get("backend"), entry.get("backend_version")) for entry in entries]
+    if not all(backend and version for backend, version in named):
+        return None
+    return ", ".join(sorted({"{0} {1}".format(*pair) for pair in named})) or None
 
 
 def setup(record):

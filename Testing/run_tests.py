@@ -775,25 +775,30 @@ def signals_held():
             previous[held[0]](held[0], None)
 
 
+PROC = "/proc"
+
+
 def _session_members(session):
     """The live processes of a session, from /proc; none where there is no
     /proc. Never pid 1, nor this script."""
     members = []
     try:
-        names = os.listdir("/proc")
+        names = os.listdir(PROC)
     except OSError:
         return members
     for pid in (int(name) for name in names if name.isdigit()):
         try:
-            with open("/proc/{0}/stat".format(pid)) as handle:
+            with open(os.path.join(PROC, str(pid), "stat"), "rb") as handle:
                 # "pid (name) state ppid pgrp session ..."; the name may hold
-                # spaces and parentheses.
-                fields = handle.read().rpartition(")")[2].split()
-        except OSError:
+                # spaces and parentheses. It is any user's, and any bytes:
+                # read as text, one odd name on the host broke every stop.
+                fields = handle.read().rpartition(b")")[2].split()
+            state, its_session = fields[0], int(fields[3])
+        except (OSError, ValueError, IndexError):
             continue  # it has just ended
-        if pid <= 1 or pid == os.getpid() or fields[0] in "ZX":
+        if pid <= 1 or pid == os.getpid() or state in (b"Z", b"X"):
             continue
-        if int(fields[3]) == session:
+        if its_session == session:
             members.append(pid)
     return members
 
@@ -1797,21 +1802,37 @@ _PUBLIC_VALUE = re.compile(
     r"closest|block|cyclic|fcyclic|map_cpu|mask_cpu|verbose|quiet)(?:[:,=]|$))+"
 )
 _LONG_OPTIONS_ONE_DASH = ("-np", "-ppn", "-mca", "-gmca", "-genv", "-env", "-host")
+# What a plain number may follow. After any other option it can say who rather
+# than how many: --uid, --account.
+_COUNTS = re.compile(
+    r"-(?:n|N|c|np|ppn)|--(?:np|kill-on-bad-exit)|\w+_THREADS|"
+    r"--[a-z-]*(?:tasks|nodes|cpus|gpus|cores|sockets|threads)[a-z-]*"
+)
 
 
-def _public_word(word, after=None):
+def _public_value(value, option):
+    if not _PUBLIC_VALUE.fullmatch(value):
+        return False
+    number = re.fullmatch(r"[\d:,=]+", value)
+    return not number or bool(_COUNTS.fullmatch(option or ""))
+
+
+def _public_word(word, after=None, launcher=None):
     if os.path.basename(word) in INSITU_LAUNCHERS + ("env",):
         return os.path.basename(word)
-    if _PUBLIC_VALUE.fullmatch(word) or word in _LONG_OPTIONS_ONE_DASH:
+    if _public_value(word, after) or word in _LONG_OPTIONS_ONE_DASH:
         return word
-    if after == "-x" and re.fullmatch(r"[A-Za-z_]\w*", word):
-        return word  # Open MPI: export the variable of this name
+    # Open MPI: export the variable of this name. srun's -x excludes a host.
+    exported = after == "-x" and launcher in ("mpiexec", "mpirun")
+    if exported and re.fullmatch(r"[A-Za-z_]\w*", word):
+        return word
     named = re.match(r"(--?[a-z][a-z-]*=|[A-Za-z_]\w*=|-[A-Za-z])(.*)", word, re.S)
     if re.fullmatch(r"--[a-z][a-z-]*|-[A-Za-z]", word):
         return word
     if named and not word.startswith("--") or named and "=" in named.group(1):
         name, value = named.groups()
-        return name + (value if _PUBLIC_VALUE.fullmatch(value) else LEFT_OUT)
+        public = _public_value(value, name.rstrip("="))
+        return name + (value if public else LEFT_OUT)
     return LEFT_OUT
 
 
@@ -1822,8 +1843,10 @@ def public_launcher_spec(spec):
         words = shlex.split(spec)
     except ValueError:
         words = spec.split()
+    launcher = launcher_name(spec)
     return " ".join(
-        _public_word(word, after) for word, after in zip(words, [None] + words)
+        _public_word(word, after, launcher)
+        for word, after in zip(words, [None] + words)
     )
 
 

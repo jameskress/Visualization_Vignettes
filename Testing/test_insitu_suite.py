@@ -352,15 +352,21 @@ class EndToEnd(unittest.TestCase):
         with mock.patch.dict(os.environ, FAKE_STATUS="skipped"):
             self.assertEqual(self.main("insitu", "--no-metrics"), 0)
         with open(os.path.join(self.vignette, "Testing", "run_result.json")) as fh:
-            self.assertIs(json.load(fh)["skipped"], True)
+            result = json.load(fh)
+        self.assertIs(result["skipped"], True)
+        self.assertIs(result["succeeded"], True)
         with open(self.report) as fh:
             self.assertIn("skip", json.dumps(json.load(fh)).lower())
 
     def test_the_suites_own_image_comparison_stays_out(self):
-        # The validator has judged the images, on its own limits.
-        with mock.patch.object(test_suite, "compare_images") as compare:
-            self.assertEqual(self.main(), 0)
-        compare.assert_not_called()
+        # The validator has judged the images and the numbers, on its own
+        # limits.
+        for name in ("compare_images", "compare_csv_extracts"):
+            with self.subTest(name=name), mock.patch.object(
+                test_suite, name
+            ) as compare:
+                self.assertEqual(self.main(), 0)
+                compare.assert_not_called()
 
     @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
     def test_a_run_tests_that_will_not_stop_is_killed(self):
@@ -389,6 +395,44 @@ class EndToEnd(unittest.TestCase):
             test_suite.run_and_stop([sys.executable, "-c", code], os.environ.copy())
         started[0].stdout.close()
         self.assertEqual(started[0].returncode, -signal.SIGKILL)
+
+    @unittest.skipUnless(hasattr(signal, "raise_signal"), "Python 3.8")
+    def test_a_signal_while_run_tests_starts_waits_for_its_pid(self):
+        # Raised inside Popen, it would leave run_tests.py and its ranks
+        # running with nobody to stop them.
+        started = []
+
+        class Popen(subprocess.Popen):
+            def __init__(self, *a, **k):
+                super(Popen, self).__init__(*a, **k)
+                started.append(self)
+                signal.raise_signal(signal.SIGTERM)
+
+        def finish():
+            started[0].kill()
+            started[0].wait()
+
+        with mock.patch.object(
+            test_suite.subprocess, "Popen", Popen
+        ), self.assertRaises(SystemExit):
+            test_suite.run_and_stop(["sleep", "60"], os.environ.copy())
+        self.addCleanup(finish)
+        self.assertEqual(started[0].returncode, -signal.SIGTERM)
+
+    def test_on_windows_a_lock_s_owner_is_not_signalled(self):
+        # Signal 0 is no question there: it is Ctrl-C.
+        import getpass
+        import socket
+
+        lock = os.path.join(self.root, "lock")
+        os.makedirs(lock)
+        with open(os.path.join(lock, "owner"), "w") as fh:
+            fh.write("{0} 4242 {1}\n".format(socket.gethostname(), getpass.getuser()))
+        with mock.patch.object(test_suite.sys, "platform", "win32"), mock.patch.object(
+            test_suite.os, "kill"
+        ) as kill:
+            self.assertFalse(test_suite.insitu_lock_stale(lock))
+        kill.assert_not_called()
 
     def test_a_lock_owner_that_cannot_be_asked_about_is_not_stale(self):
         import getpass
@@ -467,6 +511,11 @@ class EndToEnd(unittest.TestCase):
         cmd, _ = test_suite.build_run_command(self.vignette, args)
         self.assertIn("insitu", cmd[cmd.index("--tool") + 1])
         self.assertIn("--vignette-arg=--baseline-machine=site-a", cmd)
+        # The configuration's own answer, which is not always its name.
+        with mock.patch.object(test_suite, "resolve_baseline_machine") as resolve:
+            resolve.return_value = "site-b"
+            cmd, _ = test_suite.build_run_command(self.vignette, args)
+        self.assertIn("--vignette-arg=--baseline-machine=site-b", cmd)
 
     def test_a_recorded_in_situ_run(self):
         code = self.main()
@@ -542,15 +591,23 @@ class History(unittest.TestCase):
         # It has no backend versions, so the next run looked like a new
         # version, which never fails the gate (pre-review).
         failed = self.record(1, insitu=None, run_succeeded=False)
+        partly = self.record(1)
+        partly["insitu"][0] = {"backend": None, "backend_version": None}
+        nameless = self.record(1)
+        nameless["insitu"][1]["backend_version"] = None
         for between in (
             failed,
             self.record(1, run_succeeded=False),
             self.record(1, insitu=None),  # no versions recorded
+            partly,  # or not every backend's
+            nameless,
         ):
             slow = self.gate(self.record(10), between, self.record(20))
             self.assertIs(slow["Performance_stable"], False)
             self.assertEqual(slow["previous_value"], 10)
         self.assertIsNone(self.gate(self.record(10), failed))
+        # Two earlier runs are not compared in the failed one's place.
+        self.assertIsNone(self.gate(self.record(10), self.record(20), failed))
 
     def test_runs_on_other_threads_are_not_compared(self):
         def threads(seconds, count):
@@ -612,6 +669,11 @@ class History(unittest.TestCase):
             }
         )
         self.assertEqual(len(folded), 2)
+        # A killed one could not say its threads either.
+        with_threads, without = repeat(1), repeat(2, run_succeeded=False, insitu=None)
+        with_threads["build"]["threads"] = 4
+        folded = drift.collapse_repeats({"1": with_threads, "2": without})
+        self.assertEqual(len(folded), 1)
 
     def test_the_record_says_how_many_nodes(self):
         args = mock.Mock(test_type="insitu", ranks=4, nodes=2)
@@ -709,6 +771,14 @@ class Submission(unittest.TestCase):
             {"note": "a;/home/me/x"},
             {"note": "me@/home/me/x"},
             {"note": "{/home/me/x}"},
+            {"note": "-isystem/home/me/x"},
+            {"note": "$HOME/x"},
+            {"note": "a=${HOME}/x"},
+            {"note": "+/home/me/x"},
+            {"note": "a&/home/me/x"},
+            {"note": "%/home/me/x"},
+            {"note": "*/home/me/x"},
+            {"note": {"/home/me/x": 1}},
         ):
             with self.subTest(fields=fields):
                 found = problems(**fields)

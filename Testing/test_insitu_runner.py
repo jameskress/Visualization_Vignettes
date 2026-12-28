@@ -18,6 +18,7 @@ import os
 import shutil
 import signal
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -525,6 +526,64 @@ class Runner(unittest.TestCase):
         runner.wait(timeout=30)
         self.assert_gone(rank)
 
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "needs /proc")
+    def test_other_processes_names_do_not_break_the_stop(self):
+        # The kernel cuts a name at 15 bytes, in the middle of a character if
+        # it falls there. Any user's process on the host can have such a name.
+        names = {
+            b"100": b"100 (a) b\xc3) S 1 7 7 0 -1",
+            b"101": b"101 (rank \xe2\x82) S 1 101 7 0 -1",
+            b"102": b"102 (ended) Z 1 7 7 0 -1",
+            b"103": b"103 (cut",
+            b"104": b"",
+            b"105": b"105 (other) S 1 9 9 0 -1",
+        }
+        proc = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, proc)
+        for pid, text in names.items():
+            os.makedirs(os.path.join(proc, pid.decode()))
+            with open(os.path.join(proc, pid.decode(), "stat"), "wb") as fh:
+                fh.write(text)
+        with mock.patch.object(run_tests, "PROC", proc):
+            self.assertEqual(sorted(run_tests._session_members(7)), [100, 101])
+
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "needs /proc")
+    def test_the_ranks_are_stopped_before_the_measurements(self):
+        # Joining the sampler can take a second or two, and a parent may kill
+        # run_tests.py soon after the interrupt.
+        self.write_locking_runner()
+        pid_file = os.path.join(self.vignette, "output", "rank.pid")
+        running = []
+
+        class Popen(subprocess.Popen):
+            interrupted = False
+
+            def wait(self, timeout=None):
+                if self.interrupted or not os.path.isdir(os.path.dirname(pid_file)):
+                    return super(Popen, self).wait(timeout)
+                while not os.path.exists(pid_file) or not os.path.getsize(pid_file):
+                    time.sleep(0.05)
+                self.interrupted = True
+                raise KeyboardInterrupt
+
+        def stop(_sampler):
+            with open(pid_file) as fh:
+                rank = int(fh.read())
+            running.append(rank in run_tests._session_members(os.getsid(rank)))
+
+        def stop_or_gone(sampler):
+            try:
+                stop(sampler)
+            except ProcessLookupError:
+                running.append(False)
+
+        os.makedirs(os.path.dirname(pid_file), exist_ok=True)
+        with mock.patch.object(run_tests.subprocess, "Popen", Popen), mock.patch.object(
+            run_tests._PeakRssSampler, "stop", stop_or_gone
+        ), self.assertRaises(KeyboardInterrupt):
+            self.run_it("--tool", "insitu")
+        self.assertEqual(running[:1], [False])
+
     @unittest.skipUnless(hasattr(signal, "SIGHUP"), "POSIX signals")
     def test_nohup_is_respected(self):
         self.write_locking_runner()
@@ -627,6 +686,15 @@ class Runner(unittest.TestCase):
             ),
             ("srun --export=ALL,KEY=s3", "srun --export=<...>"),
             ("srun -w nid001 --mail-user=me", "srun -w <...> --mail-user=<...>"),
+            # srun's -x is --exclude, a host; Open MPI's names a variable.
+            ("srun -x nid00012 -n {ranks}", "srun -x <...> -n {ranks}"),
+            ("/opt/bin/srun -xnid00012", "srun -x<...>"),
+            # A number that says who, not how many.
+            ("srun --uid=188188 -A 1234 -n 4", "srun --uid=<...> -A <...> -n 4"),
+            (
+                "srun --account 1234 -A77 --gid 5",
+                "srun --account <...> -A<...> --gid <...>",
+            ),
         ):
             with self.subTest(spec=spec):
                 self.assertEqual(run_tests.public_launcher_spec(spec), public or spec)
@@ -634,7 +702,7 @@ class Runner(unittest.TestCase):
     def test_a_launcher_named_by_its_directory_is_the_one_used(self):
         # Found in $MPI_EXEC_PATH and then run as a bare "mpiexec", it was
         # another one on PATH, or none.
-        there = os.path.join(self.root, "my mpi")
+        there = os.path.join(self.root, "my {mpi}")
         os.makedirs(there)
         for name in ("mpiexec", "srun"):
             path = os.path.join(there, name)
@@ -646,11 +714,15 @@ class Runner(unittest.TestCase):
         os.environ["MPI_EXEC_PATH"] = os.environ["SRUN_PATH"] = there
         for asked in ("auto", "mpiexec"):
             spec = run_tests.resolve_insitu_launcher(asked)
+            # As gs_vignette.py reads it.
             self.assertEqual(
-                shlex.split(spec), [os.path.join(there, "mpiexec"), "-n", "{ranks}"]
+                shlex.split(spec.format(ranks=2)),
+                [os.path.join(there, "mpiexec"), "-n", "2"],
             )
         spec = run_tests.resolve_insitu_launcher("srun")
-        self.assertEqual(shlex.split(spec)[0], os.path.join(there, "srun"))
+        self.assertEqual(
+            shlex.split(spec.format(ranks=2))[0], os.path.join(there, "srun")
+        )
         # Without it the bare name is kept: the MODULES.sh of the build may
         # bring its own MPI, whose launcher must win.
         del os.environ["MPI_EXEC_PATH"]
