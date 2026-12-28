@@ -716,25 +716,40 @@ def pm_energy(before, after):
 GROUP_STOP_GRACE = 5
 
 
+def _group_to_stop(pid):
+    """The process group a stop may signal for a launch that leads its own
+    group, or None. Never group 1 or less, nor this script's own: killpg(1)
+    is kill(-1), every process the user owns, the desktop session included."""
+    if not hasattr(os, "killpg") or not isinstance(pid, int) or pid <= 1:
+        return None
+    return None if pid == os.getpgrp() else pid
+
+
 def _stop_group(process, grace=GROUP_STOP_GRACE):
     """SIGTERM a launch's whole process group (run_local.sh, its Python and
     mpiexec or srun, and the ranks), give it `grace` seconds, then SIGKILL.
     run_local.sh's TERM trap removes its sweep lock on the way out; killing
-    only bash left the ranks spinning and the lock behind (#269 review)."""
+    only bash left the ranks spinning and the lock behind (#269 review).
+    Without a group that may be signalled, the launch alone is killed."""
     import signal
 
+    group = _group_to_stop(process.pid)
+    if group is None:
+        process.kill()
+        process.wait()
+        return
     with contextlib.suppress(OSError):
-        os.killpg(process.pid, signal.SIGTERM)
+        os.killpg(group, signal.SIGTERM)
     deadline = time.time() + grace
     while time.time() < deadline:
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(timeout=0.1)
         try:
-            os.killpg(process.pid, 0)
+            os.killpg(group, 0)
         except OSError:
             return
     with contextlib.suppress(OSError):
-        os.killpg(process.pid, signal.SIGKILL)
+        os.killpg(group, signal.SIGKILL)
     process.wait()
 
 
@@ -858,7 +873,7 @@ def _execute(
                     # kills this process soon after (subprocess.run waits
                     # 0.25 s) would otherwise leave the run going and its
                     # lock held (#269 review).
-                    if own_group and hasattr(os, "killpg"):
+                    if own_group:
                         _stop_group(process)
                     raise
             finally:
@@ -866,7 +881,7 @@ def _execute(
                 if telemetry is not None:
                     telemetry.stop()
     except subprocess.TimeoutExpired:
-        if own_group and hasattr(os, "killpg"):
+        if own_group:
             _stop_group(process)
         else:
             process.kill()

@@ -75,6 +75,25 @@ exit "${FAKE_EXIT:-0}"
 """
 
 
+class GroupToStop(unittest.TestCase):
+    """Which process group a stop may signal. Only the answer is tested, so
+    nothing here signals anything."""
+
+    def test_never_every_process_and_never_our_own_group(self):
+        # killpg(1) is kill(-1): every process the user owns, the desktop
+        # session included; killpg(0) is the caller's own group.
+        for pid in (1, 0, -1, None, "7"):
+            with self.subTest(pid=pid):
+                self.assertIsNone(run_tests._group_to_stop(pid))
+        if hasattr(os, "getpgrp"):
+            self.assertIsNone(run_tests._group_to_stop(os.getpgrp()))
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_launch_s_own_group(self):
+        other = max(os.getpgrp(), 1) + 1
+        self.assertEqual(run_tests._group_to_stop(other), other)
+
+
 class Runner(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()
