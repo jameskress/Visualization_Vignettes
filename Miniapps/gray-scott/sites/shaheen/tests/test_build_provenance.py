@@ -494,6 +494,10 @@ class CompiledObjects(unittest.TestCase):
             "KEY=hush",
             "-DARGS=A;KEY=hush",
             "-DARGS=A PWD=hush",
+            "-DARGS=A,KEY=hush",
+            "-DARGS='KEY=hush'",
+            '-DARGS="KEY=hush"',
+            "-DX=AKIA" + "hush" * 4,
             "-DLICENSE_KEYS=hush",
             "-DLicenseKey=hush",
             "-DCREDS=hush",
@@ -521,6 +525,8 @@ class CompiledObjects(unittest.TestCase):
             "-DPASSES=3",
             "--prefix=/a/monkey",
             "-DHDF5_DIR=/a/half_float",
+            "-DX=/a/halfhf_" + "a" * 20,
+            "-DX=hf_short",
             "-fopenmp",
             "-Wl,-rpath,/a/lib:/b/lib",
             "patch=/a/b.patch",
@@ -595,6 +601,12 @@ class CompiledObjects(unittest.TestCase):
         self.assertIn("BUILD STOPPED: cannot write %s/owner" % lock, r.stdout)
         self.assertNotIn("GO_ON", r.stdout)
         self.assertFalse(os.path.exists(lock))
+
+    def test_build_gray_scott_installs_through_bp_install(self):
+        with open(os.path.join(os.path.dirname(BP), "build-gray-scott.sh")) as f:
+            code = [line for line in f if not line.lstrip().startswith("#")]
+        self.assertIn('bp_install . "$PREFIX"\n', code)
+        self.assertNotIn("cmake --install", "".join(code))
 
     def test_an_install_removes_the_record_of_the_build_before(self):
         # A build that stops after it installed would else leave the older

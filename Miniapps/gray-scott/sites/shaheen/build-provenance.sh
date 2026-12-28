@@ -311,7 +311,7 @@ SECRET = re.compile(
     r"(?i)token|secret|passw|passphrase|credential|creds|authorization|bearer"
     r"|(api|access|private|auth|encryption|signing)[_-]?key"
     r"|(^|[\s;,\"'_-])D?(keys?|pwd|pat|pass(?!_through))(?![a-z])|(?-i:[a-z]Key(?![a-z]))"
-    r"|gh[pousr]_\w{20}|github_pat_\w|glpat-\w|\bhf_\w{20}|\bAKIA\w{12}"
+    r"|gh[pousr]_\w{20}|glpat-\w|\bhf_\w{20}|\bAKIA\w{12}"
     r"|[?&][\w-]*(key|sig|signature)=|://[^/\s]*@")
 KNOWN = re.compile(
     r"(C|CXX|CPP|F|FC|LD)FLAGS|CMAKE_("
