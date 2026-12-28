@@ -436,8 +436,10 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
                     ranks = _ranks_may_still_write(
                         args, note, RANKS_STOP_WAIT if staged else None
                     )
-                    if ranks:
-                        left.append(ranks)
+                # On its own: a stop can land between the answer above, or the
+                # one after a run that ended, and its entry here.
+                if ranks and ranks not in left:
+                    left.append(ranks)
             except BaseException as again:
                 _mark_left_running(
                     again, "the suite was stopped while it was stopping the run"
@@ -517,6 +519,11 @@ RANKS_STOP_WAIT = 2.0
 # Xvfb where there is no session bus). They write nothing in the run's
 # directory, and never end by themselves.
 NOT_WRITERS = ("dbus-daemon", "dbus-launch")
+# What that bus starts in its turn (at-spi-bus-launcher, for one): it sets
+# these for them (D-Bus specification, message bus starting services), and they
+# too outlive the run. A desktop terminal can be started this way itself, so a
+# value the suite has too says nothing.
+BUS_STARTED = (b"DBUS_STARTER_ADDRESS=", b"DBUS_STARTER_BUS_TYPE=")
 
 
 def _processes_of_run(note):
@@ -526,6 +533,9 @@ def _processes_of_run(note):
     environment this user may not read; for those the launcher's word stands
     alone, as it does where there is no /proc (Windows, macOS)."""
     wanted = os.fsencode("{0}={1}".format(LAUNCHER_NOTE_ENV, note))
+    ours = {
+        os.fsencode("{0}={1}".format(key, value)) for key, value in os.environ.items()
+    }
     found = {}
     try:
         names = os.listdir("/proc")
@@ -536,8 +546,11 @@ def _processes_of_run(note):
             continue
         try:
             with open("/proc/{0}/environ".format(name), "rb") as handle:
-                if wanted not in handle.read().split(b"\0"):
-                    continue
+                entries = handle.read().split(b"\0")
+            if wanted not in entries:
+                continue
+            if any(e.startswith(BUS_STARTED) and e not in ours for e in entries):
+                continue
             with open("/proc/{0}/comm".format(name), errors="replace") as handle:
                 comm = handle.read().strip()
             if comm not in NOT_WRITERS:
@@ -2421,6 +2434,8 @@ def _copy_file_back(src, dst, stage=None, repo=None):
         if os.path.islink(src):
             part = dst + "." + uuid.uuid4().hex[:8] + COPY_SUFFIX
             target = os.readlink(src)
+            if os.path.isabs(target):
+                target = os.path.normpath(target)  # it may climb out with ".."
             if stage and (target + os.sep).startswith(os.path.join(stage, "")):
                 target = os.path.join(repo, os.path.relpath(target, stage))
             os.symlink(target, part)
@@ -2472,10 +2487,17 @@ def copy_back(run_dir, test_dir, snapshot):
         for root, dirs, names in os.walk(run_dir, onerror=unreadable):
             rel_root = os.path.relpath(root, run_dir)
             links = _linked_dirs(root, dirs)
-            for name in dirs:
+            for name in list(dirs):
                 # An empty directory the run made (output/ with no frames).
                 rel = os.path.normpath(os.path.join(rel_root, name))
                 if name not in links:
+                    if rel != "output" and os.path.islink(os.path.join(test_dir, rel)):
+                        # The run put a directory where the checkout has a
+                        # link: its files would land wherever that points.
+                        # (output/ may be linked to a bigger disk by hand.)
+                        failed.append("{0} (a link in the checkout)".format(rel))
+                        dirs.remove(name)
+                        continue
                     try:
                         os.makedirs(os.path.join(test_dir, rel), exist_ok=True)
                     except OSError as exc:

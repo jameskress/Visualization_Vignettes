@@ -229,6 +229,41 @@ class StageCopy(StagingBase):
                 self.assertEqual(handle.read(), "frame", name)
         self.assertTrue(os.path.isfile(os.path.join(back, "data", "noise.silo")))
 
+    def test_an_absolute_link_is_moved_only_when_it_points_into_the_stage(self):
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
+        stage = os.path.dirname(os.path.dirname(run_dir))
+        out = os.path.join(run_dir, "output")
+        os.makedirs(out)
+        other = stage + "-other"
+        os.symlink(os.path.join(other, "x"), os.path.join(out, "beside"))
+        os.symlink(
+            os.path.join(stage, "..", "..", "elsewhere"), os.path.join(out, "climbs")
+        )
+        self.assertEqual(test_suite.copy_back(run_dir, self.vignette, snapshot), [])
+        back = os.path.join(self.vignette, "output")
+        self.assertEqual(
+            os.readlink(os.path.join(back, "beside")), os.path.join(other, "x")
+        )
+        self.assertEqual(
+            os.readlink(os.path.join(back, "climbs")),
+            os.path.join(self.root, "elsewhere"),
+        )
+
+    def test_a_directory_is_never_written_through_a_link_of_the_checkout(self):
+        os.symlink("Baseline", os.path.join(self.vignette, "Testing", "shared"))
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
+        shared = os.path.join(run_dir, "Testing", "shared")
+        os.remove(shared)
+        self.write(os.path.join(shared, "a.png"), "not the baseline")
+        with mock.patch("sys.stdout"):
+            problems = test_suite.copy_back(run_dir, self.vignette, snapshot)
+        self.assertEqual(len(problems), 1)
+        self.assertIn(os.path.join("Testing", "shared"), problems[0])
+        self.assertEqual(len(self.runs()), 1)
+        baseline = os.path.join(self.vignette, "Testing", "Baseline", "a.png")
+        with open(baseline) as handle:
+            self.assertEqual(handle.read(), "base")
+
     def test_a_link_that_was_there_before_the_run_is_left_alone(self):
         kept = os.path.join(self.vignette, "Testing", "shared")
         os.symlink("Baseline", kept)
@@ -2475,6 +2510,57 @@ class ThirdPreReview(StagingBase):
                 break
             time.sleep(0.05)
         self.assertEqual(found, {started[0].pid: "sleep"})
+
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "/proc")
+    def test_what_the_session_bus_starts_is_no_writer(self):
+        # VisIt's GUI may start a session bus, which starts others in turn
+        # (at-spi-bus-launcher). But a suite run from a terminal that a bus
+        # started passes the same variables on to its ranks.
+        note = os.path.join(self.root, "stage-a", "run_result.json.launcher")
+        bus = "unix:path=/tmp/vv-test-bus"
+
+        def child(address):
+            env = dict(os.environ, VV_LAUNCHER_NOTE=note, DBUS_STARTER_ADDRESS=address)
+            proc = subprocess.Popen(["sleep", "30"], env=env)
+            self.addCleanup(proc.wait)
+            self.addCleanup(proc.kill)
+            for _ in range(100):  # until it has exec'd
+                with open("/proc/{0}/comm".format(proc.pid)) as handle:
+                    if handle.read().strip() == "sleep":
+                        return proc.pid
+                time.sleep(0.05)
+
+        child(bus)
+        self.assertEqual(test_suite._processes_of_run(note), {})
+        with mock.patch.dict(os.environ, DBUS_STARTER_ADDRESS="unix:path=/tmp/mine"):
+            rank = child("unix:path=/tmp/mine")
+            self.assertEqual(test_suite._processes_of_run(note), {rank: "sleep"})
+
+    def test_a_stop_just_after_the_answer_still_keeps_the_stage(self):
+        class Answer(str):
+            """Ranks are left; the stop lands before that is written down."""
+
+            asked = 0
+
+            def __bool__(self):
+                Answer.asked += 1
+                if Answer.asked == 1:
+                    raise KeyboardInterrupt
+                return True
+
+        answer = Answer("a rank is still there")
+        checkout = os.path.join(self.root, "checkout", "ex99_demo")
+        keep = []
+        with mock.patch.object(
+            test_suite, "_ranks_may_still_write", return_value=answer
+        ), self.assertRaises(KeyboardInterrupt) as stop:
+            self.local(
+                self.writes({"succeeded": True}), self.ns("mpirun"), keep, checkout
+            )
+        self.assertIn(
+            "a rank is still there", getattr(stop.exception, test_suite.LEFT_RUNNING)
+        )
+        self.assertIn(test_suite.UNSETTLED, keep)
 
     def test_a_stopped_suite_is_done_before_slurm_kills_it(self):
         # KillWait is 30 s by default: from the job's SIGTERM to its SIGKILL.
