@@ -381,6 +381,59 @@ class GeneratedScripts(unittest.TestCase):
                     s.index("for d in reader_timers"), s.index("PHASE run_start")
                 )
 
+    def test_a_rerun_sets_an_unreduced_jobs_files_aside(self):
+        # The patched Ascent appends to its image log: one left in place would
+        # count every step twice.
+        run = next(j for j in self.jobs if re.search(r"/paper2_.*_ascent_iso", j))
+        s = self.read(run)
+        start = s.index("\ndone\n", s.index("for i in $(seq 121)")) + len("\ndone\n")
+        part = s[start : s.index("# Which build made every library")]
+        names = ("reader_timers", "catalyst_timers", "ascent_timers")
+        with tempfile.TemporaryDirectory() as out:
+            for name in names + ("data",):
+                os.mkdir(os.path.join(out, name))
+                with open(os.path.join(out, name, "of_job_300"), "w") as f:
+                    f.write(name)
+            open(os.path.join(out, "data", "old.sst"), "w").close()
+            subprocess.run(
+                ["bash", "-c", "set -eu\nlfs() { :; }\n" + part],
+                env=dict(os.environ, OUTPUT_DIR=out, SLURM_JOB_ID="400"),
+                check=True,
+                capture_output=True,
+            )
+            for name in names:
+                (kept,) = glob.glob(os.path.join(out, name + ".before400.*"))
+                with open(os.path.join(kept, "of_job_300")) as f:
+                    self.assertEqual(f.read(), name)
+            self.assertEqual(os.listdir(os.path.join(out, "ascent_timers")), [])
+            # An earlier job's contact file would send the reader to a
+            # simulation that is gone; its other output is left alone.
+            self.assertEqual(os.listdir(os.path.join(out, "data")), ["of_job_300"])
+
+    def test_timers_that_could_not_be_reduced_are_kept(self):
+        i = next(i for i in self.ids if re.search(r"^paper2_.*_ascent_iso", i))
+        d = os.path.join(self.runs, i)
+        log = os.path.join(d, "ascent_timers", "images.txt")
+        os.makedirs(os.path.dirname(log))
+        os.makedirs(os.path.join(d, "data"), exist_ok=True)
+        try:
+            with open(log, "w") as f:
+                f.write("0.2 0.05 9 data/no_step.png\n")
+            with open(os.path.join(d, "run_job.txt"), "w") as f:
+                f.write("100\n")
+            r = self.run_reduce(i, 100)
+            self.assertIn("ascent_timers/ kept", r.stdout)
+            self.assertTrue(os.path.exists(log))
+            self.assertFalse(os.path.exists(os.path.join(d, "ascent_timers.tar.gz")))
+        finally:
+            for name in ("ascent_timers", "data"):
+                shutil.rmtree(os.path.join(d, name), ignore_errors=True)
+            for p in glob.glob(os.path.join(self.runs, i + "_*")):
+                os.remove(p)
+            for p in glob.glob(os.path.join(d, "ascent_timers*.tar.gz")):
+                os.remove(p)
+            os.remove(os.path.join(d, "run_job.txt"))
+
     def reduce_ascent(self, run_id, log):
         """Run a render run's reduction with this image log (None: none)."""
         d = os.path.join(self.runs, run_id)

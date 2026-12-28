@@ -14,7 +14,9 @@ This script turns that file into one row per step:
   ranks        ranks that saved an image: 1, or 0 if the step is not timed
   png_write    encode and file write together, the same scope as png_write in
                <id>_catalyst.csv ("Save captured image"); _mean and _max are
-               over ranks, as there, so equal here
+               over ranks, as there, so equal here. Ascent's encode also
+               converts the image to 8 bits and flips it, which Catalyst does
+               before its scope starts (about 6% of an encode at 2048x2048)
   images       images of the step (an image saved twice counts twice)
   png_encode   the encode part of png_write
   png_file     the file write part of png_write
@@ -131,7 +133,8 @@ def main():
     if not times:
         print(
             "No image times: this Ascent has no image-times patch (README, Ascent), "
-            "or it could not write the file (then the run's log says so)."
+            "the run ended before its first image (these are an earlier job's), or "
+            "it could not write the file (then the run's log says so)."
         )
     elif untimed:
         saved = {name for _, _, _, name in times}

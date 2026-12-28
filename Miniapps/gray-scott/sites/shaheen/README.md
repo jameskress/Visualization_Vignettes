@@ -119,7 +119,8 @@ comparable with earlier ones.
 28 Dec 2026, #255). Ascent encodes and saves an image inside the filter that
 renders it, so its own `timings` cannot tell the two apart. The patch times
 both steps in Ascent's PNG encoder, which saves the images of scenes (slices,
-contours and volumes) and Rover's x-ray images (PNG output that Ascent 0.9.6
+contours and volumes), its BabelFlow compositing filter's, which no run here
+uses, and Rover's x-ray images (PNG output that Ascent 0.9.6
 itself refuses as "currently broken"). It does not time the Devil Ray extracts
 (`dray_pseudocolor`, `dray_3slice`, `dray_volume`), which have an encoder of
 their own and which no run here uses; a step with such an image has an empty
@@ -130,7 +131,8 @@ bytes, file name. Only the rank that saves the images writes, which is rank
 0. Without the variable nothing is written. The generator sets it for every
 Ascent render run but Paper 1's, and the reduction writes
 `<id>_ascent.csv` (`ascent_timers.py`). An Ascent without the patch ignores
-the variable; its steps then have an empty `png_write`, never 0. The two
+the variable; its steps then have an empty `png_write`, never 0. So does a step
+this job never reached whose image an earlier job left in `data/`. The two
 patches touch different files and apply in either order. Installs made before
 28 Dec 2026 do not have this one.
 
@@ -1289,8 +1291,9 @@ cancels the run's queued reductions. The reduction job writes
   Catalyst runs; see "Catalyst reader performance");
 * `<results>/<id>_ascent.csv`, from `ascent_timers/` (Ascent render runs,
   inline and in transit): per step, `png_write`, the time to encode and write
-  the step's images, the same scope as `png_write` in `<id>_catalyst.csv`,
-  and its two parts. Empty for an Ascent without the image-times patch
+  the step's images, the same scope as `png_write` in `<id>_catalyst.csv`
+  plus Ascent's conversion to 8 bits (a few percent of the encode), and its
+  two parts. Empty for an Ascent without the image-times patch
   ("Building Ascent");
 * `perf/`, `reader_timers/`, `catalyst_timers/` and `ascent_timers/` are then
   compressed to `.tar.gz`, to save inodes.
