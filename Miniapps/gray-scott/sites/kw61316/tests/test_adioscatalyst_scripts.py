@@ -93,6 +93,16 @@ class Scripts(unittest.TestCase):
                 self.assertIn("status 7", r.stdout)
                 self.assertLess(time.monotonic() - start, 20)
 
+    def test_a_program_ended_by_a_signal_stops_the_other(self):
+        for name, status in (("SEGV", 139), ("TERM", 143)):
+            with self.subTest(signal=name):
+                self.programs(f"kill -{name} $$", "exec sleep 50")
+                start = time.monotonic()
+                r = self.bash(RUN, self.d / f"run-{name}")
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn(f"simulation status {status}", r.stdout)
+                self.assertLess(time.monotonic() - start, 20)
+
     def test_a_late_failure_is_reported(self):
         self.programs("exit 0", "sleep 1; exit 7")
         r = self.bash(RUN, self.run_dir)

@@ -62,13 +62,17 @@ CATALYST_IMPLEMENTATION_NAME=paraview CATALYST_IMPLEMENTATION_PATHS=$PV_LIB \
     $REPLAY_LAUNCH "$REPLAY" adioscatalyst.xml gs-stream > replay.log 2>&1 &
 REP=$!
 # If the first to end failed, stop the other: it would wait for its peer until
-# the job's time limit.
-RC=0
-wait -n || RC=$?
-if [ "$RC" -ne 0 ]; then
-    echo "One program failed with status $RC; stopping the other." >&2
-    kill "$SIM" "$REP" 2>/dev/null || true
-fi
+# the job's time limit. Not wait -n: Bash 4.4 and 5.1, on the clusters, miss a
+# program that a signal ended before the call.
+running() { kill -0 "$1" 2>/dev/null; }
+while running "$SIM" && running "$REP"; do sleep 1; done
+for p in "$SIM" "$REP"; do
+    if ! running "$p" && ! wait "$p"; then
+        echo "One program failed; stopping the other." >&2
+        kill "$SIM" "$REP" 2>/dev/null || true
+        break
+    fi
+done
 SIM_RC=0; wait "$SIM" || SIM_RC=$?
 REP_RC=0; wait "$REP" || REP_RC=$?
 trap - EXIT
