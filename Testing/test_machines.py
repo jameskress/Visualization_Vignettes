@@ -74,7 +74,9 @@ class TheCommittedDescriptions(unittest.TestCase):
         retired = set(dashboard.load_retired())
         for config, entry in machines.load().items():
             with self.subTest(config=config):
-                self.assertEqual("Retired" in entry["notes"], config in retired)
+                # notes is optional for an active configuration.
+                notes = entry.get("notes", "")
+                self.assertEqual("Retired" in notes, config in retired)
                 self.assertNotIn("Retired", entry["summary"])
 
     def test_every_configuration_with_results_is_described(self):
