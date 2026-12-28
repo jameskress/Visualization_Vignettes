@@ -1485,6 +1485,11 @@ class BuildCheck(Temp):
             (before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns)
         )
 
+    def test_a_file_git_does_not_track_is_no_edit(self):
+        with open(os.path.join(self.gs, "new.cpp"), "w") as h:
+            h.write("int a;\n")
+        self.assertEqual(self.check(self.meta(self.head))[2], [])
+
     def test_edits_git_cannot_tell_are_noted(self):
         with open(os.path.join(self.tree, ".git", "index"), "w") as h:
             h.write("not an index")

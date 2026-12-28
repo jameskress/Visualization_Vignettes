@@ -208,7 +208,7 @@ def _git_run(directory, *args):
     or is missing, and error is git's own first line about it. git finds
     the repository from the directory alone, and speaks English. No optional
     locks: a verdict must never hold .git/index.lock in a clone someone is
-    committing in. No network: a partial clone would fetch what it lacks,
+    committing in (git before 2.15 ignores this). No network: a partial clone would fetch what it lacks,
     and a compute node may have no way out (GIT_ALLOW_PROTOCOL allows none;
     newer git has GIT_NO_LAZY_FETCH too). Commits as they were made, not
     what `git replace` puts in their place."""
