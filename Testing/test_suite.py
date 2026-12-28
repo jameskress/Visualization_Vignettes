@@ -301,22 +301,33 @@ def _signal_group(pgid, signum):
     os.killpg(pgid, signum)
 
 
-def _only_zombies(pgid):
-    """Whether every process of the group has ended and only waits to be
-    collected. In a container whose first process collects nothing they stay
-    for ever, but they write nothing. False where there is no /proc to ask."""
-    states = set()
+def _group_members(pgid):
+    """For each process of the group in /proc, whether it has ended and only
+    waits to be collected. None are found where there is no /proc."""
+    ended = []
     with contextlib.suppress(OSError):
         for name in os.listdir("/proc"):
             if not name.isdigit():
                 continue
             with contextlib.suppress(OSError, ValueError, IndexError):
                 with open("/proc/{0}/stat".format(name), errors="replace") as handle:
-                    # After the name, which may hold anything: state ppid pgrp
+                    # After the name, which may hold anything: state ppid pgrp,
+                    # and as the 18th the threads. A process whose first thread
+                    # has gone reads Z too while its others still work.
                     fields = handle.read().rpartition(")")[2].split()
                 if int(fields[2]) == pgid:
-                    states.add(fields[0])
-    return bool(states) and states <= {"Z", "X"}
+                    ended.append(fields[0] in ("Z", "X") and int(fields[17]) <= 1)
+    return ended
+
+
+def _only_zombies(pgid):
+    """Whether every process of the group has ended. In a container whose first
+    process collects nothing they stay for ever, but they write nothing."""
+    for _ in range(2):  # a child started during one look is there in the next
+        ended = _group_members(pgid)
+        if not ended or not all(ended):
+            return False
+    return True
 
 
 def _group_gone(pgid, seconds, process):

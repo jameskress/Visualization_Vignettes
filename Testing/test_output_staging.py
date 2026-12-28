@@ -16,6 +16,7 @@
 # Author: James Kress, <james@jameskress.com>
 
 import os
+import platform
 import shutil
 import signal
 import subprocess
@@ -3341,6 +3342,29 @@ class ZombiesHaveEnded(unittest.TestCase):
         self.addCleanup(group.wait)
         self.addCleanup(test_suite._signal_group, group.pid, signal.SIGKILL)
         self.assertFalse(test_suite._group_gone(group.pid, 0, mock.Mock(returncode=0)))
+
+    @unittest.skipUnless(platform.machine() in ("x86_64", "aarch64"), "exit's number")
+    def test_a_process_whose_first_thread_has_gone_is_at_work(self):
+        # /code-review of #267: Linux shows it as a zombie too.
+        exit_thread = {"x86_64": 60, "aarch64": 93}[platform.machine()]
+        code = (
+            "import ctypes, threading, time\n"
+            "threading.Thread(target=time.sleep, args=(30,)).start()\n"
+            "ctypes.CDLL(None).syscall({0}, 0)\n".format(exit_thread)
+        )
+        group = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+        self.addCleanup(group.wait)
+        self.addCleanup(test_suite._signal_group, group.pid, signal.SIGKILL)
+        deadline = time.time() + 30
+        while _is_running(group.pid) and time.time() < deadline:
+            time.sleep(0.02)
+        self.assertFalse(_is_running(group.pid))  # it does read as a zombie
+        self.assertFalse(test_suite._only_zombies(group.pid))
+
+    def test_a_child_started_during_the_look_is_seen(self):
+        looks = iter([[True], [True, False]])
+        with mock.patch.object(test_suite, "_group_members", lambda pgid: next(looks)):
+            self.assertFalse(test_suite._only_zombies(12345))
 
 
 def _is_running(pid):
