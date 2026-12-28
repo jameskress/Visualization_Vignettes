@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -505,6 +506,160 @@ class ScriptsMerge(unittest.TestCase):
                 ]
                 self.assertTrue(exports and exports[0] < calls[0][0])
         self.assertGreaterEqual(len(checked), 7)
+
+
+@unittest.skipIf(os.name == "nt", "--stage-dir is not supported on Windows")
+class StagedRunsMerge(unittest.TestCase):
+    """The Shaheen VisIt scripts' two calls as they are since #267 and #268:
+    both staged (--stage-dir), the second, ex11, with --merge-summary.
+    test_suite.py itself, with a stand-in for pvbatch and vignettes that
+    write one file; "slow" waits in ex00, or ex11, until it is stopped."""
+
+    VIGNETTE = """
+import json, os, sys, time
+here = os.path.dirname(os.path.abspath(__file__))
+name = os.path.basename(here)
+os.makedirs(os.path.join(here, "output"), exist_ok=True)
+with open(os.path.join(here, "output", "where.txt"), "w") as f:
+    f.write(here)
+if os.environ.get("SLOW") == name:
+    open(os.environ["READY"], "w").close()
+    time.sleep(60)
+testing = sys.argv[sys.argv.index("--testing-dir") + 1]
+with open(os.path.join(testing, name + "_results.json"), "w") as f:
+    json.dump({"schema_version": 1, "vignette": name, "status": "ok"}, f)
+"""
+
+    def setUp(self):
+        self.root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.addCleanup(self.remove_reports)
+        self.repo = os.path.join(self.root, "repo")
+        self.stage = os.path.join(self.root, "stage")
+        self.ready = os.path.join(self.root, "ready")
+        self.report = REPORT.replace("VisIt_", "ParaView_")
+        for name in ("ex00_demo", "ex11_slice"):
+            home = os.path.join(self.repo, "ParaView_Vignettes", name)
+            baseline = os.path.join(home, "Testing", "Baseline")
+            os.makedirs(baseline)
+            with open(os.path.join(baseline, name + "_results.json"), "w") as f:
+                json.dump({"schema_version": 1, "vignette": name, "status": "ok"}, f)
+            with open(os.path.join(home, name + ".py"), "w") as f:
+                f.write(self.VIGNETTE)
+        for name in ("data", "Testing", "bin"):
+            os.makedirs(os.path.join(self.repo, name))
+        os.mkdir(self.stage, 0o700)  # one others can write to is refused
+        pvbatch = os.path.join(self.repo, "bin", "pvbatch")
+        with open(pvbatch, "w") as f:
+            f.write(
+                "#!/bin/bash\n"
+                "while [ $# -gt 0 ]; do case $1 in\n"
+                "  --version) echo paraview version 6.2.1; exit;;\n"
+                '  *.py) exec {0} "$@";;\n'
+                "esac; shift; done\n".format(sys.executable)
+            )
+        os.chmod(pvbatch, 0o755)
+
+    def remove_reports(self):
+        for name in os.listdir(HERE):
+            if name.startswith("ParaView_" + MACHINE):
+                os.remove(os.path.join(HERE, name))
+
+    def suite(self, number, *extra, slow="", token="job7"):
+        """One call of the suite, stopped with SIGTERM once the vignette
+        `slow` is running: (exit code, what it printed)."""
+        argv = [sys.executable, os.path.join(HERE, "test_suite.py"), self.repo]
+        argv += ["--test_type", "ParaView", "--machine_name", MACHINE]
+        argv += ["--skip-preflight", "--no-metrics", "--stage-dir", self.stage]
+        argv += ["--test_number", str(number)] + list(extra)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("SLURM_")}
+        env.update(
+            PARAVIEW_PATH=os.path.join(self.repo, "bin"),
+            VV_NO_NODE_TELEMETRY="1",
+            VV_SUMMARY_RUN=token,
+            SLOW=slow,
+            READY=self.ready,
+        )
+        log = os.path.join(self.root, "log")
+        with open(log, "w") as handle:
+            proc = subprocess.Popen(
+                argv, env=env, cwd=HERE, stdout=handle, stderr=subprocess.STDOUT
+            )
+            self.addCleanup(lambda: proc.poll() is None and proc.kill())
+            if slow:
+                until = time.time() + 60
+                while not os.path.exists(self.ready) and time.time() < until:
+                    self.assertIsNone(proc.poll())
+                    time.sleep(0.05)
+                proc.terminate()
+            code = proc.wait(timeout=90)
+        with open(log) as handle:
+            return code, handle.read()
+
+    def run_report(self):
+        with open(test_suite.run_report_path(self.report, "job7")) as f:
+            return json.load(f)
+
+    def not_run(self, report):
+        return sorted(list(entry)[0] for entry in report["skipped_tests"])
+
+    def ran_on_the_stage(self, name):
+        path = os.path.join(self.repo, "ParaView_Vignettes", name, "output")
+        with open(os.path.join(path, "where.txt")) as f:
+            return f.read().startswith(self.stage + os.sep)
+
+    def test_a_staged_ex11_merges_into_the_runs_report(self):
+        code, out = self.suite(0)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.not_run(self.run_report()), ["ex11_slice"])
+        code, out = self.suite(1, "--merge-summary")
+        self.assertEqual(code, 0, out)
+        report = self.run_report()
+        self.assertEqual(self.not_run(report), [])
+        self.assertEqual(sorted(report["test_results"]), ["ex00_demo", "ex11_slice"])
+        for name, status in report["test_results"].items():
+            self.assertTrue(status["run_succeeded"], name)
+            self.assertTrue(self.ran_on_the_stage(name), name)
+        with open(self.report) as f:
+            self.assertEqual(json.load(f), report)
+        self.assertEqual(os.listdir(self.stage), [])
+
+    def test_a_run_stopped_before_ex11_leaves_no_report_to_merge_into(self):
+        # An earlier attempt with this token had finished: it must not stand
+        # for the one that was stopped.
+        self.assertEqual(self.suite(0)[0], 0)
+        code, out = self.suite(0, slow="ex00_demo")
+        self.assertEqual(code, 143, out)
+        self.assertFalse(
+            os.path.exists(test_suite.run_report_path(self.report, "job7"))
+        )
+        ex11 = os.path.join(self.repo, "ParaView_Vignettes", "ex11_slice")
+        code, out = self.suite(1, "--merge-summary")
+        self.assertEqual(code, 2, out)
+        self.assertIn("Nothing was run", out)
+        self.assertFalse(os.path.exists(os.path.join(ex11, "output")))
+
+    def test_a_run_stopped_in_ex11_still_says_ex11_did_not_run(self):
+        self.assertEqual(self.suite(0)[0], 0)
+        before = self.run_report()
+        code, out = self.suite(1, "--merge-summary", slow="ex11_slice")
+        self.assertEqual(code, 143, out)
+        self.assertEqual(self.run_report(), before)
+        self.assertEqual(self.not_run(before), ["ex11_slice"])
+
+    def test_the_staging_scripts_do_both_in_every_call(self):
+        # Merging #267 into #268 conflicted on the ex11 line of both scripts:
+        # either side alone drops the stage and the stop, or the merge.
+        for script in ("shaheen_visit_suite.sbat", "shaheen_ppn_visit_suite.sbat"):
+            lines = suite_lines(os.path.join(HERE, script))
+            calls = [ln for ln in lines if "python test_suite.py" in ln]
+            self.assertEqual(len(calls), 3, script)
+            for ln in calls:
+                with self.subTest(script=script, call=ln.strip()):
+                    self.assertIn('--stage-dir "$STAGE"', ln)
+                    self.assertRegex(ln, r"\brun_suite ")
+                    ex11 = re.search(r"--test_number 11(\s|$)", ln)
+                    self.assertEqual("--merge-summary" in ln, bool(ex11))
 
 
 @unittest.skipIf(os.name == "nt", "a bash script")

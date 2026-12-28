@@ -95,6 +95,20 @@ def comparable(metric, record):
         return False
 
 
+# Staging (test_suite.py --stage-dir, #267) changes the whole run, not one
+# figure: the vignette writes to node-local storage while timed, so its wall
+# time, CPU percentage, write bytes (none on a tmpfs stage) and energy all
+# move. Within one machine every figure is compared only between runs staged
+# alike; an absent field is unstaged. Across machines (the speed index, the
+# latest-run bars) staged and unstaged runs are compared on purpose, marked.
+STAGING_FIELD = "output_staged"
+
+
+def staged(record):
+    """True for a run made with --stage-dir."""
+    return isinstance(record, dict) and bool(record.get(STAGING_FIELD))
+
+
 def history_key(metric, record):
     """Everything two runs must share for one to be judged against the other."""
     scope_field = METRICS[metric][4]
@@ -102,6 +116,7 @@ def history_key(metric, record):
         record.get("test_name"),
         tool_version(record),
         record.get(scope_field) if scope_field else None,
+        staged(record),
     )
 
 
@@ -205,13 +220,23 @@ def check_history(records):
 
 
 def _repeat_key(record):
-    """The (run_id, test, version) a repeat folds under, or None for a single run.
+    """The (run_id, test, version, staged) a repeat folds under, or None for
+    a single run.
 
     The test name too: one run id covers every vignette of an invocation,
-    and a history passed in may hold more than one vignette.
+    and a history passed in may hold more than one vignette. Staged or not
+    (--stage-dir, staged()) too: it is fixed for an invocation, so a
+    --run-id reused across a staged and an unstaged invocation is two runs,
+    never one median that keeps only the last one's staging (CodeRabbit on
+    #267).
     """
     if isinstance(record, dict) and record.get("repeat") and record.get("run_id"):
-        return (record["run_id"], record.get("test_name"), tool_version(record))
+        return (
+            record["run_id"],
+            record.get("test_name"),
+            tool_version(record),
+            staged(record),
+        )
     return None
 
 
@@ -294,8 +319,10 @@ def collapse_repeats(history):
             if numbers:
                 folded[metric] = statistics.median(numbers)
                 values[metric] = numbers
-                if scope_field:
-                    folded[scope_field] = reference.get(scope_field)
+                if scope_field and scope_field in reference:
+                    folded[scope_field] = reference[scope_field]
+                elif scope_field:
+                    folded.pop(scope_field, None)  # unscoped, as the last was
             else:
                 # Only repeats that do not count measured it.
                 folded.pop(metric, None)

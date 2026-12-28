@@ -624,6 +624,60 @@ inherit it. `Testing/shaheen_pv_suite.sbat` does all of this; submit it from
 one recorded run (default `--no-metrics`). Ask KSL to add numpy to the module;
 until then the user site is the fix.
 
+**The Shaheen suites stage each vignette on the node's `/tmp`** (`--stage-dir`,
+#267), so writing to `/scratch` never enters a measurement. Each vignette runs
+from a copy of its directory there, and what it writes is copied back to the
+clone after it finishes. A staged run's records say `output_staged`; a
+machine's staged and unstaged runs are never compared with each other. What
+can be left over, and what to do:
+
+- `STAGING: kept ...` in a vignette's output: some files did not copy back
+  (quota, an unreadable directory, a run that had to be killed, or one whose
+  `srun` or `mpirun` was cut off, by the timeout or the OOM killer, while its
+  ranks may still have been writing). That
+  vignette failed, was not blessed and added nothing to the history; the
+  files are on the node's `/tmp` only for the rest of the job. Nothing is
+  compared, and the last run's comparison files are removed, so there is no
+  image verdict for it: `staging_error` in its `run_result.json` says why. The
+  clone's `output/` for it was emptied when the run started.
+- `vv-stage-kept-<job>/` beside the clone (not in it): the job ended with
+  files still on the stage, copied here before the node's `/tmp` went. What the
+  run left running is stopped first. Each
+  `vv-run-*/<suite>/<vignette>/` holds that vignette's run. Rerun the
+  vignette rather than copying files back by hand: a run that was killed or
+  failed to copy back is not a measurement. Delete the directory when done.
+  The end of the job's log says when this copy failed or may be partial; what
+  it lacks went with the node's `/tmp`. With `VV_STAGE_DIR` set there is no
+  such copy: the stage stays in that directory, and is yours to collect and
+  remove.
+- A `*.vv-copy` file in the clone: a copy back cut off by the node going
+  away. Delete it; the vignette's run did not finish copying.
+- `"interrupted"` in a vignette's `run_result.json`: the suite was stopped
+  during that vignette. It counts as failed, so an older result in the file
+  is never read as this run's.
+  A suite that is stopped writes no summary report: the one in `Testing/` is
+  still an earlier run's (its `summary_run` says which), and an ex11 call with
+  `--merge-summary` for the stopped run is refused.
+
+`scancel` and the time limit stop the running vignette and copy its files
+back first (the scripts get the time limit's SIGTERM 3 minutes early). Nothing
+is copied back, and the stage is kept (in `vv-stage-kept-<jobid>/`), when
+something of the run may still be writing: its processes had to be killed with
+SIGKILL, its `srun` or `mpirun` did not end by itself, or a process of it is
+still there. A stopped or timed-out VisIt run with a compute engine always ends
+that way, because `visit` dies of the signal without waiting for its engine. The
+suite refuses `--stage-dir` when the vignette could run on another node than
+the stage's: outside the batch script or an `srun` step, in a job with
+more than one node, or with `mpirun` on more than one rank in a job with more
+than one node (mpirun takes its hosts from the job). The launcher is the one the
+runner picks: `--launcher auto` on a pre/post GPU node with one rank runs
+`pvbatch` directly, so it needs no allocation. A `--machine` that is not `local`
+is always taken to go through Slurm. A staging failure fails that
+vignette only, and nothing compares, blesses or records it; the last run's
+comparison files go, so none is read as this run's. The code before #267 reads
+staged records but does not tell them from unstaged ones: if #267 is ever
+reverted, take the staged records out of the histories with it.
+
 **pvbatch's stdout is lost on this build unless the vignette prints through
 `sys.__stdout__`.** ParaView's capture helper only hands text to the real
 stdout at interpreter finalisation, which `exit_vignette()` skips, so every
