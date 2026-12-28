@@ -101,11 +101,24 @@ Rules that are not negotiable:
   as another uses that one's directory with `--baseline-machine` rather than a
   copy (`ibex-gpu` VisIt uses `ibex-cpu`'s): one baseline per site per renderer.
 * **`metrics_schema` gets bumped whenever a recorded field changes meaning.**
-  The number is `METRICS_SCHEMA` in `Testing/metrics.py`. The performance gate, the drift check, the plots and the
-  dashboard all refuse to compare below `MIN_COMPARABLE_SCHEMA` (5), which is
-  the only thing stopping a definition change from reading as a regression.
-  A schema that only adds fields (6 to 10 did) bumps `METRICS_SCHEMA` and leaves
-  `MIN_COMPARABLE_SCHEMA` alone.
+  The number and its history are in `Testing/metrics.py`. The performance gate,
+  the drift check, the plots and the dashboard all refuse to compare below
+  `MIN_COMPARABLE_SCHEMA` (5), which is the only thing stopping a definition
+  change from reading as a regression. A schema that only adds fields bumps
+  `METRICS_SCHEMA` and leaves `MIN_COMPARABLE_SCHEMA` alone.
+* **Code that signals a process group refuses any id of 1 or less, and its own
+  group.** `killpg(1)` is `kill(-1)`: every process of the user. A test's fake
+  child with `pid = 1` logged the workstation's owner out three times (15 and
+  28 Dec 2026). Signal through `test_suite._signal_group`, give fakes a pid that
+  cannot exist, and run a test that sends signals in its own PID namespace
+  (`bwrap --dev-bind / / --unshare-pid --proc /proc --die-with-parent ...`). A
+  test killed by a signal is diagnosed by reading the code, never by rerunning it.
+* **Deleting, blessing and "succeeded" need evidence that it is safe, never the
+  absence of a known problem.** Start from "not safe" and let the step that
+  finished clear it: a run's stage goes only when its launcher is known to have
+  ended by itself and no process of the run is left, output is blessed only when the vignette reported its end, a
+  result stands only when every file came back. Lists of what can go wrong missed
+  a case in three reviews in a row (#267).
 
 ---
 
@@ -523,7 +536,9 @@ phase makes it true; update the line when that changes)
   `mkdir -m 700` and use or archive an existing one only if it is a
   directory, not a symlink, owned by the job user (`[ -d ] && [ ! -L ] &&
   [ -O ]`); otherwise skip that output (#262 review,
-  `test_counters_dir_must_be_ours_and_not_a_link`).
+  `test_counters_dir_must_be_ours_and_not_a_link`). A directory that code is
+  run from must also have no parent that others can write to, unless that one
+  is sticky (`test_suite._others_can_change`, #267).
 * **A timeout on one side of a coupled run must not count time spent
   waiting for the other side.** In an MPMD job the simulation and the
   reader share one MPI job: when one side exits early, the other dies in

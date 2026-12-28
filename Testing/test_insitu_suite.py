@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
+import run_tests  # noqa: E402
 import test_suite  # noqa: E402
 
 
@@ -257,6 +258,12 @@ class EndToEnd(unittest.TestCase):
             "closed terminal": lambda p: os.killpg(p.pid, signal.SIGHUP),
             "SIGTERM to the suite": lambda p: p.send_signal(signal.SIGTERM),
             "SIGINT to the suite": lambda p: p.send_signal(signal.SIGINT),
+            # The second comes while run_tests.py waits for the rank.
+            "Ctrl-C twice": lambda p: (
+                os.killpg(p.pid, signal.SIGINT),
+                time.sleep(1),
+                os.killpg(p.pid, signal.SIGINT),
+            ),
         }
         parent = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, parent, True)
@@ -287,19 +294,6 @@ class EndToEnd(unittest.TestCase):
                 self.assertFalse(left, "the run's rank was left running")
                 self.assertFalse(os.path.exists(lock))
 
-    def test_the_other_suites_launch_as_they_always_did(self):
-        args = mock.Mock(test_type="ParaView")
-        with mock.patch.object(
-            test_suite, "build_run_command", return_value=(["x"], __file__)
-        ), mock.patch.object(
-            test_suite.subprocess, "Popen"
-        ) as popen, mock.patch.object(
-            test_suite.subprocess, "run", return_value=mock.Mock(returncode=0)
-        ) as run:
-            test_suite.run_local_test(self.vignette, args)
-        run.assert_called_once()
-        popen.assert_not_called()
-
     def records(self):
         history = os.path.join(
             self.vignette,
@@ -313,41 +307,50 @@ class EndToEnd(unittest.TestCase):
     def test_a_killed_run_is_not_the_run_before_it(self):
         # run_tests.py ended by SIGTERM or SIGKILL writes no result, and the
         # last run's was read as its own: recorded as passed (pre-review).
+        # Nothing measured it, so it adds no record (#267).
         self.assertEqual(self.main(), 0)
+        before = self.records()
         kill = "#!/bin/bash\nkill -{0} $PPID\nsleep 1\n"
         for sig in ("KILL", "TERM"):
             with self.subTest(sig=sig):
                 with open(os.path.join(self.vignette, "run_local.sh"), "w") as fh:
                     fh.write(kill.format(sig))
                 self.assertNotEqual(self.main(), 0)
-                last = self.records()[-1]
-                self.assertIs(last["run_succeeded"], False)
-                self.assertFalse(last.get("insitu"))
+                self.assertEqual(self.records(), before)
+                with open(
+                    os.path.join(self.vignette, "Testing", "run_result.json")
+                ) as fh:
+                    result = json.load(fh)
+                self.assertIs(result["succeeded"], False)
+                self.assertIn("without writing", result["suite_error"])
 
     def test_a_nonzero_exit_outranks_a_result_that_says_passed(self):
-        # run_tests.py crashed after its first, provisional write.
-        for test_type in ("insitu", "ParaView"):
-            with self.subTest(test_type=test_type):
+        # run_tests.py crashed after it wrote that the run had passed.
+        with open(os.path.join(self.vignette, "Testing", "run_result.json"), "w") as fh:
+            json.dump({"succeeded": True, "returncode": 0, "skipped": True}, fh)
+        result = test_suite._runners_verdict(
+            os.path.join(self.vignette, "Testing"), 1, None
+        )
+        self.assertIs(result["succeeded"], False)
+        self.assertIn("exited 1", result["suite_error"])
+        self.assertTrue(
+            test_suite.check_failure(os.path.join(self.vignette, "Testing"), False)
+        )
 
-                def launch(*_, **__):
-                    with open(
-                        os.path.join(self.vignette, "Testing", "run_result.json"), "w"
-                    ) as fh:
-                        json.dump({"succeeded": True, "returncode": 0}, fh)
-                    return mock.Mock(returncode=1)
+    def test_no_stage_for_the_in_situ_suite(self):
+        with mock.patch("sys.stderr") as err, self.assertRaises(SystemExit) as stop:
+            self.main("insitu", "--stage-dir", self.root)
+        self.assertEqual(stop.exception.code, 2)
+        said = "".join(str(c.args[0]) for c in err.write.call_args_list)
+        self.assertIn("not supported for the in situ suite", said)
 
-                with mock.patch.object(
-                    test_suite, "build_run_command", return_value=(["x"], __file__)
-                ), mock.patch.object(
-                    test_suite, "run_and_stop", launch
-                ), mock.patch.object(
-                    test_suite.subprocess, "run", launch
-                ):
-                    result = test_suite.run_local_test(
-                        self.vignette, mock.Mock(test_type=test_type)
-                    )
-                self.assertIs(result["succeeded"], False)
-                self.assertIn("exited 1", result["error"])
+    def test_the_suite_outwaits_the_stop_of_the_ranks(self):
+        # Killed before it has stopped them, run_tests.py leaves them running.
+        self.assertGreaterEqual(test_suite.STOP_GRACE, run_tests.GROUP_STOP_GRACE + 5)
+
+    def test_the_launcher_s_word_is_asked_for_every_in_situ_run(self):
+        args = mock.Mock(test_type="insitu", launcher="none", ranks=1, machine="local")
+        self.assertTrue(test_suite.ranks_outside_group(args))
 
     def test_a_skip_is_recorded_as_one(self):
         with mock.patch.dict(os.environ, FAKE_STATUS="skipped"):
@@ -368,57 +371,6 @@ class EndToEnd(unittest.TestCase):
             ) as compare:
                 self.assertEqual(self.main(), 0)
                 compare.assert_not_called()
-
-    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
-    def test_a_run_tests_that_will_not_stop_is_killed(self):
-        code = "import signal,time;signal.signal(15,signal.SIG_IGN);print(1,flush=True);time.sleep(60)"
-        started = []
-
-        class Popen(subprocess.Popen):
-            def __init__(self, *a, **k):
-                super(Popen, self).__init__(*a, stdout=subprocess.PIPE, **k)
-                self.stdout.readline()
-                started.append(self)
-
-            def wait(self, timeout=None):
-                if timeout is None and not self.told:
-                    self.told = True
-                    raise KeyboardInterrupt
-                return super(Popen, self).wait(timeout)
-
-            told = False
-
-        with mock.patch.object(
-            test_suite.subprocess, "Popen", Popen
-        ), mock.patch.object(test_suite, "GROUP_STOP_GRACE", -4), self.assertRaises(
-            KeyboardInterrupt
-        ):
-            test_suite.run_and_stop([sys.executable, "-c", code], os.environ.copy())
-        started[0].stdout.close()
-        self.assertEqual(started[0].returncode, -signal.SIGKILL)
-
-    @unittest.skipUnless(hasattr(signal, "raise_signal"), "Python 3.8")
-    def test_a_signal_while_run_tests_starts_waits_for_its_pid(self):
-        # Raised inside Popen, it would leave run_tests.py and its ranks
-        # running with nobody to stop them.
-        started = []
-
-        class Popen(subprocess.Popen):
-            def __init__(self, *a, **k):
-                super(Popen, self).__init__(*a, **k)
-                started.append(self)
-                signal.raise_signal(signal.SIGTERM)
-
-        def finish():
-            started[0].kill()
-            started[0].wait()
-
-        with mock.patch.object(
-            test_suite.subprocess, "Popen", Popen
-        ), self.assertRaises(SystemExit):
-            test_suite.run_and_stop(["sleep", "60"], os.environ.copy())
-        self.addCleanup(finish)
-        self.assertEqual(started[0].returncode, -signal.SIGTERM)
 
     def test_bless_and_submit_are_refused(self):
         for flag in ("--bless", "--submit"):
@@ -466,7 +418,11 @@ class EndToEnd(unittest.TestCase):
     def test_the_other_suites_still_start_from_an_empty_output(self):
         for test_type, cleared in (("ParaView", True), ("insitu", False)):
             args = mock.Mock(
-                test_type=test_type, submit=False, generate_metrics=False, bless=False
+                test_type=test_type,
+                submit=False,
+                generate_metrics=False,
+                bless=False,
+                stage_dir=None,
             )
             with self.subTest(test_type=test_type), mock.patch.object(
                 test_suite, "clear_output_directory"
@@ -633,7 +589,7 @@ class History(unittest.TestCase):
     def record(self, seconds, ranks=2, nodes=1, ascent="0.9.6", tool="insitu", **more):
         record = {
             "test_name": "gs01_a",
-            "metrics_schema": 10,
+            "metrics_schema": 11,
             "execution_time": seconds,
             "machine_info": {"paraview_version": None, "visit_version": None},
             "build": {"tool": tool, "ranks": ranks, "nodes": nodes},
@@ -848,7 +804,7 @@ class Submission(unittest.TestCase):
 
         def problems(**fields):
             record = {
-                "metrics_schema": 10,
+                "metrics_schema": 11,
                 "run_id": "x",
                 "execution_time": 1.0,
                 "run_succeeded": True,

@@ -475,6 +475,24 @@ class Runner(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(out, ".run_local.lock")))
         self.assert_gone(int(open(os.path.join(out, "rank.pid")).read()))
 
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_timeout_says_how_the_run_ended(self):
+        # test_suite.py asks for it (#267): ranks that had to be killed did not
+        # end by themselves, even when run_local.sh, their launcher, did.
+        note = os.path.join(self.vignette, "note")
+        for ignores, says in (("trap '' TERM; ", "killed"), ("", "ended by itself")):
+            with self.subTest(ignores=ignores), mock.patch.dict(
+                os.environ, {run_tests.LAUNCHER_NOTE_ENV: note}
+            ):
+                with open(os.path.join(self.vignette, "run_local.sh"), "w") as fh:
+                    fh.write(
+                        "#!/bin/bash\ntrap 'exit 143' TERM\n"
+                        "(%swhile :; do sleep 0.1; done) &\nwait\n" % ignores
+                    )
+                self.run_it("--tool", "insitu", "--timeout", "1")
+                with open(note) as fh:
+                    self.assertIn(says, fh.read())
+
     def start(self, *extra, **popen):
         """run_tests.py on the locking runner; returns it and its rank."""
         import subprocess
