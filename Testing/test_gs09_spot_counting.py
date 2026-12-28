@@ -639,13 +639,23 @@ class Scripts(Temp):
         # binary, so the check does too.
         cmake = os.path.join(os.path.dirname(self.without), "cmake", "catalyst-2.0")
         os.makedirs(cmake)
-        cache = os.path.join(os.path.dirname(self.other), "CMakeCache.txt")
-        with open(cache, "w") as handle:
-            handle.write("catalyst_DIR:PATH={0}\n".format(cmake))
-        proc, calls = self.run_script(RANKS="1", GS_BIN=self.other)
-        self.assertEqual(proc.returncode, 2, proc.stdout)
-        self.assertIn("has no NumPy", proc.stdout)
-        self.assertEqual(calls, [])
+        for name in ("other", "catalyst"):
+            with open(os.path.join(self.dir, name, "CMakeCache.txt"), "w") as handle:
+                handle.write("catalyst_DIR:PATH={0}\n".format(cmake))
+        named = os.path.join(self.dir, "named.sh")
+        with open(named, "w") as handle:
+            handle.write("export GS_BIN={0}\n".format(self.other))
+        for env in (
+            dict(GS_BIN=self.other),
+            dict(GS_BIN="~/other/gray-scott", HOME=self.dir),
+            dict(GS_BIN_CATALYST=self.catalyst),
+            dict(GS_MODULES_CATALYST=named),  # the file's own GS_BIN
+        ):
+            with self.subTest(env=sorted(env)):
+                proc, calls = self.run_script(RANKS="1", **env)
+                self.assertEqual(proc.returncode, 2, proc.stdout)
+                self.assertIn("has no NumPy", proc.stdout)
+                self.assertEqual(calls, [])
 
     def test_only_the_runs_own_paraview_can_stop_the_sweep(self):
         # Another ParaView, first on PATH or named for the recount, says

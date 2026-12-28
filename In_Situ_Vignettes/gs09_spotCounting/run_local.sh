@@ -21,8 +21,8 @@
 #              GS_MODULES_CATALYST, as gs01's does
 # CATALYST_LIB optional: ParaView's lib/catalyst; else GS_CATALYST_LIB_PATH
 #              (a site install's MODULES.sh), else found from GS_BIN's build
-# GS_PVBATCH   optional: pvbatch for the recount; found from the ParaView
-#              GS_BIN was built with
+# GS_PVBATCH   optional: pvbatch for the recount, from a ParaView that has
+#              NumPy; else found from the ParaView GS_BIN was built with
 # RANKS        rank counts (default: "1 2 4")
 # GS_LAUNCHER  mpiexec (default), srun, or a command with {ranks}
 # GS_PYTHON    Python 3 for the verdict (default: python3)
@@ -121,7 +121,7 @@ without_numpy() {
   pvpython="$("$PYTHON" -c 'import os, sys
 sys.path.insert(0, os.path.dirname(sys.argv[1]))
 import gs_vignette
-lib = gs_vignette.catalyst_library_dir(os.path.abspath(sys.argv[2]))
+lib = gs_vignette.catalyst_library_dir(os.path.abspath(os.path.expanduser(sys.argv[2])))
 print(os.path.normpath(os.path.join(lib, "..", "..", "bin", "pvpython")))' \
     "$COMMON" "${gs_bin[1]:-${GS_BIN_CATALYST:-${GS_BIN:-}}}" 2>/dev/null)" || return 0
   said="$(timeout 60 "$pvpython" -c "import numpy" 2>&1)"
