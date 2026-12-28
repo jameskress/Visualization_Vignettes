@@ -198,23 +198,30 @@ takes the variable whenever git gives no commit; a stale value there passes
 the check when that commit's source is the checkout's.)
 
 When the two commits differ, git compares the gray-scott source in them:
-everything in `Miniapps/gray-scott` but its `sites/`, `docs/`, `tests/` and
-`.md` files. The same source passes, so a new commit that changes only
-documents, vignettes or tests needs no new build. If site scripts in
-`sites/` differ, the verdict warns: they set the modules and the ParaView a
-build uses, which the check does not look at. The run fails the check "the
-build matches the checkout", and the message names both commits, when
+everything in `Miniapps/gray-scott` but its `sites/`, `docs/`, `img/` and
+`tests/`, its `.md` files and its `.gitignore`. The same source passes, so a
+new commit that changes only documents, vignettes or tests needs no new
+build. If a site's build scripts differ (the files directly in
+`sites/<site>/`, and its `patches/`), the verdict warns and names the site:
+they set the modules and the ParaView a build uses, which the check does not
+look at. The run fails the check "the build matches the checkout", and the
+message names both commits, when
 
 - the source differs (the message names files);
 - the clone does not have the build's commit (`git fetch`, or
-  `git fetch --unshallow` in a shallow clone, may bring it);
+  `git fetch --unshallow` in a shallow clone, may bring it), or has more
+  than one that starts with a short `GS_SOURCE_COMMIT`;
+- git cannot compare the two, as in a partial clone that lacks files (the
+  verdict never uses the network; the message gives the command that
+  fetches them);
 - there is no git history to compare with, as in a `git archive` export:
   there the two commits must be the same.
 
 Then rebuild with your site's script in `Miniapps/gray-scott/sites/` (or, on
 your own machine, the CMake presets;
 [Build](../Miniapps/gray-scott/README.md#build)), or run from a checkout of
-the build's commit, and run again. The check reads the finished runs, so a
+the build's commit, and run again. It also fails when the build recorded no
+commit. The check reads the finished runs, so a
 stale build is found after the launches, not before them. A matching commit
 is not proof of a clean tree. Uncommitted edits do not fail the check; the
 verdict warns about two kinds, in its output and its results: gray-scott was

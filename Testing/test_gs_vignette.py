@@ -29,6 +29,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -1291,6 +1292,8 @@ class BuildCheck(Temp):
             "Miniapps/gray-scott/analysis/notes.md",
             "Miniapps/gray-scott/docs/guide.txt",
             "Miniapps/gray-scott/tests/test_a.cpp",
+            "Miniapps/gray-scott/img/a.jpg",
+            "Miniapps/gray-scott/.gitignore",
         )
         # Either way round: the build may also be of the later commit.
         ok, detail, notes = self.check(self.meta(self.head))
@@ -1309,13 +1312,16 @@ class BuildCheck(Temp):
             "analysis/main.cpp",
             "cmake/gs_build_info.cmake",
             "simulation/sites/a.cpp",
+            "sites.cpp",
+            "configs/a.json",
         ):
             with self.subTest(name=name):
                 built = git_in(self.tree, "rev-parse", "HEAD")
                 head = self.commit_change("Miniapps/gray-scott/" + name)
                 ok, detail, _ = self.check(self.meta(built))
                 self.assertFalse(ok)
-                for word in (built[:12], head[:12], name, "Rebuild"):
+                differs = "source differs ({0})".format(name)
+                for word in (built[:12], head[:12], differs, "Rebuild"):
                     self.assertIn(word, detail)
 
     def test_a_moved_or_removed_source_fails(self):
@@ -1332,14 +1338,28 @@ class BuildCheck(Temp):
     def test_other_site_scripts_pass_with_a_warning(self):
         self.commit_change(
             "Miniapps/gray-scott/sites/ibex/MODULES.sh",
-            "Miniapps/gray-scott/sites/shaheen/README.md",
+            "Miniapps/gray-scott/sites/ibex/build-a.sh",
+            "Miniapps/gray-scott/sites/shaheen/patches/ascent/a.patch",
+            "Miniapps/gray-scott/sites/kw61316/README.md",
         )
         ok, detail, notes = self.check(self.meta(self.head))
         self.assertTrue(ok, detail)
         self.assertEqual(len(notes), 1)
-        self.assertIn("sites/ibex/MODULES.sh", notes[0])
-        # A document builds nothing.
-        self.assertNotIn("shaheen", notes[0])
+        # Each site once, so a reader sees whether theirs is among them.
+        self.assertIn("(sites/ibex, sites/shaheen)", notes[0])
+
+    def test_site_files_that_build_nothing_give_no_warning(self):
+        self.commit_change(
+            "Miniapps/gray-scott/sites/README.md",
+            "Miniapps/gray-scott/sites/a.sh",
+            "Miniapps/gray-scott/sites/shaheen/README.md",
+            "Miniapps/gray-scott/sites/shaheen/tests/test_a.py",
+            "Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/a.py",
+            "Miniapps/gray-scott/sites/shaheen/large-runs/a.sh",
+        )
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
 
     def test_the_builds_edits_are_noted_for_another_commit_too(self):
         self.commit_change("README.md")
@@ -1350,16 +1370,110 @@ class BuildCheck(Temp):
 
     def test_a_build_commit_git_does_not_have_fails(self):
         # A shallow clone, or a commit never pushed.
-        for name in ("a branch", None):
-            if name:
-                # A branch whose name reads like the short commit is not it.
-                git_in(self.tree, "branch", "1111111")
+        ok, detail, _ = self.check(self.meta("1111111"))
+        self.assertFalse(ok)
+        self.assertIn("does not have commit 1111111", detail)
+        self.assertIn("git fetch", detail)
+        # A file's hash is no commit.
+        blob = git_in(self.tree, "rev-parse", "HEAD:Miniapps/gray-scott/main.cpp")
+        self.assertIn("does not have commit", self.check(self.meta(blob))[1])
+
+    def test_a_short_commit_is_not_taken_for_a_branch(self):
+        self.commit_change("README.md")
+        short = self.head[:7]
+        # git prefers a branch of that name, here a commit of other source.
+        git_in(self.tree, "checkout", "-q", "-b", "other")
+        self.commit_change("Miniapps/gray-scott/main.cpp")
+        git_in(self.tree, "branch", short)
+        git_in(self.tree, "checkout", "-q", "HEAD~1")
+        ok, detail, _ = self.check(self.meta(short))
+        self.assertTrue(ok, detail)
+
+    def test_a_short_commit_that_two_share_fails(self):
+        two = "1111111" + "a" * 33 + "\n" + "1111111" + "b" * 33 + "\n"
+        real = gs_vignette._git
+
+        def fake(directory, *args):
+            if args[0] == "rev-parse" and args[1].startswith("--disambiguate"):
+                return two
+            return "commit\n" if args[0] == "cat-file" else real(directory, *args)
+
+        with mock.patch.object(gs_vignette, "_git", fake):
             ok, detail, _ = self.check(self.meta("1111111"))
+        self.assertFalse(ok)
+        self.assertIn("2 commits start with 1111111", detail)
+
+    def test_a_replaced_commit_is_compared_as_it_was_built(self):
+        built = self.commit_change("Miniapps/gray-scott/main.cpp")
+        head = self.commit_change("Miniapps/gray-scott/main.cpp")
+        git_in(self.tree, "replace", built, head)
+        self.assertFalse(self.check(self.meta(built))[0])
+
+    def test_pathspec_variables_change_nothing(self):
+        self.commit_change("README.md", "Miniapps/gray-scott/README.md")
+        for name in ("LITERAL", "GLOB", "NOGLOB", "ICASE"):
+            with mock.patch.dict(os.environ, {"GIT_%s_PATHSPECS" % name: "1"}):
+                ok, detail, _ = self.check(self.meta(self.head))
+                self.assertTrue(ok, name + ": " + detail)
+
+    def test_a_partial_clone_never_fetches(self):
+        # A compute node has no way out: git would wait on the network, or
+        # ask for a password.
+        built = self.commit_change("Miniapps/gray-scott/README.md")
+        self.commit_change("Miniapps/gray-scott/README.md")
+        git_in(self.tree, "config", "uploadpack.allowFilter", "true")
+        clone = os.path.join(self.dir, "partial")
+        git_in(
+            *(self.dir, "clone", "-q", "--filter=tree:0"),
+            *("file://" + self.tree, clone)
+        )
+        # The remote is a program that says when it is asked.
+        asked = os.path.join(self.dir, "asked")
+        git_in(clone, "config", "protocol.ext.allow", "always")
+        git_in(clone, "remote", "set-url", "origin", "ext::touch " + asked)
+        for commit in (built, "1" * 40):
+            ok, detail, _ = gs_vignette.check_build(self.meta(commit), clone)
             self.assertFalse(ok)
-            self.assertIn("does not have commit 1111111", detail)
-            self.assertIn("git fetch", detail)
-            if name:
-                git_in(self.tree, "branch", "-D", "1111111")
+            self.assertFalse(os.path.exists(asked), commit)
+            self.assertIn("git ", detail)
+
+    def test_a_comparison_git_cannot_make_fails(self):
+        # git has the build's commit but not its files (a damaged clone).
+        built = self.commit_change("Miniapps/gray-scott/README.md")
+        self.commit_change("Miniapps/gray-scott/README.md")
+        folder = git_in(self.tree, "rev-parse", built + ":Miniapps/gray-scott")
+        os.remove(os.path.join(self.tree, ".git", "objects", folder[:2], folder[2:]))
+        ok, detail, _ = self.check(self.meta(built))
+        self.assertFalse(ok)
+        self.assertIn("git cannot compare", detail)
+        self.assertIn(folder, detail)  # git's own reason
+        # What a partial clone lacks, this command fetches.
+        self.assertIn("git diff --stat " + built[:12], detail)
+
+    def test_the_checkout_s_edits_are_noted_for_another_commit_too(self):
+        self.commit_change("README.md")
+        with open(os.path.join(self.gs, "main.cpp"), "a") as h:
+            h.write("// edit\n")
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("this checkout has uncommitted edits", notes[0])
+
+    def test_a_source_moved_away_is_an_edit(self):
+        # git would name only the new place, where nothing is built.
+        with open(os.path.join(self.gs, "main.cpp"), "a") as h:
+            h.write("int a;\nint b;\nint c;\n")
+        git_in(self.tree, "commit", "-q", "-a", "-m", "longer")
+        os.makedirs(os.path.join(self.gs, "docs"))
+        git_in(self.gs, "mv", "main.cpp", "docs/main.cpp")
+        head = git_in(self.tree, "rev-parse", "HEAD")
+        self.assertEqual(len(self.check(self.meta(head))[2]), 1)
+
+    def test_a_touched_file_is_no_edit(self):
+        # Only its time changed; git is told not to look by itself.
+        git_in(self.tree, "config", "diff.autoRefreshIndex", "false")
+        os.utime(os.path.join(self.gs, "main.cpp"), (1, 1))
+        self.assertEqual(self.check(self.meta(self.head))[2], [])
 
     def test_without_git_history_the_commits_must_be_equal(self):
         built = self.head

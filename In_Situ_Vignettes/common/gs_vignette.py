@@ -144,17 +144,10 @@ def gs_binary(explicit=None, variant=None):
 # build or in the checkout's miniapp, are noted, not failed: a developer's
 # run of their own edits is the point of a local build.
 GS_DIR = os.path.join("Miniapps", "gray-scott")
-# The miniapp's source, as git pathspecs in GS_DIR: all of it but what the
-# program is not built from.
-GS_SOURCE = (
-    ".",
-    ":(exclude)sites",
-    ":(exclude)docs",
-    ":(exclude)tests",
-    ":(exclude)*.md",
-)
-# What sets how a site builds it: its modules, ParaView and flags.
-GS_SITE_SCRIPTS = ("sites", ":(exclude)sites/*/tests", ":(exclude)*.md")
+# What in there a build does not take: a change to it alone needs no new
+# build. Everything else counts, the configurations and scripts it installs
+# included.
+GS_NOT_SOURCE = ("docs", "img", "sites", "tests")
 ARCHIVE_COMMIT = os.path.join(GS_DIR, "cmake", "git_archive_commit.txt")
 # A commit as a build can record it: a full hash, or a GS_SOURCE_COMMIT
 # that is at least git's shortest abbreviation.
@@ -199,6 +192,13 @@ GIT_LOCATING = (
     "GIT_SHALLOW_FILE",
     "GIT_WORK_TREE",
 )
+# Variables that change how git reads the paths it is given.
+GIT_PATHSPECS = (
+    "GIT_GLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+)
 # A file every gray-scott source tree has, relative to the miniapp.
 GS_OWN_FILE = "cmake/gs_build_info.cmake"
 
@@ -208,9 +208,14 @@ def _git_run(directory, *args):
     or is missing, and error is git's own first line about it. git finds
     the repository from the directory alone, and speaks English. No optional
     locks: a verdict must never hold .git/index.lock in a clone someone is
-    committing in."""
-    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATING}
-    env.update(GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
+    committing in. No network: a partial clone would fetch what it lacks,
+    and a compute node may have no way out (GIT_ALLOW_PROTOCOL allows none;
+    newer git has GIT_NO_LAZY_FETCH too). Commits as they were made, not
+    what `git replace` puts in their place."""
+    drop = GIT_LOCATING + GIT_PATHSPECS
+    env = {k: v for k, v in os.environ.items() if k not in drop}
+    env.update(GIT_OPTIONAL_LOCKS="0", LC_ALL="C", GIT_NO_REPLACE_OBJECTS="1")
+    env.update(GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1")
     try:
         proc = subprocess.run(
             ["git", "-C", directory] + list(args),
@@ -349,23 +354,59 @@ def checkout_commit(checkout=REPO_ROOT):
     return None
 
 
-def _changed_files(directory, old, new, paths):
-    """The files under these pathspecs that differ between two commits."""
-    out, said = _git_run(
-        directory,
-        *("diff-tree", "-r", "-z", "--name-only", "--no-renames", "--relative"),
-        *(old, new, "--"),
-        *paths
-    )
+def _changed_files(directory, *diff):
+    """The files under directory that a git diff command names, relative to
+    it. Which of them matter is decided here, not by git's exclude
+    patterns: git has those only since 1.9."""
+    options = ("--name-only", "-z", "--no-renames", "--relative")
+    # A file only touched has not changed, whatever the user's git is told.
+    refresh = ("-c", "diff.autoRefreshIndex=true")
+    command = refresh + diff[:1] + options + diff[1:] + ("--", ".")
+    out, said = _git_run(directory, *command)
     if out is None:
         raise ValueError(said)
     return [name for name in out.split("\0") if name]
 
 
+def _is_source(name):
+    """Whether gray-scott is built from this file of the miniapp."""
+    return not (
+        name.split("/")[0] in GS_NOT_SOURCE
+        or name.endswith(".md")
+        or name == ".gitignore"
+    )
+
+
+def _sites_built_otherwise(names):
+    """The sites among these files whose build may differ: a file directly
+    in a site's directory (its modules, build scripts, configuration) or in
+    its patches/; not its tests, documents or experiments."""
+    found = set()
+    for name in names:
+        parts = name.split("/")
+        if parts[0] != "sites" or len(parts) < 3 or name.endswith(".md"):
+            continue
+        if len(parts) == 3 or parts[2] == "patches":
+            found.add("/".join(parts[:2]))
+    return sorted(found)
+
+
+def _commits_named(directory, commit):
+    """The commits this clone has whose hash starts with commit. By the
+    hash alone: `git rev-parse <commit>` would take a branch or a tag of
+    that name first, and fetch a commit that a partial clone lacks."""
+    found = _git(directory, "rev-parse", "--disambiguate=" + commit) or ""
+    return [
+        full
+        for full in found.split()
+        if (_git(directory, "cat-file", "-t", full) or "").strip() == "commit"
+    ]
+
+
 def _compare_source(checkout, built, head):
     """(why not, notes) for a build of another commit than the checkout's:
     why not is None when git shows the same gray-scott source in both, and
-    notes then name site scripts that differ."""
+    notes then name the sites whose build scripts differ."""
     gs = os.path.join(checkout, GS_DIR)
     if _exported_commit(checkout) or _git_owns(gs)[0] != "owned":
         return (
@@ -373,28 +414,41 @@ def _compare_source(checkout, built, head):
             "gray-scott source with, so they must be the same",
             [],
         )
-    # By its hash alone: a short one can also be a branch's name.
-    full = (_git(gs, "rev-parse", "--verify", built + "^{commit}") or "").strip()
-    if not full.startswith(built):
+    commits = _commits_named(gs, built)
+    if not commits:
         return (
             "this clone does not have commit {0}, so their gray-scott source "
             "cannot be compared (git fetch may bring it, git fetch "
             "--unshallow in a shallow clone)".format(built[:12]),
             [],
         )
+    if len(commits) > 1:
+        return (
+            "{0} commits start with {1}, so their gray-scott source cannot "
+            "be compared (a build's GS_SOURCE_COMMIT is best the whole "
+            "hash)".format(len(commits), built[:12]),
+            [],
+        )
     try:
-        source = _changed_files(gs, full, head, GS_SOURCE)
-        scripts = _changed_files(gs, full, head, GS_SITE_SCRIPTS)
+        changed = _changed_files(gs, "diff-tree", "-r", commits[0], head)
     except ValueError as exc:
-        return "git cannot compare their gray-scott source ({0})".format(exc), []
+        return (
+            "git cannot compare their gray-scott source ({0}; git diff --stat "
+            "{1} {2} fetches what a partial clone lacks)".format(
+                exc, built[:12], head[:12]
+            ),
+            [],
+        )
+    source = [name for name in changed if _is_source(name)]
     if source:
         return "their gray-scott source differs ({0})".format(_some(source)), []
-    if scripts:
+    sites = _sites_built_otherwise(changed)
+    if sites:
         return None, [
             "the site build scripts differ between commit {0}, which "
             "gray-scott was built from, and this checkout ({1}): if yours is "
             "among them, the build may use other modules or another "
-            "ParaView".format(built[:12], _some(scripts))
+            "ParaView".format(built[:12], ", ".join(sites))
         ]
     return None, []
 
@@ -409,7 +463,7 @@ def check_build(meta, checkout=REPO_ROOT):
     """(ok, detail, notes) for one run: ok when its metadata.json records
     the checkout's commit, or one with the same gray-scott source; detail
     says which, or why not; notes name what does not fail the check:
-    uncommitted edits, and site scripts that differ."""
+    uncommitted edits, and sites whose build scripts differ."""
     git = meta.get("git") if isinstance(meta, dict) else None
     git = git if isinstance(git, dict) else {}
     built = git.get("commit")
@@ -492,20 +546,17 @@ def check_build(meta, checkout=REPO_ROOT):
     # Tracked files only, as the build decides "dirty"; and only the
     # miniapp's source. An export, or a copy git does not track, has no git
     # of its own: any git found is an enclosing checkout's.
-    edited = (
-        None
-        if _exported_commit(checkout)
-        or _git_owns(os.path.join(checkout, GS_DIR))[0] != "owned"
-        else _git(
-            os.path.join(checkout, GS_DIR),
-            "status",
-            "--porcelain",
-            "--untracked-files=no",
-            "--",
-            *GS_SOURCE
-        )
-    )
-    if edited and edited.strip():
+    gs = os.path.join(checkout, GS_DIR)
+    edited = []
+    if not _exported_commit(checkout) and _git_owns(gs)[0] == "owned":
+        try:
+            edited = _changed_files(gs, "diff", "HEAD")
+        except ValueError as exc:
+            notes.append(
+                "git cannot say whether this checkout's {0} has uncommitted "
+                "edits ({1})".format(GS_DIR.replace(os.sep, "/"), exc)
+            )
+    if any(_is_source(name) for name in edited):
         notes.append(
             "this checkout has uncommitted edits to {0} sources, which the "
             "build may not have".format(GS_DIR.replace(os.sep, "/"))
