@@ -430,6 +430,12 @@ prefix check guards against honest mistakes, and custom cache (`-C`) or
 project-include scripts that change the install location are not
 supported.
 
+A build stops at the start if `DESTDIR` or `CMAKE_INSTALL_MODE` is set:
+either one installs somewhere other than the prefix, or only links into it,
+and the record would then describe an older build's files
+(`bp_check_environment`). `build-gray-scott.sh` also refuses a set
+`GS_SOURCE_DIR`, because its record describes the checkout it is in.
+
 Each one, before it configures, loads the environment with `module swap`
 and then **checks it rather than trusting the load** (`bp_check_compiler`):
 `PE_ENV` is `GNU`, PrgEnv-gnu and no other PrgEnv is in the module list,
@@ -455,7 +461,9 @@ one git gives no commit for, `GS_SOURCE_COMMIT`, `describe`
 refuses or has staged without a commit), the configure
 arguments, the SHA-256 of
 each program installed at the top of the install directory (`programs`,
-which a run's `gs_build.json` is matched by), the script and its
+which a run's `gs_build.json` is matched by; for gray-scott only the
+programs in this install's `install_manifest.txt`, not an older one left
+there), the script and its
 checksum, the log, the host, the user, the date and the install check's
 result. `build-gray-scott.sh` also runs the library check below on the
 installed programs and stops if they mix builds, so the CCE-built Ascent

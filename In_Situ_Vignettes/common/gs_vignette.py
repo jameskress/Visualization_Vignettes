@@ -69,7 +69,10 @@ def run_owner(work):
     except (OSError, ValueError):
         return None
     pid = marker.get("pid")
-    if marker.get("host") != socket.gethostname() or not pid or pid == os.getpid():
+    if marker.get("host") != socket.gethostname() or pid == os.getpid():
+        return None
+    # 0 and -1 name groups of processes, 1 is no launcher.
+    if not isinstance(pid, int) or pid <= 1:
         return None
     try:
         os.kill(pid, 0)

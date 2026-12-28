@@ -76,7 +76,9 @@ after this one keep the detailed notes from the local validation work.
   around a copied tree. `build-gray-scott.sh` takes the install prefix
   only as its own argument: it refuses CMake arguments that set or remove
   `CMAKE_INSTALL_PREFIX` (or `--install-prefix`), and stops before
-  building if CMake recorded another prefix (#182).
+  building if CMake recorded another prefix. The Shaheen build scripts
+  stop if `DESTDIR` or `CMAKE_INSTALL_MODE` is set, and gray-scott's
+  record lists only the programs its own install put there (#182).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on

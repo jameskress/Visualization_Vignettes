@@ -237,6 +237,13 @@ class RunOwnership(Temp):
         with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
             json.dump({"host": "elsewhere", "pid": os.getppid()}, handle)
         self.assertIsNone(gs_vignette.run_owner(work))
+        # A pid that is no process: 0 and -1 mean groups of processes, and
+        # text would end the launch with a TypeError.
+        for pid in (0, 1, -1, "12", 1.5, None):
+            with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
+                json.dump({"host": socket.gethostname(), "pid": pid}, handle)
+            with self.subTest(pid=pid):
+                self.assertIsNone(gs_vignette.run_owner(work))
         with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
             handle.write("made by an older launcher\n")
         self.assertIsNone(gs_vignette.run_owner(work))
@@ -2120,13 +2127,50 @@ class StartupMarksTimeout(Temp):
             if self.alive(pid):
                 os.kill(pid, 9)
 
-    @staticmethod
-    def alive(pid):
+    def alive(self, pid):
+        """Whether pid is running and one of this test's processes. They
+        inherit its GS_TEST_PIDS; a process that took over the pid of one
+        that ended does not have it, and must never be signalled."""
         try:
             with open("/proc/{0}/stat".format(pid)) as handle:
-                return handle.read().split(")")[-1].split()[0] != "Z"
+                if handle.read().split(")")[-1].split()[0] == "Z":
+                    return False
+            with open("/proc/{0}/environ".format(pid), "rb") as handle:
+                return "GS_TEST_PIDS={0}".format(self.pids).encode() in (
+                    handle.read().split(b"\0")
+                )
         except OSError:
             return False
+
+    def test_a_reused_pid_is_not_signalled(self):
+        # The file a rank left names a pid that is now another program's.
+        other = subprocess.Popen(
+            ["sleep", "30"],
+            env={k: v for k, v in os.environ.items() if k != "GS_TEST_PIDS"},
+        )
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        open(os.path.join(self.pids, "rank.{0}".format(other.pid)), "w").close()
+        self.kill_listed()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            other.wait(timeout=0.5)  # a signal takes a moment to end it
+        self.assertEqual(self.left_running(), [])
+
+    def test_the_clean_up_never_signals_every_process(self):
+        # killpg(1) is kill(-1), every process the user owns, and killpg(0)
+        # is the caller's own group. Both calls are replaced here, so
+        # nothing is signalled whatever the code does.
+        import signal
+        from unittest import mock
+
+        # A session id of its own: in a PID namespace the real one can be 0.
+        with mock.patch.object(self.module.os, "killpg") as killpg, mock.patch.object(
+            self.module.os, "kill"
+        ) as kill, mock.patch.object(self.module.os, "getsid", return_value=4242):
+            for sid in (1, 0, -1, None, 4242):
+                self.module.signal_session(sid, signal.SIGTERM)
+            killpg.assert_not_called()
+            kill.assert_not_called()
 
     def left_running(self):
         """The ranks still running 5 s after the launch was stopped."""

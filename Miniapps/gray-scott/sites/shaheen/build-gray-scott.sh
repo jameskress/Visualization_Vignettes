@@ -29,6 +29,12 @@ case "$NAME" in */*) echo "<build dir name> is a name under $GS, not a path" >&2
 # bp_check_prefix checks the prefix CMake recorded after configuring (a -C
 # cache script or a project include can set it too). --preset, -B and -S
 # would configure another build directory than the one built and checked.
+# config.bash configures $GS_SOURCE_DIR when it is set, but the record
+# describes the checkout this script is in.
+if [ -n "${GS_SOURCE_DIR:-}" ]; then
+    echo "GS_SOURCE_DIR is set ($GS_SOURCE_DIR), but this script builds $GS: unset it, or run that tree's own build-gray-scott.sh" >&2
+    exit 2
+fi
 prev=
 for a in "$@"; do
     pat=
@@ -72,5 +78,6 @@ LD_LIBRARY_PATH=$PV_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} \
     bp_python "$BP_LIBPROV" --binaries "$PREFIX/gray-scott" "$PREFIX/analysis-reader" \
         --expect-compiler "gcc-$BP_GCC_MAJOR" --strict --json "$PREFIX/build-libraries.json" \
     || bp_die "the installed programs mix builds (see $PREFIX/build-libraries.json)"
-bp_write "$PREFIX" gray-scott "$GS" -- bash "$HERE/config.bash" "${ARGS[@]}"
+BP_MANIFEST=$(pwd)/install_manifest.txt \
+    bp_write "$PREFIX" gray-scott "$GS" -- bash "$HERE/config.bash" "${ARGS[@]}"
 echo BUILD_DONE

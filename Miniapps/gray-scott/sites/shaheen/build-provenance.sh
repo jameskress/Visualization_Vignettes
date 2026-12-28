@@ -4,8 +4,10 @@
 # with Conduit and the rest of its dependencies), build-adios2.sh,
 # build-paraview.sh, build-gray-scott.sh and build-darshan.sh.
 #
-#   bp_env_gnu              load the GNU programming environment (MODULES.sh),
-#                           then bp_check_compiler
+#   bp_env_gnu              bp_check_environment, load the GNU programming
+#                           environment (MODULES.sh), then bp_check_compiler
+#   bp_check_environment    stop if a variable is set that would install
+#                           outside the prefix, or only links into it
 #   bp_check_compiler       stop unless the compiler really is GCC $BP_GCC_MAJOR:
 #                           PE_ENV, the module list, both wrappers' --version,
 #                           and a probe compiled with -fopenmp, read back
@@ -14,7 +16,10 @@
 #                           runtime or MPI library
 #   bp_write DIR COMPONENT SRC -- CONFIGURE ARGS...
 #                           write DIR/build-provenance.json (after
-#                           bp_check_install, whose result it includes)
+#                           bp_check_install, whose result it includes);
+#                           with BP_MANIFEST set to CMake's
+#                           install_manifest.txt, its programs are only
+#                           those that this install put in DIR
 #
 # A build script sources this file, calls bp_env_gnu before configuring, and
 # bp_check_install then bp_write on every install directory it made. set -e
@@ -43,7 +48,19 @@ bp_python() {
     python3 -I "$@"
 }
 
+# CMake's install and make both put DESTDIR in front of the prefix, and
+# CMAKE_INSTALL_MODE can install links into the build directory. The checks
+# and the record would then describe what an older build left in the prefix.
+bp_check_environment() {
+    local name
+    for name in DESTDIR CMAKE_INSTALL_MODE; do
+        [ -z "${!name:-}" ] \
+            || bp_die "$name is set (${!name}): the install would not be the files in the prefix that are checked and recorded; unset $name"
+    done
+}
+
 bp_env_gnu() {
+    bp_check_environment
     # shellcheck source=/dev/null
     source "$BP_HERE/MODULES.sh"
     bp_check_compiler
@@ -124,12 +141,15 @@ bp_check_install() {
 # checkout, or "" when there is none). Everything after -- is recorded as
 # the configure command line. The build script (the outermost file bash is
 # running) and its log ($BP_LOG, if set) are recorded with the script's
-# checksum.
+# checksum. BP_MANIFEST, if set, is the install_manifest.txt of this install.
 bp_write() {
     local dir=${1:?bp_write DIR COMPONENT SRC -- ARGS} comp=${2:?} src=${3-}
     shift 3
     [ "${1:-}" = "--" ] && shift
     mkdir -p "$dir"
+    [ -z "${BP_MANIFEST:-}" ] || [ -f "$BP_MANIFEST" ] \
+        || bp_die "no $BP_MANIFEST: nothing says which programs this build installed"
+    BP_MANIFEST=${BP_MANIFEST:-} \
     BP_DIR=$dir BP_COMP=$comp BP_SRC=$src BP_SCRIPT=$(readlink -f "${BASH_SOURCE[${#BASH_SOURCE[@]}-1]:-$0}") \
     BP_CC=$(cc --version 2>&1 | head -1) BP_CXX=$(CC --version 2>&1 | head -1) \
     BP_MODULES=$(module -t list 2>&1) BP_LOG=${BP_LOG:-} BP_GCC_MAJOR=$BP_GCC_MAJOR \
@@ -199,9 +219,20 @@ if not exported and not head and e["BP_COMP"] == "gray-scott":
 # The SHA-256 of each program installed at the top of DIR (gray-scott and
 # analysis-reader for build-gray-scott.sh): a run's gs_build.json is matched
 # to this record by its binary's digest, which survives a copy or a chmod.
+# With the install's own list (BP_MANIFEST), only what this install put
+# there: DIR may still hold an older build's programs.
+installed = None
+if e["BP_MANIFEST"]:
+    top = os.path.realpath(e["BP_DIR"])
+    with open(e["BP_MANIFEST"], encoding="utf-8", errors="surrogateescape") as f:
+        paths = [line.rstrip("\r\n") for line in f]
+    installed = {os.path.basename(p) for p in paths
+                 if os.path.realpath(os.path.dirname(p)) == top}
 programs = {}
 for name in sorted(os.listdir(e["BP_DIR"])):
     path = os.path.join(e["BP_DIR"], name)
+    if installed is not None and name not in installed:
+        continue
     if os.path.isfile(path) and os.access(path, os.X_OK):
         programs[name] = sha256(path)
 check = os.path.join(e["BP_DIR"], "build-check.json")

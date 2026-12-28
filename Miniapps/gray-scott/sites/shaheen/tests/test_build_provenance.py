@@ -318,6 +318,53 @@ class CompiledObjects(unittest.TestCase):
             os.path.join(inst, "build-provenance.json"),
         )
 
+    def test_an_environment_that_moves_the_install_stops_the_build(self):
+        # DESTDIR puts it in $DESTDIR$PREFIX, and CMAKE_INSTALL_MODE can
+        # leave links into the build directory: the prefix would keep an
+        # older build's files, which the record would then describe.
+        for name, value in (
+            ("DESTDIR", "/elsewhere"),
+            ("CMAKE_INSTALL_MODE", "ABS_SYMLINK"),
+        ):
+            with self.subTest(name=name):
+                r = self.run_bp("export %s=%s; bp_env_gnu; echo GO_ON" % (name, value))
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("BUILD STOPPED: %s is set" % name, r.stdout)
+                self.assertNotIn("GO_ON", r.stdout)
+        # Set but empty changes nothing for CMake or make.
+        r = self.run_bp("export DESTDIR= CMAKE_INSTALL_MODE=; bp_check_environment")
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_programs_are_only_those_this_build_installed(self):
+        # The prefix may hold an older build's analysis-reader or a copy of
+        # an earlier gray-scott: neither is this build's.
+        inst = os.path.join(self.t, "install")
+        build = os.path.join(self.t, "build")
+        os.makedirs(inst)
+        os.makedirs(build)
+        for name in ("gray-scott", "analysis-reader", "gray-scott.prev"):
+            write_stub(os.path.join(inst, name), "exit 0")
+        # A program of the same name installed outside the prefix.
+        other = os.path.join(self.t, "other")
+        os.makedirs(other)
+        write_stub(os.path.join(other, "analysis-reader"), "exit 1")
+        manifest = os.path.join(build, "install_manifest.txt")
+        with open(manifest, "w") as f:
+            f.write("%s/./gray-scott\n%s/analysis-reader" % (inst, other))
+        write = 'BP_MANIFEST=%s bp_write %s gray-scott "" --' % (manifest, inst)
+        r = self.run_bp(write)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        record = os.path.join(inst, "build-provenance.json")
+        with open(record) as f:
+            self.assertEqual(list(json.load(f)["programs"]), ["gray-scott"])
+        # Without the list there is nothing to go by: no record is written.
+        os.remove(record)
+        os.remove(manifest)
+        r = self.run_bp(write)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("BUILD STOPPED: no %s" % manifest, r.stdout)
+        self.assertFalse(os.path.exists(record))
+
     def test_an_exported_source_records_its_commit(self):
         # gray-scott is built from a git archive export (README, "Build"),
         # which has no .git: its commit is in cmake/git_archive_commit.txt,
@@ -625,6 +672,10 @@ class BuildScripts(unittest.TestCase):
         configure = s.index('bash "$HERE/config.bash"')
         self.assertLess(configure, s.index('bp_check_prefix "$(pwd)" "$PREFIX"'))
         self.assertLess(s.index("bp_check_prefix"), s.index("cmake --build"))
+        # The record lists the programs of this install only.
+        self.assertRegex(
+            s, r'BP_MANIFEST="?\$\(pwd\)/install_manifest.txt"? +(\\\n *)?bp_write'
+        )
         with tempfile.TemporaryDirectory() as t:
             prefix = os.path.join(t, "install")
             # Should the refusal ever fail, the script must not go on to
@@ -673,6 +724,18 @@ class BuildScripts(unittest.TestCase):
                     self.assertFalse(
                         os.path.exists(os.path.join(SHAHEEN, "..", "..", "build-x"))
                     )
+            # config.bash would configure this tree, while the record
+            # describes the checkout the script is in.
+            r = subprocess.run(
+                ["bash", script, "build-x", prefix],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+                env=dict(env, GS_SOURCE_DIR="/elsewhere"),
+            )
+            self.assertEqual(r.returncode, 2, r.stdout)
+            self.assertIn("GS_SOURCE_DIR", r.stdout)
+            self.assertFalse(os.path.exists(prefix))
 
     def test_build_paraview_takes_a_patched_source_tree(self):
         # The patched ParaView (README "ParaView") is built by build-paraview.sh
