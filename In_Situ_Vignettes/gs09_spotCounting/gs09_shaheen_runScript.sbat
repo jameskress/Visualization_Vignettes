@@ -1,0 +1,92 @@
+#!/bin/bash
+#
+# Visualization Vignettes -- In Situ Vignettes
+#
+# gs09_spotCounting -- Shaheen III submission script
+#
+# On each rank count in VV_RANKS_LIST: the simulation counts its spots in situ
+# with Catalyst, then runs again saving the whole grid, pvbatch counts the
+# spots in those files, and gs09_validate.py judges both.
+#
+# SUBMIT (from this directory)
+#     GS_BIN=/path/to/gray-scott sbatch gs09_shaheen_runScript.sbat
+#
+# EDIT
+#     The RUN CONFIGURATION block. Both runs use one build: GS_BIN_CATALYST,
+#     or GS_BIN when that is not set, is the Gray-Scott you built with the
+#     Shaheen stack (Miniapps/gray-scott/sites/shaheen/build-gray-scott.sh)
+#     with Catalyst on and ENABLE_TIMERS=ON. Here Ascent and Catalyst are two
+#     builds, so what you set for gs01 (GS_BIN_CATALYST, GS_MODULES_CATALYST)
+#     works unchanged. sbatch passes your environment to the job, so they can
+#     be set on the command line.
+#
+# Author: James Kress, <james@jameskress.com>
+#
+#SBATCH --account=k01
+#SBATCH --job-name=vv-insitu-gs09.shaheen
+#SBATCH --output=vv-insitu-gs09.shaheen.%j.out
+#SBATCH --error=vv-insitu-gs09.shaheen.%j.out
+#SBATCH --partition=workq
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=16
+#SBATCH --time=00:20:00
+
+# Not 'set -e': the end of the script reports the verdict, and must run on
+# exactly the failing runs that matter.
+set -o pipefail
+
+# ============================ RUN CONFIGURATION =============================
+VV_NODES=1
+VV_RANKS_LIST="1 4 16"     # the first is the reference for the others
+VV_THREADS=1               # OpenMP threads per rank (see run_local.sh)
+VV_EXTRA_ARGS=()           # extra flags for gs09_validate.py (--help lists them)
+# ===========================================================================
+
+cd "${SLURM_SUBMIT_DIR:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")}" || exit 1
+if [ ! -f gs09_validate.py ]; then
+    echo "ERROR: submit from the gs09_spotCounting directory" >&2
+    exit 1
+fi
+# The build to run and the environment it was made with, chosen as gs01
+# chooses them. A build for these vignettes ships a MODULES.sh beside the
+# binary (on Ibex it also puts the site ParaView's Python on PYTHONPATH,
+# which Catalyst scripts need); GS_MODULES_CATALYST names another. GS_MODULES
+# belongs to GS_BIN, which may be the Ascent build, so it counts only when
+# GS_BIN is what runs. A binary run under different modules can load a
+# different MPI or compiler runtime than it was built with (AGENTS.md,
+# "check what a build made").
+BINARY="${GS_BIN_CATALYST:-${GS_BIN:-}}"
+if [ -z "$BINARY" ]; then
+    echo "ERROR: set GS_BIN (or GS_BIN_CATALYST) to the gray-scott built with Catalyst on the Shaheen stack" >&2
+    exit 1
+fi
+MODULES="${GS_MODULES_CATALYST:-}"
+if [ -z "$MODULES" ] && [ -z "${GS_BIN_CATALYST:-}" ]; then
+    MODULES="${GS_MODULES:-}"
+fi
+MODULES="${MODULES:-$(dirname "$BINARY")/MODULES.sh}"
+if [ ! -f "$MODULES" ]; then
+    echo "ERROR: $MODULES does not exist; set GS_MODULES_CATALYST to the" \
+         "MODULES.sh of $BINARY" >&2
+    exit 1
+fi
+# A MODULES.sh can refuse (the wrong ParaView install): stop before the
+# sweep replaces any run directory.
+# shellcheck disable=SC1090
+source "$MODULES" || exit 1
+# Loaded once, here: run_local.sh is given this binary as GS_BIN, whose
+# environment is the caller's, and nothing more to load.
+export GS_BIN="$BINARY"
+unset GS_BIN_CATALYST GS_MODULES_CATALYST
+
+export OMP_NUM_THREADS="$VV_THREADS"
+export GS_LAUNCHER="srun --kill-on-bad-exit=1 --nodes=$VV_NODES --ntasks={ranks} --cpus-per-task=$VV_THREADS --hint=nomultithread --cpu-bind=cores"
+export RANKS="$VV_RANKS_LIST"
+echo "gray-scott      : $BINARY"
+echo "modules         : $MODULES"
+
+STATUS=0
+time ./run_local.sh --machine shaheen --nodes "$VV_NODES" \
+    ${VV_EXTRA_ARGS[@]+"${VV_EXTRA_ARGS[@]}"} || STATUS=$?
+echo "Vignette exited with status $STATUS"
+exit $STATUS

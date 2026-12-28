@@ -65,6 +65,11 @@ after this one keep the detailed notes from the local validation work.
   instead of the whole grid; the verdict reads the slices back and checks
   they cover the plane once and match across rank counts and between the
   two libraries (#187).
+- gs09 SpotCounting: a Catalyst script counts and measures the pattern's
+  spots in situ every 100 steps, with Threshold and Connectivity, and saves
+  two small tables; the verdict checks them against a recount from the saved
+  grid and between rank counts. The README shows what adding up per-rank
+  counts and leaving the ghost cells in would give (#274).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on

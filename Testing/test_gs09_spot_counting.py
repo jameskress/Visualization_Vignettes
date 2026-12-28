@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+#
+# Visualization Vignettes
+#
+# test_gs09_spot_counting.py -- gs09's verdict, recount and scripts
+#
+#   python3 -m unittest -v Testing/test_gs09_spot_counting.py
+#
+# In_Situ_Vignettes/gs09_spotCounting counts the Gray-Scott pattern's spots
+# in a running simulation. These tests pin, without a gray-scott build or
+# ParaView, that its verdict passes a right count and fails each kind of
+# wrong one, that the recount finds spots by its stated definition, and that
+# run_local.sh and the site scripts run the build they were asked to run.
+#
+import csv
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover
+    np = None
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+VIGNETTE = os.path.join(ROOT, "In_Situ_Vignettes", "gs09_spotCounting")
+SPOTS_HEADER = ["step", "spots", "cells", "mean_cells", "largest_cells", "pieces"]
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(
+        name, os.path.join(VIGNETTE, name + ".py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Temp(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+
+
+class Verdict(Temp):
+    """gs09_validate.py on made-up runs: 21 steps, counted every 10,
+    recounted every 20."""
+
+    # What the simulation "found": each spot's cells, per step.
+    SPOTS = {0: [8], 10: [5, 3], 20: [2] * 150 + [7]}
+
+    def setUp(self):
+        super(Verdict, self).setUp()
+        self.gs09 = load("gs09_validate")
+
+    def simulation(self, name, plotgap):
+        run = os.path.join(self.dir, name)
+        perf = os.path.join(run, "perf", "r")
+        os.makedirs(os.path.join(perf, "steps"))
+        meta = {"mpi": {"ranks": 1}, "problem": {"steps": 21, "plotgap": plotgap}}
+        for path, document in (("metadata", meta), ("summary", {"loop_wall_s": 1.0})):
+            with open(os.path.join(perf, path + ".json"), "w") as handle:
+                json.dump(document, handle)
+        with open(os.path.join(perf, "steps", "node_00000.jsonl"), "w") as handle:
+            for step in range(21):
+                output = step % plotgap == 0
+                record = {
+                    "rank": 0,
+                    "step": step,
+                    "c": {"backend_bytes": 10.0 if output else 0.0},
+                    "t": {"compute_step": 0.001, "write_step": 0.01 * output},
+                }
+                handle.write(json.dumps(record) + "\n")
+        return run
+
+    def catalyst(self, name="catalyst", spots=None, rows=None):
+        run = self.simulation(name, 10)
+        spots = self.SPOTS if spots is None else spots
+        if rows is None:
+            rows = [self.row(step, sizes) for step, sizes in sorted(spots.items())]
+        with open(os.path.join(run, "gs09_spots.csv"), "w", newline="") as handle:
+            csv.writer(handle).writerows([SPOTS_HEADER] + rows)
+        with open(os.path.join(run, "gs09_sizes.csv"), "w", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["step", "cells", "spots"])
+            for step, sizes in sorted(spots.items()):
+                for size in sorted(set(sizes)):
+                    writer.writerow([step, size, sizes.count(size)])
+        return run
+
+    @staticmethod
+    def row(step, sizes, pieces=None):
+        count, cells = len(sizes), sum(sizes)
+        mean = "{0:.3f}".format(cells / count) if count else ""
+        pieces = count if pieces is None else pieces
+        return [step, count, cells, mean, max(sizes, default=0), pieces]
+
+    def pvti(self, spots=None, status=0):
+        run = self.simulation("pvti", 20)
+        spots = {s: self.SPOTS[s] for s in (0, 20)} if spots is None else spots
+        with open(os.path.join(run, "gs09_recount.json"), "w") as handle:
+            json.dump({"threshold": 0.25, "sizes": spots}, handle)
+        with open(os.path.join(run, "posthoc_launch.json"), "w") as handle:
+            json.dump({"status": status, "wall_s": 1.0}, handle)
+        return run
+
+    def judge(self, catalyst, pvti, reference=None):
+        """(exit status, {assertion: passed}, results) of the real verdict."""
+        out = tempfile.mkdtemp(dir=self.dir)
+        argv = ["--ranks", "1", "--no-metrics", "--output-dir", out]
+        argv += ["--testing-dir", out]
+        for variant, run in (("catalyst", catalyst), ("pvti", pvti)):
+            if run:
+                argv += ["--run", variant + "=" + run]
+                argv += ["--sim-status", variant + "=0"]
+        if reference:
+            argv += ["--reference-run", "catalyst=" + reference]
+        with mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+            status = self.gs09.main(argv)
+        with open(os.path.join(out, "gs09_spotCounting_results.json")) as handle:
+            results = json.load(handle)
+        passed = {a["name"]: a["passed"] for a in results["assertions"]}
+        return status, passed, results
+
+    def assertFailsOnly(self, judged, *words):
+        """The verdict failed, and exactly one check did: the one named."""
+        status, passed, _ = judged
+        self.assertNotEqual(status, 0)
+        failed = [name for name, ok in passed.items() if not ok]
+        self.assertEqual(len(failed), 1, failed)
+        for word in words:
+            self.assertIn(word, failed[0])
+
+    def test_a_right_count_passes(self):
+        reference = self.catalyst("reference")
+        status, passed, results = self.judge(self.catalyst(), self.pvti(), reference)
+        self.assertEqual(status, 0, passed)
+        metrics = results["metrics"]
+        self.assertEqual(metrics["final_spots"], 151)
+        self.assertEqual(metrics["final_cells"], 307)
+        self.assertEqual(metrics["final_largest_cells"], 7)
+
+    def test_a_missing_row_fails(self):
+        rows = [self.row(s, self.SPOTS[s]) for s in (0, 20)]
+        spots = {s: self.SPOTS[s] for s in (0, 20)}
+        judged = self.judge(self.catalyst(spots=spots, rows=rows), self.pvti())
+        self.assertFailsOnly(judged, "one row for each output step")
+
+    def test_a_repeated_row_fails(self):
+        rows = [self.row(s, self.SPOTS[s]) for s in (0, 10, 10, 20)]
+        judged = self.judge(self.catalyst(rows=rows), self.pvti())
+        self.assertFailsOnly(judged, "one row for each output step")
+
+    def test_each_column_must_match_the_sizes(self):
+        good = [self.row(s, self.SPOTS[s]) for s in (0, 10, 20)]
+        # spots, cells, mean_cells, largest_cells
+        for column, value in ((1, 3), (2, 9), (3, "4.001"), (4, 6)):
+            with self.subTest(column=SPOTS_HEADER[column]):
+                rows = [list(row) for row in good]
+                rows[1][column] = value
+                rows[1][5] = 3
+                name = "c{0}".format(column)
+                pvti = self.pvti()
+                judged = self.judge(self.catalyst(name, rows=rows), pvti)
+                shutil.rmtree(pvti)
+                self.assertFailsOnly(judged, "match its spot sizes")
+
+    def test_fewer_pieces_than_spots_fails(self):
+        rows = [self.row(s, self.SPOTS[s]) for s in (0, 10, 20)]
+        rows[1][5] = 1
+        judged = self.judge(self.catalyst(rows=rows), self.pvti())
+        self.assertFailsOnly(judged, "match its spot sizes")
+
+    def test_a_step_with_no_spot_is_allowed(self):
+        spots = dict(self.SPOTS)
+        spots[10] = []
+        status, passed, _ = self.judge(self.catalyst(spots=spots), self.pvti())
+        self.assertEqual(status, 0, passed)
+
+    def test_the_recount_must_agree(self):
+        # The same number of spots and cells, one cell moved between two spots.
+        sizes = [2] * 148 + [1, 3, 7]
+        judged = self.judge(self.catalyst(), self.pvti({0: [8], 20: sizes}))
+        self.assertFailsOnly(judged, "recounted from files")
+
+    def test_a_recount_with_a_missing_step_fails(self):
+        judged = self.judge(self.catalyst(), self.pvti({0: [8]}))
+        failed = [name for name, ok in judged[1].items() if not ok]
+        self.assertIn("pvti: every saved step was recounted", failed)
+
+    def test_a_recount_that_failed_or_never_ran_fails(self):
+        catalyst = self.catalyst()
+        failed_run = self.pvti(status=1)
+        self.assertFailsOnly(self.judge(catalyst, failed_run), "the recount ran")
+        os.remove(os.path.join(failed_run, "posthoc_launch.json"))
+        self.assertFailsOnly(self.judge(catalyst, failed_run), "the recount ran")
+
+    def test_another_rank_count_must_find_the_same_spots(self):
+        spots = dict(self.SPOTS)
+        spots[10] = [4, 4]
+        reference = self.catalyst("reference", spots=spots)
+        judged = self.judge(self.catalyst(), self.pvti(), reference)
+        self.assertFailsOnly(judged, "as on the other rank count")
+
+    def test_a_reference_without_tables_fails(self):
+        judged = self.judge(self.catalyst(), self.pvti(), self.dir)
+        self.assertFailsOnly(judged, "as on the other rank count")
+
+    def test_a_pattern_that_never_formed_fails(self):
+        spots = {0: [8], 10: [8], 20: [8]}
+        judged = self.judge(self.catalyst(spots=spots), self.pvti({0: [8], 20: [8]}))
+        self.assertFailsOnly(judged, "split into many spots")
+
+    def test_no_table_still_judges_the_recount(self):
+        catalyst = self.catalyst()
+        os.remove(os.path.join(catalyst, "gs09_spots.csv"))
+        judged = self.judge(catalyst, self.pvti())
+        self.assertFailsOnly(judged, "the spots were counted")
+        self.assertIn("pvti: every saved step was recounted", judged[1])
+
+    def test_one_run_alone_is_refused(self):
+        status, _, results = self.judge(self.catalyst(), None)
+        self.assertNotEqual(status, 0)
+        self.assertIn("run together", results["message"])
+
+
+@unittest.skipIf(np is None, "needs numpy")
+class Recount(unittest.TestCase):
+    """The recount's own definition of a spot, on small grids."""
+
+    def setUp(self):
+        names = ("paraview", "paraview.vtk", "vtkmodules", "vtkmodules.util")
+        names += ("vtkmodules.util.numpy_support", "vtkmodules.vtkIOXML")
+        stubs = {name: types.ModuleType(name) for name in names}
+        stubs["paraview.vtk"].vtkMultiProcessController = None
+        stubs["vtkmodules.util.numpy_support"].vtk_to_numpy = None
+        stubs["vtkmodules.vtkIOXML"].vtkXMLPImageDataReader = None
+        with mock.patch.dict(sys.modules, stubs):
+            self.recount = load("gs09_posthoc")
+
+    def test_all_eight_corners_count(self):
+        v = np.zeros((3, 3, 3))
+        v[:2, :2, :2] = 0.25  # exactly at the threshold: inside
+        cells = self.recount.cells_inside(v, 0.25)
+        self.assertEqual(cells.shape, (2, 2, 2))
+        self.assertEqual(np.argwhere(cells).tolist(), [[0, 0, 0]])
+        v[1, 1, 1] = 0.2499
+        self.assertFalse(self.recount.cells_inside(v, 0.25).any())
+
+    def test_cells_that_share_a_corner_are_one_spot(self):
+        cells = np.zeros((4, 4, 4), bool)
+        cells[0, 0, 0] = cells[1, 1, 1] = True  # one corner in common
+        cells[3, 3, 3] = True  # a cell away from the others
+        self.assertEqual(self.recount.spot_sizes(cells), [2, 1])
+
+    def test_opposite_sides_of_the_grid_are_not_joined(self):
+        cells = np.zeros((4, 4, 4), bool)
+        cells[0, 0, 0] = cells[3, 0, 0] = True
+        self.assertEqual(self.recount.spot_sizes(cells), [1, 1])
+
+    def test_no_spot(self):
+        self.assertEqual(self.recount.spot_sizes(np.zeros((2, 2, 2), bool)), [])
+
+
+class SameRun(unittest.TestCase):
+    def test_both_settings_are_the_same_simulation(self):
+        settings = []
+        for variant in ("catalyst", "pvti"):
+            with open(os.path.join(VIGNETTE, "gs09_" + variant + ".json")) as handle:
+                settings.append(json.load(handle))
+        for document in settings:
+            for key in ("plotgap", "output_type", "output_file_name"):
+                document.pop(key)
+        self.assertEqual(*settings)
+
+
+class Scripts(Temp):
+    """run_local.sh and the site scripts, with a launcher and a verdict that
+    only log what they were given. The build to run is chosen as gs01 and
+    gs03 choose it, and runs in its own environment."""
+
+    EXPORTS = "export GS_BIN=/another/gray-scott GS_BIN_CATALYST=/another/gray-scott\n"
+
+    def setUp(self):
+        super(Scripts, self).setUp()
+        self.log = os.path.join(self.dir, "log")
+        self.other = self.build("other")
+        self.catalyst = self.build("catalyst")
+
+    def build(self, name):
+        """A build whose MODULES.sh names another binary, as a site's can."""
+        build = os.path.join(self.dir, name)
+        os.makedirs(build)
+        open(os.path.join(build, "gray-scott"), "w").close()
+        with open(os.path.join(build, "MODULES.sh"), "w") as handle:
+            handle.write("ignored=$NOT_SET\n" + self.EXPORTS)
+            handle.write("export LOADED=${{LOADED:-}}{0},\n".format(name))
+        return os.path.join(build, "gray-scott")
+
+    def run_script(self, script=None, **env):
+        """(result, launches and verdicts) of run_local.sh, or of a site
+        script calling it, in a tree of its own."""
+        root = tempfile.mkdtemp(dir=self.dir)
+        vignette = os.path.join(root, "gs09_spotCounting")
+        os.makedirs(os.path.join(root, "common"))
+        os.makedirs(vignette)
+        shutil.copy(os.path.join(VIGNETTE, "run_local.sh"), vignette)
+        for path, name in (
+            (os.path.join(root, "common", "gs_vignette.py"), "SIM"),
+            (os.path.join(vignette, "gs09_validate.py"), "VERDICT"),
+        ):
+            with open(path, "w") as handle:
+                handle.write(
+                    "import json, os, sys\n"
+                    "e, a = os.environ, sys.argv\n"
+                    "given = a[a.index('--gs-bin') + 1] if '--gs-bin' in a else ''\n"
+                    "with open({0!r}, 'a') as f:\n"
+                    "    f.write(json.dumps([{1!r}, e.get('LOADED', ''), "
+                    "given or e.get('GS_BIN'), a[1:]]) + '\\n')\n"
+                    "sys.exit(int(e.get('{1}_RC', 0)))\n".format(self.log, name)
+                )
+        clean = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("GS_", "VV_", "SLURM_"))
+            and k not in ("LOADED", "RANKS")
+        }
+        clean.update(env, GS_PYTHON=sys.executable, SLURM_SUBMIT_DIR=vignette)
+        if os.path.exists(self.log):
+            os.remove(self.log)
+        proc = subprocess.run(
+            ["bash", os.path.join(VIGNETTE, script) if script else "./run_local.sh"],
+            cwd=vignette,
+            env=clean,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            timeout=60,
+        )
+        calls = []
+        if os.path.exists(self.log):
+            with open(self.log) as handle:
+                calls = [json.loads(line) for line in handle]
+        return proc, calls
+
+    def test_site_scripts_run_the_build_asked_for_in_its_environment(self):
+        for site in ("ibex", "shaheen"):
+            for env, name, binary in (
+                (dict(GS_BIN=self.other), "other,", self.other),
+                (
+                    dict(GS_BIN=self.other, GS_BIN_CATALYST=self.catalyst),
+                    "catalyst,",
+                    self.catalyst,
+                ),
+            ):
+                with self.subTest(site=site, env=sorted(env)):
+                    script = "gs09_{0}_runScript.sbat".format(site)
+                    proc, calls = self.run_script(script, **env)
+                    self.assertEqual(proc.returncode, 0, proc.stdout)
+                    sims = [c for c in calls if c[0] == "SIM"]
+                    self.assertEqual(len(sims), 6)  # 3 rank counts, 2 variants
+                    self.assertEqual({(c[1], c[2]) for c in sims}, {(name, binary)})
+
+    def test_a_job_exits_with_the_verdicts_status(self):
+        for site in ("ibex", "shaheen"):
+            with self.subTest(site=site):
+                proc, calls = self.run_script(
+                    "gs09_{0}_runScript.sbat".format(site),
+                    GS_BIN=self.other,
+                    VERDICT_RC="1",
+                )
+                self.assertEqual(proc.returncode, 1, proc.stdout)
+                self.assertTrue(calls)
+
+    def test_run_local_keeps_the_binary_a_modules_file_would_replace(self):
+        proc, calls = self.run_script(RANKS="1", GS_BIN_CATALYST=self.catalyst)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        sims = [(c[1], c[2]) for c in calls if c[0] == "SIM"]
+        self.assertEqual(sims, [("catalyst,", self.catalyst)] * 2)
+
+    def test_run_local_gives_the_verdict_each_run_and_status(self):
+        proc, calls = self.run_script(RANKS="1 2", GS_BIN=self.other, SIM_RC="7")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        verdicts = [c[3] for c in calls if c[0] == "VERDICT"]
+        self.assertEqual(len(verdicts), 2)
+        for argv in verdicts:
+            self.assertIn("catalyst=7", argv)
+            self.assertIn("pvti=7", argv)
+        self.assertNotIn("--reference-run", verdicts[0])
+        reference = verdicts[1][verdicts[1].index("--reference-run") + 1]
+        self.assertTrue(reference.startswith("catalyst="), reference)
+        self.assertTrue(reference.endswith("catalyst_np1"), reference)
+
+    def test_run_local_fails_when_a_verdict_does(self):
+        proc, _ = self.run_script(RANKS="1", GS_BIN=self.other, VERDICT_RC="1")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

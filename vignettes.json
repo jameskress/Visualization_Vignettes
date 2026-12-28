@@ -946,5 +946,59 @@
         "shaheen": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs05_shaheen_runScript.sbat"
       }
     }
+  },
+  "gs09": {
+    "title": "Count the spots in situ",
+    "summary": "Counts and measures the spots of the Gray-Scott pattern while the simulation runs, with ParaView Catalyst's Threshold and Connectivity filters, and saves two small tables instead of the grid; checks the count is the same on any number of ranks and matches a recount from saved files.",
+    "level": "HPC",
+    "tools": {
+      "ParaView": "In_Situ_Vignettes/gs09_spotCounting",
+      "Catalyst": "In_Situ_Vignettes/gs09_spotCounting"
+    },
+    "tasks": [
+      "count connected features in situ",
+      "measure feature sizes",
+      "write numbers from a Catalyst script",
+      "combine results over MPI ranks",
+      "check an in situ analysis from saved files"
+    ],
+    "data_types": [
+      "structured grid",
+      "time series",
+      "domain decomposition"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "in situ analysis",
+      "connected components",
+      "threshold",
+      "ghost cells",
+      "MPI reduction",
+      "periodic boundary"
+    ],
+    "synonyms": [
+      "count spots",
+      "count droplets",
+      "connected component labelling",
+      "blob detection",
+      "feature extraction",
+      "Connectivity filter",
+      "size distribution",
+      "Gray-Scott",
+      "in situ"
+    ],
+    "thumbnail": "In_Situ_Vignettes/gs09_spotCounting/gs09_spots.png",
+    "run": {
+      "ParaView": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs09_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs09_shaheen_runScript.sbat"
+      },
+      "Catalyst": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs09_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs09_shaheen_runScript.sbat"
+      }
+    }
   }
 }
