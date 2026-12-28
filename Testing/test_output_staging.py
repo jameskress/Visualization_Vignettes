@@ -3654,6 +3654,11 @@ class FourthReview(StagingBase):
         for answer, job in (
             (done([], 0, "Submitted batch job 41\n", ""), "41"),
             (done([], 0, "", ""), test_suite.JOB_NUMBER_UNKNOWN),
+            (done([], 0, "975 core hours left\nSubmitted batch job 41\n", ""), "41"),
+            (
+                done([], 0, "Submitted batch job 41 on cluster b\n", ""),
+                test_suite.JOB_NUMBER_UNKNOWN,
+            ),
             (done([], 1, "", failed + "Invalid qos specification"), None),
             (
                 done(

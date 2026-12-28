@@ -954,7 +954,9 @@ def submit_cluster_test(test_dir, cluster_script):
         return None
 
     print(completed.stdout.strip())
-    match = re.search(r"(\d+)", completed.stdout)
+    # Only a number that squeue here can be asked about: not one from a site's
+    # own message, nor that of a job "on cluster x" (/code-review of #267).
+    match = re.search(r"^Submitted batch job (\d+)\s*$", completed.stdout, re.MULTILINE)
     # Accepted, so it will run, whatever sbatch printed.
     return match.group(1) if match else JOB_NUMBER_UNKNOWN
 
@@ -3054,11 +3056,11 @@ def staged_run(test_dir, args, problems, on_ready=None, keep=None):
     --stage-dir a copy on the stage, copied back when the block ends.
 
     Yields None when the run must not start; the reason is in `problems`. A
-    copy that could not be made leaves the checkout unchanged. on_ready() runs once the run
-    can start (clearing the checkout's old output), so a failed setup
-    leaves that output alone (CodeRabbit on #267); a reason it returns stops
-    the run before it starts, with some of that output perhaps gone. The caller starts and
-    stops its clock inside the block: copying in and back is not the
+    copy that could not be made leaves the checkout unchanged. on_ready() runs
+    once the run can start (clearing the checkout's old output), so a failed
+    setup leaves that output alone (CodeRabbit on #267); a reason it returns
+    stops the run before it starts, with some of that output perhaps gone. The
+    caller starts and stops its clock inside the block: copying in and back is not the
     vignette's time. Problems copying back are appended to `problems`; they
     never replace an exception the block raised. A reason the caller
     appends to `keep` (processes that may still write) keeps the stage and
