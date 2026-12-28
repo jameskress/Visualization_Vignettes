@@ -50,17 +50,16 @@ if [ ! -d "$SRC" ]; then
         https://github.com/Alpine-DAV/ascent.git "$SRC"
 fi
 PATCHES=()
-if [ "$PATCH" = 1 ]; then
-    PATCHES=("$HERE/patches/ascent-0.9.6-local-mesh-index.patch"
-             "$HERE/patches/ascent-0.9.6-image-times.patch")
-fi
-for p in "${PATCHES[@]}"; do
-    if git -C "$SRC" apply --check "$p" 2>/dev/null; then
-        git -C "$SRC" apply "$p"
-    else
-        git -C "$SRC" apply --check -R "$p" 2>/dev/null \
+for p in "$HERE/patches/ascent-0.9.6-local-mesh-index.patch" \
+         "$HERE/patches/ascent-0.9.6-image-times.patch"; do
+    # $SRC may be left from an earlier build, with the patches applied.
+    if git -C "$SRC" apply --check -R "$p" 2>/dev/null; then
+        [ "$PATCH" = 1 ] || bp_die "--no-patch, but $p is applied in $SRC"
+    elif [ "$PATCH" = 1 ]; then
+        git -C "$SRC" apply "$p" \
             || bp_die "$p neither applies to nor is applied in $SRC"
     fi
+    if [ "$PATCH" = 1 ]; then PATCHES+=("$p"); fi
 done
 # Ascent did not pass the cc and CC wrappers to all of its sub builds, hence
 # CC/CXX above and the C++17 and filesystem flags here.

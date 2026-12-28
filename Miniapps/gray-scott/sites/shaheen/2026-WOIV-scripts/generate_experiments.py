@@ -1203,15 +1203,19 @@ mkdir -p $OUTPUT_DIR/data
 lfs setstripe -c -1 $OUTPUT_DIR/data
 # Timer directories an earlier job left unreduced (its reduction failed or
 # never ran) are set aside, so this job's reduction never takes them for this
-# job's: the Catalyst and Ascent timers carry no run record to check. Only
-# after the wait above: a reduction still running reads, archives and deletes
-# these directories.
-for d in reader_timers catalyst_timers ascent_timers; do
+# job's: the Catalyst timers carry no run record to check. Only after the wait
+# above: a reduction still running reads, archives and deletes these
+# directories.
+for d in reader_timers catalyst_timers; do
     if [ -d $OUTPUT_DIR/$d ]; then
         # Unique, so a requeued job (same ID) never moves it inside an
         # earlier set-aside directory.
         aside=$OUTPUT_DIR/$d.before$SLURM_JOB_ID.$(date +%s)
-        mv $OUTPUT_DIR/$d $aside && echo "Set aside an earlier job's $d/ as $(basename $aside)"
+        if ! mv $OUTPUT_DIR/$d $aside; then
+            echo "JOB ABORTED: could not set an earlier job's $d/ aside."
+            exit 1
+        fi
+        echo "Set aside an earlier job's $d/ as $(basename $aside)"
     fi
 done
 {ascent_image_times}
@@ -1897,21 +1901,22 @@ archive() {{
 # not this reduction's job, clear every measurement export first, before
 # anything can fail or exit, so this job never ends up beside an earlier
 # job's summary or CSVs. Without RUN_JOB_ID (a reduction run by hand) the
-# exports are taken as this job's.
+# exports are taken as this job's. The Ascent CSV is always made again from
+# its job's own log (5. below), so it is cleared for every reduction.
 OWN_EXPORTS=1
+rm -f "{results_dir}/{id}_ascent.csv"
 if [ -n "${{RUN_JOB_ID:-}}" ]; then
     OWNER=$(cat "{results_dir}/{id}_reduced_job.txt" 2>/dev/null \\
         || cat "{results_dir}/{id}_tel_job.txt" 2>/dev/null)
     if [ "$OWNER" != "$RUN_JOB_ID" ]; then
         OWN_EXPORTS=0
         rm -f "{results_dir}/{id}_summary.json" "{results_dir}/{id}_writer.csv" \\
-            "{results_dir}/{id}_reader.csv" "{results_dir}/{id}_catalyst.csv" \\
-            "{results_dir}/{id}_ascent.csv"
+            "{results_dir}/{id}_reader.csv" "{results_dir}/{id}_catalyst.csv"
         # The earlier job's archives are set aside (kept, under its job ID),
         # so no later reduction of this job can restore them as its own.
         # Nothing reads them afterwards: delete them by hand when no longer
         # wanted (sites/shaheen/README.md, Telemetry).
-        for d in perf reader_timers catalyst_timers ascent_timers; do
+        for d in perf reader_timers catalyst_timers; do
             if [ -f $OUTPUT_DIR/$d.tar.gz ]; then
                 # Stop before the owner marker below moves to this job if the
                 # archive cannot be set aside: a retry then tries again
@@ -1933,7 +1938,7 @@ fi
 # to check. Extract into a temporary directory and move it into place only if
 # tar succeeds, so a failed extraction never looks like a complete one. The
 # archive is kept until the new one replaces it.
-for d in perf reader_timers catalyst_timers ascent_timers; do
+for d in perf reader_timers catalyst_timers; do
     if [ "$OWN_EXPORTS" = 1 ] && [ ! -d $OUTPUT_DIR/$d ] && [ -f $OUTPUT_DIR/$d.tar.gz ]; then
         echo "Restoring $d/ from $d.tar.gz..."
         rm -rf $OUTPUT_DIR/$d.restore && mkdir $OUTPUT_DIR/$d.restore
@@ -2014,16 +2019,16 @@ if [ -d "$OUTPUT_DIR/catalyst_timers" ]; then
 fi
 
 # 5. Ascent image write times (ascent_timers.py; empty, not 0, from an Ascent
-#    without the image-times patch).
-if [ -d "$OUTPUT_DIR/ascent_timers" ]; then
-    echo "Reducing ascent_timers..."
-    if python "$(dirname "$REDUCE")/ascent_timers.py" "$OUTPUT_DIR/ascent_timers/images.txt" \\
-        "$OUTPUT_DIR/data" "{results_dir}/{id}_ascent.csv"; then
-        echo "Compressing ascent_timers..."
-        archive ascent_timers
-    else
-        echo "Reduction of ascent_timers failed; ascent_timers/ kept."
-    fi
+#    without the image-times patch). The log carries its job's ID and stays
+#    where the run wrote it: one small file, never archived, so no other
+#    job's times can be taken for this one's. By hand without RUN_JOB_ID, it
+#    is the log of the last job that ran here.
+ASCENT_LOG=$OUTPUT_DIR/ascent_images_${{RUN_JOB_ID:-$OWNER_RUN}}.txt
+if [ -f "$ASCENT_LOG" ]; then
+    echo "Reducing $ASCENT_LOG..."
+    python "$(dirname "$REDUCE")/ascent_timers.py" "$ASCENT_LOG" \\
+        "$OUTPUT_DIR/data" "{results_dir}/{id}_ascent.csv" \\
+        || echo "Reduction of $ASCENT_LOG failed."
 fi
 
 {telemetry_reduce}echo "PHASE reduce_end $(date +%s.%N)"
@@ -2535,8 +2540,11 @@ def ascent_renders(exp):
 # tell the two apart. An Ascent with patches/ascent-0.9.6-image-times.patch
 # appends each image's encode and write time to this file (#255); any other
 # ignores the variable. Only the rank that saves the images writes (rank 0).
-ASCENT_IMAGE_TIMES = """mkdir -p $OUTPUT_DIR/ascent_timers
-export ASCENT_IMAGE_TIMES=$OUTPUT_DIR/ascent_timers/images.txt
+# One file per job, emptied first: a requeued job keeps its ID, and Ascent
+# appends. The reduction takes a run without this file for one that does not
+# render with Ascent.
+ASCENT_IMAGE_TIMES = """export ASCENT_IMAGE_TIMES=$OUTPUT_DIR/ascent_images_$SLURM_JOB_ID.txt
+: > $ASCENT_IMAGE_TIMES || exit 1
 """
 
 

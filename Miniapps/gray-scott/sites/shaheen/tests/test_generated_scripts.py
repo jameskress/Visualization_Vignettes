@@ -333,10 +333,10 @@ class GeneratedScripts(unittest.TestCase):
 
     def test_ascent_render_runs_log_their_image_times(self):
         # #255: inline and in transit, and only runs that render with Ascent.
-        # The path is absolute, and Ascent does not make the directory.
+        # The path is absolute and names the job.
         line = (
-            "mkdir -p $OUTPUT_DIR/ascent_timers\n"
-            "export ASCENT_IMAGE_TIMES=$OUTPUT_DIR/ascent_timers/images.txt\n"
+            "export ASCENT_IMAGE_TIMES=$OUTPUT_DIR/ascent_images_$SLURM_JOB_ID.txt\n"
+            ": > $ASCENT_IMAGE_TIMES || exit 1\n"
         )
         seen = {True: 0, False: 0}
         for job in self.jobs:
@@ -365,7 +365,7 @@ class GeneratedScripts(unittest.TestCase):
                 start = s.index("for i in $(seq 121)")
                 wait = s.index("\ndone\n", start)
                 self.assertGreater(s.index("for d in reader_timers"), wait)
-                for name in ("reader_timers", "catalyst_timers", "ascent_timers"):
+                for name in ("reader_timers", "catalyst_timers"):
                     self.assertNotIn(name, s[:wait])
                 # A data run's reduction deletes data/ too, so it is made (and
                 # striped) after the wait as well.
@@ -374,124 +374,160 @@ class GeneratedScripts(unittest.TestCase):
                     "mkdir -p $OUTPUT_DIR/data\nlfs setstripe -c -1 $OUTPUT_DIR/data\n",
                     s[wait:],
                 )
-                made = s.find("mkdir -p $OUTPUT_DIR/ascent_timers")
-                if made >= 0:
-                    self.assertGreater(made, s.index("for d in reader_timers"))
                 self.assertLess(
                     s.index("for d in reader_timers"), s.index("PHASE run_start")
                 )
 
-    def test_a_rerun_sets_an_unreduced_jobs_files_aside(self):
-        # The patched Ascent appends to its image log: one left in place would
-        # count every step twice.
+    def prepare(self, out, job, extra=""):
+        """Run the part of an Ascent render job that prepares its directory."""
         run = next(j for j in self.jobs if re.search(r"/paper2_.*_ascent_iso", j))
         s = self.read(run)
         start = s.index("\ndone\n", s.index("for i in $(seq 121)")) + len("\ndone\n")
         part = s[start : s.index("# Which build made every library")]
-        names = ("reader_timers", "catalyst_timers", "ascent_timers")
+        return subprocess.run(
+            ["bash", "-c", "lfs() { :; }\n" + extra + part + 'echo "PREPARED"'],
+            env=dict(os.environ, OUTPUT_DIR=out, SLURM_JOB_ID=str(job)),
+            capture_output=True,
+            text=True,
+        )
+
+    def test_a_rerun_sets_an_unreduced_jobs_files_aside(self):
+        names = ("reader_timers", "catalyst_timers")
         with tempfile.TemporaryDirectory() as out:
             for name in names + ("data",):
                 os.mkdir(os.path.join(out, name))
                 with open(os.path.join(out, name, "of_job_300"), "w") as f:
                     f.write(name)
             open(os.path.join(out, "data", "old.sst"), "w").close()
-            subprocess.run(
-                ["bash", "-c", "set -eu\nlfs() { :; }\n" + part],
-                env=dict(os.environ, OUTPUT_DIR=out, SLURM_JOB_ID="400"),
-                check=True,
-                capture_output=True,
-            )
+            r = self.prepare(out, 400)
+            self.assertIn("PREPARED", r.stdout, r.stderr)
             for name in names:
                 (kept,) = glob.glob(os.path.join(out, name + ".before400.*"))
                 with open(os.path.join(kept, "of_job_300")) as f:
                     self.assertEqual(f.read(), name)
-            self.assertEqual(os.listdir(os.path.join(out, "ascent_timers")), [])
             # An earlier job's contact file would send the reader to a
             # simulation that is gone; its other output is left alone.
             self.assertEqual(os.listdir(os.path.join(out, "data")), ["of_job_300"])
 
-    def test_timers_that_could_not_be_reduced_are_kept(self):
+    def test_a_job_stops_when_it_cannot_set_timers_aside(self):
+        # Going on would mix the two jobs' timers (CodeRabbit, #293).
+        with tempfile.TemporaryDirectory() as out:
+            os.mkdir(os.path.join(out, "catalyst_timers"))
+            r = self.prepare(out, 400, "mv() { return 1; }\n")
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("JOB ABORTED", r.stdout)
+            self.assertNotIn("PREPARED", r.stdout)
+
+    def test_each_job_starts_an_image_log_of_its_own(self):
+        # The patched Ascent appends. A requeued job keeps its ID: its first
+        # try's lines would count every step twice.
+        with tempfile.TemporaryDirectory() as out:
+            for job in (300, 400):
+                with open(os.path.join(out, f"ascent_images_{job}.txt"), "w") as f:
+                    f.write("a line\n")
+            r = self.prepare(out, 400)
+            self.assertIn("PREPARED", r.stdout, r.stderr)
+            self.assertEqual(self.read(os.path.join(out, "ascent_images_400.txt")), "")
+            self.assertEqual(
+                self.read(os.path.join(out, "ascent_images_300.txt")), "a line\n"
+            )
+            # No log, no run: the reduction would take it for one without images.
+            os.remove(os.path.join(out, "ascent_images_400.txt"))
+            os.mkdir(os.path.join(out, "ascent_images_400.txt"))
+            r = self.prepare(out, 400)
+            self.assertEqual(r.returncode, 1)
+            self.assertNotIn("PREPARED", r.stdout)
+
+    IMAGE = "ascent_render_iso_000100.png"
+
+    @contextlib.contextmanager
+    def ascent_run(self):
+        """An Ascent render run's ID, directory and CSV path, cleaned after."""
         i = next(i for i in self.ids if re.search(r"^paper2_.*_ascent_iso", i))
         d = os.path.join(self.runs, i)
-        log = os.path.join(d, "ascent_timers", "images.txt")
-        os.makedirs(os.path.dirname(log))
         os.makedirs(os.path.join(d, "data"), exist_ok=True)
         try:
-            with open(log, "w") as f:
-                f.write("0.2 0.05 9 data/no_step.png\n")
-            with open(os.path.join(d, "run_job.txt"), "w") as f:
-                f.write("100\n")
-            r = self.run_reduce(i, 100)
-            self.assertIn("ascent_timers/ kept", r.stdout)
-            self.assertTrue(os.path.exists(log))
-            self.assertFalse(os.path.exists(os.path.join(d, "ascent_timers.tar.gz")))
+            yield i, d, os.path.join(self.runs, i + "_ascent.csv")
         finally:
-            for name in ("ascent_timers", "data"):
-                shutil.rmtree(os.path.join(d, name), ignore_errors=True)
-            for p in glob.glob(os.path.join(self.runs, i + "_*")):
-                os.remove(p)
-            for p in glob.glob(os.path.join(d, "ascent_timers*.tar.gz")):
+            shutil.rmtree(os.path.join(d, "data"))
+            for p in glob.glob(os.path.join(self.runs, i + "_*")) + glob.glob(
+                os.path.join(d, "ascent_images_*")
+            ):
                 os.remove(p)
             os.remove(os.path.join(d, "run_job.txt"))
 
-    def reduce_ascent(self, run_id, log):
-        """Run a render run's reduction with this image log (None: none)."""
-        d = os.path.join(self.runs, run_id)
-        out = os.path.join(self.runs, run_id + "_ascent.csv")
-        os.makedirs(os.path.join(d, "ascent_timers"))
-        os.makedirs(os.path.join(d, "data"), exist_ok=True)
-        image = "ascent_render_iso_000100.png"
-        open(os.path.join(d, "data", image), "w").close()
-        if log is not None:
-            with open(os.path.join(d, "ascent_timers", "images.txt"), "w") as f:
-                f.write(log)
+    def ran(self, d, job, encode):
+        """What a run of this job leaves: its image, and its log unless encode
+        is None (a job script from before the logs)."""
         with open(os.path.join(d, "run_job.txt"), "w") as f:
-            f.write("100\n")
-        r = self.run_reduce(run_id, 100)
-        self.assertTrue(os.path.exists(out), r.stdout + r.stderr)
+            f.write(f"{job}\n")
+        with open(os.path.join(d, "data", self.IMAGE), "w") as f:
+            f.write("nine char")
+        if encode is not None:
+            with open(os.path.join(d, f"ascent_images_{job}.txt"), "w") as f:
+                f.write(encode and f"{encode} 0.05 9 data/{self.IMAGE}\n")
+
+    def png_writes(self, out):
         with open(out, newline="") as f:
-            return d, out, list(csv.DictReader(f))
+            return [x["png_write_max"] for x in csv.DictReader(f)]
 
     def test_reduction_writes_the_ascent_image_times(self):
-        i = next(i for i in self.ids if re.search(r"^paper2_.*_ascent_iso", i))
-        for log, want in (
-            ("0.2 0.05 9 data/ascent_render_iso_000100.png\n", "0.250000"),
-            (None, ""),
-        ):
-            with self.subTest(log=log):
-                d, out, rows = self.reduce_ascent(i, log)
-                try:
-                    self.assertEqual([x["png_write_max"] for x in rows], [want])
-                    if log:
-                        self.assertEqual(rows[0]["png_encode"], "0.200000")
-                        self.assertEqual(rows[0]["png_file"], "0.050000")
-                    # Archived, and restored when the same job reduces again.
-                    archive = os.path.join(d, "ascent_timers.tar.gz")
-                    self.assertTrue(os.path.exists(archive))
-                    self.assertFalse(os.path.exists(os.path.join(d, "ascent_timers")))
-                    os.remove(out)
-                    self.run_reduce(i, 100)
-                    with open(out, newline="") as f:
-                        self.assertEqual(list(csv.DictReader(f)), rows)
-                    # Another job of the run never inherits them.
-                    with open(os.path.join(d, "run_job.txt"), "w") as f:
-                        f.write("200\n")
+        for encode, want in (("0.2", "0.250000"), ("", "")):
+            with self.subTest(encode=encode), self.ascent_run() as (i, d, out):
+                self.ran(d, 100, encode)
+                # The same again, however often it is repeated.
+                for _ in range(2):
+                    r = self.run_reduce(i, 100)
+                    self.assertTrue(os.path.exists(out), r.stdout + r.stderr)
+                    self.assertEqual(self.png_writes(out), [want])
+                # Another job of the run never inherits them.
+                self.ran(d, 200, None)
+                for _ in range(2):
                     self.run_reduce(i, 200)
                     self.assertFalse(os.path.exists(out))
-                    self.assertFalse(os.path.exists(archive))
-                    self.assertTrue(
-                        os.path.exists(os.path.join(d, "ascent_timers.job100.tar.gz"))
-                    )
-                    # Nor when its reduction is run again.
-                    self.run_reduce(i, 200)
-                    self.assertFalse(os.path.exists(out))
-                finally:
-                    for p in glob.glob(os.path.join(d, "ascent_timers*")):
-                        shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
-                    for p in glob.glob(out[: -len("ascent.csv")] + "*"):
-                        os.remove(p)
-                    os.remove(os.path.join(d, "run_job.txt"))
-                    shutil.rmtree(os.path.join(d, "data"))
+                self.assertTrue(
+                    os.path.exists(os.path.join(d, "ascent_images_100.txt"))
+                )
+
+    def test_a_reduction_by_hand_takes_the_last_jobs_image_times(self):
+        # Without RUN_JOB_ID, then with it: job 200's times both times, and
+        # neither job's log is lost (CodeRabbit, #293).
+        with self.ascent_run() as (i, d, out):
+            self.ran(d, 100, "0.2")
+            self.run_reduce(i, 100)
+            self.ran(d, 200, "0.4")
+            for job in ("", 200):
+                self.run_reduce(i, job)
+                self.assertEqual(self.png_writes(out), ["0.450000"])
+            for job in (100, 200):
+                log = os.path.join(d, f"ascent_images_{job}.txt")
+                self.assertTrue(os.path.getsize(log))
+
+    def test_an_older_reduction_does_not_hand_on_the_image_times(self):
+        # Job 200 ran and was reduced by scripts from before the image times:
+        # they move the owner marker and leave job 100's CSV (CodeRabbit, #293).
+        with self.ascent_run() as (i, d, out):
+            self.ran(d, 100, "0.2")
+            self.run_reduce(i, 100)
+            self.ran(d, 200, None)
+            with open(os.path.join(self.runs, i + "_reduced_job.txt"), "w") as f:
+                f.write("200\n")
+            self.run_reduce(i, 200)
+            self.assertFalse(os.path.exists(out))
+
+    def test_an_image_log_that_cannot_be_reduced_is_kept(self):
+        with self.ascent_run() as (i, d, out):
+            self.ran(d, 100, "0.2")
+            os.rename(
+                os.path.join(d, "data", self.IMAGE), os.path.join(d, "data", "x.png")
+            )
+            log = os.path.join(d, "ascent_images_100.txt")
+            with open(log, "w") as f:
+                f.write("0.2 0.05 9 data/no_step.png\n")
+            r = self.run_reduce(i, 100)
+            self.assertIn("ascent_images_100.txt failed", r.stdout)
+            self.assertTrue(os.path.getsize(log))
+            self.assertFalse(os.path.exists(out))
 
     def test_telemetry_sampler_loop_forks_only_date(self):
         # Slurm starts the sampler (an --overlap step) on CPUs 0 and 192, the
@@ -974,12 +1010,20 @@ class AscentImageTimes(unittest.TestCase):
         cls.at = ascent_timers
 
     def reduce(self, log, images):
-        """The reducer's rows for a log's text (None: no file) and images."""
+        """The reducer's rows for a log's text (None: no file) and images,
+        each as large as its last line in the log says, or {name: size}."""
+        if not isinstance(images, dict):
+            sizes = {
+                m[2]: int(m[1])
+                for m in re.finditer(r" (\d+) (?:.*/)?(.+\.png)\n", log or "")
+            }
+            images = {name: sizes.get(name, 0) for name in images}
         with tempfile.TemporaryDirectory() as d:
             data = os.path.join(d, "data")
             os.makedirs(data)
-            for name in images:
-                open(os.path.join(data, name), "w").close()
+            for name, size in images.items():
+                with open(os.path.join(data, name), "w") as f:
+                    f.write("x" * size)
             path = os.path.join(d, "images.txt")
             if log is not None:
                 with open(path, "w") as f:
@@ -1021,6 +1065,19 @@ class AscentImageTimes(unittest.TestCase):
         self.assertEqual((rows[0]["png_write_max"], rows[0]["images"]), ("", "2"))
         self.assertNotIn("no image-times patch", r.stdout)
         self.assertIn("dray_000100.png", r.stdout)
+
+    def test_an_image_cut_short_has_no_time(self):
+        # Ascent's lodepng reports no error when fwrite or fclose fails.
+        r, rows = self.reduce(
+            "0.1 0.1 10 a_000100.png\n0.1 0.1 10 a_000200.png\n",
+            {"a_000100.png": 4, "a_000200.png": 10},
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([x["png_write_max"] for x in rows], ["", "0.200000"])
+        self.assertEqual([x["images"] for x in rows], ["1", "1"])
+        self.assertIn("1 images are not the size", r.stdout)
+        self.assertIn("a_000100.png", r.stdout)
+        self.assertNotIn("have no time", r.stdout)
 
     def test_an_image_saved_twice_counts_twice(self):
         # Its times and bytes are both saves', so images is too.
@@ -1095,7 +1152,13 @@ class AscentPatches(unittest.TestCase):
                     )
             subprocess.run(["git", "init", "-q", src], check=True)
             r = subprocess.run(
-                ["bash", "-c", 'set -eu\nbp_die() { echo "$1"; exit 1; }\n' + lines],
+                [
+                    "bash",
+                    "-c",
+                    'set -eu\nbp_die() { echo "$1"; exit 1; }\n'
+                    + lines
+                    + 'echo "RECORDED ${PATCHES[*]}"',
+                ],
                 env=dict(os.environ, HERE=d, SRC=src, PATCH=str(patch)),
                 capture_output=True,
                 text=True,
@@ -1110,11 +1173,22 @@ class AscentPatches(unittest.TestCase):
                 r, after = self.apply(1, before)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 self.assertEqual(after, both)
+                self.assertRegex(r.stdout, "RECORDED .*mesh-index.* .*image-times")
 
     def test_no_patch_applies_neither(self):
         r, after = self.apply(0)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(after, ("a\n", "b\n"))
+        self.assertIn("RECORDED \n", r.stdout)
+
+    def test_no_patch_refuses_a_tree_that_has_one(self):
+        # $SRC may be left from an earlier build (CodeRabbit, #293).
+        for before in (("aa\n", "b\n"), ("a\n", "bb\n")):
+            with self.subTest(before=before):
+                r, after = self.apply(0, before)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("--no-patch, but", r.stdout)
+                self.assertEqual(after, before)
 
     def test_a_tree_neither_fits_stops_the_build(self):
         r, _ = self.apply(1, ("a\n", "x\n"))

@@ -132,7 +132,9 @@ bytes, file name. Only the rank that saves the images writes, which is rank
 Ascent render run but Paper 1's, and the reduction writes
 `<id>_ascent.csv` (`ascent_timers.py`). An Ascent without the patch ignores
 the variable; its steps then have an empty `png_write`, never 0. So does a step
-this job never reached whose image an earlier job left in `data/`. The two
+this job never reached whose image an earlier job left in `data/`, and a step
+with an image that is not the size Ascent wrote (its PNG library does not
+report a failed write). The two
 patches touch different files and apply in either order. Installs made before
 28 Dec 2026 do not have this one.
 
@@ -1289,14 +1291,15 @@ cancels the run's queued reductions. The reduction job writes
   `reader_timers.tar.gz` to get the rest;
 * `<results>/<id>_catalyst.csv`, from `catalyst_timers/` (in transit
   Catalyst runs; see "Catalyst reader performance");
-* `<results>/<id>_ascent.csv`, from `ascent_timers/` (Ascent render runs,
-  inline and in transit): per step, `png_write`, the time to encode and write
+* `<results>/<id>_ascent.csv`, from `ascent_images_<run job>.txt` in the run
+  directory (Ascent render runs, inline and in transit; one file per job, which
+  stays there): per step, `png_write`, the time to encode and write
   the step's images, the same scope as `png_write` in `<id>_catalyst.csv`
   plus Ascent's conversion to 8 bits (a few percent of the encode), and its
   two parts. Empty for an Ascent without the image-times patch
   ("Building Ascent");
-* `perf/`, `reader_timers/`, `catalyst_timers/` and `ascent_timers/` are then
-  compressed to `.tar.gz`, to save inodes.
+* `perf/`, `reader_timers/` and `catalyst_timers/` are then compressed to
+  `.tar.gz`, to save inodes.
 * every Paper 2 data run writes every output step, inline and in transit
   (only Paper 1's inline data runs keep `overwrite_last_step`, as that paper
   did). Overwriting replaces the previous step's files, which made the
@@ -1329,10 +1332,12 @@ cancels the run's queued reductions. The reduction job writes
 job could not be submitted, its Slurm log says `REDUCE_SUBMIT_FAILED`
 (`grep -l REDUCE_SUBMIT_FAILED <results>/*/slurm-*.out`); if it was
 submitted but failed, check `<run>/reduce-*.out`. Either way,
-`sbatch <run>/reduce.sbat` redoes that run's reduction, for any experiment
-(`xport_*`, `scale_*` or `paper2_*`); it first restores `perf/`,
-`reader_timers/`, `catalyst_timers/` and `ascent_timers/` from their
-`.tar.gz` if an earlier reduction archived them.
+`sbatch --export=ALL,RUN_JOB_ID=<run job> <run>/reduce.sbat` redoes that run's
+reduction, for any experiment (`xport_*`, `scale_*` or `paper2_*`); it first
+restores `perf/`, `reader_timers/` and `catalyst_timers/` from their `.tar.gz`
+if an earlier reduction archived them. `<run>/run_job.txt` holds the ID of the
+last job that ran; without the ID, the reduction cannot tell that job's
+measurements from an earlier one's.
 Only one reduction of a run runs at a time (`<run>/reduce.lock`); a reduction
 killed at its time limit leaves the lock behind, so remove it by hand before
 rerunning.
