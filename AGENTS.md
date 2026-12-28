@@ -517,10 +517,10 @@ phase makes it true; update the line when that changes)
   Each step's `user/` tree also holds `task_special` (the step's non-task
   processes); `task_*` counts it as a rank and can take its memory peak as
   a rank's (#262 review, `test_task_special_is_not_a_task`).
-* **Look at the slowest rank before comparing step times.** One rank with an
-  unlucky stack address computes about 2.5 times slower for its whole life
-  and every rank waits for it, so a single run's step time can double by
-  chance. Compare the ranks' stencil times first, and launch timing runs with
+* **Look at the slowest rank before comparing step times.** One rank of a
+  large run can compute about 2.5 times slower for its whole life, probably
+  because of an unlucky stack address, and every rank waits for it, so a
+  single run's step time can double by chance. Compare the ranks' stencil times first, and launch timing runs with
   `--fixed-addresses` (`sites/shaheen/README.md`, "One slow rank";
   `StagedInlineAndFixedAddresses`).
 * **A job's node-local `/tmp` directory is made private and checked.**

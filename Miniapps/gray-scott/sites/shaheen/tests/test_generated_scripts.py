@@ -1106,6 +1106,28 @@ class StagedInlineAndFixedAddresses(unittest.TestCase):
             subprocess.run(["bash", "-n"], input=s, text=True).returncode, 0
         )
 
+    def test_auto_sends_a_large_inline_run_by_sbcast_to_every_node(self):
+        r = self.generate("auto", "--catalyst-stage", "auto", "--catalyst-stage-inline")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        s = self.job(self.BASE, "auto")
+        self.assertEqual(
+            self.settings(self.BASE, "auto")["catalyst_stage"]["method"], "sbcast"
+        )
+        self.assertIn("sbcast --jobid=$SLURM_JOB_ID.$(cat $STEP_FILE) -f", s)
+        # Every staging step but the one-node ldd runs on all 256 nodes.
+        steps = re.findall(r"srun [^\n]*--nodelist=\$STAGE_NODELIST[^\n]*", s)
+        self.assertGreaterEqual(len(steps), 4)
+        for step in steps:
+            self.assertIn("--nodes=256 ", step)
+            self.assertIn("--ntasks=256 ", step)
+        self.assertEqual(
+            subprocess.run(["bash", "-n"], input=s, text=True).returncode, 0
+        )
+        small = "paper2_weak_N0008_catalyst_render_r01"
+        self.assertEqual(
+            self.settings(small, "auto")["catalyst_stage"]["method"], "tar"
+        )
+
     def test_only_catalyst_runs_are_staged(self):
         for run in ("baseline", "ascent_render"):
             run_id = f"paper2_strong_N0256_{run}_r01"
@@ -1118,6 +1140,15 @@ class StagedInlineAndFixedAddresses(unittest.TestCase):
         self.assertIn("    setarch x86_64 -R $EXE_STAGE \\\n", s)
         self.assertIn("--extra fixed_addresses=on", s)
         self.assertTrue(self.settings(self.TRANSIT)["fixed_addresses"])
+        # The two-step launch has a template of its own.
+        s = self.job("xport_transit_rdma_steps_f016_N0008_S004_catalyst_render_r01")
+        self.assertIn("    setarch x86_64 -R $EXE_SIM \\\n", s)
+        self.assertIn("    setarch x86_64 -R $EXE_STAGE \\\n", s)
+        inits = glob.glob(os.path.join(self.tmp, "both", "scripts", "init_*.sbat"))
+        self.assertTrue(inits)
+        for path in inits:
+            with open(path) as f:
+                self.assertNotIn("setarch", f.read())
         # Outside the perf wrapper, which is a bash script of its own.
         self.assertIn(
             "    setarch x86_64 -R $GS_SCRIPTS/perf_rank_wrap.sh $EXE_SIM \\\n",
@@ -1133,7 +1164,7 @@ class StagedInlineAndFixedAddresses(unittest.TestCase):
             self.assertNotIn("setarch", s)
             self.assertNotIn("PHASE stage_start", s)
 
-    def test_fixed_and_random_addresses_never_share_a_results_dir(self):
+    def test_fixed_and_random_address_repeats_never_share_a_results_dir(self):
         stage = ("--catalyst-stage", "tar", "--catalyst-stage-inline")
         only = os.path.join(self.tmp, "only.txt")
         with open(only, "w") as f:
@@ -1143,9 +1174,29 @@ class StagedInlineAndFixedAddresses(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first.stderr)
         again = self.generate("mix", *flags, "--fixed-addresses")
         self.assertEqual(again.returncode, 0, again.stderr)
-        r = self.generate("mix", *flags)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("fixed_addresses", r.stdout + r.stderr)
+        # Neither the same run nor another repeat of it.
+        for run in ("_r01", "_r02"):
+            with open(only, "w") as f:
+                f.write(f"paper2_strong_N0256_baseline{run}\n")
+            r = self.generate("mix", *flags)
+            self.assertNotEqual(r.returncode, 0, run)
+            self.assertIn("fixed_addresses", r.stdout + r.stderr)
+        r = self.generate("mix", *flags, "--fixed-addresses")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_staged_repeat_never_joins_unstaged_ones(self):
+        only = os.path.join(self.tmp, "only-stage.txt")
+        for run, flags, ok in (
+            ("_r01", (), True),
+            ("_r02", ("--catalyst-stage", "tar"), False),
+            ("_r02", (), True),
+        ):
+            with open(only, "w") as f:
+                f.write(f"paper2_transit_small_N0064_catalyst_render{run}\n")
+            r = self.generate("mixstage", "--only-runs", only, *flags)
+            self.assertEqual(r.returncode == 0, ok, r.stderr)
+            if not ok:
+                self.assertIn("catalyst_stage", r.stderr)
 
     def test_inline_needs_its_own_option_and_a_runpath(self):
         r = self.generate("transit", "--catalyst-stage", "tar", SIM_TAG="RPATH")

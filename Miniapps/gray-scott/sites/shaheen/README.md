@@ -1935,7 +1935,8 @@ modules pages hundreds of shared libraries in from Lustre. At 64 + 4 nodes
 the slices' step 0 took 21.4 s, of which 11 s were imports (13.2k major page
 faults on one reader rank); `strace` shows only 1.5 s in file system calls,
 because the page-ins of `mmap`ed libraries are not system calls. Node page
-cache left by an earlier job did not predict a fast or slow run.
+cache left by an earlier job did not predict a fast or slow run; within one
+job, a second run on the same nodes does start fast ("Staging inline runs").
 
 `generate_experiments.py --catalyst-stage` copies ParaView's `lib/` to
 `/tmp/gs-catalyst-<job ID>` (local disk on Shaheen compute nodes, not tmpfs)
@@ -2005,7 +2006,8 @@ The methods: `tar` has each reader node read the tarball from Lustre,
 nodes get nothing) and each node unpacks it, `auto` picks `sbcast` from
 `CATALYST_STAGE_SBCAST_MIN_NODES` (128) reader nodes. That threshold is an
 estimate: at 32 reader nodes `tar` took 1.2 to 3.9 s and `sbcast` 8.3 to
-8.8 s, and neither has been timed above 32. Those times are from before each
+8.8 s, and `sbcast` has not been timed above 32 (`tar` has, for inline runs,
+below). Those times are from before each
 node checked the tarball's sha256 and the job recorded `ldd`; with both, at
 4 reader nodes, `tar` took 4.5 s and `sbcast` 10.1 s, and the frames stayed
 identical.
@@ -2039,26 +2041,37 @@ simulation loads ParaView from it. Build `gray-scott` with
 same for the reader. Both are off by default.
 
 An inline run pays the start-up on every rank: ParaView is loaded in
-`create_writer` and in the first output. Measured on 28 Dec 2026 on nodes
-that had not loaded ParaView before (slices; set-up plus first output, one
-number per run):
+`create_writer` and in the first output. Measured on 28 Dec 2026 with jobs
+this generator wrote (`--catalyst-stage tar --catalyst-stage-inline
+--fixed-addresses` against neither; set-up plus first output, one run each):
 
 | Run | ParaView on Lustre (s) | Staged (s) | Copy (s) |
 | :--- | ---: | ---: | ---: |
-| 8 nodes, 1024^3 | 49.3 to 59.3 (4 runs) | 2.9, 2.7 | 1.1 |
-| 256 nodes, 4096^3 | 61.8 | 3.1 | 4.1 (`tar`, to 512 nodes) |
+| 8 nodes, 1024^3, slices | 43.7 | 3.0 | 4.4 |
+| 8 nodes, 1024^3, isosurface | 43.9 | 3.3 | 4.4 |
+| 256 nodes, 4096^3, slices | 62.0 | 3.7 | 7.0 |
 
-* The images of the 256-node runs were byte-identical.
+* The copy time includes the sha256 check of the tarball on every node.
+* The images of each pair were byte-identical.
+* Hand-written test jobs on nodes that had not loaded ParaView before gave
+  49.3 to 64.7 s from Lustre (5 runs) and 2.7 to 2.9 s staged (2 runs) at 8
+  nodes, and 61.8 s and 3.1 s at 256 nodes.
+* `tar` is the method measured here. `sbcast`, which `auto` picks from 128
+  nodes, has run inline once, at 8 nodes: the copy took 10.4 s and the images
+  were identical. Give `--catalyst-stage tar` for large inline runs until
+  `sbcast` has been timed at that size.
 * A second run on the same nodes started in 3.5 to 4.6 s from Lustre too:
   the files were already in the nodes' memory. A start-up time is comparable
   only between runs on nodes in the same state.
 * With `DT_RPATH` instead of `DT_RUNPATH`, 92 ParaView files still came from
   Lustre and the start-up was 10.6 to 13.9 s.
-* The later outputs take about 2% longer (0.613 s against 0.602 s at 8 nodes,
-  21 outputs a run, 3 runs or more each). The copy is not the reason: a `RUNPATH` build that
-  loads ParaView from Lustre shows the same. The one library that differs is
-  `libz`, which compresses the PNG and then comes from ParaView's build
-  instead of Ascent's. Compare runs of one build.
+* The later outputs take a little longer: at 8 nodes 0.613 s against 0.602 s
+  (2%; 21 outputs a run, 3 runs or more each), and in the one pair at 256
+  nodes 0.73 s against 0.66 s (2 outputs a run). At 8 nodes the copy is not
+  the reason: a `RUNPATH` build that loads ParaView from Lustre shows the
+  same. The one library that differs is `libz`, which compresses the PNG and
+  then comes from ParaView's build instead of Ascent's; it is the likely
+  cause there, not a proven one. Compare runs of one build.
 * Not measured above 256 nodes.
 
 ## One slow rank
@@ -2091,13 +2104,22 @@ evicting each other:
 
 `generate_experiments.py --fixed-addresses` starts both programs with
 `setarch x86_64 -R`, which turns the randomization off for them alone. The
-run's settings and its `run.json` record `fixed_addresses`, and the generator
-refuses to mix such runs with others in one results directory. Off by
-default; Paper 1 jobs never get it. All ranks then have nearly the same
-layout, so an unlucky one would slow every rank and show in the median step.
+run's settings record `fixed_addresses`, and the generator refuses to put
+repeats of one configuration with and without it in one results directory.
+Off by default; Paper 1 jobs and the initialisations never get it.
+
+It removes the lottery between ranks, not every unlucky layout. The stack
+still moves with the size of the environment and the arguments, which differ
+between configurations, and the 1.5 million starts had practically one
+layout. All ranks of a run then share nearly one layout, so an unlucky one
+would slow every rank, in every repeat of that configuration, and look like
+a cost of its backend. The risk is small: of the 9 million stack addresses,
+1 in 1,200 slowed the stencil by a quarter or more and 1 in 21,000 by 60% or
+more. Check it by comparing the median stencil time of a configuration with
+the baseline at the same size.
 
 To find a slow rank in a run, compare the ranks' `t.stencil` in
-`perf/*/steps/*.jsonl`: halo and total step times are high on every rank,
+`perf/*/steps/*.jsonl` (packed into `perf.tar.gz` once the run is reduced): halo and total step times are high on every rank,
 because all of them wait.
 
 ## Inline Catalyst hang

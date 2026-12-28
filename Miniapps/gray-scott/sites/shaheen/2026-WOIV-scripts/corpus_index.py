@@ -287,6 +287,9 @@ def index_run(results_dir, run_id, fallback_topology=None, run_dir=None):
     row["repeat"] = settings.get("repeat") or (int(rmatch.group(1)) if rmatch else None)
     # The --counters repeat (perf stat and DXT, #254): not a timed repeat.
     row["counters"] = bool(settings.get("counters"))
+    # Launch options that change timings (--fixed-addresses, --catalyst-stage).
+    row["fixed_addresses"] = bool(settings.get("fixed_addresses"))
+    row["catalyst_staged"] = bool((settings.get("catalyst_stage") or {}).get("enabled"))
     row["sim_output"] = settings.get("output_type")
     row["stage_output"] = stage.get("output_type")
     row["grid_L"] = settings.get("L")

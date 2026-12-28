@@ -251,6 +251,8 @@ EXPECTED_COMPILER = "gcc-13"
 # sbcast 8.3 to 8.8 s; tar reads the tarball once per node from Lustre and
 # sbcast fans it out in a tree, so sbcast should win at some larger count.
 # The threshold is an estimate until it is timed at 64 to 208 reader nodes.
+# Inline runs (CATALYST_STAGE_INLINE) copy to all their nodes, so "auto" takes
+# sbcast for them from 128 nodes; "tar" is the method measured on 256.
 CATALYST_STAGE = "off"
 # --transit-data-overwrite: in transit Catalyst (catalyst_io) and Ascent data
 # runs have the reader overwrite its last output instead of writing one per
@@ -268,10 +270,11 @@ CATALYST_STAGE_SBCAST_MIN_NODES = 128
 # must be built with GS_SIM_RUNPATH=ON.
 CATALYST_STAGE_INLINE = False
 # --fixed-addresses: start both programs without address space randomization
-# (setarch -R). At some random stack addresses the stencil's per-cell data
-# collide in the L1 cache and one rank computes about 2.5 times slower for
-# its whole life, which holds up every step (sites/shaheen/README.md, "One
-# slow rank"). Off by default; never Paper 1's jobs (as run, #71).
+# (setarch -R). At some stack addresses the stencil's per-cell data collide
+# in the L1 cache, and with a random address per rank that is the likely
+# reason why one rank of a large run computes about 2.5 times slower for its
+# whole life (sites/shaheen/README.md, "One slow rank"). Off by default;
+# never Paper 1's jobs (as run, #71).
 FIXED_ADDRESSES = False
 FIXED_ADDRESSES_LAUNCH = "setarch x86_64 -R"
 # One directory per job, so a copy left behind by a job that was killed is
@@ -2366,6 +2369,53 @@ def reader_overwrites(exp):
     )
 
 
+# Per results directory: {configuration: [its repeats' directories]}.
+_REPEAT_DIRS = {}
+
+
+def check_repeats_launched_alike(results_dir, exp):
+    """Refuse a repeat launched unlike the repeats already in results_dir.
+
+    corpus_index.py takes the median over a configuration's repeats, so a
+    staged or fixed-address repeat beside others would shift it unseen.
+    """
+    if "repeat_of" not in exp:
+        return
+    now = {
+        "catalyst_stage": catalyst_stage(exp)["enabled"],
+        "fixed_addresses": fixed_addresses(exp),
+    }
+    # One listing for all runs: the directory holds thousands, on Lustre.
+    if results_dir not in _REPEAT_DIRS:
+        dirs = {}
+        if os.path.isdir(results_dir):
+            for name in sorted(os.listdir(results_dir)):
+                match = re.fullmatch(r"(.+)_r\d{2,}", name)
+                if match:
+                    dirs.setdefault(match.group(1), []).append(name)
+        _REPEAT_DIRS[results_dir] = dirs
+    for name in _REPEAT_DIRS[results_dir].get(exp["repeat_of"], []):
+        path = os.path.join(results_dir, name, "settings.json")
+        if not os.path.exists(path):
+            continue
+        with open(path) as f:
+            settings = json.load(f)
+        if settings.get("repeat_of") != exp["repeat_of"]:
+            continue
+        then = {
+            "catalyst_stage": (settings.get("catalyst_stage") or {}).get(
+                "enabled", False
+            ),
+            "fixed_addresses": settings.get("fixed_addresses", False),
+        }
+        for key, value in now.items():
+            if then[key] != value:
+                raise SystemExit(
+                    f"{path} has {key} {then[key]}; {exp['id']} would have {value}, "
+                    "and their medians would mix the two. Use another --results-dir."
+                )
+
+
 def check_settings_unchanged(output_dir, exp):
     """Refuse to regenerate a run with different recorded settings.
 
@@ -2681,8 +2731,13 @@ def check_runpath(program, option):
 
 
 def fixed_addresses(exp):
-    """--fixed-addresses applies to every run but Paper 1's (as run, #71)."""
-    return FIXED_ADDRESSES and exp.get("paper") != "paper1"
+    """--fixed-addresses applies to every measured run but Paper 1's (as run,
+    #71). The initialisations are not timed, and Paper 1 restarts from some."""
+    return (
+        FIXED_ADDRESSES
+        and exp.get("paper") != "paper1"
+        and exp["workload"] != "initialization"
+    )
 
 
 def wrap_programs(command, wrapper):
@@ -3870,6 +3925,7 @@ def generate_scripts(args):
     for exp in EXPERIMENTS:
         if exp["workload"] != "initialization":
             check_settings_unchanged(f"{args.results_dir}/{exp['id']}", exp)
+            check_repeats_launched_alike(args.results_dir, exp)
 
     # The install the storage probe times (job_storage_probe.py): ParaView's,
     # <install>/lib/catalyst -> <install>, the tree every Catalyst run loads.
@@ -4194,8 +4250,8 @@ if __name__ == "__main__":
         "--catalyst-stage",
         choices=("off", "tar", "sbcast", "auto"),
         default=CATALYST_STAGE,
-        help="Copy ParaView's lib/ to node-local /tmp on the in transit Catalyst reader nodes and load it "
-        "from there: tar (each node reads the tarball from Lustre), sbcast (Slurm fans it out), auto "
+        help="Copy ParaView's lib/ to node-local /tmp on the in transit Catalyst reader nodes (inline runs: "
+        "--catalyst-stage-inline) and load it from there: tar (each node reads the tarball from Lustre), sbcast (Slurm fans it out), auto "
         f"(sbcast from {CATALYST_STAGE_SBCAST_MIN_NODES} reader nodes). Needs a reader built with "
         "GS_READER_RUNPATH=ON and the tarball from build-catalyst-stage.sh (default off)",
     )
@@ -4210,8 +4266,8 @@ if __name__ == "__main__":
         "--fixed-addresses",
         action="store_true",
         default=FIXED_ADDRESSES,
-        help="Start both programs without address space randomization (setarch -R), so no rank is slowed "
-        "by an unlucky stack address; do not mix with runs made without it (default off)",
+        help="Start both programs without address space randomization (setarch -R), so all ranks get "
+        "nearly the same stack address and one unlucky rank no longer holds up a run; do not mix with runs made without it (default off)",
     )
     parser.add_argument(
         "--transit-data-overwrite",
