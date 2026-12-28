@@ -144,9 +144,9 @@ def gs_binary(explicit=None, variant=None):
 # build or in the checkout's miniapp, are noted, not failed: a developer's
 # run of their own edits is the point of a local build.
 GS_DIR = os.path.join("Miniapps", "gray-scott")
-# What in there a build does not take: a change to it alone needs no new
-# build. Everything else counts, the configurations and scripts it installs
-# included.
+# What in there does not change the program, or how it is run: a change to
+# it alone needs no new build. Everything else counts, the configurations
+# and scripts that are installed with the program included.
 GS_NOT_SOURCE = ("docs", "img", "sites", "tests")
 ARCHIVE_COMMIT = os.path.join(GS_DIR, "cmake", "git_archive_commit.txt")
 # A commit as a build can record it: a full hash, or a GS_SOURCE_COMMIT
@@ -354,18 +354,35 @@ def checkout_commit(checkout=REPO_ROOT):
     return None
 
 
-def _changed_files(directory, *diff):
-    """The files under directory that a git diff command names, relative to
-    it. Which of them matter is decided here, not by git's exclude
+def _changed_files(directory, old, new):
+    """The files under directory that differ between two commits, relative
+    to it. Which of them matter is decided here, not by git's exclude
     patterns: git has those only since 1.9."""
-    options = ("--name-only", "-z", "--no-renames", "--relative")
-    # A file only touched has not changed, whatever the user's git is told.
-    refresh = ("-c", "diff.autoRefreshIndex=true")
-    command = refresh + diff[:1] + options + diff[1:] + ("--", ".")
-    out, said = _git_run(directory, *command)
+    options = ("-r", "-z", "--name-only", "--no-renames", "--relative")
+    out, said = _git_run(directory, "diff-tree", *(options + (old, new, "--", ".")))
     if out is None:
         raise ValueError(said)
     return [name for name in out.split("\0") if name]
+
+
+def _edited_files(directory):
+    """The tracked files under directory with uncommitted edits, relative to
+    it. By git status, which leaves the index alone when it is told to take
+    no optional locks; git diff writes it even then."""
+    out, said = _git_run(
+        directory, "status", "--porcelain", "-z", "--untracked-files=no", "--", "."
+    )
+    if out is None:
+        raise ValueError(said)
+    # Each entry is "XY <name>", the name from the repository's top; a
+    # renamed file's old name is an entry of its own, without the "XY ".
+    top = (_git(directory, "rev-parse", "--show-prefix") or "").strip("\n")
+    names, entries = [], iter(out.split("\0"))
+    for entry in entries:
+        names.append(entry[3:])
+        if "R" in entry[:2] or "C" in entry[:2]:
+            names.append(next(entries, ""))
+    return [name[len(top) :] for name in names if name.startswith(top) and name]
 
 
 def _is_source(name):
@@ -398,7 +415,7 @@ def _commits_named(directory, commit):
     found = _git(directory, "rev-parse", "--disambiguate=" + commit) or ""
     return [
         full
-        for full in found.split()
+        for full in sorted(set(found.split()))  # old git may repeat one
         if (_git(directory, "cat-file", "-t", full) or "").strip() == "commit"
     ]
 
@@ -430,7 +447,7 @@ def _compare_source(checkout, built, head):
             [],
         )
     try:
-        changed = _changed_files(gs, "diff-tree", "-r", commits[0], head)
+        changed = _changed_files(gs, commits[0], head)
     except ValueError as exc:
         return (
             "git cannot compare their gray-scott source ({0}; git diff --stat "
@@ -550,7 +567,7 @@ def check_build(meta, checkout=REPO_ROOT):
     edited = []
     if not _exported_commit(checkout) and _git_owns(gs)[0] == "owned":
         try:
-            edited = _changed_files(gs, "diff", "HEAD")
+            edited = _edited_files(gs)
         except ValueError as exc:
             notes.append(
                 "git cannot say whether this checkout's {0} has uncommitted "

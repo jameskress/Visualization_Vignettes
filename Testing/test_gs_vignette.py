@@ -1423,10 +1423,13 @@ class BuildCheck(Temp):
         self.commit_change("Miniapps/gray-scott/README.md")
         git_in(self.tree, "config", "uploadpack.allowFilter", "true")
         clone = os.path.join(self.dir, "partial")
-        git_in(
-            *(self.dir, "clone", "-q", "--filter=tree:0"),
-            *("file://" + self.tree, clone)
-        )
+        try:
+            git_in(
+                *(self.dir, "clone", "-q", "--filter=tree:0"),
+                *("file://" + self.tree, clone)
+            )
+        except subprocess.CalledProcessError:
+            self.skipTest("this git makes no partial clones")
         # The remote is a program that says when it is asked.
         asked = os.path.join(self.dir, "asked")
         git_in(clone, "config", "protocol.ext.allow", "always")
@@ -1469,11 +1472,39 @@ class BuildCheck(Temp):
         head = git_in(self.tree, "rev-parse", "HEAD")
         self.assertEqual(len(self.check(self.meta(head))[2]), 1)
 
-    def test_a_touched_file_is_no_edit(self):
-        # Only its time changed; git is told not to look by itself.
-        git_in(self.tree, "config", "diff.autoRefreshIndex", "false")
+    def test_a_touched_file_is_no_edit_and_the_index_stays(self):
+        # Only its time changed. git would note that in the index, under a
+        # lock that makes a commit in the same clone fail.
+        self.commit_change("README.md")
         os.utime(os.path.join(self.gs, "main.cpp"), (1, 1))
+        index = os.path.join(self.tree, ".git", "index")
+        before = os.stat(index)
         self.assertEqual(self.check(self.meta(self.head))[2], [])
+        after = os.stat(index)
+        self.assertEqual(
+            (before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns)
+        )
+
+    def test_edits_git_cannot_tell_are_noted(self):
+        with open(os.path.join(self.tree, ".git", "index"), "w") as h:
+            h.write("not an index")
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("git cannot say whether", notes[0])
+
+    def test_a_commit_git_lists_twice_is_one(self):
+        # Old git may list a commit once per copy (loose and packed).
+        self.commit_change("README.md")
+        real = gs_vignette._git
+
+        def twice(directory, *args):
+            out = real(directory, *args)
+            return out * 2 if args[1].startswith("--disambiguate") else out
+
+        with mock.patch.object(gs_vignette, "_git", twice):
+            ok, detail, _ = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
 
     def test_without_git_history_the_commits_must_be_equal(self):
         built = self.head

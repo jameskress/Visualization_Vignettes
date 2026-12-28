@@ -202,33 +202,35 @@ everything in `Miniapps/gray-scott` but its `sites/`, `docs/`, `img/` and
 `tests/`, its `.md` files and its `.gitignore`. The same source passes, so a
 new commit that changes only documents, vignettes or tests needs no new
 build. If a site's build scripts differ (the files directly in
-`sites/<site>/`, and its `patches/`), the verdict warns and names the site:
-they set the modules and the ParaView a build uses, which the check does not
-look at. The run fails the check "the build matches the checkout", and the
-message names both commits, when
+`sites/<site>/`, and its `patches/`, documents aside), the verdict warns and
+names the site: they set the modules and the ParaView a build uses, which
+the check does not look at. The run fails the check "the build matches the
+checkout", and the message names both commits, when
 
 - the source differs (the message names files);
 - the clone does not have the build's commit (`git fetch`, or
   `git fetch --unshallow` in a shallow clone, may bring it), or has more
   than one that starts with a short `GS_SOURCE_COMMIT`;
-- git cannot compare the two, as in a partial clone that lacks files (the
-  verdict never uses the network; the message gives the command that
-  fetches them);
+- git cannot compare the two, as in a partial clone made without the
+  directory listings of older commits (`--filter=tree:0`): the verdict never
+  uses the network, and the message gives the command that fetches them;
 - there is no git history to compare with, as in a `git archive` export:
   there the two commits must be the same.
 
 Then rebuild with your site's script in `Miniapps/gray-scott/sites/` (or, on
 your own machine, the CMake presets;
 [Build](../Miniapps/gray-scott/README.md#build)), or run from a checkout of
-the build's commit, and run again. It also fails when the build recorded no
-commit. The check reads the finished runs, so a
-stale build is found after the launches, not before them. A matching commit
-is not proof of a clean tree. Uncommitted edits do not fail the check; the
-verdict warns about two kinds, in its output and its results: gray-scott was
-built with edits to tracked files somewhere in the repository, or this
-checkout has edits to tracked files of the miniapp's source (as above) that
-the build may not have. Files git does not track are not looked at, and an
-export or a copy has no git to ask, so its edits are not seen at all.
+the build's commit, and run again. A build that recorded no commit fails the
+check too. The check reads the finished runs, so a stale build is found
+after the launches, not before them.
+
+A matching commit is not proof of a clean tree. Uncommitted edits do not
+fail the check; the verdict warns about them, in its output and its results:
+gray-scott was built with edits to tracked files somewhere in the
+repository, this checkout has edits to tracked files of the miniapp's source
+(as above) that the build may not have, or git cannot say whether it has.
+Files git does not track are not looked at, and an export or a copy has no
+git to ask, so its edits are not seen at all.
 
 After the simulation the launcher writes `gs_build.json` in the run
 directory: the commit, `describe` and dirty state from the run's
