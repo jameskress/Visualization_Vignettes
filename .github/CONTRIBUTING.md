@@ -82,11 +82,13 @@ This is where you'll add your new scripts, update documentation, or fix bugs.
 
 The repository checks code style and common mistakes with
 [pre-commit](https://pre-commit.com): Black and Flake8 for Python, shellcheck
-for shell scripts, YAML and JSON syntax, trailing whitespace, and the CI
-workflow scripts. Install it once in your clone; after that the checks run on
-the files you change every time you commit, and a commit that fails them
-is stopped so you can fix it (many fixes, such as formatting, are applied for
-you; add them and commit again).
+for shell scripts, YAML and JSON syntax, trailing whitespace, the CI
+workflow scripts, and passwords, tokens or keys
+([gitleaks](https://github.com/gitleaks/gitleaks)). Install it once in your
+clone; after that the checks run on the files you change every time you
+commit, and a commit that fails them is stopped so you can fix it (many fixes,
+such as formatting, are applied for you; add them and commit again). The first
+run takes a few minutes, because it installs the tools.
 
 ```
 pip install pre-commit
@@ -100,7 +102,14 @@ pre-commit run --files Miniapps/gray-scott/scripts/perf_report.py README.md
 ```
 
 Pull requests run the same checks in CI (the "Lint" workflow), on the files
-they change.
+they change, and scan every commit in the pull request for secrets.
+
+If the scan finds a real secret, take it out of the commit itself, not in a
+later one. If it was already pushed, treat it as public: replace it at the
+service it belongs to. If the match is a false alarm, such as a made-up value
+in a test, add the comment `gitleaks:allow` to that line in the commit that
+added it (amend or rebase, because the scan reads each commit as it was
+written), and say why in the pull request.
 
 ### 5. Commit and Push Your Changes
 

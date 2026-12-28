@@ -3,7 +3,8 @@ name: Lint
 # Runs the repository's pre-commit hooks (.pre-commit-config.yaml) on the files
 # a pull request changes, or a push to master changes (#88). Only changed
 # files are checked, so lint already in older files does not block unrelated
-# work. Runs on a GitHub-hosted runner: no load on the shared self-hosted one.
+# work. Then scans every commit in the range for secrets (#291). Runs on a
+# GitHub-hosted runner: no load on the shared self-hosted one.
 #
 # The same hooks run locally at commit time after `pre-commit install`
 # (.github/CONTRIBUTING.md). To make this job required for merging, add the
@@ -38,7 +39,11 @@ jobs:
       - name: Install pre-commit
         run: python -m pip install pre-commit==4.0.1
       - name: Run the hooks on the changed files
+        id: hooks
         env:
+          # That hook reads staged changes, and nothing is staged here; the
+          # next step scans the commits instead.
+          SKIP: gitleaks
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
@@ -57,6 +62,7 @@ jobs:
             # First push, or the previous tip is gone (history rewrite).
             range="$PUSH_SHA~1..$PUSH_SHA"
           fi
+          echo "range=$range" >> "$GITHUB_OUTPUT"
           # Added, copied, modified or renamed files that still exist. A
           # failing diff must fail the job, not pass it with nothing checked.
           # NUL-separated, so unusual file names (spaces, non-ASCII,
@@ -73,3 +79,30 @@ jobs:
             exit 0
           fi
           pre-commit run --show-diff-on-failure --color always --files "${files[@]}"
+      # Every commit, not only the final files: a secret that a later commit
+      # removes is still in the public history. --redact keeps it out of the
+      # log, and --no-color leaves out the rest of the line, where a second
+      # secret could show. Runs when the hooks failed too, so one push shows
+      # both results. Testing/test_secret_scan.py tests this step.
+      - name: Scan the commits for secrets
+        if: ${{ !cancelled() && steps.hooks.outputs.range != '' }}
+        env:
+          RANGE: ${{ steps.hooks.outputs.range }}
+          # The same version as in .pre-commit-config.yaml. The checksum is
+          # from the release's gitleaks_<version>_checksums.txt.
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 5 -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  gitleaks.tar.gz" | sha256sum -c -
+          tar xzf gitleaks.tar.gz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          # gitleaks passes a range git cannot read, with nothing scanned. The
+          # assignment on its own line makes git's error stop the step.
+          count=$(git rev-list --count "$RANGE")
+          echo "Scanning $count commit(s) in $RANGE"
+          # -m: git log shows no diff for a merge commit without it, so a
+          # secret added while resolving a conflict would go unseen.
+          "$RUNNER_TEMP/gitleaks" git --redact --no-color --verbose --no-banner --log-opts="-m $RANGE" .

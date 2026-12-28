@@ -411,7 +411,9 @@ Shared with the other KVL repositories so every agent works the same way.
   with an `if: always()` step that removes it. `Testing/test_ci_workspace.py`
   checks all three; edit the script and the env copy together.
 * **No secrets** in git, docs, commit messages or chat; print key names or
-  masked values only.
+  masked values only. gitleaks checks staged changes in the pre-commit hook
+  and every commit of a pull request in the Lint job; it does not read commit
+  messages, pull request text or chat, so those stay on you.
 
 ---
 
