@@ -85,8 +85,12 @@ class CatalystBuild(unittest.TestCase):
                 os.chmod(binary, 0o755)
                 r = self.bash("cd /; source %s && %s" % (modules, show))
                 self.assertEqual(r.stdout.split(), [pv, binary, binary] + tail)
-                # From the repository, the site's install made for that ParaView.
+                # Also when that is gone: never another build in its place.
                 os.remove(binary)
+                r = self.bash("source %s && %s" % (modules, show))
+                self.assertEqual(r.stdout.split(), [pv, binary, binary] + tail)
+                # From the repository, the site's install made for that ParaView.
+                modules = os.path.join(SITES, site, "MODULES-catalyst.sh")
                 r = self.bash("source %s && %s" % (modules, show))
                 named = r.stdout.split()[1]
                 self.assertEqual(r.stdout.split(), [pv, named, named] + tail)
@@ -129,7 +133,9 @@ class CatalystBuild(unittest.TestCase):
                 # own tests; here it says what it was asked for.
                 with open(os.path.join(tree, "build-gray-scott.sh"), "w") as f:
                     f.write('mkdir -p "$2"; echo "cmake $*" >> "$LOG"\n')
+                # A build that failed left its prefix empty: not in the way.
                 prefix = os.path.join(self.t, "install-" + site)
+                os.makedirs(prefix)
                 script = "bash %s/build-gs-catalyst.sh %s" % (tree, prefix)
                 r = self.bash(script)
                 self.assertEqual(r.returncode, 0, r.stdout)
@@ -140,6 +146,8 @@ class CatalystBuild(unittest.TestCase):
                         a.split("=", 1)[1] for a in asked if a.startswith("-D" + name)
                     ]
                     self.assertTrue(value.startswith(vis2 + "/"), value)
+                # Nothing found for another ParaView is kept in the cache.
+                self.assertIn("--fresh", asked)
                 self.assertIn("-DENABLE_CATALYST=ON", asked)
                 self.assertIn("-DENABLE_ASCENT=OFF", asked)
                 with open(os.path.join(prefix, "MODULES.sh")) as f:

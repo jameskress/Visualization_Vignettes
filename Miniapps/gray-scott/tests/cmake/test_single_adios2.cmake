@@ -67,6 +67,19 @@ file(WRITE "${sl}/lib64/cmake/adios2/adios2-config.cmake" "")
 gs_find_second_adios2(r "${ours}" "${sl}/lib/cmake/paraview-6.2/vtk")
 expect("prefix ending in lib, ADIOS2 in its lib64" "${r}" "${sl}/lib64/cmake/adios2")
 
+# 3e. ParaView's ADIOS2 in a prefix of its own (the site stacks since December
+# 2026): found on the library path that its ADIOS2 reader was linked with.
+set(st "${WORK}/site")
+set(theirs "${st}/adios2-2.13.0/install/lib/cmake/adios2")
+file(MAKE_DIRECTORY "${st}/pv/install/lib/cmake/paraview-6.2/vtk" "${theirs}")
+file(WRITE "${theirs}/adios2-config.cmake" "")
+file(WRITE "${st}/pv/install/lib/libvtkIOADIOS2-pv6.2.so"
+  "ELF\nlibadios2_cxx.so.2.13\n$ORIGIN:/none/lib:${st}/adios2-2.13.0/install/lib:/opt/x/lib64\n")
+gs_find_second_adios2(r "${ours}" "${st}/pv/install/lib/cmake/paraview-6.2/vtk")
+expect("ParaView's ADIOS2 beside it" "${r}" "${theirs}")
+gs_find_second_adios2(r "${theirs}" "${st}/pv/install/lib/cmake/paraview-6.2/vtk")
+expect("built against the ADIOS2 beside ParaView" "${r}" "")
+
 # 4. No ADIOS2 in gray-scott, or no ParaView: nothing to compare.
 gs_find_second_adios2(r "" "${pv}/lib/cmake/catalyst-2.0")
 expect("ADIOS2 off" "${r}" "")

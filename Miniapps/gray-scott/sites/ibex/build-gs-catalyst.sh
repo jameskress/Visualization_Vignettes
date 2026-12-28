@@ -13,7 +13,10 @@ set -e -o pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 GS=$(cd "$HERE/../.." && pwd)
 P=${1:?usage: build-gs-catalyst.sh <install prefix>}
-[ -e "$P" ] && { echo "$P exists; not overwriting an install runs may have used." >&2; exit 1; }
+if [ -n "$(ls -A "$P" 2>/dev/null)" ]; then
+  echo "$P is not empty; not overwriting an install runs may have used." >&2
+  exit 1
+fi
 # shellcheck source=/dev/null
 source "$HERE/MODULES-catalyst.sh"
 module load cmake/3.28.4/gnu-11.3.1
@@ -27,7 +30,8 @@ ARGS=(-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_INSTALL_PREFIX="$P
   -Dcatalyst_DIR="$VIS2/catalyst-2.1.0/install/lib/cmake/catalyst-2.1"
   -DVTK_DIR="$PARAVIEW_DIR/lib/cmake/paraview-6.2/vtk"
   -DADIOS2_DIR="$VIS2/adios2-2.13.0/install/lib/cmake/adios2")
-cmake -S "$GS" -B "$P.build" "${ARGS[@]}"
+# --fresh: keep nothing an earlier build found, perhaps in another ParaView.
+cmake --fresh -S "$GS" -B "$P.build" "${ARGS[@]}"
 cmake --build "$P.build" -j 16
 cmake --install "$P.build"
 cp "$HERE/MODULES-catalyst.sh" "$P/MODULES.sh"

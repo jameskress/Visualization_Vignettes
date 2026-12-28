@@ -25,7 +25,7 @@ if [ "${PARAVIEW_DIR:-}" != "$_pv" ]; then
   return 1
 fi
 GS_BIN=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gray-scott
-[ -x "$GS_BIN" ] || GS_BIN=/scratch/kressjm/vv-gs-builds/catalyst-pv2026.12.3/gray-scott
+[ "${BASH_SOURCE[0]##*/}" != MODULES-catalyst.sh ] || GS_BIN=/scratch/kressjm/vv-gs-builds/catalyst-pv2026.12.3/gray-scott
 export GS_BIN
 export GS_BIN_CATALYST=$GS_BIN
 export GS_CATALYST_LIB_PATH=$_pv/lib/catalyst

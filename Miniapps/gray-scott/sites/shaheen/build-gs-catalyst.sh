@@ -12,10 +12,14 @@
 set -e -o pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 P=${1:?usage: build-gs-catalyst.sh <install prefix>}
-[ -e "$P" ] && { echo "$P exists; not overwriting an install runs may have used." >&2; exit 1; }
+if [ -n "$(ls -A "$P" 2>/dev/null)" ]; then
+  echo "$P is not empty; not overwriting an install runs may have used." >&2
+  exit 1
+fi
 VIS2=$(sed -n 's/^_vis2=//p' "$HERE/MODULES-catalyst.sh")
 PV=$VIS2/paraview-build-6.2.1/install
-bash "$HERE/build-gray-scott.sh" "build-catalyst-$(basename "$P")" "$P" \
+# --fresh: keep nothing an earlier build found, perhaps in another ParaView.
+bash "$HERE/build-gray-scott.sh" "build-gs-catalyst-$(basename "$P")" "$P" --fresh \
   -DCMAKE_BUILD_TYPE=Release -DENABLE_ASCENT=OFF -DENABLE_CATALYST=ON -DENABLE_ADIOS2=ON \
   -DBUILD_ANALYSIS_READER=OFF \
   -Dcatalyst_DIR="$VIS2/catalyst-2.1.0/install/lib/cmake/catalyst-2.1" \

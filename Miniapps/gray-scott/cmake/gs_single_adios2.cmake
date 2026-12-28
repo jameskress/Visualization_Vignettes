@@ -12,8 +12,10 @@
 # 2.13 (52de5a205) with the site ParaView 6.2.1 module.
 #
 # gs_find_second_adios2(<out> <adios2 config dir> <paraview cmake dirs...>)
-# sets <out> to the ADIOS2 config directory a ParaView prefix ships when it
-# is not <adios2 config dir>, or to "" when there is none or it is the same.
+# sets <out> to the ADIOS2 config directory a ParaView uses when it is not
+# <adios2 config dir>, or to "" when there is none or it is the same. That is
+# the one in its prefix, or one installed apart from it (the site stacks since
+# December 2026), found on the library path in ParaView's own libvtkIOADIOS2.
 # Each ParaView cmake dir is a VTK_DIR (<prefix>/lib*/cmake/paraview-X/vtk)
 # or a catalyst_DIR (<prefix>/lib*/cmake/catalyst-2.0).
 function(gs_find_second_adios2 out adios2_dir)
@@ -54,7 +56,16 @@ function(gs_find_second_adios2 out adios2_dir)
     # _cur is the libdir that holds the cmake directory found above, e.g.
     # lib/x86_64-linux-gnu on a multiarch install; it is searched last so lib
     # and lib64 keep their precedence.
-    foreach(_libdir IN ITEMS "${_prefix}/lib" "${_prefix}/lib64" "${_cur}")
+    set(_libdirs "${_prefix}/lib" "${_prefix}/lib64" "${_cur}")
+    foreach(_libdir IN LISTS _libdirs)
+      file(GLOB _readers "${_libdir}/libvtkIOADIOS2-*.so")
+      foreach(_reader IN LISTS _readers)
+        file(STRINGS "${_reader}" _paths REGEX "/lib(32|64)?(/[^/:]+)?(:|$)")
+        string(REPLACE ":" ";" _paths "${_paths}")
+        list(APPEND _libdirs ${_paths})
+      endforeach()
+    endforeach()
+    foreach(_libdir IN LISTS _libdirs)
       set(_theirs "${_libdir}/cmake/adios2")
       if(EXISTS "${_theirs}/adios2-config.cmake" OR EXISTS "${_theirs}/ADIOS2Config.cmake")
         get_filename_component(_theirs "${_theirs}" REALPATH)
