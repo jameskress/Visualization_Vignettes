@@ -2456,7 +2456,13 @@ class ThirdPreReview(StagingBase):
         # mpirun that was killed under a visit that ended normally.
         pid = os.path.join(self.root, "pid")
         daemon = os.path.join(self.root, "dbus-daemon")
-        shutil.copy(shutil.which("sleep"), daemon)
+        # A script, whose process carries its name. Not a renamed copy of sleep:
+        # on Ubuntu 26.04 that is one program for all of coreutils, which picks
+        # the tool by its name and refused this one (CI, 28 Dec 2026).
+        with open(daemon, "w") as handle:
+            handle.write("#!{0}\n".format(sys.executable))
+            handle.write("import sys, time\ntime.sleep(float(sys.argv[1]))\n")
+        os.chmod(daemon, 0o755)
         checkout = os.path.join(self.root, "checkout", "ex99_demo")
         for launcher, program, seconds, wait, staged, kept in (
             ("mpirun", "sleep", 60, 0.5, True, True),
