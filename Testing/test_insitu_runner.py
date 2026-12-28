@@ -576,6 +576,19 @@ class Runner(unittest.TestCase):
         del os.environ["MPI_EXEC_PATH"]
         self.assertEqual(run_tests.resolve_insitu_launcher("mpiexec"), "mpiexec")
 
+    def test_mpirun_spreads_the_ranks_over_the_nodes_asked_for(self):
+        # As for ParaView: Open MPI fills the first node otherwise, and the
+        # record would call it a two-node run.
+        for ranks, per_node in (("8", "4"), ("5", "3")):
+            _, env, _ = run_tests.build_insitu_command(
+                self.vignette,
+                self.parsed("--launcher", "mpirun", "--nodes", "2", "--ranks", ranks),
+            )
+            self.assertEqual(
+                env["GS_LAUNCHER"],
+                "mpirun -n {ranks} --map-by ppr:" + per_node + ":node",
+            )
+
     def test_threads_are_not_bound_to_one_core(self):
         # Open MPI binds each rank to a core or two, which its threads would
         # then share.

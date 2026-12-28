@@ -1751,7 +1751,7 @@ def _launcher_program(name, env_var):
     return shlex.quote(found.replace("{", "{{").replace("}", "}}"))
 
 
-def resolve_insitu_launcher(launcher, nodes=1, threads=None):
+def resolve_insitu_launcher(launcher, nodes=1, threads=None, ranks=1):
     """The GS_LAUNCHER run_local.sh passes to the simulation, or None.
 
     auto: a GS_LAUNCHER the site's job script exported is kept (it carries
@@ -1784,11 +1784,18 @@ def resolve_insitu_launcher(launcher, nodes=1, threads=None):
         return spec
     if launcher in INSITU_LAUNCHERS:
         program = _launcher_program(launcher, "MPI_EXEC_PATH")
+        options = ""
         if threads and threads > 1:
             # Open MPI binds each rank to a core or two, which the rank's
             # threads would then share.
-            return program + " -n {ranks} --bind-to none"
-        return launcher if program == launcher else program + " -n {ranks}"
+            options += " --bind-to none"
+        if nodes > 1:
+            # Open MPI fills the first node before it starts on the next; as
+            # build_paraview_command does.
+            options += " --map-by ppr:{0}:node".format(-(-ranks // nodes))
+        if program == launcher and not options:
+            return launcher
+        return program + " -n {ranks}" + options
     return None
 
 
@@ -1814,7 +1821,7 @@ def build_insitu_command(test_dir, args):
     """run_local.sh for this rank count and the environment it reads, or
     (None, None, why) when it cannot run."""
     threads = getattr(args, "threads_requested", None) or _slurm_cpus_per_task()
-    launcher = resolve_insitu_launcher(args.launcher, args.nodes, threads)
+    launcher = resolve_insitu_launcher(args.launcher, args.nodes, threads, args.ranks)
     if launcher is None:
         return (
             None,

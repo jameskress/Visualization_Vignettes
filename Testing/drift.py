@@ -19,8 +19,8 @@
 # For each metric, the history is the earlier runs of the same vignette on
 # the same configuration (`--machine_name`, which names the machine and its
 # rendering backend), the same tool version, a comparable metrics schema, and
-# the same measurement scope. The build id that schema-6 records carry is not
-# part of the key: one configuration runs one install of each version, and a
+# the same measurement scope (and, in situ, the same ranks and nodes).
+# The build id that schema-6 records carry is not part of the key: one configuration runs one install of each version, and a
 # key that changed with an install path would reset the history whenever a
 # module moved. The dashboard shows the build id beside each run instead. Of those, the most recent WINDOW are summarised by
 # their median and their median absolute deviation (MAD). The run is flagged
@@ -78,7 +78,32 @@ METRICS = {
 SCHEMA_FREE = ("execution_time",)
 
 
+def _backend_versions(record):
+    """An in situ record's version: each variant's backend and its version
+    ("ascent 0.9.6, catalyst 6.2.1"), or None. The run has no one tool."""
+    entries = record.get("insitu")
+    named = {
+        "{0} {1}".format(entry["backend"], entry["backend_version"])
+        for entry in (entries if isinstance(entries, list) else ())
+        if entry.get("backend") and entry.get("backend_version")
+    }
+    return ", ".join(sorted(named)) or None
+
+
+def setup(record):
+    """What else two runs must share to be compared: for an in situ record
+    its (ranks, nodes), since that suite records several rank counts in one
+    history. Every other suite runs a configuration one way; None."""
+    build = record.get("build")
+    if not isinstance(build, dict) or build.get("tool") != "insitu":
+        return None
+    return build.get("ranks"), build.get("nodes")
+
+
 def tool_version(record):
+    versions = _backend_versions(record)
+    if versions:
+        return versions
     info = record.get("machine_info") or {}
     if not isinstance(info, dict):
         return None
@@ -101,6 +126,7 @@ def history_key(metric, record):
     return (
         record.get("test_name"),
         tool_version(record),
+        setup(record),
         record.get(scope_field) if scope_field else None,
     )
 
@@ -205,13 +231,17 @@ def check_history(records):
 
 
 def _repeat_key(record):
-    """The (run_id, test, version) a repeat folds under, or None for a single run.
+    """The (run_id, test, version, setup) a repeat folds under, or None for a
+    single run.
 
     The test name too: one run id covers every vignette of an invocation,
     and a history passed in may hold more than one vignette.
     """
     if isinstance(record, dict) and record.get("repeat") and record.get("run_id"):
-        return (record["run_id"], record.get("test_name"), tool_version(record))
+        # Without the in situ backends' versions: a repeat that failed early
+        # has none, and is still one of its run's.
+        version = tool_version(dict(record, insitu=None))
+        return (record["run_id"], record.get("test_name"), version, setup(record))
     return None
 
 

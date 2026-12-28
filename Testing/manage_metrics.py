@@ -91,8 +91,8 @@ HISTORY_RE = re.compile(
     r"^" + re.escape(HISTORY_GLOB_PREFIX) + r"(?P<machine>.+)" + r"\.json$"
 )
 
-# test_suite.VIGNETTE_DIR_RE and INSITU_DIR_RE together (ex and gs). Duplicated rather than imported so this
-# tool stays runnable on a login node where pandas -- which test_suite.py
+# test_suite.VIGNETTE_DIR_RE and INSITU_DIR_RE together (ex and gs).
+# Duplicated rather than imported so this tool stays runnable on a login node where pandas -- which test_suite.py
 # imports at module scope -- is not installed.
 VIGNETTE_DIR_RE = re.compile(r"^(?:ex|gs)(\d+)_")
 

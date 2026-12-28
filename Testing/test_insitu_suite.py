@@ -386,6 +386,90 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
+class History(unittest.TestCase):
+    """What an in situ record is compared with: runs on the same ranks and
+    nodes, and a new backend version is a version comparison."""
+
+    def record(self, seconds, ranks=2, nodes=1, ascent="0.9.6", tool="insitu", **more):
+        record = {
+            "test_name": "gs01_a",
+            "metrics_schema": 10,
+            "execution_time": seconds,
+            "machine_info": {"paraview_version": None, "visit_version": None},
+            "build": {"tool": tool, "ranks": ranks, "nodes": nodes},
+        }
+        if tool == "insitu":
+            record["insitu"] = [
+                {"backend": "catalyst", "backend_version": "6.2.1"},
+                {"backend": "ascent", "backend_version": ascent},
+            ]
+        record.update(more)
+        return record
+
+    def gate(self, *records):
+        import metrics
+        import pandas
+
+        with mock.patch("sys.stdout"):
+            return metrics.detect_significant_changes(pandas.DataFrame(list(records)))
+
+    def test_the_gate_compares_runs_on_the_same_ranks_and_nodes(self):
+        slow = self.gate(self.record(10), self.record(20))
+        self.assertIs(slow["Performance_stable"], False)
+        self.assertIsNone(self.gate(self.record(10), self.record(20, ranks=4)))
+        self.assertIsNone(self.gate(self.record(10), self.record(20, nodes=2)))
+        # Past a run on other ranks, to the last one on these.
+        slow = self.gate(self.record(10), self.record(5, ranks=4), self.record(20))
+        self.assertEqual(slow["previous_value"], 10)
+
+    def test_a_new_backend_version_is_a_version_comparison(self):
+        found = self.gate(self.record(10), self.record(20, ascent="0.9.7"))
+        self.assertIs(found["Performance_stable"], True)
+        change = found["version_comparison"][0]
+        self.assertEqual(change["previous_version"], "ascent 0.9.6, catalyst 6.2.1")
+        self.assertEqual(change["current_version"], "ascent 0.9.7, catalyst 6.2.1")
+
+    def test_the_other_suites_are_compared_as_before(self):
+        found = self.gate(
+            self.record(10, tool="paraview"), self.record(20, ranks=4, tool="paraview")
+        )
+        self.assertIs(found["Performance_stable"], False)
+
+    def test_drift_keeps_ranks_and_versions_apart(self):
+        import drift
+
+        history = {str(i): self.record(10 + i % 2) for i in range(5)}
+        for name, last, warned in (
+            ("same", self.record(40), True),
+            ("ranks", self.record(40, ranks=4), False),
+            ("nodes", self.record(40, nodes=2), False),
+            ("version", self.record(40, ascent="0.9.7"), False),
+        ):
+            with self.subTest(last=name):
+                found = drift.check_latest(dict(history, zz=last))
+                self.assertEqual(bool(found), warned)
+
+    def test_a_failed_repeat_folds_with_its_own_run(self):
+        # It left no backend versions; judged alone it would be the last run.
+        import drift
+
+        def repeat(index, **more):
+            return self.record(10, run_id="r", repeat={"index": index, "of": 2}, **more)
+
+        folded = drift.collapse_repeats(
+            {
+                "1": repeat(1, run_succeeded=True),
+                "2": repeat(2, run_succeeded=False, insitu=None),
+                "3": repeat(1, run_succeeded=True, ranks=4),
+            }
+        )
+        self.assertEqual(len(folded), 2)
+
+    def test_the_record_says_how_many_nodes(self):
+        args = mock.Mock(test_type="insitu", ranks=4, nodes=2)
+        self.assertEqual(test_suite.build_identity({}, args)["nodes"], 2)
+
+
 class ManageMetrics(unittest.TestCase):
     # Pre-review of #269: in situ histories were invisible to manage_metrics.
     def test_in_situ_histories_are_found_and_filtered(self):

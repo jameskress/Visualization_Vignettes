@@ -291,10 +291,10 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   `machines.json` (a per-machine baseline only where a renderer really
   differs; the numeric gates pass unchanged everywhere) with that table in
   the PR, and at least two CodeRabbit reviews with every thread fixed or
-  answered (James, 6 Dec 2026). The baseline and `--no-metrics` items are for the `ex`
-  vignettes. An in situ vignette (`is`, `gs`) instead needs its own check
-  passing on every site it names a run command for, with that table in the
-  PR, plus the catalogue entry and the two reviews. For `gs` the check is
+  answered (James, 6 Dec 2026). The baseline and `--no-metrics` items are for
+  the `ex` vignettes. An in situ vignette (`is`, `gs`) instead needs its own
+  check passing on every site it names a run command for, with that table in
+  the PR, plus the catalogue entry and the two reviews. For `gs` the check is
   `run_local.sh`, or `test_suite.py --test_type insitu`, which runs it; for
   `is` it is the CTest test, which the suite does not run.
 * **Every vignette header opens with `WHAT YOU WILL LEARN`** straight after

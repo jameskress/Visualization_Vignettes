@@ -802,6 +802,10 @@ def build_identity(run_result, args):
         "launcher": launcher,
         "ranks": getattr(args, "ranks", None),
     }
+    if tool == "insitu":
+        # One history holds several rank counts; runs are compared with those
+        # on the same ranks and nodes (drift.setup).
+        build["nodes"] = getattr(args, "nodes", None)
     if executable:
         resolved = resolve_wrapper(str(executable))
         build["id"] = hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:12]

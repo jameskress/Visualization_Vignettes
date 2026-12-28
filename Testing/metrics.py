@@ -552,20 +552,14 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
 
 
 def _tool_versions(frame):
-    """Per-row tool version, read from the machine_info each record carries.
+    """Per-row tool version (drift.tool_version, so the gate and drift agree).
 
-    Returns None when the column is absent, which is the case for the oldest
-    records in some histories.
+    Returns None when the machine_info column is absent, which is the case
+    for the oldest records in some histories.
     """
     if "machine_info" not in frame.columns:
         return None
-
-    def one(info):
-        if not isinstance(info, dict):
-            return None
-        return info.get("paraview_version") or info.get("visit_version")
-
-    return frame["machine_info"].map(one)
+    return frame.apply(lambda row: drift.tool_version(row.to_dict()), axis=1)
 
 
 # The field that says how each schema-sensitive metric was measured. Rows
@@ -618,6 +612,11 @@ def detect_significant_changes(df, threshold=10, require_same_schema=True):
                 )
             )
             return None
+
+    # An in situ history holds several rank counts: only runs set up as the
+    # latest one are compared with it.
+    setups = [drift.setup(row) for row in frame.to_dict("records")]
+    frame = frame[[setup == setups[-1] for setup in setups]]
 
     metrics = [
         "execution_time",
