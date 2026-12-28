@@ -67,6 +67,14 @@ class TheCommittedDescriptions(unittest.TestCase):
                     machines.entry_problems(config, entry, config in retired), []
                 )
 
+    def test_a_retired_configuration_says_so_and_no_other_does(self):
+        # A retirement edits two files: the list, and the description the
+        # Machines page shows.
+        retired = set(dashboard.load_retired())
+        for config, entry in machines.load().items():
+            with self.subTest(config=config):
+                self.assertEqual("Retired" in entry["summary"], config in retired)
+
     def test_every_configuration_with_results_is_described(self):
         histories = dashboard.load_histories()
         self.assertEqual(sorted({c for c, _ in histories} - set(machines.load())), [])

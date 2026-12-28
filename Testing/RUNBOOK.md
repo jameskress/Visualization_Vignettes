@@ -321,7 +321,9 @@ history: `ibex-egl-a100`, `ibex-egl-v100`, `ibex-egl-p100`,
 the GPU types Ibex has (checked with `sinfo -N -o "%G %T"` on 26 Oct 2026),
 and all but the P6000 were recorded that day: Ibex's two P6000 nodes have been
 `DOWN+DRAIN` with the admin reason "ZHARDWARE relocate" since 22 Oct 2026, so
-that configuration cannot be run until they return, if they do. Pin the GPU you
+that configuration cannot be run until they return, if they do. The P6000 and,
+since 28 Dec 2026, the RTX 2080 Ti are retired from the suite
+(`Testing/retired_configurations.json`): do not submit them. Pin the GPU you
 mean with a constraint, or you will not know which one you measured:
 
 ```bash
@@ -366,7 +368,7 @@ their 23 Nov record; the other two come in one kind and need only the GPU:
 | `ibex-egl-v100` | 16 with 3 or 4 GPUs (`cpu_intel_gold_6142`), 81 with 8 GPUs (`cpu_intel_platinum_8260`), 1 `cpu_intel_gold_6248` | `--constraint="v100&cpu_intel_gold_6142"` |
 | `ibex-egl-gtx1080ti` | 11 with 3 or 4 GPUs (`cpu_intel_e5_2699_v3`), 8 with 8 GPUs (`cpu_intel_gold_6142`) | `--constraint="gtx1080ti&cpu_intel_e5_2699_v3"` |
 | `ibex-egl-p100` | 10, all `cpu_intel_e5_2699_v3` | `--constraint=p100` |
-| `ibex-egl-rtx2080ti` | 4, all `cpu_intel_gold_6142` | `--constraint=rtx2080ti` |
+| `ibex-egl-rtx2080ti` (retired 28 Dec 2026) | 4, all `cpu_intel_gold_6142` | `--constraint=rtx2080ti` |
 
 On the GTX 1080 Ti the Gold 6142 node ran the long vignettes 7 to 15% faster
 than the E5-2699 v3 node (ex04 72.8 s against 85.2 s), even though it ran on

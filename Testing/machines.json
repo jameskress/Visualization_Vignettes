@@ -155,7 +155,7 @@
         "site": "Ibex",
         "system": "Ibex (KAUST shared cluster)",
         "partition": "batch",
-        "summary": "ParaView on one RTX 2080 Ti, a consumer GPU, rendering through EGL.",
+        "summary": "ParaView on one RTX 2080 Ti, a consumer GPU, rendering through EGL. Retired: the RTX 2080 Ti nodes left the suite's runs on 28 Dec 2026.",
         "node_selection": "--gres=gpu:1 --constraint=rtx2080ti",
         "cpu": "Intel Xeon Gold 6142, 2 sockets, 16 cores each",
         "logical_cpus": 32,
@@ -174,7 +174,7 @@
             "ParaView"
         ],
         "batch_script": "Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=rtx2080ti)",
-        "notes": ""
+        "notes": "Retired (Testing/retired_configurations.json)."
     },
     "ibex-egl-gtx1080ti": {
         "site": "Ibex",

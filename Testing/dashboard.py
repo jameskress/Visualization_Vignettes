@@ -389,6 +389,20 @@ def load_histories(repo_root=REPO_ROOT):
     return histories
 
 
+def vignettes_in_repo(repo_root=REPO_ROOT):
+    """{tool: number of ex* vignettes in the repository}, recorded or not."""
+    return {
+        tool: sum(
+            1
+            for name in os.listdir(os.path.join(repo_root, suite_dir))
+            if VIGNETTE_RE.match(name)
+            and os.path.isdir(os.path.join(repo_root, suite_dir, name))
+        )
+        for tool, suite_dir in SUITES
+        if os.path.isdir(os.path.join(repo_root, suite_dir))
+    }
+
+
 def load_retired(repo_root=REPO_ROOT):
     """{configuration: {"since": date, "reason": text}} from RETIRED_FILE.
 
@@ -2685,7 +2699,10 @@ def render_freshness(states, configs, now):
     )
 
 
-def render_index(histories, states, generated, now=None):
+def render_index(histories, states, generated, now=None, in_repo=None):
+    """The dashboard's front page. in_repo: vignettes_in_repo's counts; a new
+    vignette is in the suite before its first recorded run (28 Dec 2026: the
+    page said 15 VisIt vignettes while the repository had 16)."""
     speed_section, speed_script = render_speed_index(histories, states)
     now = now or datetime.datetime.now()
     configs = sorted({config for config, _ in histories}, key=site_order)
@@ -2704,10 +2721,8 @@ def render_index(histories, states, generated, now=None):
         for c in active
         if any((c, t) in states and states[(c, t)]["stale"] for t in TOOLS)
     ]
-    vignette_count = {
-        tool: len({v for (c, t), vs in histories.items() if t == tool for v in vs})
-        for tool in TOOLS
-    }
+    if in_repo is None:
+        in_repo = vignettes_in_repo()
     pins = "ParaView {0}, VisIt {1}".format(
         CURRENT_PINS["ParaView"], CURRENT_PINS["VisIt"]
     )
@@ -2718,8 +2733,8 @@ def render_index(histories, states, generated, now=None):
         "<p class='lede'>{0} ParaView and {1} VisIt vignettes on {2} active "
         "configurations at {3} sites, each shown at its own latest run. "
         "<a href='machines.html'>What each machine is</a>.</p>".format(
-            vignette_count["ParaView"],
-            vignette_count["VisIt"],
+            in_repo.get("ParaView", 0),
+            in_repo.get("VisIt", 0),
             len(active),
             len({site_of(c) for c in active}),
         ),
@@ -3507,7 +3522,11 @@ def build_site(out_dir, repo_root=REPO_ROOT, generated=None, now=None):
     PAGE_NAMES.clear()
     PAGE_NAMES.update(page_names({config for config, _ in histories}))
     with open(os.path.join(out_dir, "index.html"), "w") as handle:
-        handle.write(render_index(histories, states, generated, now))
+        handle.write(
+            render_index(
+                histories, states, generated, now, vignettes_in_repo(repo_root)
+            )
+        )
     described = public_machines(repo_root)
     all_configs = sorted({config for config, _ in histories}, key=site_order)
     with open(os.path.join(out_dir, "machines.html"), "w") as handle:

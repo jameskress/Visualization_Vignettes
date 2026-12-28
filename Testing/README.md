@@ -257,8 +257,8 @@ runs ex11 under Xvfb where the node has it.
   suite in the clone first and let it finish, or copy those directories from
   a clone that has them (RUNBOOK section 5). Submitting both at once does not
   order them.
-* Ibex GPUs: `a100`, `v100`, `p100`, `rtx2080ti`, `gtx1080ti` (`p6000` is
-  retired). Ibex caps CPUs per GPU (16 on an A100, 6 on a V100: use
+* Ibex GPUs: `a100`, `v100`, `p100`, `gtx1080ti` (`p6000` and `rtx2080ti`
+  are retired). Ibex caps CPUs per GPU (16 on an A100, 6 on a V100: use
   `--ntasks=2 --cpus-per-task=3` there); a GPU job takes no `--partition`.
 * The default is `--no-metrics`. For the one recorded run, add
   `EXTRA="--run-id <configuration>-$(date +%F) --repeat 3"` (with `--export`,
