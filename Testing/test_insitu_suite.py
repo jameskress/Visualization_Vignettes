@@ -11,6 +11,7 @@
 #
 # Author: James Kress, <james@jameskress.com>
 
+import io
 import json
 import os
 import shutil
@@ -294,10 +295,12 @@ class EndToEnd(unittest.TestCase):
                 self.assertFalse(left, "the run's rank was left running")
                 self.assertFalse(os.path.exists(lock))
 
-    def second_stop(self, test_type, first, second, line):
-        """Stop run_local_test with `first`, then with `second` at the given
-        line (counted from the first stop) of the code that handles it.
-        Returns whether that line was reached and whether the run is left."""
+    def stop_at_line(self, test_type, stops, line, stdout=None):
+        """Stop run_local_test with the first of `stops`, then with the others
+        at the given line (counted from the first stop) of the code that
+        handles it and the lines after it. Returns whether that line was
+        reached and whether the run is left."""
+        first, later = stops[0], stops[1:]
         started, seen = [], []
         real = subprocess.Popen
 
@@ -317,8 +320,8 @@ class EndToEnd(unittest.TestCase):
                 return None
             if event == "line" and seen:
                 seen[0] += 1
-                if seen[0] == line:
-                    os.kill(os.getpid(), second)
+                if 0 <= seen[0] - line < len(later):
+                    os.kill(os.getpid(), later[seen[0] - line])
             return trace
 
         def popen_that_is_stopped(*args, **kwargs):
@@ -344,10 +347,14 @@ class EndToEnd(unittest.TestCase):
                 "build_run_command",
                 lambda *a: (["sleep", "60"], __file__),
             ), mock.patch(
-                "sys.stdout"
+                "sys.stdout", io.StringIO()
+            ), mock.patch(
+                "sys.stderr", io.StringIO()  # SIGHUP replaces both
             ), self.assertRaises(
                 (KeyboardInterrupt, SystemExit)
             ):
+                if stdout is not None:  # called here: the only reference
+                    sys.stdout = stdout()
                 sys.settrace(trace)
                 try:
                     test_suite.run_local_test(self.vignette, args)
@@ -363,26 +370,85 @@ class EndToEnd(unittest.TestCase):
         return seen[0] >= line, left
 
     @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
-    def test_a_second_stop_at_any_line_leaves_nothing_running(self):
+    def test_later_stops_at_any_line_leave_nothing_running(self):
         # Two different stops within 0.2 ms: the second was raised before the
         # first had been acted on, and nothing was stopped (independent review
         # of #269 with #267; one in 48 stops of a real suite).
-        pairs = (
-            (signal.SIGINT, signal.SIGHUP),
-            (signal.SIGTERM, signal.SIGINT),
-            (signal.SIGINT, signal.SIGINT),
+        hup, term, ctrl_c = signal.SIGHUP, signal.SIGTERM, signal.SIGINT
+        cases = (
+            (ctrl_c, hup),
+            (term, ctrl_c),
+            (hup, ctrl_c),
+            (hup, hup, term),
+            (ctrl_c, ctrl_c, ctrl_c),
         )
         for test_type in ("insitu", "ParaView"):
-            for first, second in pairs:
+            for stops in cases:
                 reached = 0
                 for line in range(1, 41):
-                    with self.subTest(
-                        test_type=test_type, first=first, second=second, line=line
-                    ):
-                        there, left = self.second_stop(test_type, first, second, line)
+                    with self.subTest(test_type=test_type, stops=stops, line=line):
+                        there, left = self.stop_at_line(test_type, stops, line)
                         reached += there
                         self.assertFalse(left, "the run was left running")
                 self.assertGreater(reached, 5)
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "POSIX signals")
+    def test_a_stop_while_the_lost_terminal_is_let_go(self):
+        # SIGHUP replaces sys.stdout, whose finalizer can run then. What a
+        # stop raises in one is discarded, and the first was not raised
+        # either: every later stop was ignored, and the run went on.
+        class Terminal:
+            def write(self, _text):
+                pass
+
+            def fileno(self):
+                return self.pipe
+
+            def __del__(self):
+                came.append(1)
+                os.kill(os.getpid(), signal.SIGINT)
+                time.sleep(0)  # the handler runs here
+
+        for test_type in ("insitu", "ParaView"):
+            with self.subTest(test_type=test_type):
+                came = []
+                reader, Terminal.pipe = os.pipe()
+                self.addCleanup(os.close, reader)
+                self.addCleanup(os.close, Terminal.pipe)
+                _, left = self.stop_at_line(test_type, (signal.SIGHUP,), 1, Terminal)
+                self.assertEqual(came, [1])
+                self.assertFalse(left)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_second_ctrl_c_ends_the_wait_except_in_situ(self):
+        # What a run leaves can outlast even SIGKILL (stuck in I/O). An in
+        # situ run's ranks need run_tests.py's stop, so there it waits.
+        for test_type, waits in (("ParaView", False), ("insitu", True)):
+            with self.subTest(test_type=test_type), mock.patch.object(
+                test_suite, "_only_zombies", return_value=False
+            ), mock.patch.object(
+                test_suite, "_signal_group"
+            ) as sent, mock.patch.object(
+                test_suite, "STOP_GRACE", 1
+            ), mock.patch.object(
+                test_suite, "KILL_WAIT", 2
+            ):
+                began = time.time()
+                self.stop_at_line(test_type, (signal.SIGINT, signal.SIGINT), 5)
+                self.assertEqual(time.time() - began > 1.5, waits)
+                self.assertIn(signal.SIGKILL, [c[0][1] for c in sent.call_args_list])
+
+    def test_a_stop_as_the_handlers_go_leaves_them_working(self):
+        saved = signal.getsignal(signal.SIGINT)
+        self.addCleanup(signal.signal, signal.SIGINT, saved)
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        with test_suite._one_stop_raises() as stops:
+            ours = signal.getsignal(signal.SIGINT)
+            stops.append(signal.SIGINT)
+            ours(signal.SIGINT, None)  # counted only
+        with self.assertRaises(KeyboardInterrupt):
+            ours(signal.SIGINT, None)
+        self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
 
     def records(self):
         history = os.path.join(

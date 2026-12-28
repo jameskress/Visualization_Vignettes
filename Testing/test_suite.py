@@ -339,8 +339,9 @@ def _only_zombies(pgid):
     return True
 
 
-def _group_gone(pgid, seconds, process):
-    """True once no process of the group is left, polling for `seconds`."""
+def _group_gone(pgid, seconds, process, hurry=None):
+    """True once no process of the group is left, polling for `seconds`, or
+    until hurry() says not to wait longer."""
     deadline = time.time() + seconds
     while True:
         with contextlib.suppress(subprocess.TimeoutExpired):
@@ -351,14 +352,15 @@ def _group_gone(pgid, seconds, process):
             return True
         if _only_zombies(pgid):
             return True
-        if time.time() >= deadline:
+        if time.time() >= deadline or (hurry is not None and hurry()):
             return False
         if process.returncode is not None:
             time.sleep(0.05)  # the leader is reaped, so its wait returns at once
 
 
-def stop_process_group(process, grace=None):
-    """SIGTERM a child's whole process group, then SIGKILL what is left.
+def stop_process_group(process, grace=None, hurry=None):
+    """SIGTERM a child's whole process group, then SIGKILL what is left; at
+    once when hurry(), a second Ctrl-C, says so.
 
     True only when the group ended on SIGTERM. False when it needed SIGKILL,
     after which something may still be there: a process stuck in kernel I/O,
@@ -376,7 +378,8 @@ def stop_process_group(process, grace=None):
     with contextlib.suppress(OSError):
         _signal_group(process.pid, signal.SIGTERM)
     try:
-        if _group_gone(process.pid, STOP_GRACE if grace is None else grace, process):
+        seconds = STOP_GRACE if grace is None else grace
+        if _group_gone(process.pid, seconds, process, hurry):
             return True
     except BaseException:
         # A second Ctrl-C: do not wait longer, but leave nothing running.
@@ -386,7 +389,7 @@ def stop_process_group(process, grace=None):
     with contextlib.suppress(OSError):
         _signal_group(process.pid, signal.SIGKILL)
     # The leader's wait reaps only the leader: poll the group itself.
-    _group_gone(process.pid, KILL_WAIT, process)
+    _group_gone(process.pid, KILL_WAIT, process, hurry)
     return False
 
 
@@ -399,21 +402,18 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
     # An in situ run is not in run_tests.py's group: only run_tests.py can
     # stop it, and a second Ctrl-C would kill run_tests.py first and leave the
     # ranks running. The suite waits for it instead.
-    first_only = _first_stop_only if is_insitu(args.test_type) else _nothing_held
-    unstopped = []
-    with first_only():
-        try:
-            return _run_and_wait(test_dir, args, run_dir, keep, unstopped)
-        except BaseException:
-            # A second stop right behind the first (within 0.2 ms: review of
-            # #269) can come before anything was signalled. Quick if it did not.
-            for process in unstopped:
-                with _stops_held():
-                    stop_process_group(process)
-            raise
+    # For the others a second stop ends the wait: SIGKILL at once.
+    with _one_stop_raises() as stops:
+        return _run_and_wait(
+            test_dir,
+            args,
+            run_dir,
+            keep,
+            lambda: len(stops) > 1 and not is_insitu(args.test_type),
+        )
 
 
-def _run_and_wait(test_dir, args, run_dir, keep, unstopped):
+def _run_and_wait(test_dir, args, run_dir, keep, hurry):
     """run_local_test, inside its signal handling.
 
     run_dir: where to run it from, a copy of test_dir on the stage
@@ -426,8 +426,7 @@ def _run_and_wait(test_dir, args, run_dir, keep, unstopped):
     between keeps the stage; it is taken out only once nothing can still
     write, and what may still write is left in it (CodeRabbit on #267).
 
-    unstopped: a list that holds the process from its launch until a stop of
-    it has run to its end; for a run that ends by itself it does not matter.
+    hurry: stop_process_group's.
     """
     keep = [] if keep is None else keep
     run_dir = run_dir or test_dir
@@ -495,7 +494,6 @@ def _run_and_wait(test_dir, args, run_dir, keep, unstopped):
             process = subprocess.Popen(
                 cmd, env=env, cwd=cwd, start_new_session=hasattr(os, "killpg")
             )
-            unstopped.append(process)
         process.wait()
         ended = time.time()
         payload = _runners_verdict(run_testing, process.returncode, stale)
@@ -513,8 +511,7 @@ def _run_and_wait(test_dir, args, run_dir, keep, unstopped):
     except BaseException as exc:
         if process is not None:  # else nothing was started
             try:
-                stopped = stop_process_group(process)
-                unstopped.clear()
+                stopped = stop_process_group(process, hurry=hurry)
                 if ranks is None:  # not asked, or cut short while asking
                     ranks = _ranks_may_still_write(
                         args, note, RANKS_STOP_WAIT if staged else None
@@ -2885,42 +2882,44 @@ def _stops_held():
 
 
 @contextlib.contextmanager
-def _first_stop_only():
+def _one_stop_raises():
     """Within this block only the first SIGINT, SIGTERM or SIGHUP raises, as
-    its handler does; later ones do nothing, so they cannot cut short the stop
-    that the first began. In place before the first arrives: handlers set when
-    it is caught come too late for a second one right behind it."""
+    its handler does; later ones are only counted, so none can cut short the
+    stop that the first began. Yields the list of those that came. In place
+    before the first arrives: handlers set when it is caught come too late for
+    a second one right behind it (review of #269: within 0.2 ms)."""
     import signal
     import threading
 
+    stops, over = [], []
     if threading.current_thread() is not threading.main_thread():
-        yield  # only the main thread may set handlers
+        yield stops  # only the main thread may set handlers
         return
     before = {
         n: signal.getsignal(n)
         for n in _stop_signals() + (signal.SIGINT,)
         if callable(signal.getsignal(n))
     }
-    stopping = []
 
     def stop(signum, frame):
+        # Counted before anything else: a stop that arrives in here then does
+        # not raise. Raised in a finalizer that _drop_lost_output sets off, it
+        # was discarded, and this one was not raised either.
+        first = not stops
+        stops.append(signum)
         _drop_lost_output(signum)
-        if not stopping:
-            stopping.append(signum)
+        if first or over:
             before[signum](signum, frame)
 
-    for n in before:
-        signal.signal(n, stop)
     try:
-        yield
+        for n in before:
+            signal.signal(n, stop)
+        yield stops
     finally:
+        over.append(True)  # a stop that cuts this short leaves no deaf handler
         for n, handler in before.items():
             if signal.getsignal(n) is stop:  # else ignored since the stop
                 signal.signal(n, handler)
-
-
-def _nothing_held():
-    return contextlib.suppress()
 
 
 NOT_ALL_BACK = "the files the run wrote did not all come back from the stage"

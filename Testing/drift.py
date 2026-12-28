@@ -12,7 +12,7 @@
 # flags the next one too. This module asks a different question, "is this
 # run unusual for this vignette on this configuration and build?", against a
 # robust summary of many earlier runs. It warns; it never fails the suite
-# (that is James's call, and the gate already exists for hard failures).
+# (that is James's call).
 #
 # THE TEST
 #
