@@ -261,6 +261,19 @@ CATALYST_STAGE = "off"
 # engine each step. Off by default.
 TRANSIT_DATA_OVERWRITE = False
 CATALYST_STAGE_SBCAST_MIN_NODES = 128
+# --catalyst-stage-inline: with --catalyst-stage, also stage the inline
+# Catalyst runs, on all their nodes. Set-up plus the first output took 62 s
+# from Lustre and 3 s staged at 256 nodes, with identical images (28 Dec
+# 2026; sites/shaheen/README.md, "Catalyst node-local staging"). gray-scott
+# must be built with GS_SIM_RUNPATH=ON.
+CATALYST_STAGE_INLINE = False
+# --fixed-addresses: start both programs without address space randomization
+# (setarch -R). At some random stack addresses the stencil's per-cell data
+# collide in the L1 cache and one rank computes about 2.5 times slower for
+# its whole life, which holds up every step (sites/shaheen/README.md, "One
+# slow rank"). Off by default; never Paper 1's jobs (as run, #71).
+FIXED_ADDRESSES = False
+FIXED_ADDRESSES_LAUNCH = "setarch x86_64 -R"
 # One directory per job, so a copy left behind by a job that was killed is
 # never taken for this job's.
 CATALYST_STAGE_DIR = "/tmp/gs-catalyst-$SLURM_JOB_ID"
@@ -2371,6 +2384,7 @@ def check_settings_unchanged(output_dir, exp):
         ("adios_endstep_barrier", False, ADIOS_ENDSTEP_BARRIER),
         ("catalyst_lib_path", LEGACY_CATALYST_LIB_PATH, CATALYST_LIB_PATH),
         ("catalyst_stage", {"enabled": False}, catalyst_stage(exp)),
+        ("fixed_addresses", False, fixed_addresses(exp)),
     ]
     if exp["type"] == "intransit":
         checks += [
@@ -2537,16 +2551,22 @@ def reader_env(exp):
             )
     env = env + " " + READER_MALLOC_ENV
     if catalyst_stage(exp)["enabled"]:
-        # PREFER_ENV puts CATALYST_IMPLEMENTATION_PATHS before the reader's
-        # catalyst_load/search_paths (catalyst_lib_path, the Lustre install);
-        # CATALYST_LIB_DIR is where the Catalyst scripts find ParaView's
-        # plugins; LD_LIBRARY_PATH (with GS_READER_RUNPATH) the libraries.
-        lib = CATALYST_STAGE_DIR + "/lib"
-        env += (
-            f" CATALYST_IMPLEMENTATION_PREFER_ENV=1 CATALYST_IMPLEMENTATION_PATHS={lib}/catalyst"
-            f" CATALYST_LIB_DIR={lib}/catalyst LD_LIBRARY_PATH={lib}:$LD_LIBRARY_PATH"
-        )
+        env += " " + stage_env()
     return env
+
+
+def stage_env():
+    """Environment that makes a program load ParaView from the staged copy."""
+    # PREFER_ENV puts CATALYST_IMPLEMENTATION_PATHS before the program's
+    # catalyst_load/search_paths (catalyst_lib_path, the Lustre install);
+    # CATALYST_LIB_DIR is where the Catalyst scripts find ParaView's
+    # plugins; LD_LIBRARY_PATH (with GS_READER_RUNPATH or GS_SIM_RUNPATH)
+    # the libraries.
+    lib = CATALYST_STAGE_DIR + "/lib"
+    return (
+        f"CATALYST_IMPLEMENTATION_PREFER_ENV=1 CATALYST_IMPLEMENTATION_PATHS={lib}/catalyst"
+        f" CATALYST_LIB_DIR={lib}/catalyst LD_LIBRARY_PATH={lib}:$LD_LIBRARY_PATH"
+    )
 
 
 def catalyst_stage_tarball():
@@ -2583,8 +2603,8 @@ def catalyst_stage_tarball():
 
 _STAGE_CACHE = {}
 
-# The reader that staged runs use (--bin-path), set in __main__.
-READER_BIN_PATH = None
+# The programs that staged runs use (--bin-path), set in __main__.
+STAGED_BIN_PATH = None
 
 
 def check_bin_path_builds(bin_path, allow_mixed):
@@ -2630,19 +2650,19 @@ def check_bin_path_builds(bin_path, allow_mixed):
     )
 
 
-def check_reader_runpath():
-    """Refuse to stage for a reader whose library path is a DT_RPATH.
+def check_runpath(program, option):
+    """Refuse to stage for a program whose library path is a DT_RPATH.
 
     Its DT_RPATH names the Lustre install and is searched before
     LD_LIBRARY_PATH, so part of ParaView would still load from Lustre while
-    the settings say the run was staged. Build it with GS_READER_RUNPATH=ON.
+    the settings say the run was staged. Build it with `option`=ON.
     """
-    if "runpath" in _STAGE_CACHE:
+    if ("runpath", program) in _STAGE_CACHE:
         return
-    reader = os.path.join(READER_BIN_PATH or "", "analysis-reader")
+    path = os.path.join(STAGED_BIN_PATH or "", program)
     try:
         dynamic = subprocess.run(
-            ["readelf", "-d", reader],
+            ["readelf", "-d", path],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             universal_newlines=True,
@@ -2650,39 +2670,61 @@ def check_reader_runpath():
         ).stdout
     except (OSError, subprocess.CalledProcessError) as err:
         raise SystemExit(
-            f"--catalyst-stage: cannot read {reader}'s dynamic section ({err})"
+            f"--catalyst-stage: cannot read {path}'s dynamic section ({err})"
         )
     if "(RUNPATH)" not in dynamic:
         raise SystemExit(
-            f"--catalyst-stage: {reader} has no DT_RUNPATH; rebuild it with "
-            "-DGS_READER_RUNPATH=ON, or its DT_RPATH loads ParaView from Lustre"
+            f"--catalyst-stage: {path} has no DT_RUNPATH; rebuild it with "
+            f"-D{option}=ON, or its DT_RPATH loads ParaView from Lustre"
         )
-    _STAGE_CACHE["runpath"] = True
+    _STAGE_CACHE[("runpath", program)] = True
+
+
+def fixed_addresses(exp):
+    """--fixed-addresses applies to every run but Paper 1's (as run, #71)."""
+    return FIXED_ADDRESSES and exp.get("paper") != "paper1"
+
+
+def wrap_programs(command, wrapper):
+    """The launch command with `wrapper` in front of both programs."""
+    return re.sub(r"(?m)^    (?=.*\$EXE_(?:SIM|STAGE) \\$)", f"    {wrapper} ", command)
+
+
+def staged_nodes(exp):
+    """How many nodes a staged run copies ParaView to."""
+    return exp["sim_nodes"] if exp["type"] == "inline" else exp["stage_nodes"]
 
 
 def catalyst_stage(exp):
     """The run's catalyst_stage record: {"enabled": False}, or the stage.
 
-    Only in transit Catalyst readers are staged, and never Paper 1's jobs
-    (as run, #71). The copy goes to the reader nodes alone, which the MPMD
-    launch places last. The two-step launch does not fix the reader's nodes,
-    so its runs are not staged, and their settings say so.
+    In transit Catalyst readers are staged, and with --catalyst-stage-inline
+    inline Catalyst runs too; never Paper 1's jobs (as run, #71). The copy
+    goes to the reader nodes alone, which the MPMD launch places last, or to
+    all of an inline run's nodes. The two-step launch does not fix the
+    reader's nodes, so its runs are not staged, and their settings say so.
     """
-    if (
-        CATALYST_STAGE == "off"
-        or exp["type"] != "intransit"
-        or exp.get("paper") == "paper1"
-        or not exp.get("stage_pipeline", "").startswith("catalyst_")
-        or exp.get("launch") == "steps"
-    ):
+    if CATALYST_STAGE == "off" or exp.get("paper") == "paper1":
+        return {"enabled": False}
+    inline = exp["type"] == "inline"
+    if inline:
+        staged = CATALYST_STAGE_INLINE and exp["backend"] == "catalyst"
+    else:
+        staged = (
+            exp["type"] == "intransit"
+            and exp.get("stage_pipeline", "").startswith("catalyst_")
+            and exp.get("launch") != "steps"
+        )
+    if not staged:
         return {"enabled": False}
     # By name, ParaView finds the AcceleratedAlgorithms plugin only in the
     # install it was built in; a staged isosurface needs the script to load
     # it by path from CATALYST_LIB_DIR (#126).
     if (
-        exp["stage_pipeline"] == "catalyst_isosurface"
-        and "CATALYST_LIB_DIR" not in CATALYST_ISOSURFACE_TEMPLATE
-    ):
+        "isosurface" in exp["workload"]
+        if inline
+        else exp["stage_pipeline"] == "catalyst_isosurface"
+    ) and "CATALYST_LIB_DIR" not in CATALYST_ISOSURFACE_TEMPLATE:
         raise SystemExit(
             f"{exp['id']}: a staged isosurface needs the plugin loaded by path "
             "from CATALYST_LIB_DIR (#126); merge it first"
@@ -2690,9 +2732,12 @@ def catalyst_stage(exp):
     method = CATALYST_STAGE
     if method == "auto":
         method = (
-            "sbcast" if exp["stage_nodes"] >= CATALYST_STAGE_SBCAST_MIN_NODES else "tar"
+            "sbcast" if staged_nodes(exp) >= CATALYST_STAGE_SBCAST_MIN_NODES else "tar"
         )
-    check_reader_runpath()
+    if inline:
+        check_runpath("gray-scott", "GS_SIM_RUNPATH")
+    else:
+        check_runpath("analysis-reader", "GS_READER_RUNPATH")
     tarball, sha256 = catalyst_stage_tarball()
     return {
         "enabled": True,
@@ -2743,7 +2788,17 @@ if [ -z "$SIM_NODELIST" ] || [ -z "$STAGE_NODELIST" ] || [ -z "$STAGE_NODE1" ]; 
 fi
 """
 
-# Run on each reader node once the tarball is in the stage directory: check
+# A staged inline run copies to every node of the job.
+STAGE_NODELISTS_INLINE = """# --- Catalyst staging: every node of this inline run ---
+STAGE_NODELIST=$SLURM_JOB_NODELIST
+STAGE_NODE1=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n 1)
+if [ -z "$STAGE_NODELIST" ] || [ -z "$STAGE_NODE1" ]; then
+    echo "JOB ABORTED: could not read the job's nodes ($SLURM_JOB_NODELIST)."
+    exit 1
+fi
+"""
+
+# Run on each staged node once the tarball is in the stage directory: check
 # its bytes against the recorded sha256 (the tarball could have changed since
 # generation), unpack it, and check the copy holds Catalyst's libraries (a
 # copy without them would not fail the run: the loader would quietly take
@@ -2761,7 +2816,7 @@ STAGE_UNPACK = (
 STAGE_SETUP_TAR = """# --- Catalyst node-local staging (--catalyst-stage tar) ---
 CATALYST_STAGE_DIR={dir}
 ST0=$(date +%s.%N); echo "PHASE stage_start $ST0"
-# Each reader node copies the tarball from Lustre and unpacks it.
+# Each staged node copies the tarball from Lustre and unpacks it.
 if ! {srun} bash -c "{mkdir} && cp {tarball} $CATALYST_STAGE_DIR/stage.tar && {unpack}"; then
     echo "JOB ABORTED: staging {tarball} to $CATALYST_STAGE_DIR failed."
     {srun} rm -rf -- $CATALYST_STAGE_DIR
@@ -2773,9 +2828,9 @@ STAGE_SETUP_SBCAST = """# --- Catalyst node-local staging (--catalyst-stage sbca
 CATALYST_STAGE_DIR={dir}
 ST0=$(date +%s.%N); echo "PHASE stage_start $ST0"
 # sbcast copies to a job step's nodes. A step that only sleeps holds the
-# reader nodes and writes its step ID, so the tarball reaches those nodes
+# staged nodes and writes its step ID, so the tarball reaches those nodes
 # alone; then each unpacks its copy.
-# sbcast does not create the directory it writes to, so every reader node
+# sbcast does not create the directory it writes to, so every staged node
 # makes it first, in a step of its own that must finish before the copy.
 STEP_FILE=$OUTPUT_DIR/stage_step.$SLURM_JOB_ID
 rm -f $STEP_FILE
@@ -2800,7 +2855,7 @@ if [ $STAGE_OK != 1 ]; then
 fi
 """
 
-# After either method: the copy's time and what the reader resolves from the
+# After either method: the copy's time and what the program resolves from the
 # stage, beside the results (the telemetry's ldd.txt and env.txt show the
 # job-wide environment, which names the Lustre install).
 STAGE_RECORD = """ST1=$(date +%s.%N); echo "PHASE stage_end $ST1"
@@ -2808,14 +2863,14 @@ STAGE_RECORD = """ST1=$(date +%s.%N); echo "PHASE stage_end $ST1"
     echo "catalyst_stage {method}: $CATALYST_STAGE_DIR from {tarball} (sha256 {sha256})"
     echo "stage_start $ST0"
     echo "stage_end $ST1"
-    echo "reader nodes $STAGE_NODELIST"
-    echo "== ldd of the reader on a reader node, the stage first on LD_LIBRARY_PATH"
-    {srun1} env LD_LIBRARY_PATH=$CATALYST_STAGE_DIR/lib:$LD_LIBRARY_PATH ldd $EXE_STAGE
+    echo "{program} nodes $STAGE_NODELIST"
+    echo "== ldd of the {program} on one of its nodes, the stage first on LD_LIBRARY_PATH"
+    {srun1} env LD_LIBRARY_PATH=$CATALYST_STAGE_DIR/lib:$LD_LIBRARY_PATH ldd ${exe}
 }} > "{results_dir}/{id}_stage.txt" 2>&1
 """
 
 STAGE_CLEANUP = """# Remove the node-local copy, so the next job on these nodes starts clean.
-{srun} rm -rf -- $CATALYST_STAGE_DIR || echo "Could not remove $CATALYST_STAGE_DIR on every reader node"
+{srun} rm -rf -- $CATALYST_STAGE_DIR || echo "Could not remove $CATALYST_STAGE_DIR on every staged node"
 """
 
 
@@ -2824,13 +2879,19 @@ def stage_scripts(exp, results_dir):
     stage = catalyst_stage(exp)
     if not stage["enabled"]:
         return "", ""
-    srun = STAGE_SRUN.format(stage_nodes=exp["stage_nodes"], nodelist="$STAGE_NODELIST")
+    inline = exp["type"] == "inline"
+    srun = STAGE_SRUN.format(stage_nodes=staged_nodes(exp), nodelist="$STAGE_NODELIST")
     srun1 = STAGE_SRUN.format(stage_nodes=1, nodelist="$STAGE_NODE1")
     template = STAGE_SETUP_SBCAST if stage["method"] == "sbcast" else STAGE_SETUP_TAR
-    setup = (
-        STAGE_NODELISTS.format(
+    nodelists = (
+        STAGE_NODELISTS_INLINE
+        if inline
+        else STAGE_NODELISTS.format(
             sim_nodes=exp["sim_nodes"], stage_nodes=exp["stage_nodes"]
         )
+    )
+    setup = (
+        nodelists
         + template.format(
             dir=stage["dir"],
             tarball=stage["tarball"],
@@ -2843,6 +2904,8 @@ def stage_scripts(exp, results_dir):
             tarball=stage["tarball"],
             sha256=stage["sha256"],
             srun1=srun1,
+            program="simulation" if inline else "reader",
+            exe="EXE_SIM" if inline else "EXE_STAGE",
             results_dir=results_dir,
             id=exp["id"],
         )
@@ -2937,6 +3000,10 @@ def run_settings(exp, output_dir, copied_files, args, stage_preflight=True):
     # keeps it out of the timed repeats' medians.
     if exp.get("counters"):
         config["counters"] = True
+    # Started without address randomization (--fixed-addresses): not to be
+    # compared with a run that was not. Written only when on.
+    if fixed_addresses(exp):
+        config["fixed_addresses"] = True
 
     if is_init:
         config["output_type"] = "none"
@@ -3887,14 +3954,16 @@ def generate_scripts(args):
             reader_hint="" if reader_smt(exp) else "--hint=nomultithread",
         )
 
+        if staged and exp["type"] == "inline":
+            command = command.replace(
+                "    $EXE_SIM \\\n", f"    env {stage_env()} \\\n    $EXE_SIM \\\n"
+            )
         if exp.get("counters"):
             # perf stat around each rank of both programs (perf_rank_wrap.sh).
-            command = command.replace(
-                "    $EXE_SIM \\\n", "    $GS_SCRIPTS/perf_rank_wrap.sh $EXE_SIM \\\n"
-            ).replace(
-                "    $EXE_STAGE \\\n",
-                "    $GS_SCRIPTS/perf_rank_wrap.sh $EXE_STAGE \\\n",
-            )
+            command = wrap_programs(command, "$GS_SCRIPTS/perf_rank_wrap.sh")
+        if fixed_addresses(exp):
+            # Outermost: the personality is inherited by what it starts.
+            command = wrap_programs(command, FIXED_ADDRESSES_LAUNCH)
         # Idle baseline length (#254): 30 s up to IDLE_SHORT_ABOVE_NODES nodes,
         # 10 s above, unless --idle-baseline-s says otherwise. On 8 Dec 2026
         # (12 nodes, two runs) the first 10 s gave 0.989x and 1.005x the 30 s
@@ -3951,7 +4020,8 @@ def generate_scripts(args):
                     if args.no_darshan
                     else f"--preload {args.darshan_prefix}/lib/libdarshan.so "
                 )
-                + ("--extra counters=on " if exp.get("counters") else ""),
+                + ("--extra counters=on " if exp.get("counters") else "")
+                + ("--extra fixed_addresses=on " if fixed_addresses(exp) else ""),
                 idle_baseline=SAMPLER_READY
                 + (IDLE_BASELINE.format(seconds=idle_s) if idle_s > 0 else ""),
                 darshan_start=(
@@ -4130,6 +4200,20 @@ if __name__ == "__main__":
         "GS_READER_RUNPATH=ON and the tarball from build-catalyst-stage.sh (default off)",
     )
     parser.add_argument(
+        "--catalyst-stage-inline",
+        action="store_true",
+        default=CATALYST_STAGE_INLINE,
+        help="With --catalyst-stage, stage the inline Catalyst runs too, on all their nodes. Needs "
+        "gray-scott built with GS_SIM_RUNPATH=ON (default off)",
+    )
+    parser.add_argument(
+        "--fixed-addresses",
+        action="store_true",
+        default=FIXED_ADDRESSES,
+        help="Start both programs without address space randomization (setarch -R), so no rank is slowed "
+        "by an unlucky stack address; do not mix with runs made without it (default off)",
+    )
+    parser.add_argument(
         "--transit-data-overwrite",
         action="store_true",
         default=TRANSIT_DATA_OVERWRITE,
@@ -4234,7 +4318,13 @@ if __name__ == "__main__":
     READER_SMT = args.reader_smt
     CATALYST_STAGE = args.catalyst_stage
     TRANSIT_DATA_OVERWRITE = args.transit_data_overwrite
-    READER_BIN_PATH = args.bin_path
+    CATALYST_STAGE_INLINE = args.catalyst_stage_inline
+    FIXED_ADDRESSES = args.fixed_addresses
+    if CATALYST_STAGE_INLINE and CATALYST_STAGE == "off":
+        parser.error(
+            "--catalyst-stage-inline needs --catalyst-stage tar, sbcast or auto"
+        )
+    STAGED_BIN_PATH = args.bin_path
     check_bin_path_builds(args.bin_path, args.allow_mixed_builds)
     if args.repeats < 1 or args.repeats > 99:
         parser.error("--repeats must be between 1 and 99")

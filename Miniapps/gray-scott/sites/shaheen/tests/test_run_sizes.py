@@ -356,18 +356,18 @@ class Estimator(unittest.TestCase):
 
         saved = (
             self.gen.CATALYST_STAGE,
-            self.gen.check_reader_runpath,
+            self.gen.check_runpath,
             self.gen.catalyst_stage_tarball,
         )
         self.gen.CATALYST_STAGE = "tar"
-        self.gen.check_reader_runpath = unavailable
+        self.gen.check_runpath = unavailable
         self.gen.catalyst_stage_tarball = unavailable
         try:
             sizes = self.sizes([INITS[2048], run])
         finally:
             (
                 self.gen.CATALYST_STAGE,
-                self.gen.check_reader_runpath,
+                self.gen.check_runpath,
                 self.gen.catalyst_stage_tarball,
             ) = saved
         self.assertEqual(sizes[run["id"]]["images"], 3)

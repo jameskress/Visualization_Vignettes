@@ -1953,9 +1953,10 @@ telemetry's `ldd.txt` shows the job-wide environment). The reader then loads Cat
 `LD_LIBRARY_PATH`. `catalyst_lib_path` in the run's settings stays the
 Lustre install, which names the build; `catalyst_stage` beside it records
 the method, the directory, the tarball and its sha256, and the generator
-refuses to mix staged and unstaged runs in one results directory. Only in
-transit Catalyst readers launched as one MPMD `srun` are staged: the
-two-step launch does not fix which nodes the reader gets.
+refuses to mix staged and unstaged runs in one results directory. In
+transit, only Catalyst readers launched as one MPMD `srun` are staged: the
+two-step launch does not fix which nodes the reader gets. Inline Catalyst
+runs are staged with `--catalyst-stage-inline` ("Staging inline runs" below).
 
 A staged job names each program's nodes: the job's first nodes for the
 simulation and its last for the readers, given as `--nodelist` to both parts
@@ -2028,6 +2029,76 @@ state is unchanged, and the isosurface's first step still costs 6 to 7 s
 more than its later ones. At 64 + 4 nodes the slices' step 0 went from 21.4 s
 to 6.5 to 7.8 s with an earlier, partial stage (46 libraries still from
 Lustre); the fully staged isosurface's step 0 was 20.3 to 20.5 s.
+
+### Staging inline runs
+
+`--catalyst-stage-inline`, given with `--catalyst-stage`, also stages the
+inline Catalyst runs: the copy goes to all of the run's nodes, and the
+simulation loads ParaView from it. Build `gray-scott` with
+`-DGS_SIM_RUNPATH=ON` (the generator checks); `GS_READER_RUNPATH` does the
+same for the reader. Both are off by default.
+
+An inline run pays the start-up on every rank: ParaView is loaded in
+`create_writer` and in the first output. Measured on 28 Dec 2026 on nodes
+that had not loaded ParaView before (slices; set-up plus first output, one
+number per run):
+
+| Run | ParaView on Lustre (s) | Staged (s) | Copy (s) |
+| :--- | ---: | ---: | ---: |
+| 8 nodes, 1024^3 | 49.3 to 59.3 (4 runs) | 2.9, 2.7 | 1.1 |
+| 256 nodes, 4096^3 | 61.8 | 3.1 | 4.1 (`tar`, to 512 nodes) |
+
+* The images of the 256-node runs were byte-identical.
+* A second run on the same nodes started in 3.5 to 4.6 s from Lustre too:
+  the files were already in the nodes' memory. A start-up time is comparable
+  only between runs on nodes in the same state.
+* With `DT_RPATH` instead of `DT_RUNPATH`, 92 ParaView files still came from
+  Lustre and the start-up was 10.6 to 13.9 s.
+* The later outputs take about 2% longer (0.613 s against 0.602 s at 8 nodes,
+  21 outputs a run, 3 runs or more each). The copy is not the reason: a `RUNPATH` build that
+  loads ParaView from Lustre shows the same. The one library that differs is
+  `libz`, which compresses the PNG and then comes from ParaView's build
+  instead of Ascent's. Compare runs of one build.
+* Not measured above 256 nodes.
+
+## One slow rank
+
+In 49 of the 253 valid Paper 2 runs checked on 28 Dec 2026, a normal step
+took over 1.4 times the fastest at that size. In the 27 of them traced (up to
+1024 nodes) one or two ranks computed the stencil 2 to 2.6 times slower than
+the rest (4.2 times in one run), usually for the whole run, and every other
+rank waited for them. It was a different node nearly every time, and more
+ranks mean more chances: none at 64 nodes or fewer, 17 of 36 at 2048.
+
+The cause found on one node is the address space randomization of Linux.
+It puts each process's stack at a random address, and the stencil reads a few
+values on the stack, in the `GrayScott` object and in the program's constants
+for every cell. At some addresses two of them collide in the L1 cache's way
+predictor, which on AMD's Zen cores uses a hash of the address, and they keep
+evicting each other:
+
+* The stencil with its stack at 9 million random addresses was slow at some
+  of them every time (up to 5 times), and normal again with the stack one
+  4 KB page away. One group of slow addresses fits the published hash
+  (bits 12^27, 13^26, 14^25, 16^21, 17^22, 18^23).
+* In 1.5 million starts without randomization, the only lasting slow ones
+  were 12 on a single core, which looks like a disturbance on that core.
+* A slow rank caught in a 256-node run had a normal clock and the
+  instruction count of its other launches, but more than twice their L1
+  misses, and its core was fine in the seven other launches. The addresses
+  of a slow rank in a full run have not been recorded, so for the sweep's
+  runs the cause is inferred from these signs.
+
+`generate_experiments.py --fixed-addresses` starts both programs with
+`setarch x86_64 -R`, which turns the randomization off for them alone. The
+run's settings and its `run.json` record `fixed_addresses`, and the generator
+refuses to mix such runs with others in one results directory. Off by
+default; Paper 1 jobs never get it. All ranks then have nearly the same
+layout, so an unlucky one would slow every rank and show in the median step.
+
+To find a slow rank in a run, compare the ranks' `t.stencil` in
+`perf/*/steps/*.jsonl`: halo and total step times are high on every rank,
+because all of them wait.
 
 ## Inline Catalyst hang
 

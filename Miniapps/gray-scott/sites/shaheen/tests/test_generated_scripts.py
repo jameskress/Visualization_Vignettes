@@ -12,6 +12,7 @@ are stubbed where a script calls them.
 """
 import contextlib
 import glob
+import hashlib
 import io
 import json
 import os
@@ -1002,6 +1003,169 @@ class CountersRepeat(unittest.TestCase):
     def test_counters_need_telemetry(self):
         self.assertNotEqual(self.no_tel.returncode, 0)
         self.assertIn("--counters needs --telemetry", self.no_tel.stderr)
+
+
+class StagedInlineAndFixedAddresses(unittest.TestCase):
+    """--catalyst-stage-inline and --fixed-addresses (28 Dec 2026): ParaView
+    from node-local disk for inline Catalyst, and no address randomization."""
+
+    BASE = "paper2_strong_N0256_catalyst_render_r01"
+    TRANSIT = "paper2_transit_small_N0064_catalyst_render_r01"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="vv-gen-stage-")
+        cls.bin = os.path.join(cls.tmp, "bin")
+        os.makedirs(cls.bin)
+        for b in ("gray-scott", "analysis-reader"):
+            write_stub(os.path.join(cls.bin, b), "exit 0")
+        # The generator with a small tarball instead of Shaheen's install, and
+        # a readelf that reports what each program was linked with.
+        pv = os.path.join(cls.tmp, "pv-build", "install", "lib", "catalyst")
+        os.makedirs(pv)
+        tarball = os.path.join(cls.tmp, "pv-build-lib.tar")
+        with open(tarball, "wb") as f:
+            f.write(b"stage")
+        with open(tarball + ".sha256", "w") as f:
+            f.write(hashlib.sha256(b"stage").hexdigest() + "  pv-build-lib.tar\n")
+        cls.generator = os.path.join(cls.tmp, "gen", "generate_experiments.py")
+        shutil.copytree(os.path.dirname(GENERATOR), os.path.dirname(cls.generator))
+        with open(GENERATOR) as f:
+            text, n = re.subn(
+                r'(?m)^CATALYST_LIB_PATH = ".*"$',
+                f'CATALYST_LIB_PATH = "{pv}"',
+                f.read(),
+            )
+        assert n == 1
+        with open(cls.generator, "w") as f:
+            f.write(text)
+        os.makedirs(os.path.join(cls.tmp, "path"))
+        write_stub(
+            os.path.join(cls.tmp, "path", "readelf"),
+            'case "$2" in */gray-scott) echo "(${SIM_TAG:-RUNPATH})";; *) echo "(RUNPATH)";; esac',
+        )
+        cls.both = cls.generate(
+            "both",
+            "--catalyst-stage",
+            "tar",
+            "--catalyst-stage-inline",
+            "--fixed-addresses",
+            "--counters",
+        )
+        if cls.both.returncode != 0:
+            raise RuntimeError(
+                f"generator failed:\n{cls.both.stdout}\n{cls.both.stderr}"
+            )
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    @classmethod
+    def generate(cls, name, *flags, **env):
+        path = os.path.join(cls.tmp, "path") + os.pathsep + os.environ["PATH"]
+        return subprocess.run(
+            [sys.executable, cls.generator, "--repo-path", REPO, "--bin-path", cls.bin]
+            + ["--results-dir", os.path.join(cls.tmp, name, "runs")]
+            + ["--output-dir", os.path.join(cls.tmp, name, "scripts")]
+            + ["--telemetry", "--repeats", "3"]
+            + list(flags),
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, PATH=path, **env),
+        )
+
+    def job(self, run_id, name="both"):
+        with open(os.path.join(self.tmp, name, "scripts", run_id + ".sbat")) as f:
+            return f.read()
+
+    def settings(self, run_id, name="both"):
+        path = os.path.join(self.tmp, name, "runs", run_id, "settings.json")
+        with open(path) as f:
+            return json.load(f)
+
+    def test_inline_catalyst_is_staged_on_every_node(self):
+        s = self.job(self.BASE)
+        self.assertIn("STAGE_NODELIST=$SLURM_JOB_NODELIST\n", s)
+        self.assertIn("--nodes=256 --nodelist=$STAGE_NODELIST --ntasks=256", s)
+        self.assertRegex(
+            s,
+            r"(?m)^    env CATALYST_IMPLEMENTATION_PREFER_ENV=1 .*"
+            r"LD_LIBRARY_PATH=\S+/lib:\$LD_LIBRARY_PATH \\\n    .*\$EXE_SIM \\$",
+        )
+        self.assertIn("ldd $EXE_SIM\n", s)
+        self.assertNotIn("ldd $EXE_STAGE\n", s)
+        # Copied before the run's clock starts, removed after the run.
+        self.assertLess(s.index("PHASE stage_end"), s.index("PHASE run_start"))
+        self.assertLess(
+            s.index("PHASE run_end"),
+            s.index('on every staged node"'),
+        )
+        self.assertTrue(self.settings(self.BASE)["catalyst_stage"]["enabled"])
+        self.assertEqual(
+            subprocess.run(["bash", "-n"], input=s, text=True).returncode, 0
+        )
+
+    def test_only_catalyst_runs_are_staged(self):
+        for run in ("baseline", "ascent_render"):
+            run_id = f"paper2_strong_N0256_{run}_r01"
+            self.assertNotIn("PHASE stage_start", self.job(run_id))
+            self.assertFalse(self.settings(run_id)["catalyst_stage"]["enabled"])
+
+    def test_both_programs_start_with_fixed_addresses(self):
+        s = self.job(self.TRANSIT)
+        self.assertIn("    setarch x86_64 -R $EXE_SIM \\\n", s)
+        self.assertIn("    setarch x86_64 -R $EXE_STAGE \\\n", s)
+        self.assertIn("--extra fixed_addresses=on", s)
+        self.assertTrue(self.settings(self.TRANSIT)["fixed_addresses"])
+        # Outside the perf wrapper, which is a bash script of its own.
+        self.assertIn(
+            "    setarch x86_64 -R $GS_SCRIPTS/perf_rank_wrap.sh $EXE_SIM \\\n",
+            self.job("paper2_strong_N0256_baseline_r04"),
+        )
+
+    def test_paper1_jobs_stay_as_run(self):
+        jobs = glob.glob(os.path.join(self.tmp, "both", "scripts", "paper1_*.sbat"))
+        self.assertTrue(jobs)
+        for path in jobs:
+            with open(path) as f:
+                s = f.read()
+            self.assertNotIn("setarch", s)
+            self.assertNotIn("PHASE stage_start", s)
+
+    def test_fixed_and_random_addresses_never_share_a_results_dir(self):
+        stage = ("--catalyst-stage", "tar", "--catalyst-stage-inline")
+        only = os.path.join(self.tmp, "only.txt")
+        with open(only, "w") as f:
+            f.write("paper2_strong_N0256_baseline_r01\n")
+        flags = stage + ("--only-runs", only)
+        first = self.generate("mix", *flags, "--fixed-addresses")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        again = self.generate("mix", *flags, "--fixed-addresses")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        r = self.generate("mix", *flags)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("fixed_addresses", r.stdout + r.stderr)
+
+    def test_inline_needs_its_own_option_and_a_runpath(self):
+        r = self.generate("transit", "--catalyst-stage", "tar", SIM_TAG="RPATH")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("PHASE stage_start", self.job(self.BASE, "transit"))
+        self.assertIn("PHASE stage_start", self.job(self.TRANSIT, "transit"))
+        self.assertNotIn("setarch", self.job(self.TRANSIT, "transit"))
+        self.assertNotIn("fixed_addresses", self.settings(self.TRANSIT, "transit"))
+        r = self.generate(
+            "rpath",
+            "--catalyst-stage",
+            "tar",
+            "--catalyst-stage-inline",
+            SIM_TAG="RPATH",
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("-DGS_SIM_RUNPATH=ON", r.stderr)
+        r = self.generate("alone", "--catalyst-stage-inline")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("needs --catalyst-stage", r.stderr)
 
 
 if __name__ == "__main__":

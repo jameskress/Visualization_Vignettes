@@ -326,6 +326,15 @@ endif()
 
 add_executable(gray-scott ${SRC_FILES})
 
+# As GS_READER_RUNPATH does for the reader (analysis/CMakeLists.txt): with a
+# DT_RUNPATH, LD_LIBRARY_PATH is searched first, so an inline Catalyst job can
+# load ParaView from a node-local copy (generate_experiments.py
+# --catalyst-stage-inline). Off leaves the linker's default.
+option(GS_SIM_RUNPATH "Link gray-scott with DT_RUNPATH, so LD_LIBRARY_PATH wins" OFF)
+if(GS_SIM_RUNPATH)
+  target_link_options(gray-scott PRIVATE "-Wl,--enable-new-dtags")
+endif()
+
 #------------------------------------------------------------------------------#
 # Linking
 #------------------------------------------------------------------------------#
