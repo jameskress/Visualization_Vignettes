@@ -114,7 +114,7 @@ for ranks in $RANKS; do
       "${launch[@]}"
     elif [ -f "$mods" ]; then
       # shellcheck disable=SC1090
-      (source "$mods" && exec "${launch[@]}")
+      (source "$mods" || exit 78; exec "${launch[@]}")  # LAUNCH_REFUSED
     else
       echo "ERROR: $mod_var=$mods does not exist" >&2
       exit 2
@@ -124,6 +124,7 @@ for ranks in $RANKS; do
   done
   "$PYTHON" "$HERE/gs05_validate.py" --ranks "$ranks" "${args[@]}" \
     --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1
-  [ -z "$first" ] && first="$ranks"
+  # Not one with a refused launch (78): its directory may hold an old run.
+  [ -z "$first" ] && [[ "${args[*]} " != *"=78 "* ]] && first="$ranks"
 done
 exit $failed

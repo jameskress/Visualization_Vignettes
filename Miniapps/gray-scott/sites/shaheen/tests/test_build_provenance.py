@@ -630,6 +630,25 @@ class CompiledObjects(unittest.TestCase):
                 )
                 self.assertFalse(os.path.exists(os.path.join(inst, name)))
 
+    def test_a_writer_that_fails_leaves_no_partial_file(self):
+        inst = os.path.join(self.t, "install")
+        os.makedirs(inst)
+        os.makedirs(os.path.join(self.t, "failing"))
+        # Each writer stops part way, as on a full disk.
+        write_stub(
+            os.path.join(self.t, "failing", "python3"),
+            'if [ -n "${BP_OUT:-}" ]; then echo part > "$BP_OUT"; exit 1; fi\n'
+            'for last; do :; done; echo part > "$last.tmp"; exit 1',
+        )
+        for body in (
+            'bp_write %s demo "" --' % inst,
+            "bp_library_check %s/build-libraries.json --binaries /bin/sh" % inst,
+        ):
+            with self.subTest(body=body):
+                r = self.run_bp("PATH=%s/failing:$PATH; %s" % (self.t, body))
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+                self.assertEqual(os.listdir(inst), [])
+
     def wait_for(self, path):
         until = time.time() + 30
         while not os.path.exists(path) and time.time() < until:

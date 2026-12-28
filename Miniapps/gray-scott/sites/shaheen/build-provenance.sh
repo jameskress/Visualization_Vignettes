@@ -121,6 +121,7 @@ bp_library_check() {
     local report=$1 status=0
     shift
     bp_python "$BP_LIBPROV" "$@" --json "$report.new.$$" || status=$?
+    rm -f "$report.new.$$.tmp"  # of a report that could not be written
     [ ! -f "$report.new.$$" ] || mv -f "$report.new.$$" "$report" || return 1
     return "$status"
 }

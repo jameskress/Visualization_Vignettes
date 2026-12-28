@@ -60,7 +60,8 @@ RUN_MARKER = ".gs_vignette_run"
 # The simulation's exit status, written by the launcher when it ends.
 LAUNCH_RECORD = "launch.json"
 # The launcher's exit status when it stopped with an error of its own, such as
-# a refused launch: the run directory may then still hold an earlier run.
+# a refused launch: the run directory may then still hold an earlier run. The
+# run_local.sh scripts know it too.
 LAUNCH_REFUSED = 78
 
 
@@ -813,14 +814,16 @@ def find_launcher(launcher, ranks):
     """launcher_command() for a launch from another directory. One that
     cannot be found is refused here, not after the last run is gone."""
     command = launcher_command(launcher, ranks)
-    if not command or not shutil.which(command[0]):
+    found = shutil.which(command[0]) if command else None
+    if not found:
         raise SystemExit(
             "error: the launcher {0!r} is not a program that can be run. Set "
-            "GS_LAUNCHER, or load the MPI's module.".format(launcher)
+            "GS_LAUNCHER, or load the MPI's module (GS_LAUNCHER=env runs one "
+            "rank without a launcher).".format(launcher)
         )
-    if os.path.dirname(command[0]):
+    if not os.path.isabs(found):
         # The run starts in the run directory.
-        command[0] = os.path.abspath(command[0])
+        command[0] = os.path.abspath(found)
     return command
 
 
@@ -1316,10 +1319,6 @@ def judge_run(ctx, args, variant):
     Timings are not recorded here: see timing_row()."""
     run_dir = args.runs[variant]
     status = args.sim_status.get(variant)
-    if status is None:
-        # Run without --sim-status: the launcher's own record of the exit.
-        record = os.path.join(run_dir, LAUNCH_RECORD)
-        status = read_json(record).get("status") if os.path.isfile(record) else None
     if status == LAUNCH_REFUSED:
         # What the run directory holds is an earlier run, if anything.
         reason = "the launch stopped with an error; the launcher's output says why"
@@ -1327,6 +1326,10 @@ def judge_run(ctx, args, variant):
         raise RuntimeError(
             "{0} did not run, so there is nothing to judge: {1}".format(variant, reason)
         )
+    if status is None:
+        # Run without --sim-status: the launcher's own record of the exit.
+        record = os.path.join(run_dir, LAUNCH_RECORD)
+        status = read_json(record).get("status") if os.path.isfile(record) else None
     ctx.assert_true(
         "{0}: simulation exited cleanly".format(variant),
         status == 0,

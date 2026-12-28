@@ -244,12 +244,12 @@ class Launch(Temp):
         command = ["--vignette-dir", self.vignette, "--variant", "ascent"]
         command += ["--work", work, "--gs-bin", self.binary]
         self.assertEqual(gs_vignette.main(command + ["--launcher", "true"]), 0)
-        for extra in (["--set", "a=b"], ["--set", "no_such_key=1"]):
+        for extra in (["--set", "a=b"], ["--launcher", "true {rank}"]):
             stderr = io.StringIO()
             with contextlib.redirect_stderr(stderr):
                 status = gs_vignette.main(command + ["--launcher", "true"] + extra)
             self.assertEqual(status, gs_vignette.LAUNCH_REFUSED)
-            self.assertIn(extra[1].split("=")[0], stderr.getvalue())
+            self.assertIn("a=b" if "a=b" in extra else "KeyError", stderr.getvalue())
         args = types.SimpleNamespace(
             runs={"ascent": work}, sim_status={"ascent": status}, ranks=1
         )
@@ -264,6 +264,78 @@ class Launch(Temp):
         with contextlib.redirect_stdout(io.StringIO()):
             status = gs_vignette.main(command + ["--launcher", "env"])
         self.assertEqual(status, 1)
+        # Nor is it a refusal in the launcher's own record of that run.
+        args.sim_status = {}
+        with self.assertRaisesRegex(RuntimeError, "performance record"):
+            gs_vignette.judge_run(FakeContext(), args, "ascent")
+
+    def test_a_launcher_on_a_relative_path_entry(self):
+        script = os.path.join(self.dir, "bin", "launch")
+        os.makedirs(os.path.dirname(script))
+        with open(script, "w") as handle:
+            handle.write('#!/bin/sh\nexec "$@"\n')
+        os.chmod(script, 0o755)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.dir)
+        args = self.args(os.path.join(self.dir, "run"), launcher="launch")
+        path = "bin" + os.pathsep + os.environ["PATH"]
+        with mock.patch.dict(os.environ, PATH=path):
+            self.assertEqual(gs_vignette.prepare_and_run(args), 0)
+
+    @unittest.skipIf(os.name == "nt", "a bash script")
+    def test_run_local_passes_a_refusal_on(self):
+        # A python that logs each call, and refuses every launch at 1 rank.
+        log = os.path.join(self.dir, "calls")
+        python = os.path.join(self.dir, "python")
+        with open(python, "w") as handle:
+            handle.write(
+                '#!/bin/sh\necho "$*" >> %s\ncase "$*" in\n'
+                '*gs_vignette.py*"--ranks 1 "*) exit %d;;\nesac\n'
+                % (log, gs_vignette.LAUNCH_REFUSED)
+            )
+        os.chmod(python, 0o755)
+        modules = os.path.join(self.dir, "MODULES.sh")
+        with open(modules, "w") as handle:
+            handle.write("return 1\n")
+        root = os.path.join(gs_vignette.REPO_ROOT, "In_Situ_Vignettes")
+        refused = "=%d" % gs_vignette.LAUNCH_REFUSED
+        for vignette in (
+            "gs01_firstInSituImage",
+            "gs02_postHocVsInSitu",
+            "gs05_dataReduction",
+        ):
+            for wrong in ("launch", "modules"):
+                if wrong == "modules" and vignette.startswith("gs02"):
+                    continue  # it has no modules per backend
+                with self.subTest(vignette=vignette, wrong=wrong):
+                    env = {
+                        k: v
+                        for k, v in os.environ.items()
+                        if not k.startswith("GS_") and k != "VARIANTS"
+                    }
+                    env.update(
+                        RANKS="1 2 4",
+                        GS_PYTHON=python,
+                        GS_OUTPUT=os.path.join(self.dir, vignette + wrong),
+                    )
+                    if wrong == "modules":
+                        env.update(
+                            GS_MODULES_ASCENT=modules, GS_MODULES_CATALYST=modules
+                        )
+                    open(log, "w").close()
+                    subprocess.call(
+                        ["bash", os.path.join(root, vignette, "run_local.sh")], env=env
+                    )
+                    with open(log) as handle:
+                        verdicts = [c for c in handle if "_validate.py" in c]
+                    self.assertEqual(len(verdicts), 3)
+                    # Every launch of the first was refused; what is there
+                    # in its place is no reference for the others.
+                    self.assertEqual(verdicts[0].count(refused), 2)
+                    self.assertNotIn("_np1", verdicts[1] + verdicts[2])
+                    if wrong == "launch":
+                        self.assertEqual(verdicts[2].count("--reference-run"), 2)
+                        self.assertEqual(verdicts[2].count("_np2"), 2)
 
     def test_a_launcher_given_by_a_relative_path(self):
         # The run starts in the run directory, not where it was given.
