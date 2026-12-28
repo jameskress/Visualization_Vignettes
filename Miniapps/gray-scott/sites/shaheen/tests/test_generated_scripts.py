@@ -454,7 +454,8 @@ class GeneratedScripts(unittest.TestCase):
                 os.path.join(d, "ascent_images_*")
             ):
                 os.remove(p)
-            os.remove(os.path.join(d, "run_job.txt"))
+            if os.path.exists(os.path.join(d, "run_job.txt")):
+                os.remove(os.path.join(d, "run_job.txt"))
 
     def ran(self, d, job, encode):
         """What a run of this job leaves: its image, and its log unless encode
@@ -489,33 +490,33 @@ class GeneratedScripts(unittest.TestCase):
                     os.path.exists(os.path.join(d, "ascent_images_100.txt"))
                 )
 
-    def test_a_reduction_by_hand_takes_the_last_jobs_image_times(self):
-        # Without RUN_JOB_ID, then with it: job 200's times both times, and
-        # neither job's log is lost (CodeRabbit, #293).
+    def test_a_reduction_by_hand_has_to_name_the_job(self):
+        # Without RUN_JOB_ID, job 200's measurements were taken for job 100's
+        # and replaced its archives (CodeRabbit, #293).
         with self.ascent_run() as (i, d, out):
             self.ran(d, 100, "0.2")
             self.run_reduce(i, 100)
             self.ran(d, 200, "0.4")
-            for job in ("", 200):
-                self.run_reduce(i, job)
+            before = sorted(os.listdir(d)), sorted(os.listdir(self.runs))
+            r = self.run_reduce(i, "")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("RUN_JOB_ID=200 ", r.stdout)
+            self.assertEqual(
+                (sorted(os.listdir(d)), sorted(os.listdir(self.runs))), before
+            )
+            self.assertEqual(self.png_writes(out), ["0.250000"])
+            for _ in range(2):
+                self.run_reduce(i, 200)
                 self.assertEqual(self.png_writes(out), ["0.450000"])
             for job in (100, 200):
                 log = os.path.join(d, f"ascent_images_{job}.txt")
                 self.assertTrue(os.path.getsize(log))
 
-    def test_a_job_that_never_ran_does_not_take_the_image_times_away(self):
-        # Job 200 took the directory and stopped (reduce.lock still held, for
-        # one). By hand without RUN_JOB_ID, job 100's times stay beside the
-        # rest of its results; with 200, they are not 200's.
+    def test_a_run_from_before_run_job_txt_is_reduced_without_an_id(self):
         with self.ascent_run() as (i, d, out):
-            self.ran(d, 100, "0.2")
-            self.run_reduce(i, 100)
-            with open(os.path.join(d, "run_job.txt"), "w") as f:
-                f.write("200\n")
-            self.run_reduce(i, "")
-            self.assertEqual(self.png_writes(out), ["0.250000"])
-            self.run_reduce(i, 200)
-            self.assertFalse(os.path.exists(out))
+            r = self.run_reduce(i, "")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("PHASE reduce_end", r.stdout)
 
     def test_clean_removes_the_image_logs(self):
         # Left behind, a reduction by hand would make a cleaned run's CSV again.
@@ -563,13 +564,12 @@ class GeneratedScripts(unittest.TestCase):
             log = os.path.join(d, "ascent_images_100.txt")
             with open(log, "w") as f:
                 f.write("0.2 0.05 9 data/no_step.png\n")
-            for job in (100, ""):
-                # An earlier job's CSV must not stay in its place either.
-                open(out, "w").close()
-                r = self.run_reduce(i, job)
-                self.assertIn("ascent_images_100.txt failed", r.stdout)
-                self.assertTrue(os.path.getsize(log))
-                self.assertFalse(os.path.exists(out))
+            # An earlier job's CSV must not stay in its place either.
+            open(out, "w").close()
+            r = self.run_reduce(i, 100)
+            self.assertIn("ascent_images_100.txt failed", r.stdout)
+            self.assertTrue(os.path.getsize(log))
+            self.assertFalse(os.path.exists(out))
 
     def test_telemetry_sampler_loop_forks_only_date(self):
         # Slurm starts the sampler (an --overlap step) on CPUs 0 and 192, the

@@ -1886,6 +1886,15 @@ if [ -n "${{RUN_JOB_ID:-}}" ] && [ -n "$OWNER_RUN" ] && [ "$OWNER_RUN" != "$RUN_
     echo "Job $OWNER_RUN, a later run, owns $OUTPUT_DIR; this reduction (for job $RUN_JOB_ID) does nothing."
     exit 0
 fi
+# By hand, the job has to be named: this directory may hold the measurements
+# of several, and one job's must not be taken for another's. Only a run from
+# before run_job.txt has no job to name.
+if [ -z "${{RUN_JOB_ID:-}}" ] && [ -n "$OWNER_RUN" ]; then
+    echo "RUN_JOB_ID is not set; not reducing. The last job here was $OWNER_RUN. If its log has"
+    echo "a 'PHASE run_start' line, use: sbatch --export=ALL,RUN_JOB_ID=$OWNER_RUN $OUTPUT_DIR/reduce.sbat"
+    echo "If not, it measured nothing, and that command would clear the results of the job before it."
+    exit 1
+fi
 {data_cleanup}
 # Archive a directory atomically: write the archive under a temporary name,
 # rename it, then remove the directory.
@@ -1900,18 +1909,11 @@ archive() {{
 # older results fall back to the telemetry's <id>_tel_job.txt). If it is
 # not this reduction's job, clear every measurement export first, before
 # anything can fail or exit, so this job never ends up beside an earlier
-# job's summary or CSVs. Without RUN_JOB_ID (a reduction run by hand) the
-# exports are taken as this job's.
+# job's summary or CSVs. Without RUN_JOB_ID (a run from before run_job.txt)
+# the exports are taken as this job's. The Ascent CSV is always made again
+# from its job's own log (5. below), so it is cleared for every reduction.
 OWN_EXPORTS=1
-# The Ascent CSV is made again from its job's own log (5. below), so it is
-# cleared even when the marker names this job. By hand without RUN_JOB_ID
-# the log is that of the last job that took the directory; if that job
-# stopped before it had one, the CSV is an earlier job's, like the rest of
-# the exports, and stays with them.
-ASCENT_LOG=$OUTPUT_DIR/ascent_images_${{RUN_JOB_ID:-$OWNER_RUN}}.txt
-if [ -n "${{RUN_JOB_ID:-}}" ] || [ -f "$ASCENT_LOG" ]; then
-    rm -f "{results_dir}/{id}_ascent.csv"
-fi
+rm -f "{results_dir}/{id}_ascent.csv"
 if [ -n "${{RUN_JOB_ID:-}}" ]; then
     OWNER=$(cat "{results_dir}/{id}_reduced_job.txt" 2>/dev/null \\
         || cat "{results_dir}/{id}_tel_job.txt" 2>/dev/null)
@@ -1965,7 +1967,7 @@ done
 # run record names a job other than this reduction's: that directory is then
 # neither reduced nor exported, and the earlier job's exports are removed, so
 # this job's results never carry another job's measurements. Without
-# RUN_JOB_ID (a reduction run by hand), and for records from before
+# RUN_JOB_ID (a run from before run_job.txt), and for records from before
 # slurm_job_id, everything is taken as before.
 other_job() {{
     [ -n "${{RUN_JOB_ID:-}}" ] && [ -f "$1" ] && grep -q slurm_job_id "$1" \\
@@ -2029,6 +2031,7 @@ fi
 #    without the image-times patch). The log carries its job's ID and stays
 #    where the run wrote it: one small file, never archived, so no other
 #    job's times can be taken for this one's.
+ASCENT_LOG=$OUTPUT_DIR/ascent_images_${{RUN_JOB_ID:-none}}.txt
 if [ -f "$ASCENT_LOG" ]; then
     echo "Reducing $ASCENT_LOG..."
     python "$(dirname "$REDUCE")/ascent_timers.py" "$ASCENT_LOG" \\

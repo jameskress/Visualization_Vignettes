@@ -1324,8 +1324,7 @@ cancels the run's queued reductions. The reduction job writes
   the results directory before resubmitting the reduction of a run made
   earlier, or its Ascent output stays. Resubmit it with the run's own job
   ID (not a reduction's), `sbatch --export=ALL,RUN_JOB_ID=<run job>
-  <run>/reduce.sbat`: without it, a run that already has a record keeps
-  its output.
+  <run>/reduce.sbat`: without it, the reduction stops.
 
 `large-runs/audit_runs.py --results-dir <results>` lists runs that are missing, failed
 (time limit, out of memory, crash) or still running. If a run's reduction
@@ -1339,7 +1338,8 @@ if an earlier reduction archived them. `<run job>` is the job in
 `<run>/run_job.txt`, if its Slurm log has a `PHASE run_start` line. If it does
 not, that job stopped before it measured anything: the results are an earlier
 job's, and a reduction with the later job's ID would clear them. Without
-`RUN_JOB_ID`, the reduction cannot tell one job's measurements from another's.
+`RUN_JOB_ID` the reduction stops and names that job; only a run from before
+`run_job.txt` is reduced without it.
 Only one reduction of a run runs at a time (`<run>/reduce.lock`); a reduction
 killed at its time limit leaves the lock behind, so remove it by hand before
 rerunning.
