@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -278,6 +279,62 @@ class GeneratedScripts(unittest.TestCase):
             if m:
                 env[m.group(1)] = m.group(2)
         return env
+
+    def run_two_steps(self, sim, reader):
+        """Run a two-step job's launch lines with stand-ins for the steps.
+
+        Both steps get a second to end before the script looks at them.
+        Returns (exit status, output, seconds).
+        """
+        job = next(j for j in self.jobs if "_steps_" in os.path.basename(j))
+        script = self.read(job)
+        end = "( exit $(( SIM_RC != 0 ? SIM_RC : STAGE_RC )) )\n"
+        start = script.index("srun --network=job_vni")
+        launch = script[start : script.index(end) + len(end)]
+        self.assertEqual(launch.count("STAGE_PID=$!\n"), 1)
+        # Whatever this machine's Bash does with it.
+        self.assertNotRegex(launch, r"(?m)^\s*wait -n")
+        launch = launch.replace("STAGE_PID=$!\n", "STAGE_PID=$!\nsleep 1\n")
+        bin_dir = tempfile.mkdtemp(dir=self.tmp)
+        write_stub(
+            os.path.join(bin_dir, "srun"),
+            f'case "$*" in *sim-exe*) {sim};; *) {reader};; esac',
+        )
+        env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"])
+        env.update(EXE_SIM="sim-exe", EXE_STAGE="reader-exe", OUTPUT_DIR=bin_dir)
+        t0 = time.monotonic()
+        r = subprocess.run(
+            ["bash", "-c", launch], env=env, capture_output=True, text=True, timeout=60
+        )
+        return r.returncode, r.stdout, time.monotonic() - t0
+
+    def test_two_step_launch_stops_the_other_step_after_a_failure(self):
+        # `wait -n` missed a step that had ended before the call and waited
+        # for the other, which waits for its peer until the time limit.
+        long = "exec sleep 20"
+        for name, sim, reader, status in (
+            ("simulation killed", "kill -KILL $$", long, 137),
+            ("reader killed", long, "kill -KILL $$", 143),
+            ("simulation failed", "exit 3", long, 3),
+            ("reader failed", long, "exit 3", 143),
+        ):
+            with self.subTest(name):
+                rc, out, seconds = self.run_two_steps(sim, reader)
+                self.assertEqual(rc, status, out)
+                self.assertIn("stopping the other step", out)
+                self.assertLess(seconds, 15)
+
+    def test_two_step_launch_waits_for_both_steps(self):
+        for sim, reader, status in (
+            ("exit 0", "sleep 3", 0),
+            ("sleep 3", "exit 0", 0),
+            ("exit 0", "sleep 3; exit 4", 4),
+        ):
+            with self.subTest(sim=sim, reader=reader):
+                rc, out, seconds = self.run_two_steps(sim, reader)
+                self.assertEqual(rc, status, out)
+                self.assertNotIn("stopping the other step", out)
+                self.assertGreater(seconds, 2.5)
 
     def test_inline_catalyst_threads_use_the_rank_mask(self):
         # Pinned to the rank's first CPU, inline Catalyst's TBB and llvmpipe
