@@ -125,13 +125,25 @@ File > Save Catalyst State..., `gs03_catalyst.py`. The options dialog:
 
 Set the script in the simulation's settings, as `gs03_catalyst.json` does:
 `"output_type": "catalyst_insitu"` and `"catalyst_script_path"` to the
-script. `run_local.sh` fills in the path and ParaView's Catalyst library.
+script. `run_local.sh` fills in the path and ParaView's Catalyst library,
+always for the scripts this vignette ships. To run your own, call the
+launcher it uses (the value after `=` is JSON, so the path is quoted):
+
+```bash
+GS_BIN=/path/to/gray-scott python3 ../common/gs_vignette.py --vignette-dir . \
+    --variant catalyst --ranks 2 --work output/runs/mine \
+    --set "catalyst_script_path=\"$PWD/my_catalyst.py\""
+```
+
+The pictures go to `output/runs/mine/`.
 
 ### Without a GUI
 
 `gs03_make_state.py` makes the same ParaView calls as the table above, one
-block per row, and saved the `gs03_pipeline.pvsm` checked in here (run it
-again and the file comes out byte for byte the same). `gs03_export.py`
+block per row, and saved the `gs03_pipeline.pvsm` checked in here. Run it
+again and the script exported from the new state is the one checked in; the
+state file itself can differ between ParaView 6.2.1 installs, in proxy ids
+or in settings the script does not carry. `gs03_export.py`
 makes the call File > Save Catalyst State makes,
 `paraview.detail.catalyst_export.save_catalyst_state`, with the dialog's
 options. Both run in `pvbatch`:
@@ -157,7 +169,7 @@ wrote it. Compared with gs01's hand-written
 | Settings left at ParaView's default | written anyway where they matter (camera view up, view angle) | left out |
 | Other settings | only the ones the picture needs | also what the GUI set on the way, e.g. the opacity map's range from the sample's data |
 | Catalyst options | extracts directory, trigger and Live, each with a comment | only the extracts directory: the others are at their defaults |
-| Run after the run | no | yes: from this directory, `pvbatch gs03_catalyst.py` reads the sample file named in it and writes the same picture, as `gs03_catalyst_000000.png` (the file carries no step number) |
+| Run after the run | no | yes: from this directory, `pvbatch gs03_catalyst.py` reads the sample file named in it and writes the same picture, as `gs03_catalyst_000000.png` in this directory (the file carries no step number; delete it afterwards) |
 
 Both draw the same picture. The exported script is longer but never needs
 editing: change the picture in the GUI and export again.
@@ -205,7 +217,7 @@ one results JSON, as every other vignette does. It fails when:
 - the simulation exited non-zero, or Catalyst was not called on exactly
   steps 0, 100, ..., 900;
 - a picture is missing or blank;
-- the export run did not run the script exported into its run directory;
+- the export run was given the checked-in script instead of an exported one;
 - the two scripts' final pictures differ, or either differs from gs01's
   Catalyst baseline, this vignette's baseline in `Testing/Baseline/`, or the
   first rank count's picture (each by more than 0.1% of pixels).

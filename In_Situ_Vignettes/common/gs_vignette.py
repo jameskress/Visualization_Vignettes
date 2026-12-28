@@ -449,10 +449,15 @@ def export_catalyst_script(args, vignette_dir, prefix, work):
     print("[{0}] export: {1}".format(name, " ".join(shlex.quote(c) for c in command)))
     sys.stdout.flush()
     start = time.time()
-    with open(os.path.join(work, "export.log"), "w") as log:
-        status = subprocess.call(
-            command, cwd=work, stdout=log, stderr=subprocess.STDOUT
-        )
+    try:
+        with open(os.path.join(work, "export.log"), "w") as log:
+            status = subprocess.call(
+                command, cwd=work, stdout=log, stderr=subprocess.STDOUT
+            )
+    except OSError as exc:  # no such launcher, for one
+        error = "error: cannot run the export ({0}): {1}".format(command[0], exc)
+        record_export_failure(work, error, state)
+        raise SystemExit(error)
     wall = time.time() - start
     script = output if status == 0 and os.path.isfile(output) else None
     with open(record, "w") as handle:

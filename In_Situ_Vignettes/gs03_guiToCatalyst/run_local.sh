@@ -17,6 +17,10 @@
 #
 # GS_BIN       the gray-scott you built (Miniapps/gray-scott/README.md);
 #              Catalyst on, ENABLE_TIMERS=ON
+# GS_BIN_CATALYST
+#              optional: a Catalyst build of its own, used before GS_BIN. It
+#              runs in the environment of the MODULES.sh beside it, or of
+#              GS_MODULES_CATALYST, as gs01's does
 # CATALYST_LIB optional: ParaView's lib/catalyst; else GS_CATALYST_LIB_PATH
 #              (a site install's MODULES.sh), else found from GS_BIN's build
 # GS_PVBATCH   optional: pvbatch for the export; found from the ParaView
@@ -101,6 +105,18 @@ trap 'rm -rf "$LOCK"' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
+# A Catalyst build of its own brings its own environment, which only its
+# launches run in (a subshell), not the verdict (gs01's run_local.sh).
+MODS="${GS_MODULES_CATALYST:-}"
+if [ -z "$MODS" ] && [ -n "${GS_BIN_CATALYST:-}" ] &&
+   [ -f "$(dirname "$GS_BIN_CATALYST")/MODULES.sh" ]; then
+  MODS="$(dirname "$GS_BIN_CATALYST")/MODULES.sh"
+fi
+if [ -n "$MODS" ] && [ ! -f "$MODS" ]; then
+  echo "ERROR: GS_MODULES_CATALYST=$MODS does not exist" >&2
+  exit 2
+fi
+
 failed=0
 first=""
 for ranks in $RANKS; do
@@ -108,8 +124,14 @@ for ranks in $RANKS; do
   args=()
   for variant in catalyst export; do
     run="$OUT/runs/${variant}_np${ranks}"
-    "$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant "$variant" \
-      --ranks "$ranks" --work "$run"
+    launch=("$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant "$variant"
+      --ranks "$ranks" --work "$run")
+    if [ -z "$MODS" ]; then
+      "${launch[@]}"
+    else
+      # shellcheck disable=SC1090
+      (source "$MODS" && exec "${launch[@]}")
+    fi
     args+=(--run "$variant=$run" --sim-status "$variant=$?")
     # A reference run that drew no picture (its export failed) is a note in
     # this verdict, not a failure: the reference's own verdict fails for it.

@@ -26,6 +26,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -475,6 +476,19 @@ class CatalystExport(Temp):
         self.assertIsNone(launch["script"])
         self.assertIn("pvbatch", launch["error"])
 
+    def test_a_launcher_that_cannot_start_is_recorded(self):
+        # Without the record the verdict could only say it is missing.
+        missing = os.path.join(self.dir, "no-such-launcher")
+        with mock.patch.object(
+            gs_vignette, "launcher_command", return_value=[missing]
+        ), self.assertRaisesRegex(SystemExit, "no-such-launcher"):
+            self.run_export()
+        launch = gs_vignette.read_json(
+            os.path.join(self.dir, "run", gs_vignette.EXPORT_RECORD)
+        )
+        self.assertIsNone(launch["script"])
+        self.assertIn("no-such-launcher", launch["error"])
+
     def test_export_that_writes_no_script_skips_the_simulation(self):
         # pvbatch can exit 0 after a Python error in some builds; the script
         # is the evidence the export worked.
@@ -631,6 +645,92 @@ class Gs03Export(Temp):
         )
         self.assertIn("export: ParaView exported a Catalyst script", text)
         self.assertIn("catalyst: judged", text)
+
+    def test_an_export_record_and_its_script_must_both_be_good(self):
+        good = os.path.join(self.run, "gs03_catalyst.py")
+        for name, change in (
+            ("status", lambda d: d.update(status=3)),
+            ("script", lambda d: d.update(script=None)),
+            ("file", lambda d: os.remove(good)),
+        ):
+            with self.subTest(broken=name):
+                self.record()
+                path = os.path.join(self.run, gs_vignette.EXPORT_RECORD)
+                launch = gs_vignette.read_json(path)
+                change(launch)
+                with open(path, "w") as handle:
+                    json.dump(launch, handle)
+                self.assertFalse(self.gs03.judge_export(self.ctx, self.run))
+
+    def picture(self, name, colour):
+        from PIL import Image
+
+        path = os.path.join(self.dir, name)
+        Image.new("RGB", (40, 30), colour).save(path)
+        return path
+
+    def verdict(self, script=None, runs=("catalyst", "export"), **pictures):
+        """The whole verdict, main(), on two runs whose simulation checks are
+        stood in for: what each run drew, and gs01's baseline, are given.
+        Returns its status and the names of the assertions that failed."""
+        self.record()
+        self.settings(script or os.path.join(self.run, "gs03_catalyst.py"))
+        colours = dict(catalyst="red", export="red", gs01="red")
+        colours.update(pictures)
+        drawn = {k: self.picture(k + ".png", c) for k, c in colours.items()}
+        gs = self.gs03.gs_vignette
+
+        def judge_run(ctx, args, variant):
+            return {"run_dir": args.runs[variant], "expected": [0]}
+
+        def judge_images(ctx, variant, run_dir, pattern, expected):
+            return [drawn[variant]], drawn[variant]
+
+        out = os.path.join(self.dir, "out")
+        argv = ["--ranks", "1", "--output-dir", out, "--testing-dir", out]
+        for variant in runs:
+            argv += ["--run", variant + "=" + self.run]
+            argv += ["--sim-status", variant + "=0"]
+        with mock.patch.object(gs, "judge_run", judge_run), mock.patch.object(
+            gs, "judge_images", judge_images
+        ), mock.patch.object(gs, "judge_final_image"), mock.patch.object(
+            gs, "log_cost"
+        ), mock.patch.object(
+            gs, "timing_row", return_value={}
+        ), mock.patch.object(
+            gs, "write_timings"
+        ), mock.patch.object(
+            self.gs03, "gs01_baseline", return_value=drawn["gs01"]
+        ):
+            status = self.gs03.main(argv + ["--no-metrics"])
+        results = gs_vignette.read_json(
+            os.path.join(out, "gs03_guiToCatalyst_results.json")
+        )
+        return status, [a["name"] for a in results["assertions"] if not a.get("passed")]
+
+    def test_the_verdict_passes_when_everything_is_right(self):
+        self.assertEqual(self.verdict(), (0, []))
+
+    def test_the_verdict_fails_when_the_checked_in_script_ran(self):
+        status, failed = self.verdict(script=self.gs03.CHECKED_IN_SCRIPT)
+        self.assertNotEqual(status, 0)
+        self.assertEqual(len(failed), 1, failed)
+        self.assertIn("ran the exported script", failed[0])
+
+    def test_the_verdict_fails_when_a_picture_differs(self):
+        # From gs01's baseline (both runs), and from each other.
+        status, failed = self.verdict(gs01="blue")
+        self.assertNotEqual(status, 0)
+        self.assertEqual(len(failed), 2, failed)
+        self.assertTrue(all("gs01" in name for name in failed), failed)
+        status, failed = self.verdict(export="blue")
+        self.assertNotEqual(status, 0)
+        self.assertTrue(any("the same picture" in n for n in failed), failed)
+
+    def test_the_verdict_refuses_another_variant(self):
+        # Alone: beside another run it would fail for want of an export.
+        status, _ = self.verdict(runs=("pvti",), pvti="red")
+        self.assertNotEqual(status, 0)
 
     def test_a_failed_export_still_writes_a_verdict(self):
         self.record(status=3, script=False)
@@ -1771,9 +1871,20 @@ class SiteScriptModules(Temp):
 
 
 class Gs03SiteScripts(Temp):
-    """gs03 runs only the Catalyst build. With GS_BIN_CATALYST set (gs01's
-    per-backend set-up) the launcher runs that binary, so the site script
-    must load that build's MODULES.sh, not the one beside GS_BIN."""
+    """gs03 runs only the Catalyst build. It must run in that build's own
+    environment, chosen as gs01 chooses it: GS_MODULES_CATALYST, then the
+    MODULES.sh beside GS_BIN_CATALYST; GS_MODULES belongs to GS_BIN."""
+
+    VIGNETTE = os.path.join(ROOT, "In_Situ_Vignettes", "gs03_guiToCatalyst")
+
+    def setUp(self):
+        super(Gs03SiteScripts, self).setUp()
+        self.other = self.build("other", "export LOADED=${LOADED:-}other,\n")
+        self.catalyst = self.build("catalyst", "export LOADED=${LOADED:-}catalyst,\n")
+        self.own = os.path.join(self.dir, "own.sh")
+        with open(self.own, "w") as handle:
+            handle.write("export LOADED=${LOADED:-}own,\n")
+        self.log = os.path.join(self.dir, "log")
 
     def build(self, name, modules):
         build = os.path.join(self.dir, name)
@@ -1783,39 +1894,145 @@ class Gs03SiteScripts(Temp):
             handle.write(modules)
         return os.path.join(build, "gray-scott")
 
-    def test_the_catalyst_builds_modules_are_loaded(self):
-        vignette = os.path.join(ROOT, "In_Situ_Vignettes", "gs03_guiToCatalyst")
-        other = self.build("other", "true\n")
-        catalyst = self.build("catalyst", "return 1\n")
+    def tree(self):
+        """run_local.sh in a tree whose launcher and verdict only log what
+        they were given and exit as told."""
+        root = tempfile.mkdtemp(dir=self.dir)
+        vignette = os.path.join(root, "gs03_guiToCatalyst")
+        os.makedirs(os.path.join(root, "common"))
+        os.makedirs(vignette)
+        shutil.copy(os.path.join(self.VIGNETTE, "run_local.sh"), vignette)
+        for path, name in (
+            (os.path.join(root, "common", "gs_vignette.py"), "SIM"),
+            (os.path.join(vignette, "gs03_validate.py"), "VERDICT"),
+        ):
+            with open(path, "w") as handle:
+                handle.write(
+                    "import json, os, sys\n"
+                    "e = os.environ\n"
+                    "with open({0!r}, 'a') as f:\n"
+                    "    f.write(json.dumps([{1!r}, e.get('LOADED', ''), "
+                    "e.get('GS_BIN_CATALYST') or e.get('GS_BIN'), sys.argv[1:]]) "
+                    "+ '\\n')\n"
+                    "sys.exit(int(e.get('{1}_RC', 0)))\n".format(self.log, name)
+                )
+        return vignette
+
+    def run_script(self, script, cwd, **env):
+        """Run a script; returns its result and the launches and verdicts."""
+        if os.path.exists(self.log):
+            os.remove(self.log)
+        clean = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("GS_", "VV_", "SLURM_")) and k != "LOADED"
+        }
+        clean.update(env, GS_PYTHON=sys.executable, SLURM_SUBMIT_DIR=cwd)
+        proc = subprocess.run(
+            ["bash", script],
+            cwd=cwd,
+            env=clean,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            timeout=60,
+        )
+        if not os.path.exists(self.log):
+            return proc, []
+        with open(self.log) as handle:
+            return proc, [json.loads(line) for line in handle]
+
+    def cases(self):
+        """(environment, modules loaded, binary run) of each set-up."""
+        return (
+            (dict(GS_BIN=self.other), "other,", self.other),
+            (dict(GS_BIN=self.other, GS_MODULES=self.own), "own,", self.other),
+            (dict(GS_BIN_CATALYST=self.catalyst), "catalyst,", self.catalyst),
+            (
+                dict(GS_BIN=self.other, GS_BIN_CATALYST=self.catalyst),
+                "catalyst,",
+                self.catalyst,
+            ),
+            # GS_MODULES is the Ascent build's here.
+            (
+                dict(
+                    GS_BIN=self.other,
+                    GS_MODULES=self.own,
+                    GS_BIN_CATALYST=self.catalyst,
+                ),
+                "catalyst,",
+                self.catalyst,
+            ),
+            (
+                dict(GS_BIN_CATALYST=self.catalyst, GS_MODULES_CATALYST=self.own),
+                "own,",
+                self.catalyst,
+            ),
+        )
+
+    def test_each_set_up_loads_the_binarys_own_modules_once(self):
+        for site in ("ibex", "shaheen"):
+            for env, loaded, binary in self.cases():
+                with self.subTest(site=site, env=sorted(env)):
+                    script = "gs03_{0}_runScript.sbat".format(site)
+                    proc, calls = self.run_script(
+                        os.path.join(self.VIGNETTE, script), self.tree(), **env
+                    )
+                    self.assertEqual(proc.returncode, 0, proc.stdout)
+                    sims = [c for c in calls if c[0] == "SIM"]
+                    self.assertEqual(len(sims), 6)  # 3 rank counts, 2 variants
+                    self.assertEqual({(c[1], c[2]) for c in sims}, {(loaded, binary)})
+
+    def test_a_refusing_modules_file_stops_before_the_sweep(self):
+        refuses = self.build("refuses", "return 1\n")
         for site in ("ibex", "shaheen"):
             with self.subTest(site=site):
-                work = tempfile.mkdtemp(dir=self.dir)
-                open(os.path.join(work, "gs03_validate.py"), "w").close()
-                marker = os.path.join(work, "sweep_started")
-                with open(os.path.join(work, "run_local.sh"), "w") as handle:
-                    handle.write("#!/bin/bash\ntouch {0}\n".format(marker))
-                os.chmod(os.path.join(work, "run_local.sh"), 0o755)
-                env = {
-                    k: v
-                    for k, v in os.environ.items()
-                    if not k.startswith(("GS_", "VV_"))
-                }
-                env.update(
-                    GS_BIN=other, GS_BIN_CATALYST=catalyst, SLURM_SUBMIT_DIR=work
+                proc, calls = self.run_script(
+                    os.path.join(self.VIGNETTE, "gs03_{0}_runScript.sbat".format(site)),
+                    self.tree(),
+                    GS_BIN=self.other,
+                    GS_BIN_CATALYST=refuses,
                 )
-                proc = subprocess.run(
-                    [
-                        "bash",
-                        os.path.join(vignette, "gs03_{0}_runScript.sbat".format(site)),
-                    ],
-                    cwd=work,
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    timeout=60,
-                )
-                self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-                self.assertFalse(os.path.exists(marker))
+                self.assertNotEqual(proc.returncode, 0, proc.stdout)
+                self.assertEqual(calls, [])
+
+    def local(self, **env):
+        work = self.tree()
+        return self.run_script(os.path.join(work, "run_local.sh"), work, **env)
+
+    def test_run_local_loads_a_catalyst_builds_own_modules(self):
+        # As gs01's does: GS_BIN's environment is the caller's.
+        for env, loaded, binary in self.cases():
+            if "GS_BIN_CATALYST" not in env:
+                loaded = ""
+            with self.subTest(env=sorted(env)):
+                proc, calls = self.local(RANKS="1", **env)
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                sims = [c for c in calls if c[0] == "SIM"]
+                self.assertEqual({(c[1], c[2]) for c in sims}, {(loaded, binary)})
+                verdicts = [c for c in calls if c[0] == "VERDICT"]
+                self.assertEqual([c[1] for c in verdicts], [""])
+        proc, calls = self.local(
+            GS_BIN_CATALYST=self.catalyst, GS_MODULES_CATALYST="/no/such/file"
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("/no/such/file", proc.stdout)
+        self.assertEqual(calls, [])
+
+    def test_run_local_passes_each_status_to_the_verdict(self):
+        proc, calls = self.local(GS_BIN=self.other, RANKS="1 2", SIM_RC="7")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        verdicts = [c[3] for c in calls if c[0] == "VERDICT"]
+        self.assertEqual(len(verdicts), 2)
+        for argv in verdicts:
+            self.assertIn("catalyst=7", argv)
+            self.assertIn("export=7", argv)
+        self.assertNotIn("--reference-run", verdicts[0])
+        self.assertEqual(verdicts[1].count("--reference-run"), 2)
+
+    def test_run_local_fails_when_a_verdict_does(self):
+        proc, _ = self.local(GS_BIN=self.other, RANKS="1", VERDICT_RC="1")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
 
 
 class FileLayout(unittest.TestCase):

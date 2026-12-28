@@ -896,7 +896,7 @@
   },
   "gs03": {
     "title": "From the ParaView GUI to Catalyst",
-    "summary": "Builds gs01's Catalyst picture in the ParaView GUI on one saved step of the Gray-Scott simulation, exports it with File > Save Catalyst State, and runs the exported script in situ unchanged; checks it draws gs01's picture on every rank count, and that this site's ParaView still exports the same script.",
+    "summary": "Builds gs01's Catalyst picture in the ParaView GUI on one saved step of the Gray-Scott simulation, exports it with File > Save Catalyst State, and runs the exported script in situ unchanged; checks it draws gs01's picture on every rank count, and that this site's ParaView still exports a script that draws it.",
     "level": "HPC",
     "tools": {
       "ParaView": "In_Situ_Vignettes/gs03_guiToCatalyst",

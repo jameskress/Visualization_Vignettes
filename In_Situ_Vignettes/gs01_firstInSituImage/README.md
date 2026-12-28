@@ -80,8 +80,9 @@ Things that are easy to get wrong, and how these files handle them:
   The actions and script set u from 0.15 to 0.5.
 - **Surfaces need ghost cells on every side** (Catalyst). Gray-Scott marks
   one layer of ghost cells on the low side of each rank's block. A contour
-  computed from that has gaps at rank boundaries, so the script adds
-  ParaView's `GhostCells` filter first. A volume rendering must not get it.
+  computed from that is shaded wrongly along rank boundaries, in lines a
+  pixel or two wide, so the script adds ParaView's `GhostCells` filter first
+  ([gs03](../gs03_guiToCatalyst/README.md#the-trap-ghost-cells) shows it). A volume rendering must not get it.
   Ascent needs no such step.
 - **One OpenMP thread per rank, unless you plan otherwise.** Ascent and
   ParaView start one thread per core they can see, on every rank. On a
