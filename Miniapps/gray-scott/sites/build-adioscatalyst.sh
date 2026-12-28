@@ -54,7 +54,8 @@ if [ ! -f "$LIB" ] || [ ! -x "$PREFIX/bin/AdiosReplay" ]; then
     die "the install in $PREFIX is not complete"
 fi
 for f in "$LIB" "$PREFIX/bin/AdiosReplay"; do
-    if ldd "$f" | grep "not found"; then die "$f does not find its libraries"; fi
+    LIBS=$(ldd "$f") || die "ldd cannot read $f"
+    if grep "not found" <<< "$LIBS"; then die "$f does not find its libraries"; fi
 done
 # AdiosCatalyst has no version of its own: record what this install is.
 printf 'adioscatalyst %s %s\ncatalyst %s %s\nadios2 %s\n' "$TAG" "$WANT" \

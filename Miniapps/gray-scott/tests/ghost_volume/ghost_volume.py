@@ -31,8 +31,9 @@ Backends and how they count:
             (ParaView Catalyst) on fewer or as many ranks as the simulation,
             fed by the simulation's AdiosCatalyst over SST. The ghost flags
             travel as the vtkGhostType field, so the count must equal the in
-            situ one. More replay ranks than simulation ranks crashed
-            AdiosReplay v0.1 (fixed in v0.2), so that case is not run.
+            situ one. More replay ranks than simulation ranks is not
+            run here: it crashed AdiosReplay v0.1, and v0.2 leaves the extra
+            ranks idle (checked by hand, 2 -> 4).
   adios     the BP5 output read with bpls; U holds every global point once,
             so the count is computed directly on the periodic global array
             (the reference: no ghost handling involved). It records both the
@@ -284,8 +285,8 @@ def adios_count(d, bpls):
 def replay_ranks(nsim):
     """AdiosReplay ranks for nsim simulation ranks: 1 -> 1, 2 -> 1, 4 -> 2,
     8 -> 3 (one to one, many to one, and an uneven deal of 8 blocks on 3).
-    Never more than the simulation: AdiosReplay v0.1 crashes on a rank that
-    receives no block."""
+    Never more than the simulation, so the test also runs with AdiosReplay
+    v0.1, which crashes on a rank that receives no block."""
     return {1: 1, 2: 1, 4: 2, 8: 3}.get(nsim, max(1, nsim // 3))
 
 
