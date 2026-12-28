@@ -536,6 +536,7 @@ class Runner(unittest.TestCase):
             b"102": b"102 (ended) Z 1 7 7 0 -1",
             b"103": b"103 (cut",
             b"104": b"",
+            b"106": b"106 (odd) S x y z",
             b"105": b"105 (other) S 1 9 9 0 -1",
         }
         proc = tempfile.mkdtemp()
@@ -551,38 +552,32 @@ class Runner(unittest.TestCase):
     def test_the_ranks_are_stopped_before_the_measurements(self):
         # Joining the sampler can take a second or two, and a parent may kill
         # run_tests.py soon after the interrupt.
-        self.write_locking_runner()
-        pid_file = os.path.join(self.vignette, "output", "rank.pid")
-        running = []
+        order = []
+
+        def named(owner, name, label):
+            real = getattr(owner, name)
+
+            def call(*args, **kwargs):
+                order.append(label)
+                return real(*args, **kwargs)
+
+            return mock.patch.object(owner, name, call)
 
         class Popen(subprocess.Popen):
-            interrupted = False
-
             def wait(self, timeout=None):
-                if self.interrupted or not os.path.isdir(os.path.dirname(pid_file)):
-                    return super(Popen, self).wait(timeout)
-                while not os.path.exists(pid_file) or not os.path.getsize(pid_file):
-                    time.sleep(0.05)
-                self.interrupted = True
-                raise KeyboardInterrupt
+                if timeout is not None:  # _execute's wait for the run
+                    order.append("interrupt")
+                    raise KeyboardInterrupt
+                return super(Popen, self).wait()
 
-        def stop(_sampler):
-            with open(pid_file) as fh:
-                rank = int(fh.read())
-            running.append(rank in run_tests._session_members(os.getsid(rank)))
-
-        def stop_or_gone(sampler):
-            try:
-                stop(sampler)
-            except ProcessLookupError:
-                running.append(False)
-
-        os.makedirs(os.path.dirname(pid_file), exist_ok=True)
-        with mock.patch.object(run_tests.subprocess, "Popen", Popen), mock.patch.object(
-            run_tests._PeakRssSampler, "stop", stop_or_gone
-        ), self.assertRaises(KeyboardInterrupt):
-            self.run_it("--tool", "insitu")
-        self.assertEqual(running[:1], [False])
+        with mock.patch.object(run_tests.subprocess, "Popen", Popen), named(
+            run_tests, "_stop_group", "ranks"
+        ), named(run_tests._PeakRssSampler, "stop", "measurements"), self.assertRaises(
+            KeyboardInterrupt
+        ):
+            self.run_it("--tool", "insitu", "--timeout", "60")
+        order = order[order.index("interrupt") :]
+        self.assertEqual(order[:3], ["interrupt", "ranks", "measurements"])
 
     @unittest.skipUnless(hasattr(signal, "SIGHUP"), "POSIX signals")
     def test_nohup_is_respected(self):
