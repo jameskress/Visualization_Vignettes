@@ -298,8 +298,8 @@ for name in sorted(os.listdir(e["BP_DIR"])):
 # miss one: keep secrets out of a build's flags all the same.
 WITHHELD = "<...>"
 SECRET = re.compile(r"(?i)token|secret|passw|passphrase|credential|authorization|bearer"
-                    r"|(api|access|private|auth|encryption|signing)key"
-                    r"|([_-]|^-?D?|\s-D)(key|pwd|pat|pass(?!_through))(?![a-z])"
+                    r"|(api|access|private|auth|encryption|signing)[_-]?key"
+                    r"|([_-]D?|^D?)(key|pwd|pat|pass(?!_through))(?![a-z])"
                     r"|[?&]\w*(key|sig|signature)=|://[^/\s]*@")
 KNOWN = re.compile(
     r"(C|CXX|CPP|F|FC|LD)FLAGS|CMAKE_("
@@ -318,9 +318,9 @@ def public_arguments(args):
         name, eq, value = a.partition("=")
         if SECRET.search(before) and before.startswith("-") and "=" not in before:
             a = WITHHELD   # --api-key VALUE
-        elif eq and "://" not in name:
+        elif eq and re.fullmatch(r"[\w.+-]+(:[A-Z]+)?", name):   # -DNAME:TYPE=VALUE
             a = name + "=" + public(value, name)
-        elif "://" in a or not a.startswith("-"):
+        elif eq or "://" in a or not a.startswith("-"):
             a = public(a)
         out.append(a)
         before = a

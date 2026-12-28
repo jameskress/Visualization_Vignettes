@@ -484,6 +484,13 @@ class CompiledObjects(unittest.TestCase):
             "--header",
             "Authorization: Bearer hush",
             "-Chttps://me:hush@h/x",
+            "--header",
+            "Authorization: Bearer hush==",
+            "X-Token: hush=",
+            "X-Token:hush==",
+            "-DAPI_KEYS=hush",
+            "-DACCESS_KEYID=hush",
+            'CFLAGS=-O2 "-DKEY=a hush"',
             "https://h/x?key=hush",
             "-DU=https://h/x?a=1&sig=hush",
         ]
