@@ -78,6 +78,7 @@ from run_tests import (
     signals_held,
     RUN_RESULT_FILENAME,
     read_run_result,
+    insitu_threads,
     stop_signals_raise,
     write_run_result,
 )  # noqa: E402
@@ -236,6 +237,9 @@ def run_local_test(test_dir, args):
         payload["error"] = "run_tests.py exited {0} after a result that passed".format(
             completed.returncode
         )
+        payload.pop("skipped", None)
+        # check_failure and the summary read the file, not this dictionary.
+        write_run_result(testing_dir, payload)
     return payload
 
 
@@ -282,32 +286,6 @@ VIGNETTE_DIR_RE = re.compile(r"^ex(\d+)_")
 # adapter tests beside them (is00_, is01_) run under ctest, not this suite.
 INSITU_DIR_RE = re.compile(r"^gs(\d+)_")
 INSITU_TEST_TYPES = ("insitu", "in_situ")
-INSITU_LOCK = ".run_local.lock"  # run_local.sh's one-sweep-at-a-time lock
-
-
-def insitu_lock_stale(lock):
-    """run_local.sh's own test: a lock is stale only when its owner was a
-    sweep by this user on this host whose process is gone. Then run_local.sh
-    breaks it itself, so the suite need not refuse (#269 review)."""
-    import getpass
-    import socket
-
-    try:
-        with open(os.path.join(lock, "owner")) as handle:
-            host, pid, user = (handle.read().split() + ["", "", ""])[:3]
-    except OSError:
-        return False
-    if host != socket.gethostname() or user != getpass.getuser() or not pid.isdigit():
-        return False
-    if sys.platform == "win32":
-        return False  # signal 0 is Ctrl-C there, not a question
-    try:
-        os.kill(int(pid), 0)
-    except ProcessLookupError:
-        return True
-    except (OSError, OverflowError):  # not ours to ask about, or no pid at all
-        return False
-    return False
 
 
 def is_insitu(test_type):
@@ -439,6 +417,14 @@ def log_performance(
 
     metrics = dict(metrics)
     metrics["machine_info"] = machine_details
+    host = machine_info.node.lower()
+    if (metrics.get("build") or {}).get("tool") == "insitu" and (
+        args_machine_name or host
+    ).lower() not in (host, host.split(".", 1)[0]):
+        # The record is published and the host name is not needed: the
+        # configuration names the machine. (When the configuration is the host
+        # name, check_submission.py needs it to refuse the record.)
+        machine_details["node"] = None
     if run_id:
         metrics["run_id"] = run_id
 
@@ -824,7 +810,10 @@ def build_identity(run_result, args):
         # One history holds several rank counts; runs are compared with those
         # on the same ranks, nodes and threads (drift.setup).
         build["nodes"] = getattr(args, "nodes", None)
-        build["threads"] = (run_result or {}).get("threads")
+        # A run that was killed left no result to say how many it had.
+        build["threads"] = (run_result or {}).get("threads") or insitu_threads(
+            getattr(args, "threads", None)
+        )
     if executable:
         resolved = resolve_wrapper(str(executable))
         build["id"] = hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:12]
@@ -1855,6 +1844,15 @@ def create_summary_report(
                     performance_data = json.load(handle)
             except ValueError:
                 performance_data = {}
+            # The run judged is the one this invocation appended. Another may
+            # have appended to the same file since, on other ranks.
+            appended = APPENDED_HISTORIES.get(os.path.realpath(performance_file))
+            if appended:
+                performance_data = {
+                    timestamp: record
+                    for timestamp, record in performance_data.items()
+                    if timestamp <= appended
+                }
             # A --repeat run is judged as one run, by its median: otherwise
             # the gate compares the last repeat with the one before it and
             # drift counts this run's own repeats as its history.
@@ -1887,9 +1885,6 @@ def create_summary_report(
                 # Only a record this invocation appended is judged: a vignette
                 # outside --test_number, or a --generate-metrics pass, would
                 # otherwise report an earlier run's drift as this run's.
-                # The record itself, by its timestamp: another invocation may
-                # have appended to the same file since.
-                appended = APPENDED_HISTORIES.get(os.path.realpath(performance_file))
                 warnings = (
                     drift.check_latest(performance_data, appended) if appended else []
                 )
@@ -2051,30 +2046,12 @@ def run_test(test_dir, dir_name, args):
         # Only when we are actually about to run the vignette. --generate-metrics
         # exists precisely to work from outputs already on disk, and --submit
         # has not produced any yet.
-        lock = os.path.join(test_dir, "output", INSITU_LOCK)
-        if (
-            is_insitu(args.test_type)
-            and os.path.isdir(lock)
-            and not insitu_lock_stale(lock)
-        ):
-            # run_local.sh's sweep lock: another sweep may be writing here,
-            # and clearing would delete its runs (the runner then refuses
-            # too). This vignette fails; the rest of the suite runs on.
-            why = "{0} exists: another sweep is using output/, or one was killed (remove it if so)".format(
-                lock
-            )
-            print("  NOT RUN: {0}".format(why))
-            write_run_result(
-                os.path.join(test_dir, "Testing"),
-                {
-                    "succeeded": False,
-                    "returncode": None,
-                    "timed_out": False,
-                    "error": why,
-                },
-            )
-            return
-        clear_output_directory(test_dir)
+        #
+        # Not an in situ vignette's: output/ is run_local.sh's, whose lock says
+        # when another sweep is writing there. It replaces each run directory
+        # itself, and run_tests.py reads nothing an earlier run left.
+        if not is_insitu(args.test_type):
+            clear_output_directory(test_dir)
         print("Running {0} locally.".format(dir_name))
         repo_before = repo_state()
         rusage_before = child_rusage_snapshot()

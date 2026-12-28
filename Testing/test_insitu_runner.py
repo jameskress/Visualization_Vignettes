@@ -39,7 +39,7 @@ for r in $RANKS; do
   mkdir -p "$OUT/np$r"
   for v in ${VARIANTS:-ascent catalyst}; do
     run="$OUT/runs/${v}_np$r"
-    mkdir -p "$run"
+    rm -rf "$run"; mkdir -p "$run"
     [ -n "${FAKE_NO_BUILD:-}" ] || cat > "$run/gs_build.json" <<JSON
 {"commit": "abc123", "describe": "v1-2-gabc123", "dirty": false,
  "install": "/sw/gs/$v/bin", "provenance": "/sw/gs/build-provenance.json",
@@ -349,6 +349,25 @@ class Runner(unittest.TestCase):
         os.utime(path, (old, old))
         self.assertEqual(run_tests._timing_rows(np_dir, time.time()), [])
         self.assertEqual(len(run_tests._timing_rows(np_dir, None)), 1)
+
+    def test_an_earlier_runs_directory_is_not_read(self):
+        # A launch that fails before it replaces its run directory leaves the
+        # last run's, which the suite no longer clears.
+        self.assertEqual(self.run_it("--tool", "insitu")[0], 0)
+        output = os.path.join(self.vignette, "output")
+        document = {"assertions": []}
+        now = time.time()
+        old = now - 3600
+        os.utime(os.path.join(output, "runs", "ascent_np2"), (old, old))
+        entries = run_tests.insitu_entries(output, 2, document, now - 60)
+        self.assertEqual([e["variant"] for e in entries], ["catalyst"])
+        self.assertEqual(len(run_tests.insitu_entries(output, 2, document)), 2)
+
+    def test_exit_2_means_the_vignette_did_not_run(self):
+        for status, entries in (("2", 0), ("1", 2)):
+            os.environ["FAKE_EXIT"] = status
+            code, result = self.run_it("--tool", "insitu")
+            self.assertEqual((code, len(result["insitu"])), (1, entries))
 
     def test_two_perf_directories_are_not_guessed_between(self):
         run_dir = os.path.join(self.root, "run")

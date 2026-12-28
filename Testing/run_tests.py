@@ -1961,6 +1961,12 @@ def _slurm_cpus_per_task():
     return int(value) if value.isdigit() and int(value) > 0 else None
 
 
+def insitu_threads(requested=None):
+    """Threads per rank of an in situ run: those asked for, else the job's
+    --cpus-per-task, else one."""
+    return requested or _slurm_cpus_per_task() or 1
+
+
 def build_insitu_command(test_dir, args):
     """run_local.sh for this rank count and the environment it reads, or
     (None, None, why) when it cannot run."""
@@ -1986,7 +1992,7 @@ def build_insitu_command(test_dir, args):
     # OMP_NUM_THREADS. Ascent and Catalyst start a thread per core on every
     # rank, and the host's core count (run_tests.py's default for ParaView)
     # made 4 ranks 100x slower on a workstation.
-    env["OMP_NUM_THREADS"] = str(threads or 1)
+    env["OMP_NUM_THREADS"] = str(insitu_threads(threads))
     env["GS_LAUNCHER"] = launcher
     env.setdefault("GS_PYTHON", sys.executable)
     if not args.write_metrics:
@@ -2077,6 +2083,12 @@ def insitu_entries(output_root, ranks, document, started_at=None):
     for row in rows:
         variant = row.get("variant")
         run_dir = os.path.join(output_root, "runs", "{0}_np{1}".format(variant, ranks))
+        if (
+            started_at is not None
+            and os.path.isdir(run_dir)
+            and os.path.getmtime(run_dir) < started_at - 1
+        ):
+            continue  # an earlier run's: this one failed before replacing it
         build = _read_json(os.path.join(run_dir, GS_BUILD_FILE)) or {}
         perf = _perf_dir(run_dir)
         meta = (_read_json(os.path.join(perf, "metadata.json")) if perf else None) or {}
@@ -2149,9 +2161,15 @@ def _apply_insitu_verdict(payload, output_root, ranks, started_at):
     status = document.get("status", "unknown")
     payload["verdict_source"] = "results JSON status={0}".format(status)
     payload["vignette_status"] = status
-    entries = insitu_entries(output_root, ranks, document, started_at)
-    payload["insitu"] = entries
     returncode = payload.get("returncode")
+    # run_local.sh exits 2 when it did not run the vignette (another sweep
+    # holds output/, say): what is there is not this run's.
+    entries = (
+        []
+        if returncode == 2
+        else insitu_entries(output_root, ranks, document, started_at)
+    )
+    payload["insitu"] = entries
     payload["succeeded"] = False
     payload.pop("skipped", None)
     if returncode:

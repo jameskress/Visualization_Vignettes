@@ -23,6 +23,7 @@
 #   * run_id is set, execution_time is a number, run_succeeded is a boolean
 #   * the configuration is not the host name the record was taken on,
 #     which is what test_suite.py falls back to without --machine_name
+#   * an in situ record does not name its host (machine_info.node)
 #   * the timestamp is not in the future
 #
 # Per-site baseline directories must carry public names as well.
@@ -186,6 +187,11 @@ def private_paths(value, where=""):
     return found
 
 
+def insitu_record(record):
+    build = record.get("build")
+    return isinstance(build, dict) and build.get("tool") == "insitu"
+
+
 def check_new_record(config, timestamp, record, now):
     problems = [
         "{0} holds a file path, which would be published".format(field)
@@ -212,6 +218,9 @@ def check_new_record(config, timestamp, record, now):
             "the configuration is the host name '{0}': pass --machine_name "
             "with a public name".format(node)
         )
+    elif node and config not in PUBLIC_NAMES and insitu_record(record):
+        # test_suite.py leaves it out of these.
+        problems.append("machine_info.node holds a host name: set it to null")
     when = parse_timestamp(timestamp)
     if when is not None and when > now + datetime.timedelta(days=1):
         problems.append("timestamp is in the future")

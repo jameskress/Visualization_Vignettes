@@ -247,9 +247,7 @@ def _repeat_key(record):
         # Without the in situ backends' versions: a repeat that failed early
         # has none, and is still one of its run's.
         version = tool_version(dict(record, insitu=None))
-        # Nor its threads: a killed one could not say, and a run has one count.
-        shape = (setup(record) or ())[:2]
-        return (record["run_id"], record.get("test_name"), version, shape)
+        return (record["run_id"], record.get("test_name"), version, setup(record))
     return None
 
 

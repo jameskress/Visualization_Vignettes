@@ -23,6 +23,7 @@ import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import test_suite  # noqa: E402
@@ -419,90 +420,150 @@ class EndToEnd(unittest.TestCase):
         self.addCleanup(finish)
         self.assertEqual(started[0].returncode, -signal.SIGTERM)
 
-    def test_on_windows_a_lock_s_owner_is_not_signalled(self):
-        # Signal 0 is no question there: it is Ctrl-C.
-        import getpass
-        import socket
-
-        lock = os.path.join(self.root, "lock")
-        os.makedirs(lock)
-        with open(os.path.join(lock, "owner"), "w") as fh:
-            fh.write("{0} 4242 {1}\n".format(socket.gethostname(), getpass.getuser()))
-        with mock.patch.object(test_suite.sys, "platform", "win32"), mock.patch.object(
-            test_suite.os, "kill"
-        ) as kill:
-            self.assertFalse(test_suite.insitu_lock_stale(lock))
-        kill.assert_not_called()
-
-    def test_a_lock_owner_that_cannot_be_asked_about_is_not_stale(self):
-        import getpass
-        import socket
-
-        lock = os.path.join(self.root, "lock")
-        os.makedirs(lock)
-        for pid, error in (("4242", PermissionError), ("9" * 40, None)):
-            with open(os.path.join(lock, "owner"), "w") as fh:
-                fh.write(
-                    "{0} {1} {2}\n".format(socket.gethostname(), pid, getpass.getuser())
-                )
-            with self.subTest(pid=pid):
-                if error is None:
-                    self.assertFalse(test_suite.insitu_lock_stale(lock))
-                    continue
-                with mock.patch.object(test_suite.os, "kill", side_effect=error):
-                    self.assertFalse(test_suite.insitu_lock_stale(lock))
-
-    def test_only_this_users_lock_on_this_host_can_be_stale(self):
-        import getpass
-        import socket
-
-        dead = subprocess.Popen(["true"])
-        dead.wait()
-        lock = os.path.join(self.root, "lock")
-        os.makedirs(lock)
-        host, user = socket.gethostname(), getpass.getuser()
-        for owner, stale in (
-            ((host, dead.pid, user), True),
-            (("elsewhere", dead.pid, user), False),
-            ((host, dead.pid, "someone"), False),
-            ((host, os.getpid(), user), False),
-            ((host, "", user), False),
-        ):
-            with self.subTest(owner=owner):
-                with open(os.path.join(lock, "owner"), "w") as fh:
-                    fh.write("{0} {1} {2}\n".format(*owner))
-                self.assertEqual(test_suite.insitu_lock_stale(lock), stale)
-
-    def test_a_stale_lock_of_this_user_here_does_not_refuse(self):
-        import getpass
-        import socket
-
-        dead = subprocess.Popen(["true"])
-        dead.wait()
-        lock = os.path.join(self.vignette, "output", test_suite.INSITU_LOCK)
-        os.makedirs(lock)
-        with open(os.path.join(lock, "owner"), "w") as fh:
-            fh.write(
-                "{0} {1} {2}\n".format(
-                    socket.gethostname(), dead.pid, getpass.getuser()
-                )
-            )
-        self.assertEqual(self.main(), 0)
-
     def test_bless_and_submit_are_refused(self):
         for flag in ("--bless", "--submit"):
             with self.subTest(flag=flag):
                 self.assertEqual(self.main("insitu", flag), 2)
 
-    def test_a_sweep_lock_is_not_cleared(self):
-        lock = os.path.join(self.vignette, "output", test_suite.INSITU_LOCK)
+    def test_another_sweeps_output_is_neither_cleared_nor_read(self):
+        # The suite cleared output/ after looking for the lock, so a sweep
+        # that started in between lost its lock and its runs (fifth review of
+        # #269). Only run_local.sh, whose lock it is, replaces anything there.
+        self.assertEqual(self.main(), 0)  # what "their" sweep is writing
+        shutil.copy(
+            os.path.join(
+                REPO, "In_Situ_Vignettes", "gs01_firstInSituImage", "run_local.sh"
+            ),
+            os.path.join(self.vignette, "run_local.sh"),
+        )
+        lock = os.path.join(self.vignette, "output", ".run_local.lock")
         os.makedirs(lock)
+        with open(os.path.join(lock, "owner"), "w") as fh:
+            fh.write("elsewhere 4242 them\n")
         keep = os.path.join(self.vignette, "output", "runs", "theirs")
         os.makedirs(keep)
         self.assertNotEqual(self.main(), 0)
         self.assertTrue(os.path.isdir(keep))
-        with open(os.path.join(self.vignette, "Testing", "run_result.json")) as fh:
-            self.assertIn("another sweep", json.load(fh)["error"])
+        self.assertTrue(os.path.isfile(os.path.join(lock, "owner")))
+        last = self.records()[-1]
+        self.assertIs(last["run_succeeded"], False)
+        self.assertEqual(last["insitu"], [])
+
+    def test_the_other_suites_still_start_from_an_empty_output(self):
+        for test_type, cleared in (("ParaView", True), ("insitu", False)):
+            args = mock.Mock(
+                test_type=test_type, submit=False, generate_metrics=False, bless=False
+            )
+            with self.subTest(test_type=test_type), mock.patch.object(
+                test_suite, "clear_output_directory"
+            ) as clear, mock.patch.object(
+                test_suite, "run_local_test", side_effect=KeyboardInterrupt
+            ), mock.patch(
+                "sys.stdout"
+            ), self.assertRaises(
+                KeyboardInterrupt
+            ):
+                test_suite.run_test(self.vignette, "gs99_demo", args)
+            self.assertEqual(clear.called, cleared)
+
+    def test_a_result_corrected_to_failed_fails_the_suite(self):
+        # The correction was only in the dictionary returned; check_failure
+        # and the summary read the file, which still said passed or skipped
+        # (fifth review of #269).
+        real = test_suite.build_run_command
+
+        def then_fail(*args):
+            cmd, path = real(*args)
+            return ["bash", "-c", '"$@"; exit 1', "x"] + cmd, path
+
+        for status in ("ok", "skipped"):
+            with self.subTest(status=status), mock.patch.dict(
+                os.environ, FAKE_STATUS=status
+            ), mock.patch.object(test_suite, "build_run_command", then_fail):
+                self.assertNotEqual(self.main(), 0)
+                with open(self.report) as fh:
+                    self.assertTrue(json.load(fh)["any_tests_failed"])
+
+    def test_the_gate_judges_the_run_it_reports(self):
+        # It judged the newest record, which another invocation can have
+        # appended since, on other ranks (fifth review of #269).
+        def seen_with(later):
+            judged = []
+
+            def detect(frame):
+                judged.append([r["build"]["ranks"] for r in frame.to_dict("records")])
+
+            real = test_suite.log_performance
+
+            def log(*args, **kwargs):
+                real(*args, **kwargs)
+                path = os.path.join(
+                    self.vignette,
+                    "Testing",
+                    "performance_metrics_{0}.json".format(self.MACHINE),
+                )
+                with open(path) as fh:
+                    history = json.load(fh)
+                theirs = json.loads(json.dumps(history[max(history)]))
+                theirs["build"]["ranks"] = 64
+                if later:
+                    history["9999-01-01T00:00:00"] = theirs
+                with open(path, "w") as fh:
+                    json.dump(history, fh)
+
+            with mock.patch.object(
+                test_suite, "detect_significant_changes", detect
+            ), mock.patch.object(test_suite, "log_performance", log):
+                self.assertEqual(self.main(), 0)
+            return judged[0]
+
+        self.assertEqual(seen_with(False)[-1], 2)
+        self.assertEqual(seen_with(True)[-1], 2)
+
+    def test_a_record_does_not_name_its_host(self):
+        import datetime
+
+        import check_submission
+
+        self.assertEqual(self.main(), 0)
+        record = self.records()[-1]
+        self.assertIsNone(record["machine_info"]["node"])
+
+        def problems(config, node, tool="insitu"):
+            changed = json.loads(json.dumps(record))
+            changed["machine_info"]["node"] = node
+            changed["build"]["tool"] = tool
+            return check_submission.check_new_record(
+                config, "2026-12-01T00:00:00", changed, datetime.datetime.now()
+            )
+
+        self.assertEqual(problems("site-a", None), [])
+        self.assertIn("host name", problems("site-a", "cn01.example.org")[0])
+        # Recorded without --machine_name, or under a published host's name.
+        self.assertIn("--machine_name", problems("cn01", "cn01.example.org")[0])
+        listed = sorted(check_submission.PUBLIC_NAMES)[0]
+        self.assertEqual(problems(listed, listed), [])
+        # The other suites' records have always had it.
+        self.assertEqual(problems("site-a", "cn01.example.org", "paraview"), [])
+
+    def test_a_history_named_by_its_host_keeps_the_host(self):
+        # Or check_submission.py could not tell that it is one.
+        uname = mock.Mock(node="CN01.example.org")
+        for config, kept in ((None, True), ("cn01", True), ("site-a", False)):
+            with self.subTest(config=config), mock.patch.object(
+                test_suite.platform, "uname", return_value=uname
+            ), mock.patch.object(
+                test_suite, "host_hardware", return_value={}
+            ), mock.patch.object(
+                test_suite.json, "dump"
+            ) as dump:
+                test_suite.log_performance(
+                    "gs99_demo", {"build": {"tool": "insitu"}}, self.vignette, config
+                )
+                (record,) = dump.call_args[0][0].values()
+                self.assertEqual(
+                    record["machine_info"]["node"], uname.node if kept else None
+                )
 
     def test_the_machine_baseline_is_offered_to_the_validator(self):
         args = test_suite.build_parser().parse_args(
@@ -678,11 +739,38 @@ class History(unittest.TestCase):
             }
         )
         self.assertEqual(len(folded), 2)
-        # A killed one could not say its threads either.
-        with_threads, without = repeat(1), repeat(2, run_succeeded=False, insitu=None)
-        with_threads["build"]["threads"] = 4
-        folded = drift.collapse_repeats({"1": with_threads, "2": without})
-        self.assertEqual(len(folded), 1)
+
+    def test_repeats_on_other_threads_are_another_run(self):
+        # One --run-id given twice, with --threads 1 and 4 (fifth review).
+        import drift
+
+        history = {}
+        for index, (threads, seconds) in enumerate(
+            ((1, 10), (1, 10), (4, 40), (4, 40))
+        ):
+            record = self.record(seconds, run_id="r", repeat={"index": 1, "of": 2})
+            record["build"]["threads"] = threads
+            history[str(index)] = record
+        folded = drift.collapse_repeats(history)
+        self.assertEqual(
+            [(r["build"]["threads"], r["execution_time"]) for r in folded.values()],
+            [(1, 10), (4, 40)],
+        )
+
+    def test_a_killed_run_records_the_threads_it_was_given(self):
+        # It leaves no result to say, and must fold with its own repeats.
+        def threads(asked, result=None):
+            args = mock.Mock(test_type="insitu", ranks=4, nodes=1, threads=asked)
+            return test_suite.build_identity(result, args)["threads"]
+
+        with mock.patch.dict(os.environ):
+            os.environ.pop("SLURM_CPUS_PER_TASK", None)
+            self.assertEqual(threads(None), 1)
+            self.assertEqual(threads(4), 4)
+            os.environ["SLURM_CPUS_PER_TASK"] = "8"
+            self.assertEqual(threads(None), 8)
+            self.assertEqual(threads(4), 4)
+            self.assertEqual(threads(None, {"threads": 2}), 2)
 
     def test_the_record_says_how_many_nodes(self):
         args = mock.Mock(test_type="insitu", ranks=4, nodes=2)
