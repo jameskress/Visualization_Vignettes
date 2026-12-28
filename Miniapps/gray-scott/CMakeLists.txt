@@ -53,7 +53,17 @@ set(CMAKE_CXX_FLAGS_DEBUG "-g -rdynamic")
 option(ENABLE_CATALYST "Enable Catalyst writer" OFF)
 option(ENABLE_ASCENT "Enable Ascent writer" OFF)
 option(ENABLE_ADIOS2 "Enable ADIOS2" OFF)
-option(ENABLE_KOMBYNELITE "Enable Kombyne lite in situ writer" OFF)
+option(ENABLE_KOMBYNELITE "Enable the Kombyne writer, linked with Kombyne-lite" OFF)
+option(ENABLE_KOMBYNE_STUB "Enable the Kombyne writer through the public API stub, which loads libkombyne.so at run time" OFF)
+set(KOMBYNE_STUB_DIR "" CACHE PATH "Checkout of https://github.com/Intelligent-Light/kombyne-stub (for ENABLE_KOMBYNE_STUB)")
+if(ENABLE_KOMBYNELITE AND ENABLE_KOMBYNE_STUB)
+  message(FATAL_ERROR "ENABLE_KOMBYNELITE and ENABLE_KOMBYNE_STUB are two ways to get the same Kombyne writer. Please enable only one.")
+endif()
+# Either one builds the Kombyne writer.
+set(GS_KOMBYNE OFF)
+if(ENABLE_KOMBYNELITE OR ENABLE_KOMBYNE_STUB)
+  set(GS_KOMBYNE ON)
+endif()
 option(ENABLE_GPU "Enable GPU execution (no effect yet; organizes the GPU work in phase 4, #38)" OFF)
 if(ENABLE_GPU)
   message(STATUS "ENABLE_GPU is ON but no GPU code exists yet; building the CPU version.")
@@ -65,7 +75,7 @@ set(INSITU_LIBRARIES_ENABLED 0)
 if(ENABLE_ASCENT)
   math(EXPR INSITU_LIBRARIES_ENABLED "${INSITU_LIBRARIES_ENABLED}+1")
 endif()
-if(ENABLE_KOMBYNELITE)
+if(GS_KOMBYNE)
   math(EXPR INSITU_LIBRARIES_ENABLED "${INSITU_LIBRARIES_ENABLED}+1")
 endif()
 
@@ -86,7 +96,7 @@ if(ENABLE_ADIOS2)
   add_definitions(-DUSE_ADIOS2)
 endif()
 
-if(ENABLE_KOMBYNELITE)
+if(GS_KOMBYNE)
   add_definitions(-DUSE_KOMBYNE)
 endif()
 
@@ -226,6 +236,27 @@ if(ENABLE_KOMBYNELITE)
   message(STATUS "Kombyne lite enabled with bundled Conduit.")
 endif()
 
+# Kombyne through the public API stub (Optional). The stub is a small static
+# library that loads the real libkombyne.so when the run starts, so no Kombyne
+# is needed to build.
+if(ENABLE_KOMBYNE_STUB)
+  if(NOT EXISTS "${KOMBYNE_STUB_DIR}/kombyne_stub/CMakeLists.txt")
+    message(FATAL_ERROR "ENABLE_KOMBYNE_STUB needs KOMBYNE_STUB_DIR, a checkout of https://github.com/Intelligent-Light/kombyne-stub (got \"${KOMBYNE_STUB_DIR}\").")
+  endif()
+  # EXCLUDE_FROM_ALL also keeps the stub's own install rules out of ours.
+  add_subdirectory("${KOMBYNE_STUB_DIR}/kombyne_stub" "${CMAKE_CURRENT_BINARY_DIR}/kombyne_stub" EXCLUDE_FROM_ALL)
+  set(GS_KOMBYNE_STUB_COMMIT "unknown")
+  find_package(Git QUIET)
+  if(GIT_FOUND AND EXISTS "${KOMBYNE_STUB_DIR}/.git")
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD WORKING_DIRECTORY "${KOMBYNE_STUB_DIR}"
+      OUTPUT_VARIABLE _kb_commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _kb_rc)
+    if(_kb_rc EQUAL 0)
+      set(GS_KOMBYNE_STUB_COMMIT "${_kb_commit}")
+    endif()
+  endif()
+  message(STATUS "Kombyne enabled through the API stub: ${KOMBYNE_STUB_DIR} (${GS_KOMBYNE_STUB_COMMIT})")
+endif()
+
 #------------------------------------------------------------------------------#
 # Common Library: PerfLogger and run metadata (README.md, Performance)
 #------------------------------------------------------------------------------#
@@ -242,6 +273,9 @@ foreach(_b CATALYST ASCENT ADIOS2 KOMBYNELITE)
     string(APPEND _gs_backends ",${_bl}")
   endif()
 endforeach()
+if(ENABLE_KOMBYNE_STUB)
+  string(APPEND _gs_backends ",kombynestub")
+endif()
 add_custom_target(gs_build_info
   COMMAND ${CMAKE_COMMAND}
           -DSRC_DIR=${CMAKE_CURRENT_SOURCE_DIR}
@@ -303,7 +337,7 @@ if(ENABLE_ADIOS2)
   list(APPEND SRC_FILES simulation/writerADIOS.cpp)
 endif()
 
-if(ENABLE_KOMBYNELITE)
+if(GS_KOMBYNE)
   list(APPEND SRC_FILES simulation/writerKombyne.cpp)
 endif()
 
@@ -367,7 +401,13 @@ if(ENABLE_KOMBYNELITE)
   if(NOT kombynelite_VERSION)
     set(kombynelite_VERSION "unknown")
   endif()
-  target_compile_definitions(gray-scott PRIVATE GS_KOMBYNE_VERSION="${kombynelite_VERSION}")
+  target_compile_definitions(gray-scott PRIVATE GS_KOMBYNE_VERSION="Kombyne-lite ${kombynelite_VERSION}")
+endif()
+
+if(ENABLE_KOMBYNE_STUB)
+  target_link_libraries(gray-scott PRIVATE kombyne_stub ${CMAKE_DL_LIBS})
+  target_compile_definitions(gray-scott PRIVATE GS_KOMBYNE_STUB
+    GS_KOMBYNE_VERSION="Kombyne through API stub ${GS_KOMBYNE_STUB_COMMIT}")
 endif()
 
 

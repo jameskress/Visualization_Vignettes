@@ -242,8 +242,9 @@ To turn a backend on, add it to your user preset with its path, for example:
 ```
 
 The other switches are `ENABLE_ASCENT` (`Ascent_DIR`), `ENABLE_ADIOS2`
-(`ADIOS2_DIR`), `ENABLE_KOMBYNELITE` (`kombynelite_DIR`) and
-`BUILD_ANALYSIS_READER` (the ADIOS2 in transit reader). Ascent and Kombyne
+(`ADIOS2_DIR`), `ENABLE_KOMBYNELITE` (`kombynelite_DIR`),
+`ENABLE_KOMBYNE_STUB` (`KOMBYNE_STUB_DIR`: the same writer, with
+`libkombyne.so` loaded at run time) and `BUILD_ANALYSIS_READER` (the ADIOS2 in transit reader). Ascent and Kombyne
 cannot be enabled together. Building each backend SDK is covered in the
 [build and run guide](docs/build-and-run-guide.md#how-to-build-locally).
 
@@ -305,7 +306,7 @@ distances by 0.1, and multiply output gradients by 0.1, to get solver units.
 | `adios_span`, `adios_memory_selection` | ADIOS2 write paths (span or memory selection) | false |
 | `adios_endstep_barrier` | diagnostic: `MPI_Barrier` before each ADIOS2 `EndStep`, timed as `endstep_barrier`, so `io` is the engine's own time | false |
 | `mesh_type` | mesh description for backends that use it | `image` |
-| `kombynelite_script_path` | Kombyne-lite script | empty |
+| `kombynelite_script_path` | Kombyne pipeline file; `kombyne` output stops at start-up without a readable one | empty |
 | `checkpoint`, `checkpoint_freq`, `checkpoint_output` | ADIOS2 checkpoint after every N completed steps (a restart resumes from exactly that state); needs an `ENABLE_ADIOS2=ON` build (see below) | false, 2000, `ckpt.bp` |
 | `restart`, `restart_input` | restart from a checkpoint; same requirement | false, `ckpt.bp` |
 | `burn_in_steps` | optional: steps to run before output starts | 0 |
@@ -344,8 +345,8 @@ A build has only the optional backends it was configured with (`none` and
 `pvti` are always there). Asking for one it lacks stops the run at start-up,
 before any checkpoint is read, with a message such as
 `Error: output_type "kombyne" needs a build configured with
-ENABLE_KOMBYNELITE=ON; this one was not. This binary supports: none, pvti,
-catalyst_io, catalyst_insitu, ascent, adios.` Rebuild with that option, or
+ENABLE_KOMBYNELITE=ON or ENABLE_KOMBYNE_STUB=ON; this one was not. This
+binary supports: none, pvti, catalyst_io, catalyst_insitu, ascent, adios.` Rebuild with that option, or
 pick one of the listed types.
 
 How to run each one, with example settings, scripts and expected results, is

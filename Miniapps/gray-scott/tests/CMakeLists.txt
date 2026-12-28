@@ -57,6 +57,16 @@ set(_gs_gv ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ghost_volume/ghost_
            --mpiexec ${MPIEXEC_EXECUTABLE} "--mpiexec-numproc-flag=${MPIEXEC_NUMPROC_FLAG}"
            ${_gs_py_mpi_preflags} "--mpiexec-preflags=${GS_TEST_MPIEXEC_PREFLAGS}")
 set(_gs_gv_backends "")
+# A stub build has a Kombyne to test only when it is told where one is.
+set(_gs_test_kombyne ${ENABLE_KOMBYNELITE})
+if(ENABLE_KOMBYNE_STUB)
+  set(GS_KOMBYNE_LIBRARY_DIR "" CACHE PATH "Directory holding libkombyne.so, for the Kombyne tests of an ENABLE_KOMBYNE_STUB build")
+  if(GS_KOMBYNE_LIBRARY_DIR)
+    set(_gs_test_kombyne ON)
+  else()
+    message(STATUS "Kombyne image and ghost volume tests: GS_KOMBYNE_LIBRARY_DIR not set; skipped")
+  endif()
+endif()
 if(Python3_Interpreter_FOUND)
   if(ENABLE_CATALYST)
     get_filename_component(_cat_impl "${catalyst_DIR}/../../catalyst" ABSOLUTE)
@@ -89,7 +99,7 @@ if(Python3_Interpreter_FOUND)
   if(GS_PVPYTHON)
     add_test(NAME gs_ghost_volume_pvti COMMAND ${_gs_gv} --backend pvti --pvpython ${GS_PVPYTHON})
     list(APPEND _gs_gv_backends pvti)
-    if(ENABLE_KOMBYNELITE)
+    if(_gs_test_kombyne)
       add_test(NAME gs_ghost_volume_kombyne COMMAND ${_gs_gv} --backend kombyne --pvpython ${GS_PVPYTHON})
       list(APPEND _gs_gv_backends kombyne)
     endif()
@@ -117,6 +127,24 @@ if(Python3_Interpreter_FOUND AND ENABLE_CATALYST)
               ${_gs_py_mpi_preflags} "--mpiexec-preflags=${GS_TEST_MPIEXEC_PREFLAGS}")
     set_tests_properties(gs_startup_divergent_adios_config PROPERTIES TIMEOUT 120 PROCESSORS 2)
   endif()
+endif()
+# A Kombyne that cannot be used stops the run with an error (it used to end
+# with exit code 0 and no output). A stub build needs no Kombyne for this.
+if(Python3_Interpreter_FOUND AND GS_KOMBYNE)
+  set(_gs_kf_stub "")
+  if(ENABLE_KOMBYNE_STUB)
+    add_library(gs_fake_kombyne SHARED startup/fake_kombyne.c)
+    set_target_properties(gs_fake_kombyne PROPERTIES OUTPUT_NAME kombyne
+      LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/fake_kombyne)
+    set(_gs_kf_stub --stub --fake-lib-dir=$<TARGET_FILE_DIR:gs_fake_kombyne>)
+  endif()
+  add_test(NAME gs_startup_kombyne_failures
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/startup/kombyne_failures.py
+            $<TARGET_FILE:gray-scott>
+            ${PROJECT_SOURCE_DIR}/configs/miniapp-settings/settings-kombyne.json
+            ${MPIEXEC_EXECUTABLE} ${_gs_kf_stub} "--mpiexec-numproc-flag=${MPIEXEC_NUMPROC_FLAG}"
+            ${_gs_py_mpi_preflags} "--mpiexec-preflags=${GS_TEST_MPIEXEC_PREFLAGS}")
+  set_tests_properties(gs_startup_kombyne_failures PROPERTIES TIMEOUT 200 PROCESSORS 2)
 endif()
 # Start-up marks (#255): two ranks, no backend, so it runs everywhere,
 # CI included. metadata.json "startup" and summary.json "startup_after_loop";
@@ -146,6 +174,10 @@ foreach(b IN LISTS _gs_gv_backends)
     LABELS backends TIMEOUT 1800 PROCESSORS 8 RESOURCE_LOCK gs_ghost_volume
     FIXTURES_SETUP gs_ghost_volume)
 endforeach()
+if(ENABLE_KOMBYNE_STUB AND TEST gs_ghost_volume_kombyne)
+  set_property(TEST gs_ghost_volume_kombyne PROPERTY
+    ENVIRONMENT "LD_LIBRARY_PATH=${GS_KOMBYNE_LIBRARY_DIR}:$ENV{LD_LIBRARY_PATH}")
+endif()
 if(_gs_gv_backends)
   add_test(NAME gs_ghost_volume_compare COMMAND ${Python3_EXECUTABLE}
            ${CMAKE_CURRENT_SOURCE_DIR}/ghost_volume/ghost_volume.py --compare ${_gs_gv_dir}
@@ -174,7 +206,7 @@ if(Python3_Interpreter_FOUND AND _gs_no_pil EQUAL 0)
     add_test(NAME gs_render_ascent COMMAND ${_gs_rc} --backend ascent)
     list(APPEND _gs_rc_backends ascent)
   endif()
-  if(ENABLE_KOMBYNELITE)
+  if(_gs_test_kombyne)
     add_test(NAME gs_render_kombyne COMMAND ${_gs_rc} --backend kombyne)
     list(APPEND _gs_rc_backends kombyne)
   endif()
@@ -186,6 +218,10 @@ if(Python3_Interpreter_FOUND AND _gs_no_pil EQUAL 0)
     set_tests_properties(gs_render_${b} PROPERTIES
       LABELS "backends;render" TIMEOUT 1800 PROCESSORS 4)
   endforeach()
+  if(ENABLE_KOMBYNE_STUB AND TEST gs_render_kombyne)
+    set_property(TEST gs_render_kombyne PROPERTY
+      ENVIRONMENT "LD_LIBRARY_PATH=${GS_KOMBYNE_LIBRARY_DIR}:$ENV{LD_LIBRARY_PATH}")
+  endif()
   # The .pvti read by pvbatch on several ranks must match one reader (#181).
   # gs_render_pvti reads in serial pvpython, which takes the writer's pieces
   # as written; ParaView's parallel reader splits the whole extent its own

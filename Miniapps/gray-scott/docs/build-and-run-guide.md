@@ -245,6 +245,22 @@ tar zxvf kombynelite-v1.5-linux-x86_64.tar.gz   # the name of the file you downl
 
 The Lite archive also carries its own Conduit (0.5.1), which is why `ENABLE_ASCENT` and `ENABLE_KOMBYNELITE` cannot both be on.
 
+**Another Kombyne, through the public API stub.** Intelligent Light publishes [kombyne-stub](https://github.com/Intelligent-Light/kombyne-stub), a small open source (BSD-3) library with the whole Kombyne C API. It draws nothing itself: when the run starts it loads the real `libkombyne.so` and passes every call on. Use it if you have a Kombyne that comes as `libkombyne.so`; use Kombyne-lite, which is a static library, as above. `gray-scott` then builds without any Kombyne installed:
+
+```bash
+git clone https://github.com/Intelligent-Light/kombyne-stub.git /path/to/kombyne-stub
+git -C /path/to/kombyne-stub checkout bf20df6   # the version tested here
+# In your CMake configuration, instead of ENABLE_KOMBYNELITE and kombynelite_DIR:
+# -DENABLE_KOMBYNE_STUB=ON -DKOMBYNE_STUB_DIR=/path/to/kombyne-stub
+# When you run:
+export LD_LIBRARY_PATH=/directory/with/libkombyne.so:$LD_LIBRARY_PATH
+```
+
+* `libkombyne.so` must be built with the same MPI as `gray-scott`. The stub does not remove that requirement.
+* Ascent stays off with the stub too: a Kombyne with its own Conduit beside Ascent's is not tested.
+* `metadata.json` records the stub's commit as the backend version and the path of the `libkombyne.so` that was loaded as `implementation_library`.
+* Tested on the workstation only, with Kombyne-lite 1.5 repackaged as a `libkombyne.so`: the images were identical to those of the Kombyne-lite build. Not yet tested with a full Kombyne or with Cray MPICH.
+
 ### Building Gray-Scott with CMake presets (recommended)
 
 The miniapp ships `CMakePresets.json` (CMake 3.22 or newer). The presets keep every optional backend off and put each build under `build/<preset>`. The one machine-local path, `VTK_DIR` (VTK from your ParaView build), goes in a `CMakeUserPresets.json` next to it, which git ignores; copy `CMakeUserPresets.json.example` and edit the path.
@@ -258,7 +274,7 @@ cmake --build --preset my-host-cpu -j
 mpirun -np 2 build/my-host-cpu/gray-scott --settings-file=configs/miniapp-settings/settings-none.json
 ```
 
-Presets: `host-cpu` (Release), `host-cpu-debug`, `host-cpu-timers` (Release with `ENABLE_TIMERS`). `ENABLE_GPU` exists and is off; it does nothing until the GPU work (#38). Backends are turned on in your user preset with `ENABLE_CATALYST`, `ENABLE_ASCENT`, `ENABLE_ADIOS2` or `ENABLE_KOMBYNELITE` plus their `_DIR` paths.
+Presets: `host-cpu` (Release), `host-cpu-debug`, `host-cpu-timers` (Release with `ENABLE_TIMERS`). `ENABLE_GPU` exists and is off; it does nothing until the GPU work (#38). Backends are turned on in your user preset with `ENABLE_CATALYST`, `ENABLE_ASCENT`, `ENABLE_ADIOS2` or `ENABLE_KOMBYNELITE` (or `ENABLE_KOMBYNE_STUB`) plus their `_DIR` paths.
 
 ### Building Gray-Scott by hand
 
@@ -957,6 +973,8 @@ OMP_NUM_THREADS=2 KB_TIMERS_ENABLED=true mpirun -np 4 ../build/kombyne/gray-scot
 
 This runs a 64^3 grid for 100 steps with output every 10 and takes about 10 seconds. Kombyne creates `extracts/` itself; it holds 20 PNG files (`kombyne_slice_u_ts_*.png`, `kombyne_iso_u_ts_*.png`). The run also writes `timings.000N.txt` per rank (Kombyne's timers, below) and `perf/<run>/` (the miniapp's performance log; the metadata records the backend as `Kombyne-lite unknown`, since the Lite package gives CMake no version). Set `OMP_NUM_THREADS`: without it each rank starts one OpenMP thread per core.
 
+If Kombyne cannot be used, the run stops at start-up with an error and a non-zero exit code: the pipeline file is not set, cannot be read or cannot be loaded, Kombyne does not start, or (stub builds) `libkombyne.so` cannot be loaded. A Kombyne error in a later output step stops the run too.
+
 ### Step 4: Check it
 
 From the miniapp directory (`cd ..` from `run-kombyne`):
@@ -965,7 +983,7 @@ From the miniapp directory (`cd ..` from `run-kombyne`):
 ctest --test-dir build/kombyne -R kombyne --no-tests=error --output-on-failure
 ```
 
-`gs_render_kombyne` (registered when CMake finds Python 3 with NumPy and Pillow) renders an isosurface on 1 and 4 ranks and compares the images; `gs_ghost_volume_kombyne` (registered only when `GS_PVPYTHON` is set, either from a `pvpython` on `PATH` at configure time or from `-DGS_PVPYTHON=<pvpython>` in Step 1) reads the `kombyne-save-data.yaml` export on 1, 2, 4 and 8 ranks and counts cells. Check that the CTest summary lists both; `--no-tests=error` fails the command only when neither is registered. Kombyne's export writes its ghost mask as `__ghostCells` (1 = real), not `vtkGhostType`, so apply it before measuring anything in ParaView (`docs/in-situ-backends.md`, Kombyne-lite).
+`gs_render_kombyne` (registered when CMake finds Python 3 with NumPy and Pillow) renders an isosurface on 1 and 4 ranks and compares the images; `gs_ghost_volume_kombyne` (registered only when `GS_PVPYTHON` is set, either from a `pvpython` on `PATH` at configure time or from `-DGS_PVPYTHON=<pvpython>` in Step 1) reads the `kombyne-save-data.yaml` export on 1, 2, 4 and 8 ranks and counts cells. Check that the CTest summary lists all three; `gs_startup_kombyne_failures` checks the errors described in Step 3. In a stub build the first two are registered only with `-DGS_KOMBYNE_LIBRARY_DIR=<directory with libkombyne.so>`. Kombyne's export writes its ghost mask as `__ghostCells` (1 = real), not `vtkGhostType`, so apply it before measuring anything in ParaView (`docs/in-situ-backends.md`, Kombyne-lite).
 
 <details>
 <summary>Sample console output (4 ranks)</summary>

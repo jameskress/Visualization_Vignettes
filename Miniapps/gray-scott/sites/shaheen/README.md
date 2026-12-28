@@ -167,7 +167,9 @@ Open MPI built with C++ bindings (`sites/ibex/README.md`): the paper's
 Kombyne jobs on 32 nodes (1,024 ranks, the footnote in
 `2026-WOIV-scripts/plot_performance.py`), and the #71 recheck at 1024^3 on
 64 ranks. Running Kombyne at scale here needs a build of the full Kombyne
-from source against Cray MPICH.
+from source against Cray MPICH. `ENABLE_KOMBYNE_STUB` (build and run guide,
+Kombyne) is the option meant for such a library; it is not tested here yet,
+and `generate_experiments.py` does not count a stub build as having Kombyne.
 
 So Paper 1 on Shaheen has no Kombyne points. `generate_experiments.py`
 reads the backend list that `gray-scott` records at build time
