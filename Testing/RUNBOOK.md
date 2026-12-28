@@ -483,8 +483,8 @@ What the job scripts work around, so you do not rediscover it:
   XVFB_PID=$!
   # then the modules, the venv, and from Testing/. The token says which job's
   # report ex11 belongs to, so take it from that job's own log, not from the
-  # report on disk, which a later job may have written. Without it, the job's
-  # results are missing from the merged report:
+  # report on disk, which a later job may have written. Without it, the call
+  # stops before it runs ex11:
   #   export VV_SUMMARY_RUN=$(sed -n 's/^  summary_run: //p' vv-pv-suite.<jobid>.out | tail -n 1)
   #   python -E test_suite.py ../ --test_type ParaView ... --test_number 11 --no-offscreen --merge-summary
   kill "$XVFB_PID"; rm -f "$XAUTHORITY"

@@ -135,10 +135,9 @@ performance gate refuses to compare across a schema boundary.
 
 **`any_tests_failed` in the summary report can be `true` while the suite exits
 0**, and that is not a contradiction. The five correctness gates feed the exit
-code; the *performance* gate does not, and neither does `merge_not_done` (an
-earlier call's results are missing from the report). The performance gate flags
-any metric that moved more than 10% against the previous run, and on a shared
-workstation `cpu_usage_percent` crosses that on the short vignettes routinely. Read the exit code for pass/fail
+code; the *performance* gate does not. It flags any metric that moved more than
+10% against the previous run, and on a shared workstation `cpu_usage_percent`
+crosses that on the short vignettes routinely. Read the exit code for pass/fail
 and the performance section as a prompt to look. It will mean much more on a
 Slurm allocation than it does here.
 
@@ -300,9 +299,8 @@ XVFB_SCREEN=1280x1280x24 ../Scripts/run_with_display.sh \
 Pass the **same `--run-id`** to both so `manage_metrics.py --remove-run` can
 undo the pair as one unit. Run both in the same shell: `--merge-summary` adds
 ex11 to the summary report the first call wrote only when `VV_SUMMARY_RUN` is
-set to the same value in both. Otherwise ex11's results go to a report of their own, named
-`...+refused_summary_report.json` and marked `merge_not_done` and
-`any_tests_failed`, and the first call's report stays without them.
+set to the same value in both. Otherwise the second call stops with exit
+code 2 before it runs ex11.
 
 ### VisIt
 

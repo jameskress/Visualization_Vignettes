@@ -122,6 +122,8 @@ bash $KIT/Visualization_Vignettes/Testing/gpu_handoff/collect_results.sh $SCRATC
 ```
 
 That tars the metric files, the per-machine baselines, the summary reports
-and the logs. Carry the tarball back to the connected machine; on the
-workstation, untar over the repo on a branch and open a PR. Nothing else
+and the logs. Check that each job's log has the line `Summary report saved at`:
+without it the job stopped before it wrote a report, and the report in the
+tarball is an older run's. Carry the tarball back to the connected machine; on
+the workstation, untar over the repo on a branch and open a PR. Nothing else
 needs to come back.

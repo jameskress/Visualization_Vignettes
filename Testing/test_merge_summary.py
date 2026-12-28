@@ -142,13 +142,6 @@ class Merge(unittest.TestCase):
             [list(e)[0] for e in merged["failed_runs"]], ["ex09_m", "ex11_s"]
         )
 
-    def test_merge_decision(self):
-        mine = {"summary_run": "job1"}
-        self.assertIsNone(test_suite.merge_decision(mine, "job1"))
-        self.assertIn("another run", test_suite.merge_decision(mine, "job2"))
-        self.assertIn("another run", test_suite.merge_decision({}, "job1"))
-        self.assertIn("not set", test_suite.merge_decision(mine, None))
-
     def test_the_option_exists(self):
         args = test_suite.build_parser().parse_args(
             ["../", "--test_type", "VisIt", "--merge-summary"]
@@ -168,12 +161,6 @@ def write_result(suite, name):
     with open(os.path.join(testing, test_suite.RUN_RESULT_FILENAME), "w") as f:
         json.dump({"succeeded": True}, f)
     return os.path.realpath(testing)
-
-
-def real_write(path, data):
-    """write_json_atomic without replace_file, which a test makes fail."""
-    with open(path, "w") as f:
-        json.dump(data, f)
 
 
 def call(suite, selected, merge, token, local=True):
@@ -209,6 +196,22 @@ class TwoCalls(unittest.TestCase):
         with open(path) as f:
             return json.load(f)
 
+    def kept(self, token):
+        return test_suite.run_report_path(REPORT, "job").replace(
+            ".job.", ".{0}.".format(token)
+        )
+
+    def reports(self):
+        return [n for n in os.listdir(HERE) if n.startswith("VisIt_" + MACHINE)]
+
+    def text(self, name):
+        with open(os.path.join(HERE, name)) as f:
+            return f.read()
+
+    def fail_run(self, testing):
+        with open(os.path.join(testing, test_suite.RUN_RESULT_FILENAME), "w") as f:
+            json.dump({"succeeded": False, "returncode": 1}, f)
+
     def test_the_ex11_call_merges_into_its_own_run(self):
         call(self.suite, {self.ex00}, False, "job7")
         _, printed = call(self.suite, {self.ex11}, True, "job7")
@@ -220,67 +223,133 @@ class TwoCalls(unittest.TestCase):
         self.assertEqual(report["skipped_tests"], [])
         self.assertEqual(report["summary_run"], "job7")
 
-    def test_another_runs_report_is_left_alone(self):
-        call(self.suite, {self.ex00}, False, "job7")
-        before = self.read()
-        _, printed = call(self.suite, {self.ex11}, True, "job8")
-        self.assertIn("not merged", printed)
-        self.assertEqual(self.read(), before)
-        report = self.read(self.kept("job8+refused"))
-        self.assertTrue(report["test_results"]["ex00_demo"].get("skipped"))
-        self.assertIn("another run", report["merge_not_done"])
-        self.assertTrue(report["any_tests_failed"])
-
-    def test_two_jobs_each_get_their_own_ex11(self):
-        # Job B finished before job A's ex11 was run by hand (CodeRabbit on
-        # #268): each call merges into its own run, whatever came last.
-        call(self.suite, {self.ex00}, False, "jobA")
-        call(self.suite, {self.ex00}, False, "jobB")
-        for job in ("jobA", "jobB"):
-            call(self.suite, {self.ex11}, True, job)
-            merged = self.read()
-            self.assertEqual(merged["summary_run"], job)
-            self.assertNotIn("merge_not_done", merged)
-            self.assertEqual(merged["skipped_tests"], [])
-            self.assertFalse(os.path.exists(self.kept(job)))
-
-    def kept(self, token):
-        return os.path.join(
-            HERE, "VisIt_{0}.{1}_summary_report.json".format(MACHINE, token)
-        )
-
-    def test_a_later_jobs_first_call_keeps_an_unfinished_report(self):
-        # The runbook's case: job B starts and finishes before job A's ex11 is
-        # run by hand. B's ordinary first call wrote over A's report.
+    def test_each_run_merges_into_its_own_report(self):
+        # The runbook's case: job B, or a run without a token, starts and
+        # finishes before job A's ex11 is run by hand (CodeRabbit on #268).
         for later in ("jobB", None):
             with self.subTest(later=later):
+                self.remove_reports()
                 call(self.suite, {self.ex00}, False, "jobA")
                 call(self.suite, {self.ex00}, False, later)
-                self.assertTrue(os.path.isfile(self.kept("jobA")))
-                call(self.suite, {self.ex11}, True, "jobA")
-                merged = self.read()
-                self.assertEqual(merged["summary_run"], "jobA")
-                self.assertNotIn("merge_not_done", merged)
-                self.assertFalse(os.path.exists(self.kept("jobA")))
-
-    def test_a_complete_report_is_replaced_not_kept(self):
-        call(self.suite, {self.ex00, self.ex11}, False, "jobA")
-        self.assertEqual(self.read()["skipped_tests"], [])
-        call(self.suite, {self.ex00}, False, "jobB")
-        self.assertFalse(os.path.exists(self.kept("jobA")))
+                for job in ("jobA", later) if later else ("jobA",):
+                    call(self.suite, {self.ex11}, True, job)
+                    merged = self.read()
+                    self.assertEqual(merged["summary_run"], job)
+                    self.assertEqual(merged["skipped_tests"], [])
+                    self.assertEqual(self.read(self.kept(job)), merged)
 
     def test_a_run_started_over_forgets_its_first_attempt(self):
-        with open(os.path.join(self.ex00, test_suite.RUN_RESULT_FILENAME), "w") as f:
-            json.dump({"succeeded": False, "returncode": 1}, f)
+        self.fail_run(self.ex00)
         call(self.suite, {self.ex00}, False, "jobA")
         write_result(self.suite, "ex00_demo")
         call(self.suite, {self.ex00}, False, "jobA")
         call(self.suite, {self.ex11}, True, "jobA")
         self.assertEqual(self.read()["failed_runs"], [])
-        # Its vignettes all run at once: no copy is left either.
+
+    def main(self, token, *extra):
+        """main() for ex11 with --merge-summary; (exit code, what it printed,
+        whether it ran the vignette)."""
+        vignettes = os.path.join(self.suite, "VisIt_Vignettes")
+        os.makedirs(os.path.join(vignettes, "ex11_slice"), exist_ok=True)
+        argv = [self.suite, "--test_type", "VisIt", "--machine_name", MACHINE]
+        argv += ["--skip-preflight", "--merge-summary", "--test_number", "0"]
+        out = io.StringIO()
+        env = {test_suite.SUMMARY_RUN_ENV: token or ""}
+        with mock.patch.dict(os.environ, env), mock.patch.object(
+            test_suite, "LOCAL_RUN", False
+        ), mock.patch.object(test_suite, "run_test") as ran, mock.patch.object(
+            test_suite, "create_summary_report"
+        ), mock.patch.object(
+            test_suite, "check_failure", return_value=False
+        ), mock.patch.object(
+            test_suite, "is_vignette_dir", return_value=True
+        ):
+            with contextlib.redirect_stdout(out):
+                code = test_suite.main(argv + list(extra))
+        return code, out.getvalue(), ran.called
+
+    def test_a_call_that_cannot_merge_runs_nothing(self):
+        # Refused only at its end, it had appended its records, and repeating
+        # it filed ex11 twice under one run id (review of #268).
+        good = {"summary_run": "job7", "test_results": {}}
+        for token, content, why in (
+            (None, good, "is not set"),
+            ("wrong", good, "no earlier report"),
+            ("job7", "{", "unreadable"),
+            ("job7", [], "not a summary report"),
+            ("job7", {"summary_run": "job7"}, "not a summary report"),
+            ("job7", dict(good, test_results=[1]), "not a summary report"),
+            ("job7", dict(good, summary_run="jobB"), "belongs to the run"),
+        ):
+            for extra in ((), ("--submit",)):
+                with self.subTest(why=why, extra=extra):
+                    self.remove_reports()
+                    with open(self.kept("job7"), "w") as f:
+                        f.write(content if content == "{" else json.dumps(content))
+                    before = {n: self.text(n) for n in self.reports()}
+                    code, printed, ran = self.main(token, *extra)
+                    self.assertEqual((code, ran), (2, False))
+                    self.assertIn(why, printed)
+                    self.assertEqual({n: self.text(n) for n in self.reports()}, before)
+        with open(self.kept("job7"), "w") as f:
+            json.dump(good, f)
+        self.assertEqual(self.main("job7")[::2], (0, True))
+
+    def test_a_report_lost_during_the_call_is_an_error(self):
         call(self.suite, {self.ex00}, False, "jobA")
-        call(self.suite, {self.ex00, self.ex11}, False, "jobA")
-        self.assertFalse(os.path.exists(self.kept("jobA")))
+        before = self.read()
+        os.remove(self.kept("jobA"))
+        with self.assertRaises(RuntimeError):
+            call(self.suite, {self.ex11}, True, "jobA")
+        self.assertEqual(self.read(), before)
+
+    def test_a_write_that_fails_loses_no_results(self):
+        # CodeRabbit on #268: with only the run's own copy out of date, the
+        # next merge brought back results that a later call had replaced.
+        call(self.suite, {self.ex00}, False, "jobA")
+        self.fail_run(self.ex11)
+        real = test_suite.write_json_atomic
+        for full in (self.kept("jobA"), REPORT):
+            with self.subTest(full=os.path.basename(full)):
+
+                def write(path, data):
+                    if path == full:
+                        raise OSError(28, "No space left on device")
+                    real(path, data)
+
+                before = self.read()
+                with mock.patch.object(test_suite, "write_json_atomic", write):
+                    with self.assertRaises(OSError):
+                        call(self.suite, {self.ex11}, True, "jobA")
+                self.assertEqual(self.read(), before)
+        # The second time only the shared report was full.
+        call(self.suite, {self.ex00}, True, "jobA")
+        self.assertEqual(
+            [list(entry)[0] for entry in self.read()["failed_runs"]], ["ex11_slice"]
+        )
+
+    def test_tokens_make_safe_and_separate_file_names(self):
+        def path(token):
+            return test_suite.run_report_path("/x/VisIt_m_summary_report.json", token)
+
+        self.assertEqual(path("job-7"), "/x/VisIt_m_summary_report.job-7.json")
+        self.assertEqual(os.path.dirname(path("../a b")), "/x")
+        self.assertNotEqual(path("j/1"), path("j_1"))
+        for long in ("t" * 300, "\u6f22" * 80):
+            self.assertLess(len(os.path.basename(path(long)).encode()), 200)
+            self.assertNotEqual(path(long), path(long + "t"))
+
+    def test_clean_removes_every_report(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        shared = os.path.join(folder, "VisIt_m_summary_report.json")
+        own = test_suite.run_report_path(shared, "job7")
+        for name in (shared, own, own + ".12.tmp", shared + ".12.tmp"):
+            with open(name, "w") as f:
+                f.write("{}")
+        with contextlib.redirect_stdout(io.StringIO()):
+            test_suite.clean_test_files(folder)
+        self.assertEqual(os.listdir(folder), [])
 
     def test_results_and_lists_agree_on_a_vignette_the_first_call_lacked(self):
         # test_results said ex09 failed; failed_runs was empty (pre-review).
@@ -291,311 +360,11 @@ class TwoCalls(unittest.TestCase):
         self.assertEqual([list(e)[0] for e in report["failed_runs"]], ["ex09_mesh"])
         self.assertTrue(report["any_tests_failed"])
 
-    def test_a_refused_merge_keeps_a_finished_report(self):
-        # The runbook's recipe with the wrong job's token, or none; the call
-        # repeated; and a finished report that has no token itself.
-        for owner in ("jobB", None):
-            for token in ("wrong", None):
-                with self.subTest(owner=owner, token=token):
-                    self.remove_reports()
-                    call(self.suite, {self.ex00, self.ex11}, False, owner)
-                    before = self.read()
-                    kept = self.kept((token or "") + "+refused")
-                    for _ in range(3):
-                        _, printed = call(self.suite, {self.ex11}, True, token)
-                        self.assertEqual(self.read(), before)
-                        self.assertIn("merge_not_done", self.read(kept))
-                        self.assertIn("saved at: " + kept, printed)
-
-    def test_the_right_token_after_a_wrong_one_merges_fully(self):
-        call(self.suite, {self.ex00}, False, "jobA")
-        call(self.suite, {self.ex11}, True, "wrong")
-        call(self.suite, {self.ex11}, True, "jobA")
-        self.assertNotIn("merge_not_done", self.read())
-        self.assertEqual(self.read()["skipped_tests"], [])
-
-    def refuse(self):
-        """One failed read of the run's reports, or a field that changed type
-        between the calls. The refused calls' own file stays readable."""
-
-        def problem(earlier, later):
-            marked = earlier.get("merge_not_done")
-            return None if marked else "malformed (a test)"
-
-        return mock.patch.object(test_suite, "shape_problem", problem)
-
-    def fail(self, testing):
-        with open(os.path.join(testing, test_suite.RUN_RESULT_FILENAME), "w") as f:
-            json.dump({"succeeded": False, "returncode": 1}, f)
-
-    def failed(self, report):
-        return [list(entry)[0] for entry in report["failed_runs"]]
-
-    def test_a_refused_merge_keeps_the_runs_own_report(self):
-        # One failed read, or a field that changed type between the calls.
-        for others in ((), ("jobB",)):
-            with self.subTest(others=others):
-                self.remove_reports()
-                call(self.suite, {self.ex00}, False, "jobA")
-                full = self.read(self.kept("jobA"))
-                for other in others:
-                    call(self.suite, {self.ex00}, False, other)
-                with self.refuse():
-                    call(self.suite, {self.ex11}, True, "jobA")
-                self.assertEqual(self.read(self.kept("jobA")), full)
-                call(self.suite, {self.ex11}, True, "jobA")
-                merged = self.read()
-                self.assertNotIn("merge_not_done", merged)
-                self.assertNotIn("skipped", merged["test_results"]["ex00_demo"])
-
-    def test_a_failure_in_a_refused_call_is_not_lost(self):
-        # Also when a second call is refused, and when the shared report is
-        # another run's.
-        ex05 = write_result(self.suite, "ex05_x")
-        ex07 = write_result(self.suite, "ex07_y")
-        self.fail(self.ex11)
-        for other in (None, "jobB"):
-            with self.subTest(other=other):
-                self.remove_reports()
-                call(self.suite, {self.ex00}, False, "jobA")
-                if other:
-                    call(self.suite, {self.ex00}, False, other)
-                with self.refuse():
-                    call(self.suite, {self.ex11}, True, "jobA")
-                    call(self.suite, {ex05}, True, "jobA")
-                call(self.suite, {ex07}, True, "jobA")
-                merged = self.read()
-                self.assertEqual(self.failed(merged), ["ex11_slice"])
-                self.assertTrue(merged["any_tests_failed"])
-                self.assertNotIn("merge_not_done", merged)
-                self.assertEqual(merged["skipped_tests"], [])
-                self.assertFalse(os.path.exists(self.kept("jobA+refused")))
-
-    def test_an_older_refused_pass_does_not_replace_a_failure(self):
-        ex05 = write_result(self.suite, "ex05_x")
-        call(self.suite, {self.ex00}, False, "jobA")
-        with self.refuse():
-            call(self.suite, {self.ex11}, True, "jobA")
-        self.fail(self.ex11)
-        real = test_suite.write_json_atomic
-
-        def cut_short(path, data):
-            if path == REPORT:
-                raise KeyboardInterrupt
-            real(path, data)
-
-        with mock.patch.object(test_suite, "write_json_atomic", cut_short):
-            with self.assertRaises(KeyboardInterrupt):
-                call(self.suite, {self.ex11}, True, "jobA")
-        call(self.suite, {ex05}, True, "jobA")
-        self.assertEqual(self.failed(self.read()), ["ex11_slice"])
-
-    def test_a_failure_in_a_refused_repeat_is_not_dropped(self):
-        # ex11 had passed; repeated, it failed in a call that was refused.
-        ex05 = write_result(self.suite, "ex05_x")
-        call(self.suite, {self.ex00, self.ex11}, False, "jobA")
-        self.fail(self.ex11)
-        with self.refuse():
-            call(self.suite, {self.ex11}, True, "jobA")
-        call(self.suite, {ex05}, True, "jobA")
-        self.assertEqual(self.failed(self.read()), ["ex11_slice"])
-        self.assertTrue(self.read()["any_tests_failed"])
-        # Repeated once more and passed, it is a pass.
-        write_result(self.suite, "ex11_slice")
-        call(self.suite, {self.ex11}, True, "jobA")
-        self.assertEqual(self.failed(self.read()), [])
-
-    def test_every_gate_counts_as_a_failure(self):
-        for key in ("run_succeeded", "csv_comparison_passed"):
-            self.assertTrue(test_suite.failed(dict(OK, **{key: False})))
-        self.assertFalse(test_suite.failed(OK))
-        self.assertFalse(test_suite.failed(dict(OK, csv_comparison_passed=None)))
-
-    def test_a_run_started_over_and_cut_short_forgets_too(self):
-        call(self.suite, {self.ex00}, False, "jobA")
-        with self.refuse():
-            call(self.suite, {self.ex11}, True, "jobA")
-        with mock.patch.object(
-            test_suite, "write_json_atomic", side_effect=KeyboardInterrupt
-        ):
-            with self.assertRaises(KeyboardInterrupt):
-                call(self.suite, {self.ex00}, False, "jobA")
-        self.assertFalse(os.path.exists(self.kept("jobA+refused")))
-
-    def test_a_report_that_cannot_be_opened_is_not_replaced(self):
-        call(self.suite, {self.ex00, self.ex11}, False, "jobB")
-        before = self.read()
-        real = open
-
-        def deny(path, *args, **kwargs):
-            if path == REPORT and not args:
-                raise PermissionError(13, "Permission denied")
-            return real(path, *args, **kwargs)
-
-        with mock.patch("builtins.open", deny):
-            _, printed = call(self.suite, {self.ex11}, True, "jobA")
-        self.assertIn("stays", printed)
-        self.assertEqual(self.read(), before)
-
-    def test_a_refused_file_that_cannot_be_written(self):
-        call(self.suite, {self.ex00}, False, "jobB")
-        before = self.read()
-        real = test_suite.write_json_atomic
-
-        def write(path, data):
-            if test_suite.REFUSED in path:
-                raise OSError(28, "No space left on device")
-            real(path, data)
-
-        with mock.patch.object(test_suite, "write_json_atomic", write):
-            _, printed = call(self.suite, {self.ex11}, True, "wrong")
-        self.assertIn("NOT saved", printed)
-        self.assertEqual(self.read(), before)
-
-    def test_the_only_copy_that_cannot_be_moved_stays(self):
-        call(self.suite, {self.ex00, self.ex11}, False, "jobA")
-        before = self.read()
-        with self.refuse(), mock.patch.object(
-            test_suite, "replace_file", side_effect=PermissionError(13, "in use")
-        ), mock.patch.object(
-            test_suite,
-            "write_json_atomic",
-            real_write,
-        ):
-            _, printed = call(self.suite, {self.ex11}, True, "jobA")
-        self.assertIn("stays as it is", printed)
-        self.assertEqual(self.read(), before)
-
-    def test_an_own_copy_is_not_replaced_by_the_shared_report(self):
-        call(self.suite, {self.ex00}, False, "jobA")
-        with open(self.kept("jobA"), "w") as f:
-            json.dump({"mine": 1}, f)
-        with self.refuse():
-            call(self.suite, {self.ex11}, True, "jobA")
-        self.assertEqual(self.read(self.kept("jobA")), {"mine": 1})
-
-    def test_a_refused_call_forgotten_by_a_run_started_over(self):
-        call(self.suite, {self.ex00}, False, "jobA")
-        with self.refuse():
-            call(self.suite, {self.ex11}, True, "jobA")
-        call(self.suite, {self.ex00}, False, "jobA")
-        ex05 = write_result(self.suite, "ex05_x")
-        call(self.suite, {ex05}, True, "jobA")
-        self.assertTrue(self.read()["test_results"]["ex11_slice"].get("not_run"))
-
-    def test_another_runs_refused_results_are_not_taken_in(self):
-        call(self.suite, {self.ex00}, False, "jobA")
-        test_suite.write_json_atomic(
-            self.kept("jobA+refused"),
-            report({"ex11_slice": OK}, summary_run="jobB", merge_not_done="x"),
-        )
-        ex05 = write_result(self.suite, "ex05_x")
-        call(self.suite, {ex05}, True, "jobA")
-        self.assertTrue(self.read()["test_results"]["ex11_slice"].get("not_run"))
-
-    def test_a_full_disk_does_not_delete_the_only_copy(self):
-        # Shared report: jobB's. Neither write of jobA's merge fits.
-        call(self.suite, {self.ex00}, False, "jobA")
-        call(self.suite, {self.ex00}, False, "jobB")
-        full = self.read(self.kept("jobA"))
-        with mock.patch.object(
-            test_suite, "write_json_atomic", side_effect=OSError(28, "No space left")
-        ):
-            with self.assertRaises(OSError):
-                call(self.suite, {self.ex11}, True, "jobA")
-        self.assertEqual(self.read(self.kept("jobA")), full)
-        call(self.suite, {self.ex11}, True, "jobA")
-        self.assertEqual(self.read()["skipped_tests"], [])
-        self.assertNotIn("merge_not_done", self.read())
-
-    def test_a_copy_left_behind_holds_the_latest_results(self):
-        # The finished run's copy could not be removed; without ex11's failure
-        # in it, a repeated ex00 made the run read as passed.
-        call(self.suite, {self.ex00}, False, "jobA")
-        self.fail(self.ex11)
-        with mock.patch.object(test_suite.os, "remove", side_effect=PermissionError):
-            call(self.suite, {self.ex11}, True, "jobA")
-        self.assertTrue(os.path.exists(self.kept("jobA")))
-        call(self.suite, {self.ex00}, True, "jobA")
-        self.assertEqual(self.failed(self.read()), ["ex11_slice"])
-        self.assertTrue(self.read()["any_tests_failed"])
-
-    def test_a_corrupt_own_copy_does_not_block_the_run(self):
-        call(self.suite, {self.ex00}, False, "jobA")
-        with open(self.kept("jobA"), "w") as f:
-            f.write("{")
-        call(self.suite, {self.ex11}, True, "jobA")
-        self.assertNotIn("merge_not_done", self.read())
-        self.assertEqual(self.read()["skipped_tests"], [])
-
-        # With no good one either, the reason is its own copy's.
-        call(self.suite, {self.ex00}, False, "jobA")
-        call(self.suite, {self.ex00}, False, "jobB")
-        with open(self.kept("jobA"), "w") as f:
-            f.write("{")
-        merged, _ = call(self.suite, {self.ex11}, True, "jobA")
-        self.assertIn("unreadable", merged["merge_not_done"])
-
-    def test_a_finished_runs_only_report_survives_a_failed_read(self):
-        call(self.suite, {self.ex00, self.ex11}, False, "jobA")
-        full = self.read()
-        with self.refuse():
-            call(self.suite, {self.ex11}, True, "jobA")
-        self.assertEqual(self.read(self.kept("jobA")), full)
-        call(self.suite, {self.ex11}, True, "jobA")
-        self.assertNotIn("merge_not_done", self.read())
-        self.assertNotIn("skipped", self.read()["test_results"]["ex00_demo"])
-
     def test_a_call_that_ran_nothing_names_the_runs_own_report(self):
         call(self.suite, {self.ex00}, False, "jobA")
         call(self.suite, {self.ex00}, False, "jobB")
         _, printed = call(self.suite, set(), True, "jobA")
         self.assertIn("unchanged: " + self.kept("jobA"), printed)
-
-    def test_a_skip_by_design_does_not_leave_a_file_per_run(self):
-        # ex06 without its download is skipped in every run, finished or not.
-        ex06 = write_result(self.suite, "ex06_big")
-        with open(os.path.join(ex06, test_suite.RUN_RESULT_FILENAME), "w") as f:
-            json.dump({"succeeded": True, "skipped": True, "skip_reason": "no data"}, f)
-        for job in ("jobA", "jobB"):
-            call(self.suite, {self.ex00, ex06}, False, job)
-            call(self.suite, {self.ex11}, True, job)
-            self.assertEqual(self.read()["skipped_tests"], [{"ex06_big": "no data"}])
-        self.assertFalse(os.path.exists(self.kept("jobA")))
-
-    def test_a_copy_that_cannot_be_written_or_removed_is_not_fatal(self):
-        call(self.suite, {self.ex00}, False, "jobA")
-        real = test_suite.write_json_atomic
-
-        def write(path, data):
-            if path == self.kept("jobA"):
-                raise OSError(28, "No space left on device")
-            real(path, data)
-
-        with mock.patch.object(test_suite, "write_json_atomic", write):
-            _, printed = call(self.suite, {self.ex00}, False, "jobA")
-        self.assertIn("could not write", printed)
-        # The older copy is out of date, so nothing merges into it.
-        self.assertFalse(os.path.exists(self.kept("jobA")))
-        call(self.suite, {self.ex00}, False, "jobA")
-        with mock.patch.object(test_suite.os, "remove", side_effect=PermissionError):
-            _, printed = call(self.suite, {self.ex11}, True, "jobA")
-        self.assertIn("could not remove", printed)
-        self.assertNotIn("merge_not_done", self.read())
-
-    def test_tokens_make_safe_and_separate_file_names(self):
-        def path(token):
-            return test_suite.run_report_path("/x/VisIt_m_summary_report.json", token)
-
-        self.assertEqual(path("job-7"), "/x/VisIt_m.job-7_summary_report.json")
-        self.assertEqual(os.path.dirname(path("../a b")), "/x")
-        self.assertNotEqual(path("j/1"), path("j_1"))
-        self.assertLess(len(os.path.basename(path("t" * 300))), 200)
-        self.assertNotEqual(path("t" * 300), path("t" * 301))
-        refused = test_suite.run_report_path(
-            "/x/VisIt_m_summary_report.json", "a", test_suite.REFUSED
-        )
-        self.assertNotEqual(refused, path("a" + test_suite.REFUSED))
 
     def failed_ex09(self):
         old = write_result(self.suite, "ex09_mesh")
@@ -610,20 +379,6 @@ class TwoCalls(unittest.TestCase):
         report, _ = call(self.suite, {self.ex11}, True, "job7", local=False)
         self.assertEqual(report["failed_runs"], [])
         self.assertFalse(report["any_tests_failed"])
-
-    def test_no_earlier_report_is_said_in_the_report(self):
-        # The first call died before writing one: the ex11-only report must
-        # not read as the whole run's (pre-review of #268, 28 Dec 2026).
-        _, printed = call(self.suite, {self.ex11}, True, "job7")
-        report = self.read()
-        self.assertIn("WARNING", printed)
-        self.assertIn("no earlier report", report["merge_not_done"])
-        self.assertTrue(report["any_tests_failed"])
-        # Still marked after a later call of the same run merges into it.
-        call(self.suite, {self.ex00}, True, "job7")
-        report = self.read()
-        self.assertIn("no earlier report", report["merge_not_done"])
-        self.assertTrue(report["any_tests_failed"])
 
     def test_a_call_that_ran_nothing_leaves_the_runs_report(self):
         call(self.suite, {self.ex00}, False, "job7")
@@ -644,6 +399,11 @@ class TwoCalls(unittest.TestCase):
         os.makedirs(os.path.join(self.suite, "VisIt_Vignettes"))
         argv = [self.suite, "--test_type", "VisIt", "--no-metrics"]
         argv.append("--skip-preflight")
+        argv += ["--machine_name", MACHINE]
+        call(self.suite, {self.ex00}, False, "job7")
+        env = mock.patch.dict(os.environ, {test_suite.SUMMARY_RUN_ENV: "job7"})
+        env.start()
+        self.addCleanup(env.stop)
         for extra, expected in (([], False), (["--merge-summary"], True)):
             with mock.patch.object(
                 test_suite, "create_summary_report"
@@ -667,35 +427,6 @@ class TwoCalls(unittest.TestCase):
                 test_suite.write_json_atomic(REPORT, {"a": 1})
         self.assertEqual((len(calls), self.read()), (2, {"a": 1}))
 
-    def test_no_token_never_merges(self):
-        call(self.suite, {self.ex00}, False, None)
-        _, printed = call(self.suite, {self.ex11}, True, None)
-        self.assertIn("is not set", printed)
-
-    def test_a_truncated_report_is_replaced_not_fatal(self):
-        with open(REPORT, "w") as f:
-            f.write('{"test_results": {')
-        _, printed = call(self.suite, {self.ex11}, True, "job7")
-        self.assertIn("unreadable", printed)
-        self.assertEqual(self.read()["summary_run"], "job7")
-
-    def test_a_wrong_shape_report_is_replaced_not_fatal(self):
-        # Valid JSON, wrong shape: test_results a list crashed the merge, a
-        # string where a list belongs was merged character by character
-        # (re-review of #268, 14 Dec 2026).
-        for bad in (
-            {"summary_run": "job7"},
-            {"summary_run": "job7", "test_results": [1]},
-            {"summary_run": "job7", "test_results": {}, "failed_runs": "oops"},
-            {"summary_run": "job7", "test_results": {}, "any_tests_failed": []},
-        ):
-            self.remove_reports()
-            with open(REPORT, "w") as f:
-                json.dump(bad, f)
-            _, printed = call(self.suite, {self.ex11}, True, "job7")
-            self.assertIn("malformed", printed)
-            self.assertIsInstance(self.read()["failed_runs"], list)
-
     def test_working_tree_baselines_survive_a_merge(self):
         call(self.suite, {self.ex00}, False, "job7")
         call(self.suite, {self.ex11}, True, "job7")
@@ -709,12 +440,6 @@ class TwoCalls(unittest.TestCase):
             n for n in os.listdir(HERE) if n.startswith(os.path.basename(REPORT) + ".")
         ]
         self.assertEqual(leftovers, [])
-
-    def test_a_non_object_report_is_replaced_not_fatal(self):
-        with open(REPORT, "w") as f:
-            f.write("[]")
-        _, printed = call(self.suite, {self.ex11}, True, "job7")
-        self.assertIn("not a JSON object", printed)
 
     def test_the_write_leaves_no_temporary_file(self):
         call(self.suite, {self.ex00}, False, "job7")
@@ -776,11 +501,17 @@ ok["run_succeeded"] = True
 if stub == "csv":
     ok["csv_comparison_passed"] = False
 report = {"summary_run": os.environ["VV_SUMMARY_RUN"], "test_results": {"ex00_q": ok}}
-if stub == "incomplete":
-    report["merge_not_done"] = "there is no earlier report"
 tool = a[a.index("--test_type") + 1]
-with open(tool + "_box_summary_report.json", "w") as f:
-    json.dump(report, f)
+if stub == "refused" and "--merge-summary" in a:
+    sys.exit(2)
+if stub == "unwritten":
+    sys.exit(0)
+if stub == "visit" and tool == "VisIt" and "--merge-summary" not in a:
+    sys.exit(13)
+token = os.environ["VV_SUMMARY_RUN"]
+for name in ("", "." + token):
+    with open(tool + "_box_summary_report" + name + ".json", "w") as f:
+        json.dump(report, f)
 """
 
     def setUp(self):
@@ -837,14 +568,16 @@ with open(tool + "_box_summary_report.json", "w") as f:
         self.assertEqual(out.count("gates failing on none"), 2, out)
         self.assertEqual(code, 0)
 
+    def test_each_exit_code_counts(self):
+        self.assertEqual(self.record("visit")[0], 13)
+        self.assertEqual(self.record("refused")[0], 2)
+        code, out = self.record("unwritten")
+        self.assertEqual(out.count("no summary report from this run"), 2, out)
+        self.assertEqual(code, 1)
+
     def test_a_failed_csv_gate_is_listed(self):
         _, out = self.record("csv")
         self.assertEqual(out.count("gates failing on ['ex00_q']"), 2, out)
-
-    def test_an_incomplete_report_says_so(self):
-        code, out = self.record("incomplete")
-        self.assertEqual(out.count("INCOMPLETE"), 2, out)
-        self.assertEqual(code, 1)
 
 
 if __name__ == "__main__":

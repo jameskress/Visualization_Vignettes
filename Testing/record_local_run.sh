@@ -36,8 +36,6 @@ echo "=== ParaView $(date)"
 # it merges only into a report carrying this run's token, set once, here.
 VV_SUMMARY_RUN="${SLURM_JOB_ID:-${GITHUB_RUN_ID:-local}}-$(date +%s)-$$"
 export VV_SUMMARY_RUN
-# An earlier run's report stays where it is until this run writes its own; the
-# token check below never reads it as this run's.
 python3 test_suite.py ../ --test_type ParaView --paraview_version "$PV_VERSION" --machine_name "$MACHINE" --run-id "$RUN_ID" --repeat "$REPEAT" --timeout 1800 > "record_${RUN_ID}_paraview.log" 2>&1
 pv_exit=$?   # read at once: the next command replaces it
 echo "ParaView exit=$pv_exit"
@@ -54,25 +52,21 @@ for t in ParaView VisIt; do
 import json, os, sys
 t, m = sys.argv[1], sys.argv[2]
 try:
-    with open("%s_%s_summary_report.json" % (t, m)) as handle:
+    # This run's own copy: the shared report may be another run's.
+    with open("%s_%s_summary_report.%s.json" % (t, m, os.environ["VV_SUMMARY_RUN"])) as handle:
         d = json.load(handle)
-except (FileNotFoundError, ValueError):  # none, or an old one cut short
-    d = {}
-if d.get("summary_run") != os.environ["VV_SUMMARY_RUN"]:
-    print("%s: no summary report from this run: the suite stopped before writing one, or its ex11 call was not merged (see the record_*.log files)" % t)
+except FileNotFoundError:
+    print("%s: no summary report from this run: the suite stopped before writing one (see the record_*.log files)" % t)
     sys.exit(1)
-if d.get("merge_not_done"):
-    print("%s: INCOMPLETE, an earlier call's results are missing from the report: %s" % (t, d["merge_not_done"]))
 bad = [k for k, v in d["test_results"].items() if not (v["run_succeeded"] and v["image_comparison_passed"] and v["text_comparison_passed"] and v["numeric_comparison_passed"] and v["csv_comparison_passed"])]
 flags = [(list(p)[0], round(p[list(p)[0]]["percent_change"])) for p in (d.get("significant_performance_changes") or [])]
 slow = [list(e)[0] for e in (d.get("slow_storage") or [])]
 unprobed = d.get("storage_probe_unavailable") or []
 print("%s: %d vignettes, gates failing on %s, performance flags %s, slow storage before %s, storage not probed for %d" % (t, len(d["test_results"]), bad or "none", flags or "none", slow or "none", len(unprobed)))
-sys.exit(1 if d.get("merge_not_done") else 0)
 PY
 done
 echo "=== done $(date). Review the lines above, then commit the performance_metrics_${MACHINE}.json files."
-# Non-zero when any suite call failed or a report is missing or incomplete, so a caller sees it.
+# Non-zero when any suite call failed or a report is missing, so a caller sees it.
 for code in "$pv_exit" "$visit_exit" "$ex11_exit" "$report_missing"; do
     [ "$code" -eq 0 ] || exit "$code"
 done
