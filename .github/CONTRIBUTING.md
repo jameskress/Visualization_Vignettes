@@ -123,6 +123,10 @@ targetRules = ["generic-api-key"]
 paths = ['''^path/to/file\.json$''']
 ```
 
+Do not use `.gitleaksignore`: its entries name a commit or a line number, so
+they stop matching once the pull request is merged or the line moves, and the
+scan of `master` then fails.
+
 The commit-time check finds nothing if git is set to always use color
 (`color.ui` or `color.diff` set to `always`); use `auto`, the default.
 

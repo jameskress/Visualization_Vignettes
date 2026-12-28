@@ -17,7 +17,7 @@
 #     binary are read (--text);
 #   * the step fails when gitleaks finds something, and it is not skipped:
 #     the step before it hands over the pull request's commits;
-#   * the CI log never quotes a line: --redact hides the value a rule found,
+#   * the scan's own CI log never quotes a line: --redact hides the value a rule found,
 #     but not a second secret beside it;
 #   * the hook reads staged changes, so in CI the step must do the work, with
 #     the same gitleaks version.
@@ -44,7 +44,9 @@ GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
 class SecretScan(unittest.TestCase):
     def setUp(self):
         with open(os.path.join(REPO, ".github/workflows/lint.yml")) as handle:
-            steps = yaml.safe_load(handle)["jobs"]["pre-commit"]["steps"]
+            self.job = yaml.safe_load(handle)["jobs"]["pre-commit"]
+        steps = self.job["steps"]
+        self.checkout = steps[0]
         self.hooks = next(s for s in steps if s.get("id") == "hooks")
         self.step = next(
             s for s in steps if s.get("name") == "Scan the commits for secrets"
@@ -61,6 +63,11 @@ class SecretScan(unittest.TestCase):
 
     def test_the_job_fails_with_the_step(self):
         self.assertNotIn("continue-on-error", self.step)
+        self.assertNotIn("continue-on-error", self.job)
+
+    def test_the_checkout_has_the_whole_history(self):
+        self.assertIn("actions/checkout", self.checkout["uses"])
+        self.assertEqual(self.checkout["with"]["fetch-depth"], 0)
 
     def test_the_hooks_step_hands_over_the_pull_requests_commits(self):
         self.assertEqual(
@@ -173,7 +180,7 @@ class SecretScan(unittest.TestCase):
         self.assertNotIn("QUOTED", self.output)
 
     def test_the_download_is_checked(self):
-        self.assertIn("| sha256sum -c -", self.step["run"])
+        self.assertIn("| sha256sum -c -\n", self.step["run"])
 
     def test_a_finding_fails_the_step(self):
         self.assertNotEqual(self.run_step("HEAD~1..HEAD", "exit 1")[0], 0)

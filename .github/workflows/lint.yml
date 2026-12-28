@@ -126,7 +126,7 @@ jobs:
           # When git warns about anything, gitleaks logs an error, stops
           # reading and still passes.
           if grep -Eq ' (ERR|FTL) |partial scan' "$RUNNER_TEMP/gitleaks.log"; then
-            echo "gitleaks did not read every commit; fix the error above"
+            echo "gitleaks stopped early; fix the error above"
             exit 1
           fi
           exit "$status"
