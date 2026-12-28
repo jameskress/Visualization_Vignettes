@@ -295,8 +295,6 @@ class Launch(Temp):
             )
         os.chmod(python, 0o755)
         modules = os.path.join(self.dir, "MODULES.sh")
-        with open(modules, "w") as handle:
-            handle.write("return 1\n")
         root = os.path.join(gs_vignette.REPO_ROOT, "In_Situ_Vignettes")
         refused = "=%d" % gs_vignette.LAUNCH_REFUSED
         for vignette in (
@@ -304,8 +302,8 @@ class Launch(Temp):
             "gs02_postHocVsInSitu",
             "gs05_dataReduction",
         ):
-            for wrong in ("launch", "modules"):
-                if wrong == "modules" and vignette.startswith("gs02"):
+            for wrong in ("launch", "return 1", "exit 1", ": $NO_SUCH_VARIABLE"):
+                if wrong != "launch" and vignette.startswith("gs02"):
                     continue  # it has no modules per backend
                 with self.subTest(vignette=vignette, wrong=wrong):
                     env = {
@@ -318,7 +316,9 @@ class Launch(Temp):
                         GS_PYTHON=python,
                         GS_OUTPUT=os.path.join(self.dir, vignette + wrong),
                     )
-                    if wrong == "modules":
+                    if wrong != "launch":
+                        with open(modules, "w") as handle:
+                            handle.write(wrong + "\n")
                         env.update(
                             GS_MODULES_ASCENT=modules, GS_MODULES_CATALYST=modules
                         )

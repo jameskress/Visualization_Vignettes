@@ -113,8 +113,9 @@ for ranks in $RANKS; do
     if [ -z "$mods" ]; then
       "${launch[@]}"
     elif [ -f "$mods" ]; then
+      # Modules that fail, in whatever way, are a refused launch (78).
       # shellcheck disable=SC1090
-      (source "$mods" || exit 78; exec "${launch[@]}")  # LAUNCH_REFUSED
+      (trap 'exit 78' EXIT; source "$mods" && exec "${launch[@]}")
     else
       echo "ERROR: $mod_var=$mods does not exist" >&2
       exit 2
