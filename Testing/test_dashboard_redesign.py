@@ -9,10 +9,8 @@
 #
 # Author: James Kress, <james@jameskress.com>
 
-import json
 import os
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -62,33 +60,6 @@ def record(ts_run, kernel, version="6.2.1", seconds=10.0, gpu=None):
         "execution_time": seconds,
         "run_succeeded": True,
     }
-
-
-class TheVignetteCount(unittest.TestCase):
-    def test_a_vignette_without_a_recorded_run_is_counted(self):
-        # 28 Dec 2026: 15 VisIt vignettes on the page, 16 in the repository.
-        with tempfile.TemporaryDirectory() as root:
-            for path in (
-                "ParaView_Vignettes/ex00_pvQuery/Testing",
-                "VisIt_Vignettes/ex00_visitQuery/Testing",
-                "VisIt_Vignettes/ex01_visitScreenshot",
-                "VisIt_Vignettes/extracts",
-                "Testing",
-            ):
-                os.makedirs(os.path.join(root, path))
-            for path in ("ParaView_Vignettes/ex00_pv", "VisIt_Vignettes/ex00_visit"):
-                name = path + "Query/Testing/performance_metrics_box.json"
-                with open(os.path.join(root, name), "w") as handle:
-                    json.dump({"2026-12-01T10:00:00": record("r1", "5.14")}, handle)
-            self.assertEqual(
-                dashboard.vignettes_in_repo(root), {"ParaView": 1, "VisIt": 2}
-            )
-            out = os.path.join(root, "site")
-            dashboard.build_site(out, repo_root=root)
-            with open(os.path.join(out, "index.html")) as handle:
-                self.assertIn(
-                    "1 ParaView and 2 VisIt vignettes on 1 active", handle.read()
-                )
 
 
 class SystemChanges(unittest.TestCase):

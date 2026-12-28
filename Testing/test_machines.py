@@ -68,12 +68,14 @@ class TheCommittedDescriptions(unittest.TestCase):
                 )
 
     def test_a_retired_configuration_says_so_and_no_other_does(self):
-        # A retirement edits two files: the list, and the description the
-        # Machines page shows.
+        # A retirement edits two files, the list and the description. The
+        # word goes in the notes: the Machines page puts "Retired." before
+        # the summary itself.
         retired = set(dashboard.load_retired())
         for config, entry in machines.load().items():
             with self.subTest(config=config):
-                self.assertEqual("Retired" in entry["summary"], config in retired)
+                self.assertEqual("Retired" in entry["notes"], config in retired)
+                self.assertNotIn("Retired", entry["summary"])
 
     def test_every_configuration_with_results_is_described(self):
         histories = dashboard.load_histories()
