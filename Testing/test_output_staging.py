@@ -239,11 +239,15 @@ class StageCopy(StagingBase):
         os.symlink(
             os.path.join(stage, "..", "..", "elsewhere"), os.path.join(out, "climbs")
         )
+        # `current` may be a link: then this is not <root>/app/lib.
+        through = os.path.join(self.root, "app", "current", "..", "lib")
+        os.symlink(through, os.path.join(out, "through"))
         self.assertEqual(test_suite.copy_back(run_dir, self.vignette, snapshot), [])
         back = os.path.join(self.vignette, "output")
         self.assertEqual(
             os.readlink(os.path.join(back, "beside")), os.path.join(other, "x")
         )
+        self.assertEqual(os.readlink(os.path.join(back, "through")), through)
         self.assertEqual(
             os.readlink(os.path.join(back, "climbs")),
             os.path.join(self.root, "elsewhere"),

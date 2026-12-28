@@ -2434,10 +2434,13 @@ def _copy_file_back(src, dst, stage=None, repo=None):
         if os.path.islink(src):
             part = dst + "." + uuid.uuid4().hex[:8] + COPY_SUFFIX
             target = os.readlink(src)
-            if os.path.isabs(target):
+            inside = os.path.join(stage, "") if stage else None
+            if inside and (target + os.sep).startswith(inside):
+                # Any other link is copied as it is: "current/.." means another
+                # place once normalised, where `current` is a link itself.
                 target = os.path.normpath(target)  # it may climb out with ".."
-            if stage and (target + os.sep).startswith(os.path.join(stage, "")):
-                target = os.path.join(repo, os.path.relpath(target, stage))
+                if (target + os.sep).startswith(inside):
+                    target = os.path.join(repo, os.path.relpath(target, stage))
             os.symlink(target, part)
         else:
             # A part file of its own: another copy back into this checkout
