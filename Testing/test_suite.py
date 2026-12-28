@@ -261,6 +261,19 @@ KILL_WAIT = 5  # seconds SIGKILLed processes get to be gone
 LEFT_RUNNING = "vv_processes_left_running"
 
 
+def _signal_group(pgid, signum):
+    """os.killpg, for a child's own process group only.
+
+    killpg(1, sig) is kill(-1, sig): it signals every process the user owns,
+    and killpg(0, sig) the suite's own group. Neither is ever a child's
+    group, so both are refused before anything is sent (28 Dec 2026: a test
+    with a fake child of pid 1 logged its user out of the desktop).
+    """
+    if not isinstance(pgid, int) or pgid <= 1 or pgid == os.getpgrp():
+        raise ValueError("not a child's process group: {0!r}".format(pgid))
+    os.killpg(pgid, signum)
+
+
 def _group_gone(pgid, seconds, process):
     """True once no process of the group is left, polling for `seconds`."""
     deadline = time.time() + seconds
@@ -268,7 +281,7 @@ def _group_gone(pgid, seconds, process):
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(timeout=0.1)
         try:
-            os.killpg(pgid, 0)
+            _signal_group(pgid, 0)
         except OSError:
             return True
         if time.time() >= deadline:
@@ -294,11 +307,11 @@ def stop_process_group(process, grace=None):
     # still tearing down and writing; wait for the whole group, then kill
     # what is left (round 3 of the #267 review).
     with contextlib.suppress(OSError):
-        os.killpg(process.pid, signal.SIGTERM)
+        _signal_group(process.pid, signal.SIGTERM)
     if _group_gone(process.pid, STOP_GRACE if grace is None else grace, process):
         return True
     with contextlib.suppress(OSError):
-        os.killpg(process.pid, signal.SIGKILL)
+        _signal_group(process.pid, signal.SIGKILL)
     # The leader's wait reaps only the leader: poll the group itself.
     _group_gone(process.pid, KILL_WAIT, process)
     return False
@@ -412,37 +425,36 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
             ),
         }
         write_run_result_file(testing_dir, payload)
-    if not (isinstance(payload, dict) and payload.get("timed_out")):
-        keep.remove(UNSETTLED)
-    else:
-        # run_tests.py killed only its own child on the timeout: stop what is
-        # left of the group, and say when something may still be writing
-        # (srun's ranks are outside the group), so a stage is kept rather
-        # than copied back (CodeRabbit on #267). UNSETTLED stays until then.
-        left = []
-        try:
-            if hasattr(os, "killpg") and not _group_gone(process.pid, 0, process):
-                if not stop_process_group(process):
-                    left.append("its processes had to be killed with SIGKILL")
-        except BaseException as exc:
-            # Stopped while stopping what was left: nothing says it is gone
-            # (pre-review of #267).
-            with contextlib.suppress(AttributeError, TypeError):
-                setattr(
-                    exc,
-                    LEFT_RUNNING,
-                    "the run timed out and the suite was stopped while its "
-                    "leftover processes were being stopped",
-                )
-            raise
-        if vignette_uses_slurm(args):
-            left.append("srun's ranks are outside its process group")
-        if left:
-            payload["processes_left_running"] = "the run timed out and " + " and ".join(
-                left
+    # run_tests.py has exited; what it started may not have (it returns on
+    # a setup error without stopping its child, and a timeout kills only its
+    # own child). Whatever is left of the group is stopped, and when that
+    # needed SIGKILL or srun's ranks are outside the group, the stage is kept
+    # (pre-review of #267: an exited runner is not an ended run).
+    timed_out = isinstance(payload, dict) and bool(payload.get("timed_out"))
+    left = []
+    try:
+        if hasattr(os, "killpg") and not _group_gone(process.pid, 0, process):
+            if not stop_process_group(process):
+                left.append("its processes had to be killed with SIGKILL")
+    except BaseException as exc:
+        # Stopped while stopping what was left: nothing says it is gone.
+        with contextlib.suppress(AttributeError, TypeError):
+            setattr(
+                exc,
+                LEFT_RUNNING,
+                "the suite was stopped while the run's leftover processes "
+                "were being stopped",
             )
-            keep.append(payload["processes_left_running"])
-        keep.remove(UNSETTLED)
+        raise
+    if timed_out and vignette_uses_slurm(args):
+        left.append("srun's ranks are outside its process group")
+    if left:
+        payload["processes_left_running"] = "{0} and {1}".format(
+            "the run timed out" if timed_out else "run_tests.py exited",
+            " and ".join(left),
+        )
+        keep.append(payload["processes_left_running"])
+    keep.remove(UNSETTLED)
     return payload
 
 
@@ -2414,10 +2426,14 @@ def staged_run(test_dir, args, problems, on_ready=None, keep=None):
 def _launcher(args):
     """The launcher the run uses, as run_tests.py chooses it (CodeRabbit on
     #267: one selection, not a second guess). VisIt: "slurm" when its
-    engine goes through Slurm (--machine is not local), else "none"."""
+    engine goes through Slurm (--machine is not local), "mpirun" for a
+    local parallel engine, else "none"."""
     machine = getattr(args, "machine", "local")
     if str(getattr(args, "test_type", "")).lower() == "visit":
-        return "slurm" if machine != "local" else "none"
+        if machine != "local":
+            return "slurm"
+        # -np without -l: VisIt's bundled mpirun (pre-review of #267).
+        return "mpirun" if getattr(args, "ranks", 1) > 1 else "none"
     if machine != "local":
         return "slurm"
     from run_tests import paraview_launcher
@@ -2453,7 +2469,14 @@ def stage_may_leave_this_node(args, environ=None):
     if launcher in ("mpirun", "mpiexec"):
         # mpirun takes its hosts from the allocation (Open MPI reads Slurm's)
         # and, without a host list, puts ranks on its other nodes, where the
-        # stage is not (CodeRabbit on #267).
+        # stage is not (CodeRabbit on #267); from a salloc shell on a login
+        # node, on the job's node, which is not this one (pre-review).
+        if environ.get("SLURM_JOB_ID") and not environ.get("SLURMD_NODENAME"):
+            return (
+                "{0} in a job would start its ranks on the job's nodes, so the "
+                "suite must run on the job's node (in the batch script or an "
+                "srun step)".format(launcher)
+            )
         nodes = environ.get("SLURM_JOB_NUM_NODES", "1")
         if getattr(args, "nodes", 1) > 1 or (nodes.isdigit() and int(nodes) > 1):
             return (

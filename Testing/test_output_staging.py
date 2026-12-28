@@ -33,6 +33,27 @@ sys.path.insert(0, HERE)
 import test_suite  # noqa: E402
 
 
+_real_killpg = getattr(os, "killpg", None)
+
+
+def _guarded_killpg(pgid, signum):
+    """No test in this file may signal anything but a child's group:
+    killpg(1) is every process of the user (28 Dec 2026)."""
+    if pgid <= 1 or pgid == os.getpgrp():
+        raise AssertionError("a test tried os.killpg({0}, {1})".format(pgid, signum))
+    return _real_killpg(pgid, signum)
+
+
+def setUpModule():
+    if _real_killpg is not None:
+        os.killpg = _guarded_killpg
+
+
+def tearDownModule():
+    if _real_killpg is not None:
+        os.killpg = _real_killpg
+
+
 class StagingBase(unittest.TestCase):
     def setUp(self):
         self.root = os.path.realpath(tempfile.mkdtemp())
@@ -324,7 +345,7 @@ class BaselinesFromTheCheckout(StagingBase):
 
         def popen(cmd, env=None, cwd=None, **kw):
             seen.update(env=env, cwd=cwd, cmd=cmd)
-            proc = mock.Mock(returncode=0, pid=1)
+            proc = mock.Mock(returncode=0, pid=424242)
             proc.wait.return_value = 0
             return proc
 
@@ -334,6 +355,8 @@ class BaselinesFromTheCheckout(StagingBase):
             test_suite, "BASELINE_REF_ROOT", ref_root
         ), mock.patch.object(test_suite.subprocess, "Popen", popen), mock.patch.object(
             test_suite, "build_run_command", lambda d, a: (["x", d], __file__)
+        ), mock.patch.object(
+            test_suite, "_group_gone", return_value=True
         ):
             test_suite.run_local_test(self.vignette, mock.Mock(), run_dir)
         self.assertEqual(
@@ -351,7 +374,7 @@ class BaselinesFromTheCheckout(StagingBase):
 
         def popen(cmd, env=None, cwd=None, **kw):
             seen.update(cwd=cwd)
-            proc = mock.Mock(returncode=0, pid=1)
+            proc = mock.Mock(returncode=0, pid=424242)
             proc.wait.return_value = 0
             return proc
 
@@ -361,6 +384,8 @@ class BaselinesFromTheCheckout(StagingBase):
             test_suite, "build_run_command", lambda d, a: (["x"], __file__)
         ), mock.patch.object(
             test_suite, "BASELINE_REF_ROOT", None
+        ), mock.patch.object(
+            test_suite, "_group_gone", return_value=True
         ):
             test_suite.run_local_test(self.vignette, mock.Mock())
         self.assertIsNone(seen["cwd"])
@@ -448,6 +473,10 @@ class StageDirChecks(unittest.TestCase):
         )  # noqa: E731
         import run_tests
 
+        # Not a pre/post GPU node, wherever the test runs (pre-review).
+        no_ppn = mock.patch.object(run_tests, "is_ppn_node", lambda: False)
+        no_ppn.start()
+        self.addCleanup(no_ppn.stop)
         with mock.patch.object(run_tests.shutil, "which", srun_only), mock.patch.dict(
             os.environ, {"MPI_EXEC_PATH": "", "SRUN_PATH": ""}
         ):
@@ -1405,7 +1434,9 @@ class SecondReview(StagingBase):
 
     # -- E: scope of the guard and of the environment -------------------
     def test_visit_on_a_workstation_with_srun_needs_no_allocation(self):
-        args = mock.Mock(test_type="VisIt", machine="local", launcher="auto")
+        args = argparse.Namespace(
+            test_type="VisIt", machine="local", launcher="auto", ranks=1, nodes=1
+        )
         with mock.patch(
             "run_tests.find_executable",
             lambda name, env: "/usr/bin/srun" if name == "srun" else None,
@@ -1817,7 +1848,7 @@ class ThirdReview(StagingBase):
     # -- retention: unsafe until shown safe ---------------------------------
     def test_a_second_stop_during_the_shutdown_keeps_the_stage(self):
         class Proc:
-            pid = 1
+            pid = 424242
 
             def wait(self):
                 raise KeyboardInterrupt
@@ -1984,3 +2015,87 @@ class ThirdReview(StagingBase):
             test_suite.write_run_result_file(self.testing, {"succeeded": True})
         with self.assertRaises(OSError):
             os.fstat(made[0])
+
+
+class ThirdReviewPreReview(StagingBase):
+    """Pre-review of the fixes for CodeRabbit's third review of #267."""
+
+    def setUp(self):
+        super().setUp()
+        self.testing = os.path.join(self.vignette, "Testing")
+        self.addCleanup(lambda: getattr(test_suite, "UNWRITTEN_RESULTS", {}).clear())
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_runner_that_exits_before_its_child_does_not_end_the_run(self):
+        pidfile = os.path.join(self.root, "child.pid")
+        script = "sleep 30 & echo $! > {0}; exit 1".format(pidfile)
+        keep = []
+        with mock.patch.object(
+            test_suite,
+            "build_run_command",
+            lambda d, a: (["bash", "-c", script], __file__),
+        ), mock.patch.object(test_suite, "BASELINE_REF_ROOT", None), mock.patch(
+            "sys.stdout"
+        ):
+            test_suite.run_local_test(
+                self.vignette, mock.Mock(), run_dir=self.vignette, keep=keep
+            )
+        with open(pidfile) as fh:
+            child = int(fh.read())
+        self.addCleanup(lambda: _kill_quietly(child))
+
+        def alive():
+            try:
+                with open("/proc/{0}/stat".format(child)) as fh:
+                    return fh.read().split(") ")[1][0] != "Z"
+            except OSError:
+                try:
+                    os.kill(child, 0)
+                except OSError:
+                    return False
+                return not os.path.isdir("/proc")
+
+        deadline = time.time() + 3
+        while alive() and time.time() < deadline:
+            time.sleep(0.05)
+        # What the runner left behind is stopped before the run is called over.
+        self.assertFalse(alive())
+        self.assertNotIn(test_suite.UNSETTLED, keep)
+
+    def test_mpirun_from_a_salloc_shell_may_leave_the_stage(self):
+        args = argparse.Namespace(
+            test_type="ParaView", machine="local", launcher="mpirun", ranks=4, nodes=1
+        )
+        env = {"SLURM_JOB_ID": "5", "SLURM_JOB_NUM_NODES": "1"}
+        self.assertTrue(test_suite.stage_may_leave_this_node(args, env))
+
+    def test_a_parallel_local_visit_engine_on_a_multi_node_job_may_leave(self):
+        args = argparse.Namespace(
+            test_type="VisIt", machine="local", launcher="auto", ranks=4, nodes=1
+        )
+        env = {"SLURMD_NODENAME": "n1", "SLURM_JOB_NUM_NODES": "4"}
+        self.assertTrue(test_suite.stage_may_leave_this_node(args, env))
+        args.ranks = 1
+        self.assertIsNone(test_suite.stage_may_leave_this_node(args, env))
+
+
+@unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+class OnlyAChildsGroupIsSignalled(unittest.TestCase):
+    """killpg(1) is kill(-1): every process of the user (28 Dec 2026). The
+    signal itself is replaced here, so a regression cannot send it."""
+
+    def test_no_other_group_is_ever_signalled(self):
+        for pid in (1, 0, -1, None, os.getpgrp()):
+            with mock.patch.object(test_suite.os, "killpg") as killpg:
+                with self.assertRaises(ValueError):
+                    test_suite.stop_process_group(mock.Mock(pid=pid), grace=0)
+                with self.assertRaises(ValueError):
+                    test_suite._group_gone(pid, 0, mock.Mock())
+            killpg.assert_not_called()
+
+
+def _kill_quietly(pid):
+    import signal
+
+    with contextlib.suppress(OSError):
+        os.kill(pid, signal.SIGKILL)
