@@ -1544,12 +1544,19 @@ def summary_run_token():
     return os.environ.get(SUMMARY_RUN_ENV) or None
 
 
+# The file may be a good report, so it is not replaced: no permission, or a
+# file system error.
+CANNOT_READ = "could not be read"
+
+
 def read_earlier_report(path):
     """The report at `path` as a dict, or (None, why not)."""
     try:
         with open(path) as handle:
             earlier = json.load(handle)
-    except (OSError, ValueError) as err:
+    except OSError as err:
+        return None, "{0} ({1})".format(CANNOT_READ, type(err).__name__)
+    except ValueError as err:
         return None, "unreadable ({0})".format(type(err).__name__)
     if not isinstance(earlier, dict):
         return None, "not a JSON object"
@@ -1606,6 +1613,14 @@ def waits(status):
     return isinstance(status, dict) and bool(status.get("not_run"))
 
 
+def failed(status):
+    return isinstance(status, dict) and any(
+        value is False
+        for key, value in status.items()
+        if key == "run_succeeded" or key.endswith("_comparison_passed")
+    )
+
+
 def unfinished(report):
     """True while `report` lists a vignette its run has not run yet, so a
     later call may come to merge it in. One that skipped itself (its input is
@@ -1644,14 +1659,16 @@ def report_to_merge_into(path, token, later):
         run_report_path(path, token, REFUSED), token, later, refused=True
     )
     if left is not None:
-        # What refused calls ran. Only what this run still waits for: they
-        # may be older than its other results.
+        # What refused calls ran and this run still waits for. They may be
+        # older than its other results, so a pass does not replace one of
+        # those; a failure does, rather than vanish.
         left.pop("merge_not_done", None)
         known = earlier["test_results"]
         did = {
             name
             for name, status in left["test_results"].items()
-            if not waits(status) and (name not in known or waits(known[name]))
+            if not waits(status)
+            and (name not in known or waits(known[name]) or failed(status))
         }
         earlier = merge_summary(earlier, left, did)
     return earlier, source, None
@@ -1666,13 +1683,15 @@ def drop(path):
         print("  WARNING: could not remove {0}: {1}".format(path, err))
 
 
-def write_run_report(path, token, report):
+def write_run_report(path, token, report, merged):
     """Write `report` to `path`, and to the run's own copy while the run is
-    unfinished. The own copy goes first and nothing is removed until `path`
-    is written, so a call cut short anywhere loses no results."""
+    unfinished. The own copy goes first and nothing it was `merged` from is
+    removed until `path` is written, so a call cut short loses no results."""
     own = run_report_path(path, token) if token else None
     wrote_own = False
     if own is not None:
+        if not merged:  # the run starts over: its first attempt is void
+            drop(run_report_path(path, token, REFUSED))
         try:
             write_json_atomic(own, report)
             wrote_own = True
@@ -1700,7 +1719,10 @@ def write_refused_report(path, token, report, ran):
         written = refused
     except OSError as err:
         print("  WARNING: could not write {0}: {1}".format(refused, err))
-    current, _ = read_earlier_report(path)
+    current, why_not = read_earlier_report(path)
+    if current is None and os.path.isfile(path) and CANNOT_READ in why_not:
+        print("  {0} stays: {1}".format(path, why_not))
+        return report, written
     if current is not None:
         owner = current.get("summary_run")
         if token is None or owner != token:
@@ -2123,7 +2145,7 @@ def create_summary_report(
             summary_report["merge_not_done"] = why_not
             summary_report["any_tests_failed"] = True
     if why_not is None:
-        write_run_report(summary_report_path, token, summary_report)
+        write_run_report(summary_report_path, token, summary_report, merge)
         written = summary_report_path
     else:
         summary_report, written = write_refused_report(

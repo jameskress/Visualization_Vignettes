@@ -170,6 +170,12 @@ def write_result(suite, name):
     return os.path.realpath(testing)
 
 
+def real_write(path, data):
+    """write_json_atomic without replace_file, which a test makes fail."""
+    with open(path, "w") as f:
+        json.dump(data, f)
+
+
 def call(suite, selected, merge, token, local=True):
     env = {test_suite.SUMMARY_RUN_ENV: token} if token else {}
     out = io.StringIO()
@@ -383,6 +389,90 @@ class TwoCalls(unittest.TestCase):
                 call(self.suite, {self.ex11}, True, "jobA")
         call(self.suite, {ex05}, True, "jobA")
         self.assertEqual(self.failed(self.read()), ["ex11_slice"])
+
+    def test_a_failure_in_a_refused_repeat_is_not_dropped(self):
+        # ex11 had passed; repeated, it failed in a call that was refused.
+        ex05 = write_result(self.suite, "ex05_x")
+        call(self.suite, {self.ex00, self.ex11}, False, "jobA")
+        self.fail(self.ex11)
+        with self.refuse():
+            call(self.suite, {self.ex11}, True, "jobA")
+        call(self.suite, {ex05}, True, "jobA")
+        self.assertEqual(self.failed(self.read()), ["ex11_slice"])
+        self.assertTrue(self.read()["any_tests_failed"])
+        # Repeated once more and passed, it is a pass.
+        write_result(self.suite, "ex11_slice")
+        call(self.suite, {self.ex11}, True, "jobA")
+        self.assertEqual(self.failed(self.read()), [])
+
+    def test_every_gate_counts_as_a_failure(self):
+        for key in ("run_succeeded", "csv_comparison_passed"):
+            self.assertTrue(test_suite.failed(dict(OK, **{key: False})))
+        self.assertFalse(test_suite.failed(OK))
+        self.assertFalse(test_suite.failed(dict(OK, csv_comparison_passed=None)))
+
+    def test_a_run_started_over_and_cut_short_forgets_too(self):
+        call(self.suite, {self.ex00}, False, "jobA")
+        with self.refuse():
+            call(self.suite, {self.ex11}, True, "jobA")
+        with mock.patch.object(
+            test_suite, "write_json_atomic", side_effect=KeyboardInterrupt
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                call(self.suite, {self.ex00}, False, "jobA")
+        self.assertFalse(os.path.exists(self.kept("jobA+refused")))
+
+    def test_a_report_that_cannot_be_opened_is_not_replaced(self):
+        call(self.suite, {self.ex00, self.ex11}, False, "jobB")
+        before = self.read()
+        real = open
+
+        def deny(path, *args, **kwargs):
+            if path == REPORT and not args:
+                raise PermissionError(13, "Permission denied")
+            return real(path, *args, **kwargs)
+
+        with mock.patch("builtins.open", deny):
+            _, printed = call(self.suite, {self.ex11}, True, "jobA")
+        self.assertIn("stays", printed)
+        self.assertEqual(self.read(), before)
+
+    def test_a_refused_file_that_cannot_be_written(self):
+        call(self.suite, {self.ex00}, False, "jobB")
+        before = self.read()
+        real = test_suite.write_json_atomic
+
+        def write(path, data):
+            if test_suite.REFUSED in path:
+                raise OSError(28, "No space left on device")
+            real(path, data)
+
+        with mock.patch.object(test_suite, "write_json_atomic", write):
+            _, printed = call(self.suite, {self.ex11}, True, "wrong")
+        self.assertIn("NOT saved", printed)
+        self.assertEqual(self.read(), before)
+
+    def test_the_only_copy_that_cannot_be_moved_stays(self):
+        call(self.suite, {self.ex00, self.ex11}, False, "jobA")
+        before = self.read()
+        with self.refuse(), mock.patch.object(
+            test_suite, "replace_file", side_effect=PermissionError(13, "in use")
+        ), mock.patch.object(
+            test_suite,
+            "write_json_atomic",
+            real_write,
+        ):
+            _, printed = call(self.suite, {self.ex11}, True, "jobA")
+        self.assertIn("stays as it is", printed)
+        self.assertEqual(self.read(), before)
+
+    def test_an_own_copy_is_not_replaced_by_the_shared_report(self):
+        call(self.suite, {self.ex00}, False, "jobA")
+        with open(self.kept("jobA"), "w") as f:
+            json.dump({"mine": 1}, f)
+        with self.refuse():
+            call(self.suite, {self.ex11}, True, "jobA")
+        self.assertEqual(self.read(self.kept("jobA")), {"mine": 1})
 
     def test_a_refused_call_forgotten_by_a_run_started_over(self):
         call(self.suite, {self.ex00}, False, "jobA")
