@@ -3409,6 +3409,8 @@ class FourthReview(StagingBase):
         local_run = mock.patch.object(test_suite, "LOCAL_RUN", test_suite.LOCAL_RUN)
         local_run.start()
         self.addCleanup(local_run.stop)
+        report = os.path.join(HERE, "ParaView_m_summary_report.json")
+        self.addCleanup(lambda: os.path.exists(report) and os.remove(report))
         self.results = os.path.join(self.testing, "ex99_demo_results.json")
 
     # main() writes its summary report beside test_suite.py: under a machine
@@ -3684,6 +3686,11 @@ class FourthReview(StagingBase):
                 test_suite.JOB_UNCLEAR,
             ),
             (done([], 1, "", "sbatch: unrecognized option '--x'"), None),
+            (done([], 1, "", "sbatch: error: Invalid --time specification"), None),
+            (
+                done([], 1, "", "sbatch: error: Batch script contains DOS line breaks"),
+                None,
+            ),
             (done([], 1, "", ""), test_suite.JOB_UNCLEAR),
             (FileNotFoundError("sbatch"), None),
         ):
@@ -3768,6 +3775,42 @@ class FourthReview(StagingBase):
         self.assertFalse(self.collect())
         self.assertTrue(os.path.exists(image))
 
+    def test_a_copied_checkout_has_no_new_output(self):
+        # Independent review: every inode of a `cp -a` copy is new, so the old
+        # results and images were taken for the job's, and passed.
+        self.numbers_only()
+        image = os.path.join(self.vignette, "output", "a.png")
+        linked = os.path.join(self.root, "frames")
+        os.makedirs(linked)
+        self.write(image, "x")
+        os.symlink(linked, os.path.join(self.vignette, "output", "latest"))
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        self.submit()
+        note = test_suite._saved_result(self.testing)["output_before"]
+        self.assertIn("output/latest", note)  # a link to a directory counts too
+        shutil.move(self.vignette, self.vignette + ".old")
+        shutil.copytree(self.vignette + ".old", self.vignette, symlinks=True)
+        self.assertTrue(self.collect())
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}, "n": 2}))
+        self.collect()
+        self.assertFalse(os.path.exists(image))
+
+    def test_the_queue_is_asked_before_the_results_are_read(self):
+        # A job that ends in between has written all it will.
+        self.submit()
+        asked = []
+        real = test_suite._vignette_results
+
+        def results(testing_dir):
+            self.assertTrue(asked)
+            return real(testing_dir)
+
+        with mock.patch.object(
+            test_suite, "_still_at_work", lambda job: asked.append(job) or ""
+        ), mock.patch.object(test_suite, "_vignette_results", results):
+            test_suite.judge_saved_run(self.testing)
+        self.assertEqual(asked, ["41"])
+
     def test_a_note_without_the_earlier_output_is_not_compared(self):
         self.numbers_only()
         self.submit()
@@ -3816,10 +3859,9 @@ class FourthReview(StagingBase):
             test_suite.run_test(self.vignette, "ex99_demo", self.args("--no-metrics"))
             self.assertTrue(test_suite.check_failure(self.testing, False))
         ran.assert_not_called()
-        self.assertIn(
-            "cannot be removed",
-            test_suite.suite_failure(test_suite.read_run_result(self.testing)),
-        )
+        why = test_suite.suite_failure(test_suite.read_run_result(self.testing))
+        self.assertIn("suite error: an earlier run's", why)  # nothing was staged
+        self.assertIn("cannot be removed", why)
 
     def test_a_deleted_file_that_nfs_keeps_does_not_stop_the_run(self):
         # /code-review of #267: a viewer that still had an image open.
@@ -3944,6 +3986,8 @@ class FourthReview(StagingBase):
         with mock.patch.object(test_suite, "_output_files", side_effect=OSError("x")):
             self.assertTrue(self.collect())
             self.assertFalse(self.submit("42"))
+        with mock.patch.object(test_suite.os, "remove", side_effect=OSError("no")):
+            self.assertTrue(self.collect())
         self.assertFalse(self.collect())
 
     def test_a_job_that_ends_between_two_passes_keeps_its_note(self):
@@ -4001,6 +4045,11 @@ class FourthReview(StagingBase):
     def test_a_submission_that_was_refused_does_not_exit_0(self):
         argv = [self.repo, "--test_type", "ParaView"] + self.SCRATCH
         argv += ["--submit", "--no-metrics"]
+        with mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+            missing = ["--skip-preflight", "--test_number", "99"]
+            self.assertEqual(test_suite.main(argv + missing), 13)
+            with self.assertRaises(SystemExit):  # it would bless nothing
+                test_suite.main(argv + ["--bless"])
         for job, code in (("41", 0), (None, 13)):
             test_suite.NOT_SUBMITTED.clear()
             with mock.patch.object(

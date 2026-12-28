@@ -311,13 +311,15 @@ def read_run_result(testing_dir):
 
 
 def _vignette_results(testing_dir):
-    """{name: key} of the results files the vignette itself wrote."""
+    """{name: [size, mtime_ns]} of the results files the vignette itself wrote.
+    No inode: a checkout that is copied before the job is collected has new
+    ones, and its old files would pass as the job's (pre-review of #267)."""
     found = {}
     with contextlib.suppress(OSError):
         for name in sorted(os.listdir(testing_dir)):
             if name.endswith(RESULTS_SUFFIX) and name not in SUITE_RESULTS_FILES:
                 key = _file_key(os.path.join(testing_dir, name))
-                found[name] = list(key) if key else None  # as JSON gives it back
+                found[name] = list(key[1:]) if key else None  # as JSON gives it back
     return found
 
 
@@ -453,8 +455,8 @@ def _output_files(testing_dir):
         # job is the job's, and so is one it wrote through.
         own, target = os.lstat(path), _file_key(path)
         found[os.path.relpath(path, vignette)] = [
-            [own.st_ino, own.st_size, own.st_mtime_ns],
-            list(target) if target else None,
+            [own.st_size, own.st_mtime_ns],
+            list(target[1:]) if target else None,
         ]
     return found
 
@@ -905,7 +907,8 @@ SBATCH_REFUSED = re.compile(
     re.IGNORECASE,
 )
 SBATCH_NEVER_SENT = re.compile(
-    r"unable to open file|does not look like a batch script"
+    r"unable to open file|does not look like a batch script|DOS line breaks"
+    r"|invalid .*specif"
     r"|(unrecognized|invalid|unknown) option",
     re.IGNORECASE,
 )
@@ -3662,7 +3665,8 @@ def run_test(test_dir, dir_name, args):
             # fails, the rest of the suite runs on.
             run_result = dict(run_result or {})
             run_result["succeeded"] = False
-            run_result["staging_error"] = "; ".join(staging_problems)
+            why = "; ".join(staging_problems)
+            run_result["staging_error" if args.stage_dir else "suite_error"] = why
             write_run_result_file(testing_dir, run_result)
             # Nothing is compared, blessed or recorded: the output is not all
             # here, and the checkout's Testing/ may be what failed. The last
@@ -3670,11 +3674,11 @@ def run_test(test_dir, dir_name, args):
             # (CodeRabbit on #267).
             forget_comparisons(testing_dir)
             if run_dir is None:
-                print("  NOT RUN: {0}".format(run_result["staging_error"]))
+                print("  NOT RUN: {0}".format(why))
             else:
                 print(
                     "  staging failed, so nothing was compared, blessed or "
-                    "appended to the history: {0}".format(run_result["staging_error"])
+                    "appended to the history: {0}".format(why)
                 )
             return
         metrics = gather_metrics(
@@ -4161,6 +4165,10 @@ def main(argv=None):
         # A negative number would index the vignette list from the end
         # (-1 is ex12) while the preflight checked a different selection.
         parser.error("--test_number takes vignette numbers 0 and up")
+    if args.submit and args.bless:
+        parser.error(
+            "--submit cannot be combined with --bless: run the suite with --bless inside the job"
+        )
     if args.stage_dir:
         if os.name == "nt":
             # The stage links the checkout's data and Testing/ beside the
