@@ -17,6 +17,7 @@
 
 import os
 import shutil
+import signal
 import subprocess
 import argparse
 import contextlib
@@ -3257,6 +3258,12 @@ class ThirdPreReview(StagingBase):
         self.assertTrue(os.path.isabs(cmd[cmd.index("--data-dir") + 1]))
         inside = test_suite._in_checkout({"stdout_log": "/s/run/a.log"}, "/s/run", "ex")
         self.assertTrue(os.path.isabs(inside["stdout_log"]))
+        # What VisIt's failure says to read: the stage is gone by then.
+        crash = {"error": "exit 1. See /s/run/Testing/error.log"}
+        self.assertEqual(
+            test_suite._in_checkout(crash, "/s/run", "/c/ex")["error"],
+            "exit 1. See /c/ex/Testing/error.log",
+        )
 
     def test_either_slurm_variable_says_how_many_nodes(self):
         args = argparse.Namespace(
@@ -3310,6 +3317,30 @@ class OnlyAChildsGroupIsSignalled(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     test_suite._group_gone(pid, 0, mock.Mock())
             killpg.assert_not_called()
+
+
+@unittest.skipUnless(os.path.isdir("/proc/self"), "needs /proc")
+class ZombiesHaveEnded(unittest.TestCase):
+    """In a container whose first process collects nobody, what a run left
+    behind stays a zombie: the run waited 15 s for it, and was then failed as
+    killed (independent review of #267)."""
+
+    def test_a_group_of_zombies_is_gone(self):
+        leader = subprocess.Popen(["true"], start_new_session=True)
+        self.addCleanup(leader.wait)
+        deadline = time.time() + 30
+        while _is_running(leader.pid) and time.time() < deadline:
+            time.sleep(0.02)
+        nobody_waits = mock.Mock(returncode=0)
+        self.assertTrue(test_suite._group_gone(leader.pid, 0, nobody_waits))
+
+    def test_a_group_with_a_process_at_work_is_not(self):
+        group = subprocess.Popen(
+            ["bash", "-c", "sleep 30 & exec sleep 30"], start_new_session=True
+        )
+        self.addCleanup(group.wait)
+        self.addCleanup(test_suite._signal_group, group.pid, signal.SIGKILL)
+        self.assertFalse(test_suite._group_gone(group.pid, 0, mock.Mock(returncode=0)))
 
 
 def _is_running(pid):

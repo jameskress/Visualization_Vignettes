@@ -301,6 +301,24 @@ def _signal_group(pgid, signum):
     os.killpg(pgid, signum)
 
 
+def _only_zombies(pgid):
+    """Whether every process of the group has ended and only waits to be
+    collected. In a container whose first process collects nothing they stay
+    for ever, but they write nothing. False where there is no /proc to ask."""
+    states = set()
+    with contextlib.suppress(OSError):
+        for name in os.listdir("/proc"):
+            if not name.isdigit():
+                continue
+            with contextlib.suppress(OSError, ValueError, IndexError):
+                with open("/proc/{0}/stat".format(name), errors="replace") as handle:
+                    # After the name, which may hold anything: state ppid pgrp
+                    fields = handle.read().rpartition(")")[2].split()
+                if int(fields[2]) == pgid:
+                    states.add(fields[0])
+    return bool(states) and states <= {"Z", "X"}
+
+
 def _group_gone(pgid, seconds, process):
     """True once no process of the group is left, polling for `seconds`."""
     deadline = time.time() + seconds
@@ -310,6 +328,8 @@ def _group_gone(pgid, seconds, process):
         try:
             _signal_group(pgid, 0)
         except OSError:
+            return True
+        if _only_zombies(pgid):
             return True
         if time.time() >= deadline:
             return False
@@ -3030,6 +3050,10 @@ def _in_checkout(run_result, run_dir, test_dir):
             moved[key] = os.path.join(
                 os.path.abspath(test_dir), os.path.relpath(value, run_dir)
             )
+    if isinstance(moved.get("error"), str):  # "... See <run_dir>/Testing/error.log"
+        moved["error"] = moved["error"].replace(
+            prefix, os.path.join(os.path.abspath(test_dir), "")
+        )
     return moved
 
 
@@ -3815,7 +3839,10 @@ def main(argv=None):
         return 0
 
     if args.bless:
-        print("\nBaselines recorded. Re-run without --bless to verify them.")
+        print(
+            "\nWhat was blessed, and what was not, is listed above. Re-run "
+            "without --bless to verify the new baselines."
+        )
 
     if test_failed:
         print("\n\n**********")
