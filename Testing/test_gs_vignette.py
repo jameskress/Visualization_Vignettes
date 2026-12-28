@@ -663,8 +663,6 @@ class Gs03Export(Temp):
                 self.assertFalse(self.gs03.judge_export(self.ctx, self.run))
 
     def picture(self, name, colour):
-        from PIL import Image
-
         path = os.path.join(self.dir, name)
         Image.new("RGB", (40, 30), colour).save(path)
         return path
@@ -673,6 +671,8 @@ class Gs03Export(Temp):
         """The whole verdict, main(), on two runs whose simulation checks are
         stood in for: what each run drew, and gs01's baseline, are given.
         Returns its status and the names of the assertions that failed."""
+        if Image is None:
+            self.skipTest("needs Pillow")
         self.record()
         self.settings(script or os.path.join(self.run, "gs03_catalyst.py"))
         colours = dict(catalyst="red", export="red", gs01="red")
