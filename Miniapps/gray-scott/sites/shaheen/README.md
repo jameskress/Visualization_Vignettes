@@ -1337,7 +1337,8 @@ restores `perf/`, `reader_timers/` and `catalyst_timers/` from their `.tar.gz`
 if an earlier reduction archived them. `<run job>` is the job in
 `<run>/run_job.txt`, if its Slurm log has a `PHASE run_start` line. If it does
 not, that job stopped before it measured anything: the results are an earlier
-job's, and a reduction with the later job's ID would clear them. Without
+job's, and a reduction with the later job's ID would clear them. Write the ID
+of the last job that has the line to `run_job.txt` then, and use that. Without
 `RUN_JOB_ID` the reduction stops and names that job; only a run from before
 `run_job.txt` is reduced without it.
 Only one reduction of a run runs at a time (`<run>/reduce.lock`); a reduction

@@ -1892,7 +1892,8 @@ fi
 if [ -z "${{RUN_JOB_ID:-}}" ] && [ -n "$OWNER_RUN" ]; then
     echo "RUN_JOB_ID is not set; not reducing. The last job here was $OWNER_RUN. If its log has"
     echo "a 'PHASE run_start' line, use: sbatch --export=ALL,RUN_JOB_ID=$OWNER_RUN $OUTPUT_DIR/reduce.sbat"
-    echo "If not, it measured nothing, and that command would clear the results of the job before it."
+    echo "If not, it measured nothing, and that command would clear the results of the job before it:"
+    echo "write the ID of the last job that has the line to $OUTPUT_DIR/run_job.txt and use that ID."
     exit 1
 fi
 {data_cleanup}

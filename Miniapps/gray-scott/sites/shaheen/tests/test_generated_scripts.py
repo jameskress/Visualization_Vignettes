@@ -505,6 +505,13 @@ class GeneratedScripts(unittest.TestCase):
                 (sorted(os.listdir(d)), sorted(os.listdir(self.runs))), before
             )
             self.assertEqual(self.png_writes(out), ["0.250000"])
+            # Job 300 took the directory and measured nothing. As the message
+            # says: job 200's ID in run_job.txt, then as RUN_JOB_ID.
+            for job in (300, 200):
+                with open(os.path.join(d, "run_job.txt"), "w") as f:
+                    f.write(f"{job}\n")
+                r = self.run_reduce(i, "")
+                self.assertIn(f"RUN_JOB_ID={job} ", r.stdout)
             for _ in range(2):
                 self.run_reduce(i, 200)
                 self.assertEqual(self.png_writes(out), ["0.450000"])
