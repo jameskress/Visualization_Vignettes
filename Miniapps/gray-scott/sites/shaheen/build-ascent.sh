@@ -54,7 +54,7 @@ for p in "$HERE/patches/ascent-0.9.6-local-mesh-index.patch" \
          "$HERE/patches/ascent-0.9.6-image-times.patch"; do
     # $SRC may be left from an earlier build, with the patches applied.
     if git -C "$SRC" apply --check -R "$p" 2>/dev/null; then
-        [ "$PATCH" = 1 ] || bp_die "--no-patch, but $p is applied in $SRC"
+        [ "$PATCH" = 1 ] || bp_die "--no-patch, but $p is applied in $SRC: use another install directory"
     elif [ "$PATCH" = 1 ]; then
         git -C "$SRC" apply "$p" \
             || bp_die "$p neither applies to nor is applied in $SRC"

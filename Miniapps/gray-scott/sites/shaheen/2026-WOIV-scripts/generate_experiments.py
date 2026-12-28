@@ -1901,10 +1901,17 @@ archive() {{
 # not this reduction's job, clear every measurement export first, before
 # anything can fail or exit, so this job never ends up beside an earlier
 # job's summary or CSVs. Without RUN_JOB_ID (a reduction run by hand) the
-# exports are taken as this job's. The Ascent CSV is always made again from
-# its job's own log (5. below), so it is cleared for every reduction.
+# exports are taken as this job's.
 OWN_EXPORTS=1
-rm -f "{results_dir}/{id}_ascent.csv"
+# The Ascent CSV is made again from its job's own log (5. below), so it is
+# cleared even when the marker names this job. By hand without RUN_JOB_ID
+# the log is that of the last job that took the directory; if that job
+# stopped before it had one, the CSV is an earlier job's, like the rest of
+# the exports, and stays with them.
+ASCENT_LOG=$OUTPUT_DIR/ascent_images_${{RUN_JOB_ID:-$OWNER_RUN}}.txt
+if [ -n "${{RUN_JOB_ID:-}}" ] || [ -f "$ASCENT_LOG" ]; then
+    rm -f "{results_dir}/{id}_ascent.csv"
+fi
 if [ -n "${{RUN_JOB_ID:-}}" ]; then
     OWNER=$(cat "{results_dir}/{id}_reduced_job.txt" 2>/dev/null \\
         || cat "{results_dir}/{id}_tel_job.txt" 2>/dev/null)
@@ -2021,9 +2028,7 @@ fi
 # 5. Ascent image write times (ascent_timers.py; empty, not 0, from an Ascent
 #    without the image-times patch). The log carries its job's ID and stays
 #    where the run wrote it: one small file, never archived, so no other
-#    job's times can be taken for this one's. By hand without RUN_JOB_ID, it
-#    is the log of the last job that ran here.
-ASCENT_LOG=$OUTPUT_DIR/ascent_images_${{RUN_JOB_ID:-$OWNER_RUN}}.txt
+#    job's times can be taken for this one's.
 if [ -f "$ASCENT_LOG" ]; then
     echo "Reducing $ASCENT_LOG..."
     python "$(dirname "$REDUCE")/ascent_timers.py" "$ASCENT_LOG" \\
@@ -2171,7 +2176,7 @@ sleep {seconds}
 echo "PHASE idle_end $(date +%s.%N)"
 """
 
-TELEMETRY_REDUCE = """# 5. Telemetry (--telemetry): Slurm's step accounting, once the run's steps
+TELEMETRY_REDUCE = """# 6. Telemetry (--telemetry): Slurm's step accounting, once the run's steps
 #    are final (the database lags about a minute), then a summary and an
 #    archive of the per-node samples.
 # The run's job passes its ID (RUN_JOB_ID); to rerun by hand, use

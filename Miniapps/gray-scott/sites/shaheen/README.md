@@ -1335,9 +1335,11 @@ submitted but failed, check `<run>/reduce-*.out`. Either way,
 `sbatch --export=ALL,RUN_JOB_ID=<run job> <run>/reduce.sbat` redoes that run's
 reduction, for any experiment (`xport_*`, `scale_*` or `paper2_*`); it first
 restores `perf/`, `reader_timers/` and `catalyst_timers/` from their `.tar.gz`
-if an earlier reduction archived them. `<run>/run_job.txt` holds the ID of the
-last job that ran; without the ID, the reduction cannot tell that job's
-measurements from an earlier one's.
+if an earlier reduction archived them. `<run job>` is the job in
+`<run>/run_job.txt`, if its Slurm log has a `PHASE run_start` line. If it does
+not, that job stopped before it measured anything: the results are an earlier
+job's, and a reduction with the later job's ID would clear them. Without
+`RUN_JOB_ID`, the reduction cannot tell one job's measurements from another's.
 Only one reduction of a run runs at a time (`<run>/reduce.lock`); a reduction
 killed at its time limit leaves the lock behind, so remove it by hand before
 rerunning.

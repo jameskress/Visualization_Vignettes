@@ -503,6 +503,45 @@ class GeneratedScripts(unittest.TestCase):
                 log = os.path.join(d, f"ascent_images_{job}.txt")
                 self.assertTrue(os.path.getsize(log))
 
+    def test_a_job_that_never_ran_does_not_take_the_image_times_away(self):
+        # Job 200 took the directory and stopped (reduce.lock still held, for
+        # one). By hand without RUN_JOB_ID, job 100's times stay beside the
+        # rest of its results; with 200, they are not 200's.
+        with self.ascent_run() as (i, d, out):
+            self.ran(d, 100, "0.2")
+            self.run_reduce(i, 100)
+            with open(os.path.join(d, "run_job.txt"), "w") as f:
+                f.write("200\n")
+            self.run_reduce(i, "")
+            self.assertEqual(self.png_writes(out), ["0.250000"])
+            self.run_reduce(i, 200)
+            self.assertFalse(os.path.exists(out))
+
+    def test_clean_removes_the_image_logs(self):
+        # Left behind, a reduction by hand would make a cleaned run's CSV again.
+        i = next(i for i in self.ids if re.search(r"^paper2_.*_ascent_iso", i))
+        with tempfile.TemporaryDirectory() as t:
+            d = os.path.join(t, "runs", i)
+            os.makedirs(d)
+            os.mkdir(os.path.join(t, "scripts"))
+            shutil.copy(
+                os.path.join(self.scripts, i + ".sbat"), os.path.join(t, "scripts")
+            )
+            for name in ("ascent_images_100.txt", "kept.yaml"):
+                open(os.path.join(d, name), "w").close()
+            clean = os.path.join(os.path.dirname(GENERATOR), "orchestrate.py")
+            r = subprocess.run(
+                [sys.executable, clean, "--clean"]
+                + ["--script-dir", os.path.join(t, "scripts")]
+                + ["--results-dir", os.path.join(t, "runs")],
+                # No scancel: --clean cancels the run's reductions by name.
+                env=dict(os.environ, PATH=t),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(os.listdir(d), ["kept.yaml"])
+
     def test_an_older_reduction_does_not_hand_on_the_image_times(self):
         # Job 200 ran and was reduced by scripts from before the image times:
         # they move the owner marker and leave job 100's CSV (CodeRabbit, #293).
@@ -524,10 +563,13 @@ class GeneratedScripts(unittest.TestCase):
             log = os.path.join(d, "ascent_images_100.txt")
             with open(log, "w") as f:
                 f.write("0.2 0.05 9 data/no_step.png\n")
-            r = self.run_reduce(i, 100)
-            self.assertIn("ascent_images_100.txt failed", r.stdout)
-            self.assertTrue(os.path.getsize(log))
-            self.assertFalse(os.path.exists(out))
+            for job in (100, ""):
+                # An earlier job's CSV must not stay in its place either.
+                open(out, "w").close()
+                r = self.run_reduce(i, job)
+                self.assertIn("ascent_images_100.txt failed", r.stdout)
+                self.assertTrue(os.path.getsize(log))
+                self.assertFalse(os.path.exists(out))
 
     def test_telemetry_sampler_loop_forks_only_date(self):
         # Slurm starts the sampler (an --overlap step) on CPUs 0 and 192, the
@@ -1080,10 +1122,14 @@ class AscentImageTimes(unittest.TestCase):
         self.assertNotIn("have no time", r.stdout)
 
     def test_an_image_saved_twice_counts_twice(self):
-        # Its times and bytes are both saves', so images is too.
-        r, rows = self.reduce("0.1 0.1 10 a_000100.png\n" * 2, ["a_000100.png"])
+        # Its times and bytes are both saves', so images is too. The file on
+        # disk is the last one.
+        r, rows = self.reduce(
+            "0.1 0.1 10 a_000100.png\n0.1 0.1 12 a_000100.png\n",
+            {"a_000100.png": 12},
+        )
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual((rows[0]["images"], rows[0]["png_bytes"]), ("2", "20"))
+        self.assertEqual((rows[0]["images"], rows[0]["png_bytes"]), ("2", "22"))
 
     def test_an_unpatched_ascent_records_null_never_zero(self):
         images = ["ascent_render_iso_000100.png", "ascent_render_iso_000200.png"]
