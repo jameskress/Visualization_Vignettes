@@ -111,7 +111,9 @@ while :; do
     # ended meanwhile.
     [ "${stopped}" -eq 1 ] || break
 done
-trap - TERM INT
+# The command has ended. A second stop (Slurm and the job script each send one)
+# must not end the clean-up below and lose the command's status.
+trap '' TERM INT
 
 kill "${xvfb_pid}" 2>/dev/null || true
 wait "${xvfb_pid}" 2>/dev/null || true

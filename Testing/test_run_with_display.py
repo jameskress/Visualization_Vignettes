@@ -29,8 +29,8 @@ FAKE_XVFB = r"""#!/bin/bash
 echo "${LD_LIBRARY_PATH-<unset>}" > "$FAKE_XVFB_OUT"
 sock="/tmp/.X11-unix/X${1#:}"
 mkdir -p /tmp/.X11-unix 2>/dev/null
-touch "$sock"
 trap 'rm -f "$sock"; exit 0' TERM INT
+touch "$sock"
 while :; do sleep 0.1; done
 """
 
@@ -122,6 +122,35 @@ class RunWithDisplayEnvironment(unittest.TestCase):
         self.assertFalse(os.path.exists(self.cmd_out))
         with self.assertRaises(OSError):  # it was stopped and waited for
             os.kill(xvfb, 0)
+
+    def test_a_second_stop_after_the_command_keeps_its_status(self):
+        # Pre-review of #267: Slurm and the job script each send a stop, and
+        # one that came while Xvfb was being stopped killed the wrapper.
+        fake = os.path.join(self.tmp, "Xvfb")
+        ending = os.path.join(self.tmp, "ending")
+        with open(fake, "w") as handle:
+            handle.write(
+                FAKE_XVFB.replace(
+                    'rm -f "$sock"; exit',
+                    'rm -f "$sock"; touch "' + ending + '"; sleep 1; exit',
+                )
+            )
+        env = dict(
+            os.environ,
+            PATH=self.tmp + os.pathsep + os.environ.get("PATH", ""),
+            FAKE_XVFB_OUT=self.xvfb_out,
+        )
+        proc = subprocess.Popen(
+            ["bash", SCRIPT, "bash", "-c", "exit 7"],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        deadline = time.time() + 30
+        while not os.path.exists(ending) and time.time() < deadline:
+            time.sleep(0.02)
+        proc.send_signal(signal.SIGTERM)
+        self.assertEqual(proc.wait(timeout=30), 7)
 
 
 if __name__ == "__main__":

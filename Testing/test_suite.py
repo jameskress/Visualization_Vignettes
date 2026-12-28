@@ -2121,15 +2121,22 @@ def create_summary_report(
         # already on disk, and --submit has produced none yet.
         if (
             run_result is not None
-            and run_result.get("job_pending")
+            and run_result.get("submitted_job")
             and os.path.realpath(testing_dir) not in SELECTED_THIS_RUN
         ):
             _report_not_run(
                 summary_report,
                 test_status,
                 subdir,
-                "submitted as Slurm job {0}, no results yet".format(
-                    run_result["submitted_job"]
+                # A finished one is no pass either: its output is compared
+                # only when it is collected (pre-review of #267).
+                "submitted as Slurm job {0}, {1}".format(
+                    run_result["submitted_job"],
+                    (
+                        "no results yet"
+                        if run_result.get("job_pending")
+                        else "not compared in this run; use --generate-metrics"
+                    ),
                 ),
             )
             continue
@@ -2819,8 +2826,9 @@ def ranks_outside_group(args):
     return _launcher(args) in ("slurm", "srun", "mpirun", "mpiexec")
 
 
-# What --vignette-arg must not set for a staged run: the runner has set them,
-# the suite judges the placement by them, and the last one given would win.
+# What --vignette-arg must not set for a staged run: the suite judges the
+# placement by the first three as it was given them, and the last one given
+# would win; the other two would take the output past the stage.
 STAGE_FIXED_ARGS = ("machine", "ranks", "nodes", "output_dir", "testing_dir")
 
 
@@ -3088,6 +3096,8 @@ def run_test(test_dir, dir_name, args):
                     "returncode": None,
                 },
             )
+            # They are about the output the job replaces.
+            forget_comparisons(testing_dir)
             print(
                 "Submitted job {0}. Comparison is skipped for submitted jobs; "
                 "re-run with --generate-metrics once the job completes.".format(job_id)

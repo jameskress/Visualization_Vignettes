@@ -817,7 +817,7 @@ class JobScriptCleanup(unittest.TestCase):
                     self.run_cleanup(script, leftover=False), (False, False)
                 )
 
-    def job(self, script, inside="", fake_cp=""):
+    def job(self, script, inside="", fake_cp="", proc="/proc/"):
         """Run the script's cleanup on a stage it made, in a job of its own.
         `inside` runs first, with $STAGE_OWNED set."""
         root = os.path.realpath(tempfile.mkdtemp())
@@ -828,7 +828,7 @@ class JobScriptCleanup(unittest.TestCase):
         with open(os.path.join(run, "out"), "w") as handle:
             handle.write("early")
         body = "set -o pipefail\n{0}{1}{2}\nstage_cleanup\n".format(
-            self.cleanup_function(script), fake_cp, inside
+            self.cleanup_function(script).replace("/proc/", proc), fake_cp, inside
         )
         env = dict(
             os.environ,
@@ -872,6 +872,15 @@ class JobScriptCleanup(unittest.TestCase):
                 stage, kept, said = self.job(
                     script, "stop_stage_writers() { return 1; }"
                 )
+                self.assertTrue(os.path.isdir(stage))
+                self.assertTrue(os.path.isdir(kept))
+                self.assertIn("may be partial", said)
+
+    def test_where_proc_cannot_be_read_the_stage_stays(self):
+        # Pre-review of #267: no answer was taken as "no writer".
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                stage, kept, said = self.job(script, proc="/no-such-proc/")
                 self.assertTrue(os.path.isdir(stage))
                 self.assertTrue(os.path.isdir(kept))
                 self.assertIn("may be partial", said)
@@ -3326,6 +3335,44 @@ class FourthReview(StagingBase):
             test_suite.read_run_result(self.testing), {"succeeded": True, "n": 1}
         )
 
+    def test_a_finished_job_nobody_collected_is_no_pass(self):
+        # Pre-review of #267: the summary paired the job's own "ok" with the
+        # comparisons of an earlier run, and called the vignette passed.
+        compared = os.path.join(self.testing, "results_comparison.json")
+        self.write(compared, json.dumps({"status": "PASS"}))
+        self.submit()
+        self.assertFalse(os.path.exists(compared))
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        self.write(compared, json.dumps({"status": "PASS"}))
+        for selected in (False, True):
+            with self.subTest(selected=selected):
+                report = self.report(selected)
+                self.assertEqual(bool(report["skipped_tests"]), not selected)
+                run = report["test_results"]["ex99_demo"]
+                self.assertEqual(run["run_succeeded"], selected)
+
+    def report(self, selected):
+        """The summary report; `selected`: this invocation chose the vignette."""
+        test_suite.SELECTED_THIS_RUN.clear()
+        if selected:
+            test_suite.SELECTED_THIS_RUN.add(os.path.realpath(self.testing))
+        report, real = {}, json.dump
+
+        def dump(obj, *a, **k):
+            if isinstance(obj, dict) and "any_tests_failed" in obj:
+                report.update(obj)
+            return real(obj, *a, **k)
+
+        with mock.patch.object(test_suite.json, "dump", dump), mock.patch("sys.stdout"):
+            test_suite.create_summary_report(
+                os.path.dirname(self.vignette),
+                "ParaView",
+                "m",
+                False,
+                check_performance=False,
+            )
+        return report
+
     def test_a_refused_resubmission_does_not_fail_the_waiting_job(self):
         self.submit()
         self.submit(job=None)
@@ -3338,26 +3385,9 @@ class FourthReview(StagingBase):
 
     def test_the_report_calls_a_waiting_job_not_run_unless_collected(self):
         self.submit()
-        suites = os.path.dirname(self.vignette)
         for selected in (False, True):
             with self.subTest(selected=selected):
-                test_suite.SELECTED_THIS_RUN.clear()
-                if selected:
-                    test_suite.SELECTED_THIS_RUN.add(os.path.realpath(self.testing))
-                report = {}
-                real = json.dump
-
-                def dump(obj, *a, **k):
-                    if isinstance(obj, dict) and "any_tests_failed" in obj:
-                        report.update(obj)
-                    return real(obj, *a, **k)
-
-                with mock.patch.object(test_suite.json, "dump", dump), mock.patch(
-                    "sys.stdout"
-                ):
-                    test_suite.create_summary_report(
-                        suites, "ParaView", "m", False, check_performance=False
-                    )
+                report = self.report(selected)
                 self.assertEqual(report["any_tests_failed"], selected)
                 self.assertEqual(bool(report["skipped_tests"]), not selected)
 

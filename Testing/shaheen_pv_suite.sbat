@@ -68,6 +68,8 @@ stage_writers() {
 }
 stop_stage_writers() {
     local signal pid
+    # Where no environment can be read, nothing says that no writer is left.
+    [ -r "/proc/$$/environ" ] || return 1
     for signal in TERM KILL; do
         for pid in $(stage_writers); do kill -s "$signal" "$pid" 2>/dev/null || true; done
         for _ in $(seq 1 50); do
