@@ -25,10 +25,13 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -409,11 +412,13 @@ class CompiledObjects(unittest.TestCase):
                 "CMAKE_CXX_FLAGS:STRING=-O2 -DAPI_TOKEN=hush\n"
                 "CMAKE_C_FLAGS:STRING=-O2\n"
                 "Foo_DIR:PATH=https://me:hush@host/foo\n"
+                "SITE_TOKEN_DIR:PATH=/hush\n"
             )
         r = self.run_bp(
             "export CFLAGS='-O2 \"-DDB_PASSWORD=a hush\"' CXXFLAGS=-O2 "
             "CMAKE_MINE=hush CMAKE_PREFIX_PATH=/a:/b "
-            "CMAKE_CXX_COMPILER_LAUNCHER=ccache; "
+            "CMAKE_CXX_COMPILER_LAUNCHER=ccache CMAKE_C_LINKER_LAUNCHER=ccache "
+            "CMAKE_EXPORT_COMPILE_COMMANDS=ON; "
             'BP_MANIFEST=%s bp_write %s gray-scott "" -- cfg -DCMAKE_BUILD_TYPE=Release '
             "'-DMY_SECRET=a hush' --api-key hush -DX=git+https://hush@host/x -DY=1 "
             "https://me:hush@host/x 'https://me:hush@host/x?a=b'" % (manifest, inst)
@@ -434,7 +439,7 @@ class CompiledObjects(unittest.TestCase):
                 "-DX=<...>",
                 "-DY=1",
                 "<...>",
-                "<...>=<...>",
+                "<...>",
             ],
         )
         self.assertEqual(
@@ -443,6 +448,7 @@ class CompiledObjects(unittest.TestCase):
                 "CMAKE_CXX_FLAGS": "<...>",
                 "CMAKE_C_FLAGS": "-O2",
                 "Foo_DIR": "<...>",
+                "SITE_TOKEN_DIR": "<...>",
             },
         )
         env = p["environment"]
@@ -452,14 +458,108 @@ class CompiledObjects(unittest.TestCase):
         # that it was set.
         self.assertEqual(env["CMAKE_PREFIX_PATH"], "/a:/b")
         self.assertEqual(env["CMAKE_CXX_COMPILER_LAUNCHER"], "ccache")
+        self.assertEqual(env["CMAKE_C_LINKER_LAUNCHER"], "ccache")
+        self.assertEqual(env["CMAKE_EXPORT_COMPILE_COMMANDS"], "ON")
         self.assertEqual(env["CMAKE_MINE"], "<...>")
+
+    def recorded_arguments(self, *args):
+        inst = os.path.join(self.t, "arguments")
+        r = self.run_bp(
+            'bp_write %s x "" -- %s' % (inst, " ".join(shlex.quote(a) for a in args))
+        )
+        self.assertEqual(r.returncode, 0, r.stdout)
+        with open(os.path.join(inst, "build-provenance.json")) as f:
+            return json.load(f)["configure"]
+
+    def test_names_that_look_like_a_secrets(self):
+        secret = [
+            "-DLICENSE_KEY=hush",
+            "-DSSH_KEY=hush",
+            "-DKEY=hush",
+            "-DDB_PWD=hush",
+            "-DDB_PASS=hush",
+            "-DGITHUB_PAT=hush",
+            "--pass",
+            "hush",
+            "--header",
+            "Authorization: Bearer hush",
+            "-Chttps://me:hush@h/x",
+            "https://h/x?key=hush",
+            "-DU=https://h/x?a=1&sig=hush",
+        ]
+        got = self.recorded_arguments(*secret)
+        self.assertEqual(len(got), len(secret))
+        self.assertNotIn("hush", " ".join(got))
+        # And what a build is really given stays readable.
+        plain = [
+            "-DHDF5_PASS_THROUGH=ON",
+            "-DKEYUTILS_DIR=/a/b",
+            "-DCMAKE_INSTALL_RPATH=/a/path;/b/patches",
+            "-DURL=https://github.com/a/b.git",
+            "-DPASSES=3",
+            "--prefix=/a/monkey",
+            "patch=/a/b.patch",
+        ]
+        self.assertEqual(self.recorded_arguments(*plain), plain)
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_killed_build_keeps_its_lock_until_its_install_ends(self):
+        # bash dies of a TERM at once and leaves cmake --install running: a
+        # second build would then have the prefix to itself, and the first
+        # one's install would land on top of it.
+        for name, status in (("SIGTERM", 143), ("SIGHUP", 129)):
+            with self.subTest(signal=name):
+                inst = os.path.join(self.t, name)
+                lock = os.path.join(inst, ".build-lock")
+                done = os.path.join(inst, "done")
+                os.makedirs(inst)
+                build = subprocess.Popen(
+                    [
+                        "bash",
+                        "-c",
+                        "set -e; source %s; bp_lock %s; "
+                        "sh -c 'trap \"\" HUP; sleep 1.5; touch %s'; echo ON"
+                        % (BP, inst, done),
+                    ],
+                    stdout=subprocess.PIPE,
+                    universal_newlines=True,
+                )
+                self.assertGreater(build.pid, 1)
+                until = time.time() + 20
+                while not os.path.exists(lock + "/owner") and time.time() < until:
+                    time.sleep(0.05)
+                time.sleep(0.2)  # into the "install"
+                build.send_signal(getattr(signal, name))
+                time.sleep(0.5)
+                self.assertFalse(os.path.exists(done))
+                self.assertTrue(os.path.isdir(lock))
+                out = build.communicate(timeout=20)[0]
+                self.assertEqual((build.returncode, out), (status, ""))
+                self.assertTrue(os.path.exists(done))
+                self.assertFalse(os.path.exists(lock))
+
+    def test_a_lock_that_is_not_this_builds_stays(self):
+        inst = os.path.realpath(os.path.join(self.t, "install"))
+        lock = os.path.join(inst, ".build-lock")
+        os.makedirs(inst)
+        # Somebody removed this build's lock and started another.
+        r = self.run_bp("bp_lock %s; echo other pid 7 > %s/owner" % (inst, lock))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(os.listdir(lock), ["owner"])
+        # Something else of that name: no lock can be made.
+        shutil.rmtree(lock)
+        open(lock, "w").close()
+        r = self.run_bp("bp_lock %s; echo GO_ON" % inst)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("BUILD STOPPED: cannot make %s" % lock, r.stdout)
+        self.assertNotIn("GO_ON", r.stdout)
 
     def test_one_build_at_a_time_uses_a_directory(self):
         # Two builds of one commit with the same prefix: the second could
         # install between the first's checks and its record, which would
         # then pair the second's program with the first's modules
         # (CodeRabbit on #286).
-        inst = os.path.join(self.t, "install")
+        inst = os.path.realpath(os.path.join(self.t, "install"))
         lock = os.path.join(inst, ".build-lock")
         os.makedirs(inst)
         # A second build, in a shell of its own while the first holds it.
@@ -881,7 +981,7 @@ class BuildScripts(unittest.TestCase):
             self.assertFalse(os.path.exists(prefix))
             # Another build is using the prefix: this one stops before it
             # makes or changes anything, and leaves that build's lock.
-            lock = os.path.join(prefix, ".build-lock")
+            lock = os.path.join(os.path.realpath(prefix), ".build-lock")
             os.makedirs(lock)
             r = subprocess.run(
                 ["bash", script, "build-x", prefix],
@@ -896,9 +996,27 @@ class BuildScripts(unittest.TestCase):
             self.assertFalse(
                 os.path.exists(os.path.join(SHAHEEN, "..", "..", "build-x"))
             )
-        # Both directories are held before CMake configures.
-        self.assertLess(s.index('bp_lock "$PREFIX"'), configure)
-        self.assertLess(s.index('bp_lock "$GS/$NAME"'), configure)
+            # The same for the build directory, in a copy of the tree; the
+            # prefix this build had taken is free again.
+            tree = os.path.join(os.path.realpath(t), "gs")
+            there = os.path.join(tree, "sites", "shaheen")
+            os.makedirs(there)
+            for name in ("build-gray-scott.sh", "build-provenance.sh"):
+                shutil.copy(os.path.join(SHAHEEN, name), there)
+            held = os.path.join(tree, "build-x", ".build-lock")
+            os.makedirs(held)
+            shutil.rmtree(lock)
+            r = subprocess.run(
+                ["bash", os.path.join(there, "build-gray-scott.sh"), "build-x", prefix],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+                env=env,
+            )
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("BUILD STOPPED: %s exists" % held, r.stdout)
+            self.assertTrue(os.path.isdir(held))
+            self.assertEqual(os.listdir(prefix), [])
 
     def test_build_paraview_takes_a_patched_source_tree(self):
         # The patched ParaView (README "ParaView") is built by build-paraview.sh

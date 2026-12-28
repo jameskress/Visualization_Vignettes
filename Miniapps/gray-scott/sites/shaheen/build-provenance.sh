@@ -69,11 +69,16 @@ bp_check_environment() {
 # same prefix can install between this one's checks and its record, which
 # then pairs that build's program with this one's modules. A directory is
 # the lock: mkdir is atomic on every file system the builds use, between
-# nodes too.
+# nodes too. A signal is trapped because bash would otherwise die of it at
+# once, free the lock and leave its cmake --install running; with a trap it
+# waits for the command it is running, then ends.
 BP_LOCKS=()
+BP_LOCK_OWNER=
 bp_unlock() {
     local lock
     for lock in "${BP_LOCKS[@]}"; do
+        # Not another build's, taken after somebody removed this one's.
+        [ "$(cat "$lock/owner" 2>/dev/null)" = "$BP_LOCK_OWNER" ] || continue
         rm -f "$lock/owner" || true
         rmdir "$lock" || true
     done
@@ -82,6 +87,11 @@ bp_unlock() {
 bp_lock() {
     local dir lock held
     trap bp_unlock EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    [ -n "$BP_LOCK_OWNER" ] \
+        || BP_LOCK_OWNER="$(hostname) pid $$ since $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     for dir in "$@"; do
         lock=$(realpath "$dir")/.build-lock
         for held in "${BP_LOCKS[@]}"; do
@@ -91,8 +101,11 @@ bp_lock() {
             [ -d "$lock" ] || bp_die "cannot make $lock"
             bp_die "$lock exists ($(cat "$lock/owner" 2>/dev/null || echo "no owner recorded")): another build is using this directory, or one was killed there. If none is running, remove $lock"
         fi
+        if ! echo "$BP_LOCK_OWNER" > "$lock/owner"; then
+            rm -rf "$lock"
+            bp_die "cannot write $lock/owner"
+        fi
         BP_LOCKS+=("$lock")
-        echo "$(hostname) pid $$ since $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$lock/owner"
     done
 }
 
@@ -277,23 +290,27 @@ for name in sorted(os.listdir(e["BP_DIR"])):
 # read from the environment, and the values CMake ended up with (its cache
 # also keeps flags from an earlier configure of the same build directory).
 # What may leave the build environment, since every job's libraries report
-# copies this record: the compiler flags and the variables CMake itself
-# documents, by name; of any other CMAKE_ variable only that it was set, and
-# of no other variable anything. A value (of these, of the cache, or an
-# argument) that names a token, a password or a key, or is a URL with a user
-# in it, is withheld whole.
+# copies this record: the compiler flags and the variables of CMake's own
+# that shape a build (KNOWN); of any other CMAKE_ variable only that it was
+# set, and of no other variable anything. A value (of these, of the cache, or
+# an argument) is withheld whole when it, or its name, looks like a token, a
+# password or a key, or when it is a URL with a user in it. A pattern can
+# miss one: keep secrets out of a build's flags all the same.
 WITHHELD = "<...>"
-SECRET = re.compile(r"(?i)token|secret|passw|passphrase|credential"
-                    r"|(api|access|private|auth|encryption|signing)[_-]?key|://[^/\s]*@")
+SECRET = re.compile(r"(?i)token|secret|passw|passphrase|credential|authorization|bearer"
+                    r"|(api|access|private|auth|encryption|signing)key"
+                    r"|([_-]|^-?D?|\s-D)(key|pwd|pat|pass(?!_through))(?![a-z])"
+                    r"|[?&]\w*(key|sig|signature)=|://[^/\s]*@")
 KNOWN = re.compile(
     r"(C|CXX|CPP|F|FC|LD)FLAGS|CMAKE_("
     r"(PREFIX|INCLUDE|LIBRARY|PROGRAM|FRAMEWORK|APPBUNDLE)_PATH"
     r"|BUILD_TYPE|CONFIGURATION_TYPES|CONFIG_TYPE|TOOLCHAIN_FILE"
     r"|GENERATOR(_\w+)?|(BUILD|INSTALL)_PARALLEL_LEVEL|INSTALL_PREFIX"
-    r"|POLICY_VERSION_MINIMUM|(C|CXX|Fortran)_COMPILER(_LAUNCHER)?)")
+    r"|POLICY_VERSION_MINIMUM|EXPORT_COMPILE_COMMANDS"
+    r"|(C|CXX|Fortran)_(COMPILER(_LAUNCHER)?|LINKER_LAUNCHER))")
 
-def public(value):
-    return WITHHELD if SECRET.search(value) else value
+def public(value, name=""):
+    return WITHHELD if SECRET.search(value) or SECRET.search(name) else value
 
 def public_arguments(args):
     out, before = [], ""
@@ -301,9 +318,9 @@ def public_arguments(args):
         name, eq, value = a.partition("=")
         if SECRET.search(before) and before.startswith("-") and "=" not in before:
             a = WITHHELD   # --api-key VALUE
-        elif eq and SECRET.search(name + "=" + value):
-            a = (WITHHELD if "://" in name else name) + "=" + WITHHELD
-        elif not a.startswith("-"):
+        elif eq and "://" not in name:
+            a = name + "=" + public(value, name)
+        elif "://" in a or not a.startswith("-"):
             a = public(a)
         out.append(a)
         before = a
@@ -317,7 +334,7 @@ if e["BP_MANIFEST"]:
         with open(os.path.join(os.path.dirname(e["BP_MANIFEST"]), "CMakeCache.txt"),
                   encoding="utf-8", errors="replace") as f:
             entries = re.findall(r"(?m)^([\w.+]+):[A-Z]+=(.*)$", f.read())
-        cache = {k: public(v) for k, v in entries if v and re.fullmatch(
+        cache = {k: public(v, k) for k, v in entries if v and re.fullmatch(
             r"CMAKE_(BUILD_TYPE|TOOLCHAIN_FILE|PREFIX_PATH"
             r"|(C|CXX|EXE_LINKER|SHARED_LINKER)_FLAGS\w*|(C|CXX)_COMPILER)"
             r"|\w+_(ROOT|DIR)", k)}

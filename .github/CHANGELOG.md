@@ -80,7 +80,8 @@ after this one keep the detailed notes from the local validation work.
   stop if `DESTDIR` or `CMAKE_INSTALL_MODE` is set, and gray-scott's
   record lists only the programs its own install put there. Two gray-scott
   builds cannot use one prefix or build directory at the same time, and a
-  record keeps no value that names a token, a password or a key (#182).
+  record withholds values that look like a token, a password or a key, or
+  whose names do (#182).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on
