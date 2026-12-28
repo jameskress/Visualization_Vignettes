@@ -77,8 +77,10 @@ if [ "$PER_BACKEND" = 0 ]; then
         echo "ERROR: no MODULES.sh beside $GS_BIN; set GS_MODULES" >&2
         exit 1
     fi
+    # A MODULES.sh can refuse (the wrong ParaView install): stop before
+    # the sweep replaces any run directory.
     # shellcheck disable=SC1090
-    source "$GS_MODULES"
+    source "$GS_MODULES" || exit 1
 else
     # Every backend's build and modules are settled and checked here;
     # run_local.sh runs each launch in a subshell with its own, and nothing

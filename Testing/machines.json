@@ -277,6 +277,32 @@
         "batch_script": "Testing/shaheen_ppn_pv_suite.sbat (VARIANT=egl)",
         "notes": "Each ppn GPU node is its own kind (ppn13 to ppn16 differ in cores, GPUs and memory), so the suite pins one node."
     },
+    "shaheen3-gpu-gh200": {
+        "site": "Shaheen",
+        "system": "Shaheen III GPU (NVIDIA Grace Hopper)",
+        "partition": "the GPU system's default compute partition",
+        "summary": "ParaView on one Grace Hopper node of Shaheen III GPU, through HPE's ParaView 6.1.1 module, rendering on the GH200 GPUs through EGL.",
+        "node_selection": "--nodes=1 --gres=gpu:4 (one whole node)",
+        "cpu": "NVIDIA Grace (Arm Neoverse-V2), 4 superchips, 72 cores each",
+        "logical_cpus": 288,
+        "smt": false,
+        "memory_gb": 857,
+        "gpu": "4 x NVIDIA GH200 120GB",
+        "rendering": "EGL on the GPU",
+        "os": "SUSE Linux Enterprise Server 15 SP6",
+        "scheduler": "Slurm",
+        "launcher": "srun",
+        "whole_node": "yes: the job holds the whole node; the suite runs 1 rank",
+        "energy": [
+            "Node and CPU (Cray pm_counters and Slurm)",
+            "GPU (nvidia-smi power, integrated)"
+        ],
+        "tools": [
+            "ParaView"
+        ],
+        "batch_script": "a site job script kept outside this repository; the suite runs as Testing/gpu_handoff/README.md describes",
+        "notes": "ParaView here is 6.1.1, built by HPE with the Cray compiler; the other GPU configurations run 6.2.1, so times compare builds as well as hardware. ex06 is CPU-bound and takes about 1.9x the L40 node's CPU time."
+    },
     "shaheen3-mesa-ppn": {
         "site": "Shaheen",
         "system": "Shaheen III (pre/post-processing nodes)",

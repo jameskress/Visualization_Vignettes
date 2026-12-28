@@ -497,11 +497,13 @@ class Generated(unittest.TestCase):
             "layouts",
             "--quota-tib",
             "31",
-            stale=[HERO + "_r01", HERO + "_r03", kept],
+            stale=[HERO + "_r01", HERO + "_r03", HERO + "_r100", kept],
         )
         scripts = os.path.join(g.out, "scripts")
         self.assertFalse(os.path.exists(os.path.join(scripts, HERO + "_r01.sbat")))
         self.assertFalse(os.path.exists(os.path.join(scripts, HERO + "_r03.sbat")))
+        # Three digits: --repeats 99 --counters makes _r100 (#262 review).
+        self.assertFalse(os.path.exists(os.path.join(scripts, HERO + "_r100.sbat")))
         self.assertTrue(os.path.exists(os.path.join(scripts, kept + ".sbat")))
 
     def test_quota_files_refuses_runs_with_too_many_files(self):
