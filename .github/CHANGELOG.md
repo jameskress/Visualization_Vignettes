@@ -70,6 +70,8 @@ after this one keep the detailed notes from the local validation work.
   `MODULES-catalyst.sh` loads that build whatever the module's default is.
   The Ibex files named the build before, and no longer loaded. On Ibex's
   CPU nodes, `MODULES-ascent.sh` now finds its Open MPI and GCC (#170).
+  On any machine, Gray-Scott's CMake now also refuses an ADIOS2 other than
+  ParaView's when ParaView's is installed apart from it (#182).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on

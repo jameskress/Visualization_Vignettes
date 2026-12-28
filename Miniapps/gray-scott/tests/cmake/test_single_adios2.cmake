@@ -80,6 +80,27 @@ expect("ParaView's ADIOS2 beside it" "${r}" "${theirs}")
 gs_find_second_adios2(r "${theirs}" "${st}/pv/install/lib/cmake/paraview-6.2/vtk")
 expect("built against the ADIOS2 beside ParaView" "${r}" "")
 
+# 3f. Two ADIOS2 on that path: the loader takes the first, so only the first
+# counts. Naming the second would send the user to the mix this prevents.
+set(later "${st}/later/lib/cmake/adios2")
+file(MAKE_DIRECTORY "${later}")
+file(WRITE "${later}/adios2-config.cmake" "")
+file(WRITE "${st}/pv/install/lib/libvtkIOADIOS2-pv6.2.so"
+  "ELF\n${st}/adios2-2.13.0/install/lib:${st}/later/lib\n${st}/later/lib\n")
+gs_find_second_adios2(r "${theirs}" "${st}/pv/install/lib/cmake/paraview-6.2/vtk")
+expect("built against the first of two on the path" "${r}" "")
+gs_find_second_adios2(r "${later}" "${st}/pv/install/lib/cmake/paraview-6.2/vtk")
+expect("built against the second of two on the path" "${r}" "${theirs}")
+
+# 3g. The path can be relative to the library, or end in a slash.
+foreach(path "$ORIGIN/../../../adios2-2.13.0/install/lib"
+             "\${ORIGIN}/../../../adios2-2.13.0/install/lib"
+             "${st}/adios2-2.13.0/install/lib/")
+  file(WRITE "${st}/pv/install/lib/libvtkIOADIOS2-pv6.2.so" "ELF\n${path}\n")
+  gs_find_second_adios2(r "${ours}" "${st}/pv/install/lib/cmake/paraview-6.2/vtk")
+  expect("ParaView's ADIOS2 at ${path}" "${r}" "${theirs}")
+endforeach()
+
 # 4. No ADIOS2 in gray-scott, or no ParaView: nothing to compare.
 gs_find_second_adios2(r "" "${pv}/lib/cmake/catalyst-2.0")
 expect("ADIOS2 off" "${r}" "")

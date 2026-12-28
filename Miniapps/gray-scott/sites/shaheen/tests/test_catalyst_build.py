@@ -135,7 +135,7 @@ class CatalystBuild(unittest.TestCase):
                 ["purge", "use %s/modules" % ibex, "load paraview/6.2.1-gnu-mesa"],
             ),
             ("ibex/MODULES-ascent.sh", mpi + ["load gcc/13.2.0"]),
-            # A CPU node lists the GPU nodes' tree in neither build script.
+            # CPU nodes do not list the GPU nodes' tree: both scripts add it.
             ("ibex/build-gs-ascent.sh", mpi + ["load gcc/13.2.0"]),
             ("ibex/build-vtk-noviskores.sh", mpi + ["load gcc/13.2.0"]),
         ):
@@ -209,8 +209,8 @@ class CatalystBuild(unittest.TestCase):
     def test_the_library_check_uses_paraviews_lib_and_this_builds_programs(self):
         # Catalyst can be installed apart from ParaView, whose lib/ is the one
         # the programs' libraries are found in. The reader is left out only
-        # when CMake was told not to build it: a check that quietly skips it
-        # let an Ascent of another compiler through on 23 Nov 2026.
+        # when CMake was told not to build it: skipped quietly, an Ascent of
+        # another compiler gets through, as on 23 Nov 2026.
         with open(os.path.join(SITES, "shaheen", "build-gray-scott.sh")) as f:
             lines = f.read().split("\n")
         first = [x.startswith("VTK_DIR=") for x in lines].index(True)
@@ -222,6 +222,8 @@ class CatalystBuild(unittest.TestCase):
         for reader, programs in (
             ("BUILD_ANALYSIS_READER:BOOL=ON", both),
             ("BUILD_ANALYSIS_READER:BOOL=OFF", both[:1]),
+            ("BUILD_ANALYSIS_READER:BOOL=0", both[:1]),
+            ("BUILD_ANALYSIS_READER:BOOL=false", both[:1]),
             ("", both),
         ):
             with self.subTest(reader=reader):

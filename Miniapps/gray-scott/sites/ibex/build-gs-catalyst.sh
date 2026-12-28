@@ -14,7 +14,8 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 GS=$(cd "$HERE/../.." && pwd)
 P=${1:?usage: build-gs-catalyst.sh <install prefix>}
 if [ -n "$(ls -A "$P" 2>/dev/null)" ]; then
-  echo "$P is not empty; not overwriting an install runs may have used." >&2
+  echo "$P is not empty; not overwriting an install runs may have used." \
+       "Name a new one, or remove it if a build failed there." >&2
   exit 1
 fi
 # shellcheck source=/dev/null

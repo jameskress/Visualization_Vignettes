@@ -46,7 +46,7 @@ VTK_DIR=$(sed -n 's|^VTK_DIR:[A-Z]*=||p' CMakeCache.txt)
 PV_LIB=${VTK_DIR%/lib/cmake/*}/lib
 # Both programs, unless CMake was told not to build the reader.
 PROGRAMS=("$PREFIX/gray-scott" "$PREFIX/analysis-reader")
-if grep -qx 'BUILD_ANALYSIS_READER:[A-Z]*=OFF' CMakeCache.txt; then
+if grep -qixE 'BUILD_ANALYSIS_READER:[A-Z]*=(OFF|0|NO|N|FALSE)' CMakeCache.txt; then
     PROGRAMS=("$PREFIX/gray-scott")
 fi
 LD_LIBRARY_PATH=$PV_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} \
