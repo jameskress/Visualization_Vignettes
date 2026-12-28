@@ -2346,15 +2346,22 @@ def check_stage_dir(stage_dir, repo_root):
     return stage
 
 
+def _linked_dirs(root, dirs):
+    """The names in `dirs` that are links. os.walk lists a link to a directory
+    among the directories and never enters it, so whoever wants the files must
+    take these too (/code-review of #267: output/latest was lost)."""
+    return [name for name in dirs if os.path.islink(os.path.join(root, name))]
+
+
 def _snapshot(run_dir):
-    """{relative path: (size, mtime_ns)} of every file under run_dir."""
+    """{relative path: (size, mtime_ns)} of every file and link under run_dir."""
     files = {}
 
     def unreadable(exc):
         raise exc
 
-    for root, _, names in os.walk(run_dir, onerror=unreadable):
-        for name in names:
+    for root, dirs, names in os.walk(run_dir, onerror=unreadable):
+        for name in names + _linked_dirs(root, dirs):
             path = os.path.join(root, name)
             st = os.lstat(path)
             files[os.path.relpath(path, run_dir)] = (st.st_size, st.st_mtime_ns)
@@ -2404,14 +2411,19 @@ def stage_copy(test_dir, stage_root):
         raise
 
 
-def _copy_file_back(src, dst):
-    """Copy one file over dst, which is whole at every moment: the old file
-    or the new one."""
+def _copy_file_back(src, dst, stage=None, repo=None):
+    """Copy one file or link over dst, which is whole at every moment: the
+    old file or the new one. A link to an absolute path in the stage is
+    pointed at the same place in the checkout: the stage is removed next."""
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     part = None
     try:
         if os.path.islink(src):
             part = dst + "." + uuid.uuid4().hex[:8] + COPY_SUFFIX
+            target = os.readlink(src)
+            if stage and (target + os.sep).startswith(os.path.join(stage, "")):
+                target = os.path.join(repo, os.path.relpath(target, stage))
+            os.symlink(target, part)
         else:
             # A part file of its own: another copy back into this checkout
             # never renames or removes it (CodeRabbit on #267).
@@ -2421,7 +2433,7 @@ def _copy_file_back(src, dst):
                 suffix=COPY_SUFFIX,
             )
             os.close(fd)
-        shutil.copy2(src, part, follow_symlinks=False)
+            shutil.copy2(src, part, follow_symlinks=False)
         os.replace(part, dst)
     except OSError:
         if part is not None:
@@ -2444,6 +2456,7 @@ def copy_back(run_dir, test_dir, snapshot):
     result_file = os.path.join("Testing", RUN_RESULT_FILENAME)
     result_changed = False
     stage = os.path.dirname(os.path.dirname(run_dir))
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(test_dir)))
     copied, failed = 0, []
 
     def unreadable(exc):
@@ -2458,15 +2471,16 @@ def copy_back(run_dir, test_dir, snapshot):
     try:
         for root, dirs, names in os.walk(run_dir, onerror=unreadable):
             rel_root = os.path.relpath(root, run_dir)
+            links = _linked_dirs(root, dirs)
             for name in dirs:
                 # An empty directory the run made (output/ with no frames).
                 rel = os.path.normpath(os.path.join(rel_root, name))
-                if not os.path.islink(os.path.join(root, name)):
+                if name not in links:
                     try:
                         os.makedirs(os.path.join(test_dir, rel), exist_ok=True)
                     except OSError as exc:
                         failed.append("{0} ({1})".format(rel, exc))
-            for name in names:
+            for name in names + links:
                 src = os.path.join(root, name)
                 rel = os.path.normpath(os.path.join(rel_root, name))
                 st = os.lstat(src)
@@ -2476,7 +2490,7 @@ def copy_back(run_dir, test_dir, snapshot):
                     result_changed = True
                     continue
                 try:
-                    _copy_file_back(src, os.path.join(test_dir, rel))
+                    _copy_file_back(src, os.path.join(test_dir, rel), stage, repo)
                     copied += 1
                 except OSError as exc:
                     failed.append("{0} ({1})".format(rel, exc))

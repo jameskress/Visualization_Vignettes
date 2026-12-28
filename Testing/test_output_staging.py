@@ -205,6 +205,55 @@ class StageCopy(StagingBase):
         ]
         self.assertEqual(leftovers, [])
 
+    def test_links_the_run_made_are_copied_back_as_links(self):
+        # /code-review of #267: os.walk lists a link to a directory among the
+        # directories, so output/latest -> run_001 was lost with the stage.
+        shutil.rmtree(os.path.join(self.vignette, "output"))
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
+        out = os.path.join(run_dir, "output")
+        self.write(os.path.join(out, "run_001", "f.png"), "frame")
+        os.symlink("run_001", os.path.join(out, "latest"))
+        # An absolute path into the stage would dangle once it is removed.
+        os.symlink(os.path.join(out, "run_001"), os.path.join(out, "absolute"))
+        os.symlink(os.path.join(out, "run_001", "f.png"), os.path.join(out, "last.png"))
+        os.symlink("nowhere", os.path.join(out, "dangling"))
+        data = os.path.join(os.path.dirname(os.path.dirname(run_dir)), "data")
+        os.symlink(data, os.path.join(out, "data"))
+        self.assertEqual(test_suite.copy_back(run_dir, self.vignette, snapshot), [])
+        self.assertEqual(self.runs(), [])
+        back = os.path.join(self.vignette, "output")
+        self.assertEqual(os.readlink(os.path.join(back, "latest")), "run_001")
+        self.assertEqual(os.readlink(os.path.join(back, "dangling")), "nowhere")
+        for name in ("latest/f.png", "absolute/f.png", "last.png"):
+            with open(os.path.join(back, name)) as handle:
+                self.assertEqual(handle.read(), "frame", name)
+        self.assertTrue(os.path.isfile(os.path.join(back, "data", "noise.silo")))
+
+    def test_a_link_that_was_there_before_the_run_is_left_alone(self):
+        kept = os.path.join(self.vignette, "Testing", "shared")
+        os.symlink("Baseline", kept)
+        before = os.lstat(kept).st_ino
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
+        self.assertIn(os.path.join("Testing", "shared"), snapshot)
+        self.assertEqual(test_suite.copy_back(run_dir, self.vignette, snapshot), [])
+        self.assertEqual(os.lstat(kept).st_ino, before)
+
+    def test_a_link_that_cannot_replace_a_directory_keeps_the_stage(self):
+        # output/latest is a directory in the checkout: say so, lose nothing.
+        self.write(os.path.join(self.vignette, "output", "latest", "f.png"), "old")
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)
+        os.makedirs(os.path.join(run_dir, "output", "run_001"))
+        os.symlink("run_001", os.path.join(run_dir, "output", "latest"))
+        with mock.patch("sys.stdout"):
+            problems = test_suite.copy_back(run_dir, self.vignette, snapshot)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("latest", problems[0])
+        self.assertEqual(len(self.runs()), 1)
+        self.assertEqual(
+            sorted(os.listdir(os.path.join(self.vignette, "output"))),
+            ["latest", "old.png", "run_001"],
+        )
+
     def test_a_hand_made_output_link_is_followed_as_before(self):
         # CodeRabbit on #267: output/ pointed at a bigger disk by hand is not
         # a staging link, and the vignette runs.
