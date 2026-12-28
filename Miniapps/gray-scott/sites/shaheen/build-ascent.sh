@@ -2,7 +2,8 @@
 # Build Ascent 0.9.6 for Shaheen III with GCC 13 (sites/shaheen/README.md,
 # "Building Ascent"), with its dependencies as build_ascent.sh pins them:
 # Conduit 0.9.9, Viskores 1.2, RAJA, Umpire, Camp, MFEM, HDF5, Silo, ZFP,
-# zlib. Release, MPI, OpenMP, 32-bit IDs, our mesh-index patch.
+# zlib. Release, MPI, OpenMP, 32-bit IDs, our mesh-index and image-times
+# patches (--no-patch: neither).
 #
 #   build-ascent.sh <install dir> [--reuse-deps <install>] [--no-patch] [--jobs N]
 #
@@ -29,7 +30,7 @@ while [ $# -gt 0 ]; do
         *) INSTALL=$1; shift ;;
     esac
 done
-[ -n "$INSTALL" ] || { sed -n '2,16p' "$0"; exit 2; }
+[ -n "$INSTALL" ] || { sed -n '2,17p' "$0"; exit 2; }
 mkdir -p "$INSTALL"
 INSTALL=$(cd "$INSTALL" && pwd)
 [ -e "$INSTALL/ascent-checkout" ] && { echo "$INSTALL/ascent-checkout exists; not overwriting an install runs may have used." >&2; exit 1; }
@@ -48,15 +49,19 @@ if [ ! -d "$SRC" ]; then
     git clone -q --recursive --shallow-submodules --depth 1 -b v0.9.6 \
         https://github.com/Alpine-DAV/ascent.git "$SRC"
 fi
-PATCHFILE=$HERE/patches/ascent-0.9.6-local-mesh-index.patch
+PATCHES=()
 if [ "$PATCH" = 1 ]; then
-    if git -C "$SRC" apply --check "$PATCHFILE" 2>/dev/null; then
-        git -C "$SRC" apply "$PATCHFILE"
-    else
-        git -C "$SRC" apply --check -R "$PATCHFILE" 2>/dev/null \
-            || bp_die "$PATCHFILE neither applies to nor is applied in $SRC"
-    fi
+    PATCHES=("$HERE/patches/ascent-0.9.6-local-mesh-index.patch"
+             "$HERE/patches/ascent-0.9.6-image-times.patch")
 fi
+for p in "${PATCHES[@]}"; do
+    if git -C "$SRC" apply --check "$p" 2>/dev/null; then
+        git -C "$SRC" apply "$p"
+    else
+        git -C "$SRC" apply --check -R "$p" 2>/dev/null \
+            || bp_die "$p neither applies to nor is applied in $SRC"
+    fi
+done
 # Ascent did not pass the cc and CC wrappers to all of its sub builds, hence
 # CC/CXX above and the C++17 and filesystem flags here.
 cat > "$SRC/shaheen-host-config.cmake" << 'EOL'
@@ -82,7 +87,7 @@ for d in "$INSTALL"/*/; do
     b=$(basename "$d")
     bp_check_install "$d"
     if [ "$b" = ascent-checkout ]; then
-        bp_write "$d" ascent "$SRC" -- "${CONFIG[@]}" patch="$([ "$PATCH" = 1 ] && echo "$PATCHFILE")"
+        bp_write "$d" ascent "$SRC" -- "${CONFIG[@]}" patch="${PATCHES[*]}"
     else
         # build_ascent.sh fetches each dependency's release tarball at the
         # version in its name; its source tree is under the build prefix.

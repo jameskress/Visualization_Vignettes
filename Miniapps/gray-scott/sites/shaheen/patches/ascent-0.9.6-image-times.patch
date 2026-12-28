@@ -1,0 +1,178 @@
+diff --git a/src/libs/png_utils/ascent_png_encoder.cpp b/src/libs/png_utils/ascent_png_encoder.cpp
+index 86395f1..5aa628c 100644
+--- a/src/libs/png_utils/ascent_png_encoder.cpp
++++ b/src/libs/png_utils/ascent_png_encoder.cpp
+@@ -14,6 +14,8 @@
+ 
+ // standard includes
+ #include <stdlib.h>
++#include <chrono>
++#include <cstdio>
+ 
+ // thirdparty includes
+ #include <conduit.hpp>
+@@ -27,10 +29,69 @@ using namespace conduit;
+ namespace ascent
+ {
+ 
++//-----------------------------------------------------------------------------
++// Patched (Visualization_Vignettes, Dec 2026): how long each image took to
++// encode and to write, apart from its render. Every image Ascent saves goes
++// through this class: scenes (contour, slice and volume plots) from
++// vtkh::Render::Save, rover's from its scheduler. Off unless the environment
++// variable ASCENT_IMAGE_TIMES names a file; each Save then appends one line
++// to it. Only a rank that saves an image writes, normally rank 0.
++//-----------------------------------------------------------------------------
++namespace
++{
++
++using ImageClock = std::chrono::steady_clock;
++
++double
++seconds_since(const ImageClock::time_point &start)
++{
++    return std::chrono::duration<double>(ImageClock::now() - start).count();
++}
++
++// Sets `result` to the seconds until it goes out of scope. EncodeChannel
++// calls Encode: the outer one ends last, so its longer time is the one kept.
++class EncodeTimer
++{
++public:
++    explicit EncodeTimer(double &result)
++    :m_result(result), m_start(ImageClock::now())
++    {}
++    ~EncodeTimer() { m_result = seconds_since(m_start); }
++private:
++    double &m_result;
++    ImageClock::time_point m_start;
++};
++
++// The log, opened once per process, or NULL when it is off.
++FILE *
++image_times_log()
++{
++    static FILE *log = []() -> FILE*
++    {
++        const char *path = getenv("ASCENT_IMAGE_TIMES");
++        if(path == NULL || path[0] == '\0')
++        {
++            return NULL;
++        }
++        FILE *file = fopen(path, "a");
++        if(file == NULL)
++        {
++            // Not CONDUIT_WARN, whose default handler throws: a run must not
++            // fail for its timing log.
++            fprintf(stderr, "ASCENT_IMAGE_TIMES: cannot open %s\n", path);
++        }
++        return file;
++    }();
++    return log;
++}
++
++}
++
+ //-----------------------------------------------------------------------------
+ PNGEncoder::PNGEncoder()
+ :m_buffer(NULL),
+- m_buffer_size(0)
++ m_buffer_size(0),
++ m_encode_seconds(0.0)
+ {}
+ 
+ //-----------------------------------------------------------------------------
+@@ -45,6 +106,7 @@ PNGEncoder::Encode(const unsigned char *rgba_in,
+                    const int width,
+                    const int height)
+ {
++    EncodeTimer timer(m_encode_seconds);
+     Cleanup();
+ 
+     // upside down relative to what lodepng wants
+@@ -79,6 +141,7 @@ PNGEncoder::Encode(const float *rgba_in,
+                    const int width,
+                    const int height)
+ {
++    EncodeTimer timer(m_encode_seconds);
+     Cleanup();
+ 
+     // upside down relative to what lodepng wants
+@@ -122,6 +185,7 @@ PNGEncoder::Encode(const double *rgba_in,
+                    const int width,
+                    const int height)
+ {
++  EncodeTimer timer(m_encode_seconds);
+   unsigned char *rgba = new unsigned char[width * height *4];
+ 
+ 
+@@ -150,6 +214,7 @@ PNGEncoder::EncodeChannel(const double *buffer_in,
+                           const int width,
+                           const int height)
+ {
++  EncodeTimer timer(m_encode_seconds);
+ 
+   unsigned char *rgba = new unsigned char[width * height *4];
+ 
+@@ -177,6 +242,7 @@ PNGEncoder::EncodeChannel(const float *buffer_in,
+                           const int width,
+                           const int height)
+ {
++  EncodeTimer timer(m_encode_seconds);
+ 
+   unsigned char *rgba = new unsigned char[width * height *4];
+ 
+@@ -205,6 +271,7 @@ PNGEncoder::Encode(const unsigned char *rgba_in,
+                    const int height,
+                    const std::vector<std::string> &comments)
+ {
++    EncodeTimer timer(m_encode_seconds);
+     Cleanup();
+ 
+     // upside down relative to what lodepng wants
+@@ -260,6 +327,7 @@ PNGEncoder::Encode(const float *rgba_in,
+                    const int height,
+                    const std::vector<std::string> &comments)
+ {
++    EncodeTimer timer(m_encode_seconds);
+     Cleanup();
+ 
+     // upside down relative to what lodepng wants
+@@ -328,13 +396,23 @@ PNGEncoder::Save(const std::string &filename)
+         return;
+     }
+ 
++    const ImageClock::time_point start = ImageClock::now();
+     unsigned error = lpng::lodepng_save_file(m_buffer,
+                                        m_buffer_size,
+                                        filename.c_str());
++    const double save_seconds = seconds_since(start);
+     if(error)
+     {
+         CONDUIT_WARN("Error saving PNG buffer to file: " << filename);
+     }
++    else if(FILE *log = image_times_log())
++    {
++        // Seconds to encode, seconds to write, bytes, file name (last, as it
++        // may hold spaces). Flushed, so a run that dies keeps its lines.
++        fprintf(log, "%.6f %.6f %zu %s\n", m_encode_seconds, save_seconds,
++                m_buffer_size, filename.c_str());
++        fflush(log);
++    }
+ }
+ 
+ //-----------------------------------------------------------------------------
+diff --git a/src/libs/png_utils/ascent_png_encoder.hpp b/src/libs/png_utils/ascent_png_encoder.hpp
+index cb29cd3..8fed924 100644
+--- a/src/libs/png_utils/ascent_png_encoder.hpp
++++ b/src/libs/png_utils/ascent_png_encoder.hpp
+@@ -74,6 +74,9 @@ private:
+     unsigned char *m_buffer;
+     size_t         m_buffer_size;
+     conduit::Node  m_base64_data;
++    // Patched (Visualization_Vignettes, Dec 2026): seconds the last Encode or
++    // EncodeChannel took, for the image times log (see Save).
++    double         m_encode_seconds;
+ };
+ 
+ //-----------------------------------------------------------------------------

@@ -1164,8 +1164,8 @@ lfs setstripe -c -1 $OUTPUT_DIR/data
 cd $OUTPUT_DIR
 # Timer directories an earlier job left unreduced (its reduction failed or
 # never ran) are set aside, so this job's reduction never takes them for this
-# job's: the Catalyst timers carry no run record to check.
-for d in reader_timers catalyst_timers; do
+# job's: the Catalyst and Ascent timers carry no run record to check.
+for d in reader_timers catalyst_timers ascent_timers; do
     if [ -d $OUTPUT_DIR/$d ]; then
         # Unique, so a requeued job (same ID) never moves it inside an
         # earlier set-aside directory.
@@ -1173,7 +1173,7 @@ for d in reader_timers catalyst_timers; do
         mv $OUTPUT_DIR/$d $aside && echo "Set aside an earlier job's $d/ as $(basename $aside)"
     fi
 done
-
+{ascent_image_times}
 # A stuck shutdown no longer needs a watchdog: both programs write their
 # results and timings first, then give teardown teardown_timeout_s seconds
 # (default 300) before exiting with status 0 (#75).
@@ -1902,12 +1902,13 @@ if [ -n "${{RUN_JOB_ID:-}}" ]; then
     if [ "$OWNER" != "$RUN_JOB_ID" ]; then
         OWN_EXPORTS=0
         rm -f "{results_dir}/{id}_summary.json" "{results_dir}/{id}_writer.csv" \\
-            "{results_dir}/{id}_reader.csv" "{results_dir}/{id}_catalyst.csv"
+            "{results_dir}/{id}_reader.csv" "{results_dir}/{id}_catalyst.csv" \\
+            "{results_dir}/{id}_ascent.csv"
         # The earlier job's archives are set aside (kept, under its job ID),
         # so no later reduction of this job can restore them as its own.
         # Nothing reads them afterwards: delete them by hand when no longer
         # wanted (sites/shaheen/README.md, Telemetry).
-        for d in perf reader_timers catalyst_timers; do
+        for d in perf reader_timers catalyst_timers ascent_timers; do
             if [ -f $OUTPUT_DIR/$d.tar.gz ]; then
                 # Stop before the owner marker below moves to this job if the
                 # archive cannot be set aside: a retry then tries again
@@ -1929,7 +1930,7 @@ fi
 # to check. Extract into a temporary directory and move it into place only if
 # tar succeeds, so a failed extraction never looks like a complete one. The
 # archive is kept until the new one replaces it.
-for d in perf reader_timers catalyst_timers; do
+for d in perf reader_timers catalyst_timers ascent_timers; do
     if [ "$OWN_EXPORTS" = 1 ] && [ ! -d $OUTPUT_DIR/$d ] && [ -f $OUTPUT_DIR/$d.tar.gz ]; then
         echo "Restoring $d/ from $d.tar.gz..."
         rm -rf $OUTPUT_DIR/$d.restore && mkdir $OUTPUT_DIR/$d.restore
@@ -2006,6 +2007,19 @@ if [ -d "$OUTPUT_DIR/catalyst_timers" ]; then
         archive catalyst_timers
     else
         echo "Reduction of catalyst_timers failed; catalyst_timers/ kept."
+    fi
+fi
+
+# 5. Ascent image write times (ascent_timers.py; empty, not 0, from an Ascent
+#    without the image-times patch).
+if [ -d "$OUTPUT_DIR/ascent_timers" ]; then
+    echo "Reducing ascent_timers..."
+    if python "$(dirname "$REDUCE")/ascent_timers.py" "$OUTPUT_DIR/ascent_timers/images.txt" \\
+        "$OUTPUT_DIR/data" "{results_dir}/{id}_ascent.csv"; then
+        echo "Compressing ascent_timers..."
+        archive ascent_timers
+    else
+        echo "Reduction of ascent_timers failed; ascent_timers/ kept."
     fi
 fi
 
@@ -2512,6 +2526,15 @@ def ascent_renders(exp):
     return backend == "ascent" and any(
         w in exp["workload"] for w in ("rendering", "volume", "isosurface")
     )
+
+
+# Ascent renders and saves an image in one filter, so its own timings cannot
+# tell the two apart. An Ascent with patches/ascent-0.9.6-image-times.patch
+# appends each image's encode and write time to this file (#255); any other
+# ignores the variable. Only the rank that saves the images writes (rank 0).
+ASCENT_IMAGE_TIMES = """mkdir -p $OUTPUT_DIR/ascent_timers
+export ASCENT_IMAGE_TIMES=$OUTPUT_DIR/ascent_timers/images.txt
+"""
 
 
 def reader_env(exp):
@@ -3976,6 +3999,7 @@ def generate_scripts(args):
             gallium_driver="softpipe" if exp.get("paper") == "paper1" else "llvmpipe",
             mesa_cache_line="" if exp.get("paper") == "paper1" else MESA_CACHE_LINE,
             inline_viz_env=inline_viz_env(exp, args.telemetry),
+            ascent_image_times=ASCENT_IMAGE_TIMES if ascent_renders(exp) else "",
         )
 
         reduce_content = REDUCE_TEMPLATE.format(
