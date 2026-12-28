@@ -14,6 +14,7 @@ _pv=$_vis2/paraview-build-6.2.1/install
 [ "${PE_ENV:-}" = GNU ] || module swap "PrgEnv-$(echo "${PE_ENV:-cray}" | tr '[:upper:]' '[:lower:]')" PrgEnv-gnu/8.6.0
 module unload gcc-native
 module load gcc-native/13.2
+module unload cray-python   # ParaView has its own Python
 module unload cray-libsci
 module unload paraview
 module use "$_vis2/modules"

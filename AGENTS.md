@@ -441,8 +441,7 @@ ADIOS2 in transit).
 * **One copy of each library per process, ADIOS2 and Viskores too.** A
   ParaView install can ship its own ADIOS2 and Viskores; Catalyst loads them.
   A gray-scott linked against a different ADIOS2 runs to the end, then
-  aborts at exit with heap corruption (Shaheen site ParaView ships 2.12.1,
-  #182); CMake now refuses that (`cmake/gs_single_adios2.cmake`). Ascent
+  aborts at exit with heap corruption (Shaheen's site ParaView, #182); CMake now refuses that (`cmake/gs_single_adios2.cmake`). Ascent
   brings its own Viskores, so Catalyst and Ascent share a binary only when
   ParaView has Viskores off. Against a ParaView with Viskores on (the
   Shaheen site module), build one binary per backend

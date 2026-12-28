@@ -110,16 +110,52 @@ class CatalystBuild(unittest.TestCase):
                 self.assertIn("is /another/build, not /sw/vis2/", r.stdout)
                 self.assertIn("rc=1 bin=none", r.stdout)
 
-    def test_ibex_ascent_modules_come_from_the_tree_that_has_them(self):
-        # A CPU node does not list the GPU nodes' module tree, which holds the
-        # Open MPI and GCC of the Ascent build.
-        r = self.bash("source %s/ibex/MODULES-ascent.sh" % SITES)
-        self.assertEqual(r.returncode, 0, r.stdout)
-        with open(self.log) as f:
-            said = f.read().splitlines()
-        self.assertEqual(said[0], "module purge")
-        self.assertTrue(said[1].startswith("module use /sw/rl9g/modulefiles/"), said)
-        self.assertTrue(all(x.startswith("module load ") for x in said[2:]), said)
+    def test_the_modules_loaded_in_order(self):
+        # A module of the site's default tree, or a compiler or Python left
+        # from the caller's shell, would mix two builds in one process.
+        (shaheen,), (ibex,) = self.pinned("shaheen"), self.pinned("ibex")
+        gpu = "use /sw/rl9g/modulefiles/compilers /sw/rl9g/modulefiles/libs"
+        mpi = ["purge", gpu, "load openmpi/4.1.4/gnu11.2.1-cuda11.8"]
+        for script, expected in (
+            (
+                "shaheen/MODULES-catalyst.sh",
+                [
+                    "swap PrgEnv-cray PrgEnv-gnu/8.6.0",
+                    "unload gcc-native",
+                    "load gcc-native/13.2",
+                    "unload cray-python",
+                    "unload cray-libsci",
+                    "unload paraview",
+                    "use %s/modules" % shaheen,
+                    "load paraview/6.2.1-mesa",
+                ],
+            ),
+            (
+                "ibex/MODULES-catalyst.sh",
+                ["purge", "use %s/modules" % ibex, "load paraview/6.2.1-gnu-mesa"],
+            ),
+            ("ibex/MODULES-ascent.sh", mpi + ["load gcc/13.2.0"]),
+            # A CPU node lists the GPU nodes' tree in neither build script.
+            ("ibex/build-gs-ascent.sh", mpi + ["load gcc/13.2.0"]),
+            ("ibex/build-vtk-noviskores.sh", mpi + ["load gcc/13.2.0"]),
+        ):
+            with self.subTest(script=script):
+                open(self.log, "w").close()
+                path = os.path.join(SITES, script)
+                if "/build-" in script:  # its lines up to the first directory
+                    with open(path) as f:
+                        lines = f.read().split("\n")
+                    last = [x.startswith("module list") for x in lines].index(True)
+                    path = os.path.join(self.t, "head.sh")
+                    with open(path, "w") as f:
+                        f.write("\n".join(lines[:last]))
+                r = self.bash("source " + path, PE_ENV="CRAY")
+                self.assertEqual(r.returncode, 0, r.stdout)
+                with open(self.log) as f:
+                    said = [x.split(" ", 1)[1] for x in f.read().splitlines()]
+                self.assertEqual(said[: len(expected)], expected)
+                rest = [x for x in said[len(expected) :] if "load cmake/" not in x]
+                self.assertEqual(rest, [])
 
     def test_the_build_takes_everything_from_that_directory(self):
         for site in ("shaheen", "ibex"):
@@ -148,8 +184,21 @@ class CatalystBuild(unittest.TestCase):
                     self.assertTrue(value.startswith(vis2 + "/"), value)
                 # Nothing found for another ParaView is kept in the cache.
                 self.assertIn("--fresh", asked)
-                self.assertIn("-DENABLE_CATALYST=ON", asked)
-                self.assertIn("-DENABLE_ASCENT=OFF", asked)
+                for option in ("CATALYST=ON", "ADIOS2=ON", "ASCENT=OFF"):
+                    self.assertIn("-DENABLE_" + option, asked)
+                # The reader needs Ascent: CMake stops when it is on.
+                self.assertIn("-DBUILD_ANALYSIS_READER=OFF", asked)
+                if site == "ibex":  # Shaheen's are build-gray-scott.sh's
+                    self.assertIn("-DENABLE_TIMERS=ON", asked)
+                    self.assertIn("-DCMAKE_INSTALL_PREFIX=" + prefix, asked)
+                    source = os.path.dirname(os.path.dirname(tree))
+                    self.assertEqual(asked[asked.index("-S") + 1], source)
+                    build = prefix + ".build"
+                    self.assertEqual(asked[asked.index("-B") + 1], build)
+                    with open(self.log) as f:
+                        steps = [x.split() for x in f if x.startswith("cmake --")]
+                    self.assertEqual(steps[-2][1:3], ["--build", build])
+                    self.assertEqual(steps[-1][1:3], ["--install", build])
                 with open(os.path.join(prefix, "MODULES.sh")) as f:
                     self.assertIn("_vis2=" + vis2, f.read())
                 # An install that is there is left alone.
@@ -159,24 +208,35 @@ class CatalystBuild(unittest.TestCase):
 
     def test_the_library_check_uses_paraviews_lib_and_this_builds_programs(self):
         # Catalyst can be installed apart from ParaView, whose lib/ is the one
-        # the programs' libraries are found in.
+        # the programs' libraries are found in. The reader is left out only
+        # when CMake was told not to build it: a check that quietly skips it
+        # let an Ascent of another compiler through on 23 Nov 2026.
         with open(os.path.join(SITES, "shaheen", "build-gray-scott.sh")) as f:
             lines = f.read().split("\n")
-        first = [i for i, x in enumerate(lines) if x.startswith("VTK_DIR=")][0]
-        with open(os.path.join(self.t, "CMakeCache.txt"), "w") as f:
-            f.write("catalyst_DIR:PATH=/c/lib/cmake/catalyst-2.1\n")
-            f.write("VTK_DIR:PATH=/pv/install/lib/cmake/paraview-6.2/vtk\n")
-        last = [i for i, x in enumerate(lines) if x.startswith("LD_LIBRARY_PATH=")][0]
-        code = "PREFIX=/p\n" + "\n".join(lines[first:last])
-        # The reader is checked only when this build installed it.
-        for programs in (["gray-scott"], ["gray-scott", "analysis-reader"]):
-            with open(os.path.join(self.t, "install_manifest.txt"), "w") as f:
-                f.write("/p/docs/analysis-reader\n")
-                f.write("".join("/p/%s\n" % p for p in programs))
-            r = self.bash("cd %s\n%s\necho $PV_LIB ${PROGRAMS[@]}" % (self.t, code))
-            self.assertEqual(
-                r.stdout.split(), ["/pv/install/lib"] + ["/p/" + p for p in programs]
-            )
+        first = [x.startswith("VTK_DIR=") for x in lines].index(True)
+        last = [x.startswith("bp_write ") for x in lines].index(True)
+        code = "\n".join(lines[first:last])
+        stub = 'bp_python() { echo "$LD_LIBRARY_PATH $*"; }; bp_die() { exit 1; }\n'
+        stub += "PREFIX=/p BP_LIBPROV=check.py BP_GCC_MAJOR=13 LD_LIBRARY_PATH=/x\n"
+        both = ["/p/gray-scott", "/p/analysis-reader"]
+        for reader, programs in (
+            ("BUILD_ANALYSIS_READER:BOOL=ON", both),
+            ("BUILD_ANALYSIS_READER:BOOL=OFF", both[:1]),
+            ("", both),
+        ):
+            with self.subTest(reader=reader):
+                with open(os.path.join(self.t, "CMakeCache.txt"), "w") as f:
+                    f.write("catalyst_DIR:PATH=/c/lib/cmake/catalyst-2.1\n")
+                    f.write("VTK_DIR:PATH=/pv/install/lib/cmake/paraview-6.2/vtk\n")
+                    f.write(reader + "\n")
+                r = self.bash("cd %s\nset -e\n%s%s" % (self.t, stub, code))
+                self.assertEqual(r.returncode, 0, r.stdout)
+                said = r.stdout.split()
+                self.assertEqual(
+                    said[:3], ["/pv/install/lib:/x", "check.py", "--binaries"]
+                )
+                self.assertEqual(said[3 : said.index("--expect-compiler")], programs)
+                self.assertIn("--strict", said)
 
 
 if __name__ == "__main__":

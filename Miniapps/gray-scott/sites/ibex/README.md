@@ -24,7 +24,7 @@ The current installs are `/ibex/user/kressjm/vv-gs-builds/catalyst-pv2026.12.4`
 (28 Dec 2026) and `install-pv202612-ascent` in
 `/ibex/user/kressjm/vv-gs-builds/b33ee2b9/`.
 
-- **The site rebuilds its ParaView under the same version.** The default module was 2026.12 on 7 Dec 2026 and is 2026.12.4 now. A binary runs only with the build it was linked to, so `MODULES-catalyst.sh` names one build and loads that one, whatever the default is. To move to a newer build, change `_vis2` there and build again into a new prefix. 2026.12 also has no NumPy, which gs09 needs.
+- **The site rebuilds its ParaView under the same version.** The default module was 2026.12 on 7 Dec 2026 and is 2026.12.4 now. A binary runs only with the build it was linked to, so `MODULES-catalyst.sh` names one build and loads that one, whatever the default is. To move to a newer build, change `_vis2` there and build again into a new prefix. 2026.12 also has no NumPy, which a Catalyst script may want.
 - **The Ascent build's Open MPI and GCC are in the GPU nodes' module tree** (`/sw/rl9g/modulefiles`). CPU nodes and the CPU login node do not list it, so `MODULES-ascent.sh` and the build scripts add it with `module use`.
 - **Older builds:** the same two installs under `ee3dff5d/` predate #240, so gs02 fails on them. `ee3dff5d/install` was built against the 2026.11 static ParaView and is left as it was. Don't run its Catalyst path with another module: its 2026.11 `libcatalyst-paraview.so` next to the 2026.12 libraries aborts in protobuf (`CHECK failed: GeneratedDatabase()->Add`).
 - **Ascent build without the ParaView module:** its VTK config defines the `viskores::` targets, and Ascent's config then can't complete (`viskores::rendering` not found).

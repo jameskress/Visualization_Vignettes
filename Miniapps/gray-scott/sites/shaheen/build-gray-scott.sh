@@ -44,10 +44,10 @@ bp_check_install "$PREFIX"
 VTK_DIR=$(sed -n 's|^VTK_DIR:[A-Z]*=||p' CMakeCache.txt)
 [ -n "$VTK_DIR" ] || bp_die "no VTK_DIR in $(pwd)/CMakeCache.txt"
 PV_LIB=${VTK_DIR%/lib/cmake/*}/lib
-# The programs this build installed: no analysis-reader without Ascent.
-PROGRAMS=("$PREFIX/gray-scott")
-if grep -qxF "$PREFIX/analysis-reader" install_manifest.txt; then
-    PROGRAMS+=("$PREFIX/analysis-reader")
+# Both programs, unless CMake was told not to build the reader.
+PROGRAMS=("$PREFIX/gray-scott" "$PREFIX/analysis-reader")
+if grep -qx 'BUILD_ANALYSIS_READER:[A-Z]*=OFF' CMakeCache.txt; then
+    PROGRAMS=("$PREFIX/gray-scott")
 fi
 LD_LIBRARY_PATH=$PV_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} \
     bp_python "$BP_LIBPROV" --binaries "${PROGRAMS[@]}" \

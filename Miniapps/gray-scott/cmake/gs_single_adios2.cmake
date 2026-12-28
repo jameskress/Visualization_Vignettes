@@ -1,7 +1,7 @@
 # One ADIOS2 per process (#182).
 #
-# A ParaView install can ship its own ADIOS2 (the Shaheen site module ships
-# 2.12.1 for its ADIOS2 readers). Catalyst loads ParaView's Python modules,
+# A ParaView install can have its own ADIOS2 for its ADIOS2 readers (the
+# Shaheen site module shipped 2.12.1 until December 2026). Catalyst loads ParaView's Python modules,
 # which load vtkIOADIOS2 and with it that ADIOS2. If gray-scott links a
 # different ADIOS2, both end up in one process: the two libadios2_core
 # libraries export the same C++ symbols, and the unversioned

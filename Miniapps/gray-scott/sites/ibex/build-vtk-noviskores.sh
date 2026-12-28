@@ -10,12 +10,13 @@
 # (2026.12), read only. Same GCC 13.2.0 + Open MPI 4.1.4 as the other deps.
 set -e -o pipefail
 D=/ibex/user/kressjm/vv-gs-builds/deps
-# shellcheck source=/dev/null
-source "$D/env-gcc13.sh"
-module unload paraview 2>/dev/null || true
-# As in MODULES-ascent.sh: the tree that has this module.
+module purge
+# As in MODULES-ascent.sh: the tree that has these modules. No ParaView: its
+# VTK would be found.
 module use /sw/rl9g/modulefiles/compilers /sw/rl9g/modulefiles/libs
 module load openmpi/4.1.4/gnu11.2.1-cuda11.8
+module load gcc/13.2.0
+module load cmake/3.28.4/gnu-11.3.1
 module list 2>&1
 SRC=/sw/vis2/ibex-rl9-gpu.2026.12/paraview-build-6.2.1/superbuild/paraview/src/VTK
 B=$D/vtk-pv621-noviskores.build; I=$D/vtk-pv621-noviskores

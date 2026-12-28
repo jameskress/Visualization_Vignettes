@@ -365,8 +365,8 @@ Choose the binary by variant (`GS_BIN_CATALYST`, `GS_BIN_ASCENT`). Each runs
 in the environment of the `MODULES.sh` beside it.
 
 ```bash
-# From this directory's parent, Miniapps/gray-scott. Catalyst build: a new
-# prefix; the install gets its MODULES.sh.
+# From Miniapps/gray-scott. Catalyst build: a new prefix; the install gets
+# its MODULES.sh.
 bash sites/shaheen/build-gs-catalyst.sh <catalyst prefix>
 # Ascent build: no Catalyst; config.bash's VTK_DIR is our ParaView build (Viskores off)
 S=/scratch/kressjm/Visualization_Vignettes/software
@@ -383,7 +383,7 @@ finishes and then aborts at exit, for the reason below. So
 `MODULES-catalyst.sh` names one build and loads that one, whatever the default
 is, and `build-gs-catalyst.sh` links the same one. To move to a newer build,
 change `_vis2` in `MODULES-catalyst.sh` and build again into a new prefix.
-2026.11 also has no NumPy, which gs09 needs.
+2026.11 also has no NumPy, which a Catalyst script may want.
 
 The current Catalyst build is `/scratch/kressjm/vv-gs-builds/catalyst-pv2026.12.3`
 (28 Dec 2026), and the Ascent one is `install-ascent-only` in
