@@ -16,7 +16,7 @@
 #   GS_BIN=... ./run_local.sh sample    # write the file to open in the GUI
 #
 # GS_BIN       the gray-scott you built (Miniapps/gray-scott/README.md);
-#              Catalyst on, ENABLE_TIMERS=ON
+#              Catalyst on, ENABLE_TIMERS=ON. `sample` runs this one
 # GS_BIN_CATALYST
 #              optional: a Catalyst build of its own, used before GS_BIN. It
 #              runs in the environment of the MODULES.sh beside it, or of
@@ -117,6 +117,14 @@ if [ -n "$MODS" ] && [ ! -f "$MODS" ]; then
   exit 2
 fi
 
+# The binary is settled here, before its MODULES.sh is loaded: a site's file
+# can export the GS_BIN of its own install, which is not the one asked for.
+# With neither variable set, that install is.
+gs_bin=()
+if [ -n "${GS_BIN_CATALYST:-${GS_BIN:-}}" ]; then
+  gs_bin=(--gs-bin "${GS_BIN_CATALYST:-$GS_BIN}")
+fi
+
 failed=0
 first=""
 for ranks in $RANKS; do
@@ -125,12 +133,13 @@ for ranks in $RANKS; do
   for variant in catalyst export; do
     run="$OUT/runs/${variant}_np${ranks}"
     launch=("$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant "$variant"
-      --ranks "$ranks" --work "$run")
+      --ranks "$ranks" --work "$run" ${gs_bin[@]+"${gs_bin[@]}"})
     if [ -z "$MODS" ]; then
       "${launch[@]}"
     else
+      # A MODULES.sh may read variables that are not set.
       # shellcheck disable=SC1090
-      (source "$MODS" && exec "${launch[@]}")
+      (set +u; source "$MODS" && exec "${launch[@]}")
     fi
     args+=(--run "$variant=$run" --sim-status "$variant=$?")
     # A reference run that drew no picture (its export failed) is a note in

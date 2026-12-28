@@ -693,7 +693,7 @@ class Gs03Export(Temp):
             argv += ["--sim-status", variant + "=0"]
         with mock.patch.object(gs, "judge_run", judge_run), mock.patch.object(
             gs, "judge_images", judge_images
-        ), mock.patch.object(gs, "judge_final_image"), mock.patch.object(
+        ), mock.patch.object(gs, "judge_final_image") as final, mock.patch.object(
             gs, "log_cost"
         ), mock.patch.object(
             gs, "timing_row", return_value={}
@@ -703,6 +703,8 @@ class Gs03Export(Temp):
             self.gs03, "gs01_baseline", return_value=drawn["gs01"]
         ):
             status = self.gs03.main(argv + ["--no-metrics"])
+        # Each run's own baseline and rank-count (seam) checks.
+        self.judged_final = [call[0] for call in final.call_args_list]
         results = gs_vignette.read_json(
             os.path.join(out, "gs03_guiToCatalyst_results.json")
         )
@@ -710,6 +712,9 @@ class Gs03Export(Temp):
 
     def test_the_verdict_passes_when_everything_is_right(self):
         self.assertEqual(self.verdict(), (0, []))
+        self.assertEqual(len(self.judged_final), 2)
+        for variant, given in zip(("catalyst", "export"), self.judged_final):
+            self.assertIn(variant, given)
 
     def test_the_verdict_fails_when_the_checked_in_script_ran(self):
         status, failed = self.verdict(script=self.gs03.CHECKED_IN_SCRIPT)
@@ -1876,22 +1881,28 @@ class Gs03SiteScripts(Temp):
     MODULES.sh beside GS_BIN_CATALYST; GS_MODULES belongs to GS_BIN."""
 
     VIGNETTE = os.path.join(ROOT, "In_Situ_Vignettes", "gs03_guiToCatalyst")
+    EXPORTS = "export GS_BIN=/another/gray-scott GS_BIN_CATALYST=/another/gray-scott\n"
 
     def setUp(self):
+        if Image is None:
+            self.skipTest("run_local.sh needs Pillow")
         super(Gs03SiteScripts, self).setUp()
         self.other = self.build("other", "export LOADED=${LOADED:-}other,\n")
         self.catalyst = self.build("catalyst", "export LOADED=${LOADED:-}catalyst,\n")
         self.own = os.path.join(self.dir, "own.sh")
         with open(self.own, "w") as handle:
-            handle.write("export LOADED=${LOADED:-}own,\n")
+            handle.write(self.EXPORTS + "export LOADED=${LOADED:-}own,\n")
         self.log = os.path.join(self.dir, "log")
 
     def build(self, name, modules):
         build = os.path.join(self.dir, name)
         os.makedirs(build)
         open(os.path.join(build, "gray-scott"), "w").close()
+        # As a site's own MODULES files do (sites/kw61316), it reads a
+        # variable that may be unset and names the binary it was made for,
+        # which is not always the one asked for.
         with open(os.path.join(build, "MODULES.sh"), "w") as handle:
-            handle.write(modules)
+            handle.write("ignored=$NOT_SET\n" + self.EXPORTS + modules)
         return os.path.join(build, "gray-scott")
 
     def tree(self):
@@ -1909,10 +1920,11 @@ class Gs03SiteScripts(Temp):
             with open(path, "w") as handle:
                 handle.write(
                     "import json, os, sys\n"
-                    "e = os.environ\n"
+                    "e, a = os.environ, sys.argv\n"
+                    "given = a[a.index('--gs-bin') + 1] if '--gs-bin' in a else ''\n"
                     "with open({0!r}, 'a') as f:\n"
                     "    f.write(json.dumps([{1!r}, e.get('LOADED', ''), "
-                    "e.get('GS_BIN_CATALYST') or e.get('GS_BIN'), sys.argv[1:]]) "
+                    "given or e.get('GS_BIN_CATALYST') or e.get('GS_BIN'), a[1:]]) "
                     "+ '\\n')\n"
                     "sys.exit(int(e.get('{1}_RC', 0)))\n".format(self.log, name)
                 )
@@ -2018,6 +2030,25 @@ class Gs03SiteScripts(Temp):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("/no/such/file", proc.stdout)
         self.assertEqual(calls, [])
+
+    def test_run_local_takes_the_modules_files_binary_when_none_is_named(self):
+        proc, calls = self.local(RANKS="1", GS_MODULES_CATALYST=self.own)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        sims = {(c[1], c[2]) for c in calls if c[0] == "SIM"}
+        self.assertEqual(sims, {("own,", "/another/gray-scott")})
+
+    def test_a_job_exits_with_the_verdicts_status(self):
+        for site in ("ibex", "shaheen"):
+            with self.subTest(site=site):
+                script = "gs03_{0}_runScript.sbat".format(site)
+                proc, calls = self.run_script(
+                    os.path.join(self.VIGNETTE, script),
+                    self.tree(),
+                    GS_BIN=self.other,
+                    VERDICT_RC="1",
+                )
+                self.assertEqual(proc.returncode, 1, proc.stdout)
+                self.assertTrue(calls)
 
     def test_run_local_passes_each_status_to_the_verdict(self):
         proc, calls = self.local(GS_BIN=self.other, RANKS="1 2", SIM_RC="7")
