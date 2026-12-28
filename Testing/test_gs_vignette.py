@@ -232,6 +232,21 @@ class Launch(Temp):
                     gs_vignette.prepare_and_run(self.args(work, **extra))
                 self.assertTrue(os.path.isfile(os.path.join(work, "old.png")))
 
+    def test_a_last_run_with_a_moved_perf_is_replaced(self):
+        # Its records moved to other storage, a link in their place: the
+        # directory is made new, so what the old one held does not count.
+        work = os.path.join(self.dir, "run")
+        self.assertEqual(gs_vignette.prepare_and_run(self.args(work)), 0)
+        moved = os.path.join(self.dir, "archive")
+        os.makedirs(moved)
+        kept = os.path.join(moved, "metadata.json")
+        open(kept, "w").close()
+        link = os.path.join(work, "perf")
+        os.symlink(moved, link)
+        self.assertEqual(gs_vignette.prepare_and_run(self.args(work)), 0)
+        self.assertFalse(os.path.islink(link))
+        self.assertTrue(os.path.isfile(kept))
+
     def test_set_needs_json(self):
         work = os.path.join(self.dir, "run")
         with self.assertRaisesRegex(SystemExit, "quote a string"):

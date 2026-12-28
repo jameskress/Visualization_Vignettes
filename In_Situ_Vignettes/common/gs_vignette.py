@@ -672,9 +672,7 @@ def build_facts(binary, work, launched, records):
     git = meta.get("git") if isinstance(meta, dict) else None
     git = git if isinstance(git, dict) else {}
     install = os.path.dirname(binary)
-    digest = _file_sha256(binary)
-    if digest != launched:
-        digest = None
+    digest = launched if _file_sha256(binary) == launched else None
     provenance, data = _build_record(binary, git.get("commit"), digest, records)
     return {
         "commit": git.get("commit"),
@@ -1092,13 +1090,16 @@ def perf_record(run_dir):
 
 
 def perf_base(run_dir, settings=None):
-    """The run's perf_dir (its settings.json's, or that of the settings it
-    will get, relative to the run directory, else "perf"), refused (RuntimeError) when outside the run
+    """The run's perf_dir (its settings.json's, relative to the run
+    directory, else "perf"), refused (RuntimeError) when outside the run
     directory: the launcher clears the run directory, not what is outside
-    it, so an earlier run's record could be there."""
+    it, so an earlier run's record could be there. With settings, those of
+    a run whose directory is still to be made: links that an earlier run's
+    directory holds in its place do not count."""
     perf_dir = "perf"
+    new = settings is not None
     try:
-        if settings is None:
+        if not new:
             settings = read_json(os.path.join(run_dir, "settings.json"))
         if isinstance(settings, dict) and isinstance(settings.get("perf_dir"), str):
             perf_dir = settings["perf_dir"] or "perf"
@@ -1106,7 +1107,10 @@ def perf_base(run_dir, settings=None):
         pass
     base = os.path.join(run_dir, perf_dir)
     inside = os.path.realpath(run_dir)
-    real = os.path.realpath(base)
+    if new and not os.path.isabs(perf_dir):
+        real = os.path.normpath(os.path.join(inside, perf_dir))
+    else:
+        real = os.path.realpath(base)
     if real != inside and not real.startswith(inside.rstrip(os.sep) + os.sep):
         raise RuntimeError(
             "the run's perf_dir {0} is outside the run directory {1}".format(
