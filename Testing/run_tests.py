@@ -2135,6 +2135,16 @@ def _has_baseline(test_dir, variant):
     )
 
 
+def _last_line(path):
+    """The last line of a log that is not blank, or None."""
+    try:
+        with open(path or "", errors="replace") as handle:
+            lines = [line.strip() for line in handle if line.strip()]
+    except OSError:
+        return None
+    return lines[-1] if lines else None
+
+
 def _apply_insitu_verdict(payload, output_root, ranks, started_at):
     """The validator's results JSON is the verdict; run_local.sh's exit
     status must agree (it fails when a launch or the validator failed)."""
@@ -2143,6 +2153,16 @@ def _apply_insitu_verdict(payload, output_root, ranks, started_at):
         payload["succeeded"] = False
         payload["error"] = "{0} timed out; its whole process group was stopped".format(
             INSITU_RUNNER
+        )
+        return payload
+    if payload.get("returncode") == 2:
+        # run_local.sh did not run the vignette (another sweep holds output/,
+        # say): whatever results are there are not this run's.
+        payload["succeeded"] = False
+        payload["insitu"] = []
+        payload["verdict_source"] = "not run"
+        payload["error"] = "{0} did not run the vignette: {1}".format(
+            INSITU_RUNNER, _last_line(payload.get("stderr_log")) or "exit 2"
         )
         return payload
     np_dir = os.path.join(output_root, "np{0}".format(ranks))
@@ -2162,13 +2182,7 @@ def _apply_insitu_verdict(payload, output_root, ranks, started_at):
     payload["verdict_source"] = "results JSON status={0}".format(status)
     payload["vignette_status"] = status
     returncode = payload.get("returncode")
-    # run_local.sh exits 2 when it did not run the vignette (another sweep
-    # holds output/, say): what is there is not this run's.
-    entries = (
-        []
-        if returncode == 2
-        else insitu_entries(output_root, ranks, document, started_at)
-    )
+    entries = insitu_entries(output_root, ranks, document, started_at)
     payload["insitu"] = entries
     payload["succeeded"] = False
     payload.pop("skipped", None)

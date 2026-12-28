@@ -442,12 +442,26 @@ class EndToEnd(unittest.TestCase):
             fh.write("elsewhere 4242 them\n")
         keep = os.path.join(self.vignette, "output", "runs", "theirs")
         os.makedirs(keep)
-        self.assertNotEqual(self.main(), 0)
-        self.assertTrue(os.path.isdir(keep))
-        self.assertTrue(os.path.isfile(os.path.join(lock, "owner")))
-        last = self.records()[-1]
-        self.assertIs(last["run_succeeded"], False)
-        self.assertEqual(last["insitu"], [])
+        results = os.path.join(self.vignette, "output", "np2", "gs99_demo_results.json")
+        now = time.time()
+        # Written just now, or an hour ago: neither is this run's.
+        for written in (now + 60, now - 3600):
+            with self.subTest(written=written - now):
+                os.utime(results, (written, written))
+                self.assertNotEqual(self.main(), 0)
+                self.assertTrue(os.path.isdir(keep))
+                self.assertTrue(os.path.isfile(os.path.join(lock, "owner")))
+                last = self.records()[-1]
+                self.assertIs(last["run_succeeded"], False)
+                self.assertEqual(last["insitu"], [])
+                with open(
+                    os.path.join(self.vignette, "Testing", "run_result.json")
+                ) as fh:
+                    result = json.load(fh)
+                self.assertEqual(result["verdict_source"], "not run")
+                self.assertIn("is in use by another", result["error"])
+                # The reason names the lock's owner and is not published.
+                self.assertNotIn("in use by", json.dumps(last))
 
     def test_the_other_suites_still_start_from_an_empty_output(self):
         for test_type, cleared in (("ParaView", True), ("insitu", False)):

@@ -368,6 +368,11 @@ class Runner(unittest.TestCase):
             os.environ["FAKE_EXIT"] = status
             code, result = self.run_it("--tool", "insitu")
             self.assertEqual((code, len(result["insitu"])), (1, entries))
+        # Nor does it report the verdict it found there.
+        os.environ["FAKE_EXIT"] = "2"
+        result = self.run_it("--tool", "insitu")[1]
+        self.assertNotIn("vignette_status", result)
+        self.assertIn("did not run", result["error"])
 
     def test_two_perf_directories_are_not_guessed_between(self):
         run_dir = os.path.join(self.root, "run")
