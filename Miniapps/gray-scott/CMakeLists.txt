@@ -253,7 +253,9 @@ if(ENABLE_KOMBYNE_STUB)
     if(_kb_rc EQUAL 0)
       set(GS_KOMBYNE_STUB_COMMIT "${_kb_commit}")
     endif()
-    # Configure again when the stub moves to another commit.
+    # Configure again when the stub moves to another commit or is edited.
+    file(GLOB _kb_sources "${KOMBYNE_STUB_DIR}/kombyne_stub/*" "${KOMBYNE_STUB_DIR}/include/kombyne/*")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_kb_sources})
     foreach(_kb_ref HEAD logs/HEAD)
       execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --git-path ${_kb_ref} WORKING_DIRECTORY "${KOMBYNE_STUB_DIR}"
         OUTPUT_VARIABLE _kb_file OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)

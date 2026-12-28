@@ -12,6 +12,11 @@
 #include <link.h>
 #include <strings.h>
 
+// In the stub (its header misspells the name): opens the library and looks up
+// every function; 0 when all are there. kb_initialize calls it again, which
+// then does nothing.
+extern "C" int kombyne_initialize(void);
+
 std::string WriterKombyne::loadError()
 {
     // The stub's own switch: with it set, kb_initialize loads nothing.
@@ -19,11 +24,17 @@ std::string WriterKombyne::loadError()
     if (enabled && (std::string(enabled) == "0" || strcasecmp(enabled, "false") == 0))
         return "output_type \"kombyne\" but KB_ENABLED=" + std::string(enabled) + " turns Kombyne off";
     // Same name and flags as the stub. Left open: the stub loads it next.
-    if (dlopen("libkombyne.so", RTLD_NOW | RTLD_LOCAL))
-        return "";
-    const char *why = dlerror();
-    return "cannot load libkombyne.so (" + std::string(why ? why : "no reason given") +
-           "); add its directory to LD_LIBRARY_PATH";
+    if (!dlopen("libkombyne.so", RTLD_NOW | RTLD_LOCAL))
+    {
+        const char *why = dlerror();
+        return "cannot load libkombyne.so (" + std::string(why ? why : "no reason given") +
+               "); add its directory to LD_LIBRARY_PATH";
+    }
+    // Before any rank calls kb_initialize: there, a rank whose library lacks a
+    // function would return while the others wait for it.
+    if (kombyne_initialize() != 0)
+        return "libkombyne.so lacks functions of the Kombyne API";
+    return "";
 }
 
 std::string WriterKombyne::libraryPath()

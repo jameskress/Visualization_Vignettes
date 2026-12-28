@@ -4,7 +4,8 @@
 Before the fix such a run finished with exit code 0 and wrote no output.
 Every build: the pipeline file is not set, missing, or not valid YAML. A stub
 build (ENABLE_KOMBYNE_STUB) as well: libkombyne.so is missing, lacks the
-Kombyne functions, is turned off with KB_ENABLED=0, or fails at a step. No case needs a real
+Kombyne functions (on both ranks, or on one only: the other must not wait for
+it), is turned off with KB_ENABLED=0, or fails at a step. No case needs a real
 libkombyne.so, so a stub build runs its cases without Kombyne; the invalid
 file needs a Kombyne to parse it, so a stub build skips that one.
 
@@ -76,7 +77,7 @@ def main():
                 "not Kombyne",
                 "ok.yaml",
                 {"LD_LIBRARY_PATH": fake},
-                "kb_initialize failed",
+                "lacks functions of the Kombyne API",
             ),
             (
                 "failed step",
@@ -95,6 +96,30 @@ def main():
         cases.append(
             ("invalid", "bad.yaml", {}, 'could not load the pipeline file "bad.yaml"')
         )
+
+    exe = [a.exe, "--settings-file=settings.json"]
+    commands = {name: [*launch, *exe] for name, *_ in cases}
+    if a.stub:
+        # One rank per library, as separate programs of one job. Only Open MPI's
+        # mpiexec is known to start that; srun, for one, does not.
+        version = subprocess.run(
+            [a.mpiexec, "--version"], capture_output=True, text=True
+        ).stdout
+        if "Open MPI" in version or "OpenRTE" in version:
+            one = [a.mpiexec_numproc_flag, "1", "env"]
+            cases.append(
+                (
+                    "not Kombyne on rank 1",
+                    "ok.yaml",
+                    {},
+                    "Error (rank 1): libkombyne.so lacks functions",
+                )
+            )
+            commands["not Kombyne on rank 1"] = [
+                *[a.mpiexec, *a.mpiexec_preflag, *shlex.split(a.mpiexec_preflags)],
+                *[*one, f"LD_LIBRARY_PATH={failing}", *exe, ":"],
+                *[*one, f"LD_LIBRARY_PATH={fake}", *exe],
+            ]
 
     failed = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -115,7 +140,7 @@ def main():
             env.update(extra)
             try:
                 p = subprocess.run(
-                    [*launch, a.exe, "--settings-file=settings.json"],
+                    commands[name],
                     cwd=tmp,
                     env=env,
                     capture_output=True,
