@@ -237,6 +237,11 @@ class Runner(unittest.TestCase):
         os.environ["FAKE_CATALYST_NAME"] = "was never drawn"
         os.environ["FAKE_IMAGES"] = '["gs99_demo_ascent.png"]'
         baselines = os.path.join(self.vignette, "Testing", "Baseline")
+        # Another variant's, whose name ends the same, says nothing of it.
+        os.makedirs(baselines)
+        open(os.path.join(baselines, "gs99_demo_fine_catalyst.png"), "w").close()
+        self.assertEqual(self.run_it("--tool", "insitu")[0], 0)
+        shutil.rmtree(baselines)
         for where in (baselines, os.path.join(baselines, "site-a")):
             with self.subTest(where=os.path.relpath(where, self.vignette)):
                 os.makedirs(where)
@@ -746,6 +751,7 @@ class Runner(unittest.TestCase):
             "srun --nodes=2-4 --cpu-bind=mask_cpu:0xff --gpu-bind=single:1",
             "srun -m plane=4 --distribution=*:cyclic -n {ranks}",
             "env OMP_PLACES=cores(4) mpiexec.hydra -perhost 4 -n {ranks}",
+            "orterun -x OMP_NUM_THREADS -n {ranks}",
         ):
             with self.subTest(spec=spec):
                 self.assertEqual(run_tests.public_launcher_spec(spec), spec)

@@ -150,15 +150,19 @@ def base_document(repo, base, path):
 # or an option's name, only under a directory that such paths start with.
 _HOME = r"\$\{?[A-Za-z_]\w*\}?|~(?:[A-Za-z][\w.-]*)?"
 _ROOT = (
-    r"/(?:home\d*|[Uu]sers?|root|private|scratch\w*|projects?|work|data|lustre|"
-    r"gpfs|nfs|ibex|sw|opt|usr|var|tmp|mnt|media|srv|etc)"
+    r"/(?:home|[Uu]sers?|root|private|p?scratch\w*|projects?|work|data|lustre|gpfs|"
+    r"nfs|beegfs|afs|cvmfs|vast|nobackup|storage|export|cluster|global|Volumes|"
+    r"ibex|apps?|sw|software|opt|usr|var|tmp|mnt|media|srv|etc)\d*"
 )
+_WINDOWS = r"[A-Za-z]:[\\/]|\\\\\w"
 _OPENS = r"(?:^|[\s=:,;|@`'\"(\[{<>])"
 PRIVATE_PATH = re.compile(
     r"(?:{opens}(?:--?[A-Za-z])?|file://|(?:^|[\s='\"(,;])/)"
-    r"(?:(?:{home}|/[^\s/:,'\"=]+)/|[A-Za-z]:[\\/]|\\\\\w)[^\s]"
+    r"(?:(?:{home}|/[^\s/:,'\"=]+)/|{windows})[^\s]"
     r"|(?:[)\]}}%!?#*+&-]|{opens}--?[A-Za-z][A-Za-z0-9-]{{0,40}})"
-    r"(?:{home}|{root})/[^\s]".format(opens=_OPENS, home=_HOME, root=_ROOT)
+    r"(?:(?:{home}|{root})/|{windows})[^\s]".format(
+        opens=_OPENS, home=_HOME, root=_ROOT, windows=_WINDOWS
+    )
 )
 
 

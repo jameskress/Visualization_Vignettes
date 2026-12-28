@@ -1857,7 +1857,7 @@ def _public_word(word, after=None, launcher=None):
     if _public_value(word, after) or word in _LONG_OPTIONS_ONE_DASH:
         return word
     # Open MPI: export the variable of this name. srun's -x excludes a host.
-    exported = after == "-x" and launcher in ("mpiexec", "mpirun")
+    exported = after == "-x" and launcher in ("mpiexec", "mpirun", "orterun", "prun")
     if exported and re.fullmatch(r"[A-Za-z_]\w*", word):
         return word
     named = re.match(r"(--?[a-z][a-z-]*=|[A-Za-z_]\w*=|-[A-Za-z])(.*)", word, re.S)
@@ -2112,8 +2112,12 @@ def insitu_entries(output_root, ranks, document, started_at=None):
 
 def _has_baseline(test_dir, variant):
     """Whether somebody blessed a picture of this variant, for any site."""
-    name = "*_{0}.png".format(glob.escape(variant))
-    root = os.path.join(glob.escape(test_dir), "Testing", "Baseline")
+    # The name and the place gs_vignette.check_baseline looks for.
+    name = glob.escape("{0}_{1}.png".format(os.path.basename(test_dir), variant))
+    root = glob.escape(
+        os.environ.get("VV_BASELINE_DIR")
+        or os.path.join(test_dir, "Testing", "Baseline")
+    )
     return bool(
         glob.glob(os.path.join(root, name)) or glob.glob(os.path.join(root, "*", name))
     )
