@@ -25,6 +25,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard  # noqa: E402
@@ -111,6 +112,13 @@ class TheCommittedDescriptions(unittest.TestCase):
                 with contextlib.redirect_stderr(said):
                     dashboard.build_site(os.path.join(root, "out"), repo_root=root)
                     published = dashboard.public_machines(root)
+                    # An unreadable file is no different from a broken one.
+                    with mock.patch.object(
+                        machines, "load", side_effect=PermissionError("no")
+                    ):
+                        self.assertEqual(dashboard.public_machines(root), {})
+                        with mock.patch.dict(dashboard._MACHINE_SITES, clear=True):
+                            self.assertEqual(dashboard.site_of("ibex-x"), "Ibex")
                 self.assertEqual(sorted(published), described)
                 self.assertIn("WARNING: Testing/machines.json", said.getvalue())
 
@@ -236,7 +244,7 @@ class MachinePages(unittest.TestCase):
         )
         self.assertIn("<h2>Other</h2>", out)
         self.assertIn("Retired. A CPU node.", out)
-        self.assertIn("No description yet: undescribed.", out)
+        self.assertIn("No description available: undescribed.", out)
 
 
 class ReviewFindings(unittest.TestCase):

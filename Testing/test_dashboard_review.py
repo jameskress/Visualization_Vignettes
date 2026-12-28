@@ -19,7 +19,13 @@ class ExemptGate(unittest.TestCase):
     """ex08 run with --non_gpu_machine passes as exempt, but its row read
     "pass" beside "Numeric FAIL" with no reason given."""
 
-    verdicts = {"passed": True, "gpu_exempt": True, "image": "PASS", "numeric": "FAIL"}
+    verdicts = {
+        "run": True,
+        "image": "PASS",
+        "numeric": "FAIL",
+        "passed": True,
+        "gpu_exempt": True,
+    }
 
     def test_an_exempt_failure_says_why(self):
         text = dashboard.verdict_text(self.verdicts, "numeric")
@@ -60,6 +66,37 @@ class ExemptGate(unittest.TestCase):
             dashboard.status_of({"verdicts": verdicts}), ("pass", "all gates passed")
         )
 
+    def test_a_gate_without_a_column_is_named_in_the_row(self):
+        # Both tables of a machine page: latest results and every run.
+        import test_dashboard_redesign as redesign
+
+        rec = redesign.record("r0", "6.2.1")
+        rec["verdicts"] = dict(run=True, passed=True, gpu_exempt=True, text=False)
+        rows = {"ex00_x": [("2026-12-07T00:00:00", rec)]}
+        state = dashboard.config_state("ParaView", rows, datetime.datetime(2026, 12, 8))
+        html = dashboard.render_tool_section(
+            "ParaView", rows, state, dashboard.VersionStyle(["6.2.1"]), []
+        )
+        self.assertEqual(html.count(">exempt: text failed</span>"), 2)
+        rec["verdicts"] = dict(rec["verdicts"], text=True)
+        self.assertNotIn("exempt", dashboard.status_cell(rec))
+
+    def test_an_undescribed_machine_is_not_a_site(self):
+        # With a broken machines.json render-01 falls back to "Other", and the
+        # front page counted that as a site; the landing page did not.
+        import test_dashboard_redesign as redesign
+
+        now = datetime.datetime(2026, 12, 8)
+        rows = {"ex00_x": [("2026-12-07T00:00:00", redesign.record("r", "6.2.1"))]}
+        histories = {(c, "ParaView"): rows for c in ("ibex-x", "nobody-knows")}
+        states = {
+            key: dashboard.config_state("ParaView", rows, now) for key in histories
+        }
+        html = dashboard.render_index(
+            histories, states, "now", now, {"ParaView": ["a"], "VisIt": []}
+        )
+        self.assertRegex(html, r"2 active\s+configurations at 1 sites?,")
+
     def test_the_pages_define_exempt(self):
         # A title shows on hover only, so never on a phone.
         self.assertIn("<dt>Exempt</dt>", dashboard.how_to_read())
@@ -75,7 +112,8 @@ class ExemptGate(unittest.TestCase):
         html = dashboard.render_tool_section(
             "ParaView", rows, state, dashboard.VersionStyle(["6.2.1"]), []
         )
-        self.assertIn("exempt (baseline is from a GPU)", html)
+        self.assertIn(">exempt</span>: FAIL</td>", html)
+        self.assertIn(">exempt: numeric failed</span>", html)
         self.assertNotIn("<td>FAIL</td>", html)
         # The image cell is a second call of its own.
         rec["verdicts"] = dict(self.verdicts, image="FAIL")
@@ -186,7 +224,7 @@ class ExemptVerdicts(unittest.TestCase):
             text = dashboard.verdict_text(
                 {"numeric": raw, "passed": True, "gpu_exempt": True}, "numeric"
             )
-            self.assertIn("exempt (baseline is from a GPU)", text)
+            self.assertIn(">exempt</span>: " + raw, text)
             self.assertIn(raw, text)
 
     def test_pass_and_unexempt_failures_are_unchanged(self):

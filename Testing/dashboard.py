@@ -320,7 +320,7 @@ def _machine_sites():
     if not _MACHINE_SITES:
         try:
             entries = machines.load(REPO_ROOT)
-        except ValueError:
+        except (OSError, ValueError):
             entries = {}
         for config, entry in entries.items():
             site = entry.get("site") if isinstance(entry, dict) else None
@@ -680,36 +680,52 @@ STATUS = {
 STATUS_ORDER = ("pass", "fail", "ran_ok", "run_failed", "unknown")
 
 
-# Why a failed gate does not fail ex00 and ex08 on a --non_gpu_machine. It
-# repeats what the record holds, the flag: not that the vignette cannot run
-# without a GPU (both do), nor that the run used none (pre-review of #271).
+# Why a failed gate does not fail ParaView's ex00 and ex08 and VisIt's ex08 on
+# a --non_gpu_machine. It repeats what the record holds, the flag: not that the
+# vignette cannot run without a GPU (each does), nor that the run used none
+# (pre-review of #271).
 EXEMPT_REASON = (
-    "the saved result is from a GPU, and this run was started with "
-    "--non_gpu_machine, the test suite's option for machines without one"
+    "this run was started with --non_gpu_machine, the test suite's option for "
+    "a machine without a GPU, and there a failed check does not fail this "
+    "vignette: its saved result is from a machine with one"
 )
+
+
+def failed_gates(verdicts):
+    """The gates a record's verdicts say failed, whether or not they count."""
+    failed = [
+        name
+        for name in ("image", "numeric", "csv")
+        if verdicts.get(name) not in (None, "PASS")
+    ]
+    if not verdicts.get("run"):
+        failed.insert(0, "run")
+    if verdicts.get("text") is False:
+        failed.append("text")
+    return failed
+
+
+def exempt_gates(record):
+    """The failed gates that a record's GPU exemption excused, or []."""
+    verdicts = record.get("verdicts")
+    if not isinstance(verdicts, dict):
+        return []
+    excused = verdicts.get("passed") and verdicts.get("gpu_exempt")
+    return failed_gates(verdicts) if excused else []
 
 
 def status_of(record):
     """(status key, explanation) for one record."""
     verdicts = record.get("verdicts")
     if isinstance(verdicts, dict):
-        failed = [
-            name
-            for name in ("image", "numeric", "csv")
-            if verdicts.get(name) not in (None, "PASS")
-        ]
-        if not verdicts.get("run"):
-            failed.insert(0, "run")
-        if verdicts.get("text") is False:
-            failed.append("text")
         if verdicts.get("passed"):
-            # Exempt or not, the gates that failed are named: ex00's text gate
-            # has no column of its own, so nothing else on the page says so.
-            if verdicts.get("gpu_exempt") and failed:
+            excused = exempt_gates(record)
+            if excused:
                 return "pass", "exempt, although these failed: {0} ({1})".format(
-                    ", ".join(failed), EXEMPT_REASON
+                    ", ".join(excused), EXEMPT_REASON
                 )
             return "pass", "all gates passed"
+        failed = failed_gates(verdicts)
         return "fail", "failed: " + (", ".join(failed) or "unknown gate")
     if record.get("run_succeeded") is True:
         return "ran_ok", "the run succeeded (gate verdicts are recorded from schema 6)"
@@ -938,6 +954,21 @@ def status_chip(status, detail=""):
     glyph, label = STATUS[status]
     return '<span class="st st-{0}" title="{1}">{2} {3}</span>'.format(
         status_class(status), esc(detail), glyph, label
+    )
+
+
+def status_cell(record):
+    """The status chip, and beside it the failed gates that an exemption
+    excused: ex00's text gate has no column of its own, and a title does not
+    show on a phone (pre-review of #271)."""
+    status, detail = status_of(record)
+    excused = exempt_gates(record)
+    return status_chip(status, detail) + (
+        " <span class='exempt' title='{0}'>exempt: {1} failed</span>".format(
+            esc(EXEMPT_REASON), esc(", ".join(excused))
+        )
+        if excused
+        else ""
     )
 
 
@@ -2582,17 +2613,18 @@ HOW_TO_READ = (
     ),
     (
         "\u2713 \u2717",
-        "pass / fail over every comparison gate (image, numbers, CSV); \u25cf \u25cb "
+        "pass / fail over every comparison gate (image, numbers, CSV, text); \u25cf \u25cb "
         "for older runs that only say whether the vignette finished. Stale: no run "
         "in {0} days, or the last run used an older version than the one the suite "
         "tests by default.",
     ),
     (
         "Exempt",
-        "ex00 and ex08 report the graphics driver, and their saved results "
-        "(baselines) are from a GPU. Where the suite is told that a machine has "
-        "none (--non_gpu_machine), a difference from those does not fail them. "
-        "The check's own result stays beside the label.",
+        "a check failed, and that does not fail the vignette. It applies to "
+        "ParaView's ex00 and ex08 and VisIt's ex08, whose saved results "
+        "(baselines) are from a machine with a GPU, on a machine that the suite "
+        "is told has none (--non_gpu_machine). The checks that failed are named "
+        "beside the word.",
     ),
 )
 
@@ -2803,7 +2835,9 @@ def render_index(histories, states, generated, now=None, in_repo=None):
             len(in_repo["ParaView"]),
             len(in_repo["VisIt"]),
             len(active),
-            len({site_of(c) for c in active}),
+            # "Other" is no site, only a name nothing describes; the landing
+            # page leaves it out too.
+            len({site_of(c) for c in active} - {"Other"}),
         ),
         render_freshness(states, active, now),
         "<div class='summary'>{0}{1}{2}<span class='pill'>Tested by default: "
@@ -3178,7 +3212,7 @@ def verdict_text(verdicts, key):
     if not verdicts:
         return NOT_RECORDED
     value = verdicts.get(key) or ""
-    # ex00 and ex08 pass as exempt on a --non_gpu_machine; a failed gate is
+    # An exempt vignette passes on a --non_gpu_machine; a failed gate is
     # expected there, and a bare FAIL beside "pass" read as a contradiction.
     # Any verdict other than PASS gets the label (ERROR, MISSING OUTPUT and NO
     # BASELINE contradict "pass" the same way) and stays visible after it
@@ -3188,11 +3222,9 @@ def verdict_text(verdicts, key):
         and verdicts.get("passed")
         and verdicts.get("gpu_exempt")
     ):
-        label = (
-            "<span class='exempt' title='{0}'>exempt (baseline is from a GPU)"
-            "</span>".format(esc(EXEMPT_REASON))
+        return "<span class='exempt' title='{0}'>exempt</span>: {1}".format(
+            esc(EXEMPT_REASON), esc(value)
         )
-        return "{0}: {1}".format(label, esc(value))
     return esc(value)
 
 
@@ -3300,7 +3332,6 @@ def render_vignette_card(tool, vignette, rows, style, system):
         )
     )
     for ts, record in reversed(rows):
-        status, detail = status_of(record)
         read = record.get("io_read_mb", record.get("disk_read_mb"))
         write = record.get("io_write_mb", record.get("disk_write_mb"))
         scope = (
@@ -3320,7 +3351,7 @@ def render_vignette_card(tool, vignette, rows, style, system):
                 esc(str(ts)[:19].replace("T", " ")),
                 esc(record.get("run_id") or ""),
                 esc(drift.tool_version(record)),
-                status_chip(status, detail),
+                status_cell(record),
                 fmt(record.get("execution_time")),
                 fmt(record.get("cpu_seconds")),
                 fmt(record.get("memory_usage_mb"), 0),
@@ -3355,7 +3386,6 @@ def render_tool_section(tool, vignettes, state, style, system):
         "<th>Build</th><th>Baseline</th><th>Drift</th></tr></thead><tbody>",
     ]
     for vignette, ts, record, drifted, judged in state["latest"]:
-        status, detail = status_of(record)
         verdicts = record.get("verdicts")
         if drifted:
             drift_cell = " ".join(
@@ -3379,7 +3409,7 @@ def render_tool_section(tool, vignettes, state, style, system):
                 esc(vignette),
                 esc(short_date(ts)),
                 esc(drift.tool_version(record)),
-                status_chip(status, detail),
+                status_cell(record),
                 verdict_text(verdicts, "image"),
                 verdict_text(verdicts, "numeric"),
                 fmt(record.get("execution_time")),
@@ -3527,7 +3557,7 @@ def render_machines_page(described, configs, states, generated):
     missing = [c for c in configs if c not in described]
     if missing:
         body.append(
-            "<p class='banner'>No description yet: {0}.</p>".format(
+            "<p class='banner'>No description available: {0}.</p>".format(
                 esc(", ".join(missing))
             )
         )
@@ -3561,8 +3591,8 @@ def render_config(config, tools, states, styles, generated, machine=None):
         ),
         render_machine(config, machine, heading=False, folded=True)
         if machine
-        else "<p class='banner'>This machine has no description in "
-        "Testing/machines.json yet.</p>",
+        else "<p class='banner'>No description of this machine is available "
+        "from Testing/machines.json.</p>",
         "<p class='banner'>Retired {0}{1}. Kept for its history; no runs are "
         "expected.</p>".format(
             esc(retired.get("since")),
