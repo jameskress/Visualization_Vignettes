@@ -272,12 +272,17 @@ def forget_comparisons(testing_dir, keep_images=False):
             os.remove(os.path.join(testing_dir, name))
 
 
+def _saved_result(testing_dir):
+    """What the last run or submission left, as it was written."""
+    kept = UNWRITTEN_RESULTS.get(os.path.realpath(testing_dir))
+    return dict(kept) if kept is not None else _read_run_result_file(testing_dir)
+
+
 def read_run_result(testing_dir):
     """This invocation's result for the vignette: the one it could not write,
     else run_tests.py's file (None when there is none), or what a submitted
     job has left since."""
-    kept = UNWRITTEN_RESULTS.get(os.path.realpath(testing_dir))
-    result = dict(kept) if kept is not None else _read_run_result_file(testing_dir)
+    result = _saved_result(testing_dir)
     if isinstance(result, dict) and result.get("submitted_job"):
         return _submitted_result(testing_dir, result)
     return result
@@ -3064,7 +3069,8 @@ def run_test(test_dir, dir_name, args):
         # The job writes no run_result.json: an earlier local run's must not
         # vouch for its output (pre-review of #267).
         before = _vignette_results(testing_dir)
-        earlier = read_run_result(testing_dir)
+        # Not read_run_result: what it says of a waiting job is true only now.
+        earlier = _saved_result(testing_dir)
         cannot = cannot_forget_result(testing_dir)
         if cannot:
             print("  NOT SUBMITTED: {0}".format(cannot))

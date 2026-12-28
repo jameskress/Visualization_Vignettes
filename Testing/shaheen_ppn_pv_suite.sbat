@@ -66,6 +66,9 @@ STAGE=${VV_STAGE_DIR:-}
 STAGE_OWNED=
 if [ -z "$STAGE" ]; then
     STAGE=$(mktemp -d "/tmp/vv-stage-${SLURM_JOB_ID:-$$}.XXXXXX") || exit 1
+    # As the suite resolves it: stage_writers looks for this path, and /tmp may
+    # be a link (/code-review of #267).
+    STAGE=$(readlink -f "$STAGE") || exit 1
     STAGE_OWNED=$STAGE
 fi
 STAGE_REPO=$PWD

@@ -858,10 +858,10 @@ class JobScriptCleanup(unittest.TestCase):
                 with open(os.path.join(os.path.dirname(stage), "pid")) as handle:
                     pid = int(handle.read())
                 self.assertGreater(pid, 1)
-                gone = not os.path.exists("/proc/{0}".format(pid))
-                if not gone:
+                running = _is_running(pid)
+                if running:
                     os.kill(pid, 9)
-                self.assertTrue(gone)
+                self.assertFalse(running)
                 with open(os.path.join(kept, "vv-run-0", "out")) as handle:
                     self.assertIn("late", handle.read())
                 self.assertFalse(os.path.exists(stage))
@@ -908,6 +908,31 @@ class JobScriptCleanup(unittest.TestCase):
                     self.assertEqual(stage, owned)
                     self.assertTrue(stage.startswith("/tmp/vv-stage-77x."))
                     self.assertEqual(os.listdir(stage), [])
+
+    def test_the_stage_is_named_as_the_suite_will_name_it(self):
+        # stage_writers looks for the stage's path in the environment of the
+        # run's processes, and the suite put the resolved one there.
+        root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        os.makedirs(os.path.join(root, "real"))
+        os.symlink("real", os.path.join(root, "tmp"))
+        for script in self.SCRIPTS:
+            with self.subTest(script=script), open(os.path.join(HERE, script)) as fh:
+                text = fh.read()
+                start = text.index("STAGE=${VV_STAGE_DIR")
+                block = text[start : text.index("STAGE_REPO=", start)]
+                block = block.replace('"/tmp/', '"{0}/tmp/'.format(root))
+                env = dict(os.environ, SLURM_JOB_ID="7", VV_STAGE_DIR="")
+                stage = subprocess.run(
+                    ["bash", "-c", block + 'echo "$STAGE_OWNED"'],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout.strip()
+                self.assertTrue(stage.startswith(root), stage)
+                repo = os.path.join(root, "repo")
+                self.assertEqual(stage, test_suite.check_stage_dir(stage, repo))
 
     def test_the_time_limit_warns_the_script_first(self):
         # Pre-review of #267: the stop and the copy back need more than
@@ -3156,6 +3181,16 @@ class OnlyAChildsGroupIsSignalled(unittest.TestCase):
             killpg.assert_not_called()
 
 
+def _is_running(pid):
+    """Whether the process is there and is not a zombie, which nobody may have
+    collected yet (needs /proc)."""
+    try:
+        with open("/proc/{0}/stat".format(pid)) as handle:
+            return handle.read().rpartition(") ")[2][:1] not in ("Z", "X")
+    except OSError:
+        return False
+
+
 def _kill_quietly(pid):
     import signal
 
@@ -3290,6 +3325,16 @@ class FourthReview(StagingBase):
         self.assertEqual(
             test_suite.read_run_result(self.testing), {"succeeded": True, "n": 1}
         )
+
+    def test_a_refused_resubmission_does_not_fail_the_waiting_job(self):
+        self.submit()
+        self.submit(job=None)
+        self.assertTrue(test_suite.read_run_result(self.testing)["job_pending"])
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        result = test_suite.read_run_result(self.testing)
+        self.assertTrue(result["succeeded"])
+        self.assertIsNone(test_suite.suite_failure(result))
+        self.assertNotIn("job_pending", result)
 
     def test_the_report_calls_a_waiting_job_not_run_unless_collected(self):
         self.submit()
