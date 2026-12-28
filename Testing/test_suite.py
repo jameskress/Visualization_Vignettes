@@ -1593,7 +1593,8 @@ def start_run_report(path, token, merge):
     stop before it writes its report (CodeRabbit on #268)."""
     if token is None:
         return
-    print("  summary_run: {0}".format(token))
+    # Flushed: a killed job loses what Python still holds back for a log file.
+    print("  summary_run: {0}".format(token), flush=True)
     if not merge:
         with contextlib.suppress(FileNotFoundError):
             os.remove(run_report_path(path, token))

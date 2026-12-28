@@ -401,6 +401,8 @@ class TwoCalls(unittest.TestCase):
         for extra, kept in ((["--merge-summary"], True), ([], False)):
             call(self.suite, {self.ex00}, False, "job7")
             out = io.StringIO()
+            in_the_log = []  # what a killed job's log would hold
+            out.flush = lambda: in_the_log.append(out.getvalue())
             with self.subTest(extra=extra), mock.patch.dict(
                 os.environ, {test_suite.SUMMARY_RUN_ENV: "job7"}
             ), mock.patch.object(test_suite, "LOCAL_RUN", False), mock.patch.object(
@@ -410,7 +412,7 @@ class TwoCalls(unittest.TestCase):
             ):
                 with self.assertRaises(KeyboardInterrupt):
                     test_suite.main(argv + extra)
-                self.assertIn("\n  summary_run: job7\n", out.getvalue())
+                self.assertIn("\n  summary_run: job7\n", "".join(in_the_log))
                 self.assertEqual(os.path.exists(self.kept("job7")), kept)
                 self.assertTrue(os.path.exists(REPORT))
 
