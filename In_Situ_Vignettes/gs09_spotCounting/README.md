@@ -38,6 +38,12 @@ neighbours' cells next to them: **ghost cells**.
 
 You need a Gray-Scott build with Catalyst and timers on (`ENABLE_CATALYST=ON`,
 `ENABLE_TIMERS=ON`; see the [miniapp README](../../Miniapps/gray-scott/README.md)).
+The ParaView it was built with must have NumPy, which this script counts with.
+This prints nothing if it does:
+
+```bash
+/path/to/paraview/bin/pvpython -c "import numpy"
+```
 
 ```bash
 cd In_Situ_Vignettes/gs09_spotCounting
@@ -135,7 +141,8 @@ another rank. At step 3000 of this run:
 | 1 | 1337 | 1337 |
 | 2 | 1337 | 1363 |
 | 4 | 1337 | 1392 |
-| 12 | 1337 | 1456 |
+| 8 | 1337 | 1421 |
+| 16 | 1337 | 1472 |
 
 More ranks mean more boundaries and usually a larger error (not always: here
 4 ranks do better at step 3000 than 3, 1392 against 1398). On 1 rank there
@@ -161,6 +168,13 @@ you count.
 It talks to the other ranks, so calling it only on the ranks that have a spot
 stops the run with an MPI error. That is why the script counts each rank's
 own spots (`pieces`) in a few lines of NumPy.
+
+**A ParaView without NumPy.** ParaView can be built without it, and it does
+not use your own Python's packages. The run then stops at the first output
+step with `ModuleNotFoundError: No module named 'numpy'` in `simulation.log`.
+Two older site builds of ParaView 6.2.1 are like that: 2026.11 on Shaheen and
+2026.12 on Ibex. The current ones have NumPy. Build Gray-Scott with one of
+those: its `gray-scott` and the ParaView loaded at run time must match.
 
 **Error messages that are not errors.** With many ranks, some hold no part of
 a spot in the early steps. ParaView 6.2.1's Connectivity then prints this in
