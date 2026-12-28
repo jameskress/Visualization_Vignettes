@@ -294,6 +294,96 @@ class EndToEnd(unittest.TestCase):
                 self.assertFalse(left, "the run's rank was left running")
                 self.assertFalse(os.path.exists(lock))
 
+    def second_stop(self, test_type, first, second, line):
+        """Stop run_local_test with `first`, then with `second` at the given
+        line (counted from the first stop) of the code that handles it.
+        Returns whether that line was reached and whether the run is left."""
+        started, seen = [], []
+        real = subprocess.Popen
+
+        def popen(*args, **kwargs):
+            started.append(real(*args, **kwargs))
+            return started[0]
+
+        def wait(timeout=None):
+            if not seen:
+                seen.append(0)
+                os.kill(os.getpid(), first)
+                time.sleep(5)  # the handler raises here
+            return type(started[0]).wait(started[0], timeout)
+
+        def trace(frame, event, _arg):
+            if frame.f_code.co_filename != test_suite.__file__:
+                return None
+            if event == "line" and seen:
+                seen[0] += 1
+                if seen[0] == line:
+                    os.kill(os.getpid(), second)
+            return trace
+
+        def popen_that_is_stopped(*args, **kwargs):
+            process = popen(*args, **kwargs)
+            process.wait = wait
+            return process
+
+        before = {
+            n: signal.getsignal(n)
+            for n in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+        }
+        tracing = sys.gettrace()
+        args = mock.Mock(test_type=test_type, launcher="none", ranks=1)
+        try:
+            for n in before:
+                signal.signal(n, signal.SIG_DFL)
+            signal.signal(signal.SIGINT, signal.default_int_handler)
+            test_suite.install_stop_handlers()
+            with mock.patch.object(
+                test_suite.subprocess, "Popen", popen_that_is_stopped
+            ), mock.patch.object(
+                test_suite,
+                "build_run_command",
+                lambda *a: (["sleep", "60"], __file__),
+            ), mock.patch(
+                "sys.stdout"
+            ), self.assertRaises(
+                (KeyboardInterrupt, SystemExit)
+            ):
+                sys.settrace(trace)
+                try:
+                    test_suite.run_local_test(self.vignette, args)
+                finally:
+                    sys.settrace(tracing)
+        finally:
+            for n, handler in before.items():
+                signal.signal(n, handler)
+        left = started[0].poll() is None
+        if left:
+            started[0].kill()
+            started[0].wait()
+        return seen[0] >= line, left
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_a_second_stop_at_any_line_leaves_nothing_running(self):
+        # Two different stops within 0.2 ms: the second was raised before the
+        # first had been acted on, and nothing was stopped (independent review
+        # of #269 with #267; one in 48 stops of a real suite).
+        pairs = (
+            (signal.SIGINT, signal.SIGHUP),
+            (signal.SIGTERM, signal.SIGINT),
+            (signal.SIGINT, signal.SIGINT),
+        )
+        for test_type in ("insitu", "ParaView"):
+            for first, second in pairs:
+                reached = 0
+                for line in range(1, 41):
+                    with self.subTest(
+                        test_type=test_type, first=first, second=second, line=line
+                    ):
+                        there, left = self.second_stop(test_type, first, second, line)
+                        reached += there
+                        self.assertFalse(left, "the run was left running")
+                self.assertGreater(reached, 5)
+
     def records(self):
         history = os.path.join(
             self.vignette,
@@ -323,6 +413,30 @@ class EndToEnd(unittest.TestCase):
                     result = json.load(fh)
                 self.assertIs(result["succeeded"], False)
                 self.assertIn("without writing", result["suite_error"])
+
+    def test_a_killed_run_is_not_judged_by_the_runs_before_it(self):
+        # It appended no record, and the gate compared the two before it: a
+        # regression reported for a run that measured nothing.
+        self.assertEqual((self.main(), self.main()), (0, 0))
+        history = os.path.join(
+            self.vignette,
+            "Testing",
+            "performance_metrics_{0}.json".format(self.MACHINE),
+        )
+        with open(history) as fh:
+            records = json.load(fh)
+        for stamp, seconds in zip(sorted(records), (1.0, 50.0)):
+            records[stamp]["execution_time"] = seconds
+        with open(history, "w") as fh:
+            json.dump(records, fh)
+        test_suite.APPENDED_HISTORIES.clear()  # as in a call of its own
+        with open(os.path.join(self.vignette, "run_local.sh"), "w") as fh:
+            fh.write("#!/bin/bash\nkill -KILL $PPID\nsleep 1\n")
+        self.assertNotEqual(self.main(), 0)
+        with open(self.report) as fh:
+            report = json.load(fh)
+        self.assertEqual(report["significant_performance_changes"], [])
+        self.assertTrue(report["any_tests_failed"])
 
     def test_a_nonzero_exit_outranks_a_result_that_says_passed(self):
         # run_tests.py crashed after it wrote that the run had passed.

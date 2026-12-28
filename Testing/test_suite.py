@@ -395,6 +395,26 @@ UNSETTLED = "the suite was stopped before the run's processes were known to have
 
 def run_local_test(test_dir, args, run_dir=None, keep=None):
     """Run one vignette locally and return run_tests.py's recorded result.
+    The arguments are _run_and_wait's."""
+    # An in situ run is not in run_tests.py's group: only run_tests.py can
+    # stop it, and a second Ctrl-C would kill run_tests.py first and leave the
+    # ranks running. The suite waits for it instead.
+    first_only = _first_stop_only if is_insitu(args.test_type) else _nothing_held
+    unstopped = []
+    with first_only():
+        try:
+            return _run_and_wait(test_dir, args, run_dir, keep, unstopped)
+        except BaseException:
+            # A second stop right behind the first (within 0.2 ms: review of
+            # #269) can come before anything was signalled. Quick if it did not.
+            for process in unstopped:
+                with _stops_held():
+                    stop_process_group(process)
+            raise
+
+
+def _run_and_wait(test_dir, args, run_dir, keep, unstopped):
+    """run_local_test, inside its signal handling.
 
     run_dir: where to run it from, a copy of test_dir on the stage
     (--stage-dir); test_dir itself by default. Baselines are always read
@@ -405,6 +425,9 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
     is known to have ended, it holds UNSETTLED, so a stop at any point in
     between keeps the stage; it is taken out only once nothing can still
     write, and what may still write is left in it (CodeRabbit on #267).
+
+    unstopped: a list that holds the process from its launch until a stop of
+    it has run to its end; for a run that ends by itself it does not matter.
     """
     keep = [] if keep is None else keep
     run_dir = run_dir or test_dir
@@ -472,6 +495,7 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
             process = subprocess.Popen(
                 cmd, env=env, cwd=cwd, start_new_session=hasattr(os, "killpg")
             )
+            unstopped.append(process)
         process.wait()
         ended = time.time()
         payload = _runners_verdict(run_testing, process.returncode, stale)
@@ -489,12 +513,8 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
     except BaseException as exc:
         if process is not None:  # else nothing was started
             try:
-                # An in situ run is not in the group: only run_tests.py can
-                # stop it, and a second Ctrl-C would kill run_tests.py first
-                # and leave the ranks running. It waits instead.
-                hold = _stops_held if is_insitu(args.test_type) else _nothing_held
-                with hold():
-                    stopped = stop_process_group(process)
+                stopped = stop_process_group(process)
+                unstopped.clear()
                 if ranks is None:  # not asked, or cut short while asking
                     ranks = _ranks_may_still_write(
                         args, note, RANKS_STOP_WAIT if staged else None
@@ -1273,7 +1293,7 @@ def build_identity(run_result, args):
         # One history holds several rank counts; runs are compared with those
         # on the same ranks, nodes and threads (drift.setup).
         build["nodes"] = getattr(args, "nodes", None)
-        # A run that was killed left no result to say how many it had.
+        # What run_tests.py used, or would have: a result need not say.
         build["threads"] = (run_result or {}).get("threads") or insitu_threads(
             getattr(args, "threads", None)
         )
@@ -2404,6 +2424,13 @@ def create_summary_report(
                 "performance gate is skipped rather than comparing two "
                 "earlier runs."
             )
+        elif LOCAL_RUN and not APPENDED_HISTORIES.get(
+            os.path.realpath(performance_file)
+        ):
+            print(
+                "\n\tThis run appended no record, so the performance gate is "
+                "skipped rather than comparing two earlier runs."
+            )
         elif os.path.exists(performance_file):
             print("\tPerformance file found: {0}".format(performance_file))
             try:
@@ -2855,6 +2882,41 @@ def _stops_held():
             signal.signal(n, handler)
         if held:
             signal.raise_signal(held[0])
+
+
+@contextlib.contextmanager
+def _first_stop_only():
+    """Within this block only the first SIGINT, SIGTERM or SIGHUP raises, as
+    its handler does; later ones do nothing, so they cannot cut short the stop
+    that the first began. In place before the first arrives: handlers set when
+    it is caught come too late for a second one right behind it."""
+    import signal
+    import threading
+
+    if threading.current_thread() is not threading.main_thread():
+        yield  # only the main thread may set handlers
+        return
+    before = {
+        n: signal.getsignal(n)
+        for n in _stop_signals() + (signal.SIGINT,)
+        if callable(signal.getsignal(n))
+    }
+    stopping = []
+
+    def stop(signum, frame):
+        _drop_lost_output(signum)
+        if not stopping:
+            stopping.append(signum)
+            before[signum](signum, frame)
+
+    for n in before:
+        signal.signal(n, stop)
+    try:
+        yield
+    finally:
+        for n, handler in before.items():
+            if signal.getsignal(n) is stop:  # else ignored since the stop
+                signal.signal(n, handler)
 
 
 def _nothing_held():
@@ -3549,7 +3611,9 @@ def build_parser():
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("root_directory", type=str, help="Root dir of repo.")
-    parser.add_argument("--test_type", required=True, type=str, help="VisIt/ParaView")
+    parser.add_argument(
+        "--test_type", required=True, type=str, help="ParaView, VisIt or insitu"
+    )
     parser.add_argument(
         "--submit",
         action="store_true",

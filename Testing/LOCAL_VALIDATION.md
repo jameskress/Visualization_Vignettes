@@ -444,7 +444,8 @@ record. It is not a log of everything that was run. The rule:
   `KW61316-visit341` would break that and, worse, would hide the comparison.
 * **The performance gate distinguishes a regression from a version change.**
   Two runs at the same tool version, one metric moved more than 10%: a
-  regression, and the run fails. Two runs at different versions: the
+  regression, flagged in the summary report without changing the exit code.
+  Two runs at different versions: the
   difference is printed with both version numbers and recorded under
   `version_comparisons` in the summary report, and the run does not fail.
   Seeing that 3.4.1 costs 2.6x the memory of 3.4.2 on ex02 is a result, not a

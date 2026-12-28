@@ -6,10 +6,10 @@
 # WHY THIS EXISTS NEXT TO THE PERFORMANCE GATE
 #
 # detect_significant_changes() in metrics.py compares the two most recent
-# runs and fails at 10%. That catches a step change on the very run that
-# makes it, and nothing else: a run that is twice as slow as the twenty
+# runs and flags a change over 10%. That catches a step change on the very
+# run that makes it, and nothing else: a run that is twice as slow as the twenty
 # before it passes if the run before it was also slow, and one noisy run
-# fails the next one too. This module asks a different question, "is this
+# flags the next one too. This module asks a different question, "is this
 # run unusual for this vignette on this configuration and build?", against a
 # robust summary of many earlier runs. It warns; it never fails the suite
 # (that is James's call, and the gate already exists for hard failures).

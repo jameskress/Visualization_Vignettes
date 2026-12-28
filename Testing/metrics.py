@@ -598,7 +598,8 @@ def detect_significant_changes(df, threshold=10, require_same_schema=True):
     Compares the two most recent runs. Two kinds of difference are reported,
     and they are not the same thing:
 
-    * **Same tool version, metric moved.** A regression. Fails the run.
+    * **Same tool version, metric moved.** A regression: flagged in the
+      summary report, which sets its any_tests_failed.
     * **Different tool version.** Not a regression: the software itself
       changed. Reported in both directions and at any size, because comparing
       versions is a large part of what this suite is for (a new build that
