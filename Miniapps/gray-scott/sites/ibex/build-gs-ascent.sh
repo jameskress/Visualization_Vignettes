@@ -9,6 +9,8 @@ D=/ibex/user/kressjm/vv-gs-builds/deps
 G=/ibex/user/kressjm/vv-gs-builds/b33ee2b9/Miniapps/gray-scott
 P=/ibex/user/kressjm/vv-gs-builds/b33ee2b9/install-pv202612-ascent
 module purge
+# As in MODULES-ascent.sh: the tree that has these modules.
+module use /sw/rl9g/modulefiles/compilers /sw/rl9g/modulefiles/libs
 module load openmpi/4.1.4/gnu11.2.1-cuda11.8
 module load gcc/13.2.0
 module load cmake/3.28.4/gnu-11.3.1

@@ -5,7 +5,8 @@
 #   build-gray-scott.sh <build dir name> <install prefix> [extra CMake args...]
 #
 # The build directory is made under Miniapps/gray-scott (config.bash is run
-# from there). Extra arguments override config.bash's, e.g.
+# from there). Without Ascent there is no analysis-reader: pass
+# -DBUILD_ANALYSIS_READER=OFF. Extra arguments override config.bash's, e.g.
 #   build-gray-scott.sh build-meshindex /scratch/.../install-meshindex \
 #       -DAscent_DIR=.../ascent-0.9.6-gcc13-meshindex-install/ascent-checkout/lib/cmake/ascent
 # After installing, the two programs' libraries (ldd) must not mix OpenMP
@@ -37,13 +38,19 @@ cmake --install .
 bp_check_install "$PREFIX"
 # The jobs put ParaView's lib/ on the library path (OSPRay's modules); so
 # does this check, so ldd resolves what a run loads.
-# The catalyst_DIR CMake actually used (the last -D wins, so extra arguments
-# can override config.bash's): read it from this build's cache.
-CAT_DIR=$(sed -n 's|^catalyst_DIR:[A-Z]*=||p' CMakeCache.txt)
-[ -n "$CAT_DIR" ] || bp_die "no catalyst_DIR in $(pwd)/CMakeCache.txt"
-PV_LIB=${CAT_DIR%/lib/cmake/catalyst*}/lib
+# The VTK_DIR CMake actually used (the last -D wins, so extra arguments can
+# override config.bash's) is inside that ParaView; catalyst_DIR may not be
+# (the site's Catalyst has a directory of its own).
+VTK_DIR=$(sed -n 's|^VTK_DIR:[A-Z]*=||p' CMakeCache.txt)
+[ -n "$VTK_DIR" ] || bp_die "no VTK_DIR in $(pwd)/CMakeCache.txt"
+PV_LIB=${VTK_DIR%/lib/cmake/*}/lib
+# The programs this build installed: no analysis-reader without Ascent.
+PROGRAMS=("$PREFIX/gray-scott")
+if grep -qxF "$PREFIX/analysis-reader" install_manifest.txt; then
+    PROGRAMS+=("$PREFIX/analysis-reader")
+fi
 LD_LIBRARY_PATH=$PV_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} \
-    bp_python "$BP_LIBPROV" --binaries "$PREFIX/gray-scott" "$PREFIX/analysis-reader" \
+    bp_python "$BP_LIBPROV" --binaries "${PROGRAMS[@]}" \
         --expect-compiler "gcc-$BP_GCC_MAJOR" --strict --json "$PREFIX/build-libraries.json" \
     || bp_die "the installed programs mix builds (see $PREFIX/build-libraries.json)"
 bp_write "$PREFIX" gray-scott "$GS" -- bash "$HERE/config.bash" "${ARGS[@]}"

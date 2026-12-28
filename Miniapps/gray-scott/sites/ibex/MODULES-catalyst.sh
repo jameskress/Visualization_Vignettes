@@ -1,25 +1,30 @@
 #!/bin/bash
-# Run environment for this Gray-Scott install (#182, Ibex, Catalyst vignette build).
-# Source it, then run $GS_BIN (= $GS_BIN_CATALYST).
-# Built with GCC 13.2.0 against the site ParaView 6.2.1 module, 2026.12 build (shared,
-# Viskores on; /sw/vis2/ibex-rl9-gpu.2026.12) and its Open MPI 4.1.4. Linked against the
-# ADIOS2 2.12.1 that ParaView ships (one ADIOS2 per process, #247). No Ascent here: use
-# ../install-pv202612-ascent for that.
+# Run environment of the Catalyst build of Gray-Scott on Ibex, for the in situ
+# vignettes. Source it, then run $GS_BIN (= $GS_BIN_CATALYST).
+# build-gs-catalyst.sh copies this file into the install as MODULES.sh, where
+# it runs the gray-scott beside it. Sourced from the repository, it runs the
+# install named at the end.
+#
+# The binary runs with the ParaView it was built with and no other: libraries
+# of two ParaView builds in one process abort. So this names one build of the
+# site's ParaView 6.2.1, not the module's default, which moves (the same
+# version, rebuilt). No Ascent here: MODULES-ascent.sh is for that build.
+_vis2=/sw/vis2/ibex-rl9-gpu.2026.12.4
+_pv=$_vis2/paraview-build-6.2.1/install
 module purge
-module load paraview/6.2.1-gnu-mesa   # 2026.12; also loads openmpi/4.1.4/gnu11.2.1-cuda11.8
-module load gcc/13.2.0                # GCC 13 libstdc++/libgomp, which the binary needs
+module use "$_vis2/modules"
+module load paraview/6.2.1-gnu-mesa              # and its Open MPI 4.1.4
 export OMPI_MCA_opal_warn_on_missing_libcuda=0   # the CUDA Open MPI on CPU nodes
-_pv=/sw/vis2/ibex-rl9-gpu.2026.12/paraview-build-6.2.1/install
-# The module itself must be 2026.12: this binary and a 2026.11 libcatalyst-paraview.so in
-# one process abort in protobuf (jobs 57485372-4).
-case "${PARAVIEW_DIR:-}" in
-  "$_pv") ;;
-  *) echo "MODULES.sh: paraview/6.2.1-gnu-mesa is not the 2026.12 build (PARAVIEW_DIR=${PARAVIEW_DIR:-unset})" >&2
-     unset _pv; return 1 ;;
-esac
-export GS_BIN=/ibex/user/kressjm/vv-gs-builds/b33ee2b9/install-pv202612-catalyst/gray-scott
+if [ "${PARAVIEW_DIR:-}" != "$_pv" ]; then
+  echo "${BASH_SOURCE[0]}: paraview/6.2.1-gnu-mesa is ${PARAVIEW_DIR:-not loaded}, not $_pv" >&2
+  unset _vis2 _pv
+  return 1
+fi
+GS_BIN=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gray-scott
+[ -x "$GS_BIN" ] || GS_BIN=/ibex/user/kressjm/vv-gs-builds/catalyst-pv2026.12.4/gray-scott
+export GS_BIN
 export GS_BIN_CATALYST=$GS_BIN
 export GS_CATALYST_LIB_PATH=$_pv/lib/catalyst
 export CATALYST_LIB=$GS_CATALYST_LIB_PATH
 export GS_PVBATCH=$_pv/bin/pvbatch
-unset _pv
+unset _vis2 _pv

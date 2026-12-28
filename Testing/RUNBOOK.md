@@ -1282,21 +1282,14 @@ the outgoing one (`git tag -a baselines/<tool>-<version> <commit>`, then
 
 The gsNN vignettes (`In_Situ_Vignettes/`) run the Gray-Scott miniapp with an
 in situ backend. Ascent 0.9.6 brings its own Viskores, and the ParaView every
-site uses for Catalyst has Viskores on and ships its own ADIOS2, so the two
+site uses for Catalyst has Viskores on and an ADIOS2 of its own, so the two
 cannot share one process: every site builds **two binaries**, one per backend, and points the harness
 at each through `GS_BIN_CATALYST` and `GS_BIN_ASCENT` (#182, #247). The
 workstation and Ibex have a `MODULES-catalyst.sh` and a `MODULES-ascent.sh`
-per build; source the one for the backend. Shaheen has no per-install file:
-source `sites/shaheen/MODULES.sh` (the build toolchain), load
-`paraview/6.2.1-mesa` for the Catalyst binary only (the Ascent binary must run
-without a ParaView module, which would bring a second ADIOS2 and Viskores), and
-set the two variables to the installs you built:
-
-```bash
-source Miniapps/gray-scott/sites/shaheen/MODULES.sh
-export GS_BIN_CATALYST=<catalyst prefix>/gray-scott   # run with paraview/6.2.1-mesa loaded
-export GS_BIN_ASCENT=<ascent prefix>/gray-scott       # run with no ParaView module
-```
+per build; source the one for the backend. Shaheen has a
+`MODULES-catalyst.sh`; its Ascent binary runs with `sites/shaheen/MODULES.sh`
+(the build toolchain) and no ParaView module, which would bring a second
+ADIOS2 and Viskores.
 
 Then run a vignette with its own `run_local.sh`, which launches each
 variant through `In_Situ_Vignettes/common/gs_vignette.py`. Each variant runs
@@ -1304,18 +1297,11 @@ in its own environment: the file named by `GS_MODULES_CATALYST` /
 `GS_MODULES_ASCENT` (the run stops if a named file does not exist), else the
 `MODULES.sh` beside its binary, else the current shell's environment
 unchanged, with no check. On the workstation and Ibex these are the site's
-`MODULES-catalyst.sh` and `MODULES-ascent.sh`. On Shaheen no build script
-writes one, so write two beside the binaries (or anywhere, and name them):
-the Catalyst one loads ParaView and names its Catalyst implementation, which
-the run otherwise looks for in a `CMakeCache.txt` beside the binary that an
-install does not have; the Ascent one loads no ParaView.
+`MODULES-catalyst.sh` and `MODULES-ascent.sh`; on both clusters
+`build-gs-catalyst.sh` puts the first one beside the binary it builds. On
+Shaheen, write the Ascent one yourself:
 
 ```bash
-# <catalyst prefix>/MODULES.sh
-source <repo>/Miniapps/gray-scott/sites/shaheen/MODULES.sh
-module load paraview/6.2.1-mesa
-export CATALYST_LIB=/sw/vis2/shaheen3.2026.11/paraview-build-6.2.1/install/lib/catalyst
-export GS_BIN=<catalyst prefix>/gray-scott
 # <ascent prefix>/MODULES.sh
 source <repo>/Miniapps/gray-scott/sites/shaheen/MODULES.sh
 export GS_BIN=<ascent prefix>/gray-scott
@@ -1335,8 +1321,8 @@ Running them through the suite (`test_suite.py`) is still to come (#184).
 | Site | Dependencies | Catalyst binary | Ascent binary |
 |---|---|---|---|
 | Workstation | `sites/kw61316/build-gs-deps.sh <deps>`: ParaView 6.2.1 superbuild with Viskores and its own ADIOS2 2.12.1 (as the site modules), a five-module VTK with Viskores off, ADIOS2 52de5a205-noarena, Ascent 0.9.6 + mesh-index patch | `sites/kw61316/build-gs-catalyst.sh <deps> <prefix>` (that ParaView and its ADIOS2) | `sites/kw61316/build-gs-ascent.sh <deps> <prefix>` (Ascent's Viskores, the minimal VTK, ADIOS2 52de5a205-noarena) |
-| Ibex | prebuilt in `/ibex/user/kressjm/vv-gs-builds/deps` (`sites/ibex/build-vtk-noviskores.sh` for the minimal VTK) | `sites/ibex/build-gs-catalyst.sh` (site ParaView 6.2.1, its ADIOS2 2.12.1) | `sites/ibex/build-gs-ascent.sh` |
-| Shaheen | `sites/shaheen/build-adios2.sh`, `build-ascent.sh`, `build-paraview.sh` (long builds on login5) | the Catalyst block in `sites/shaheen/README.md`, "Vignette builds" (site ParaView 6.2.1, its ADIOS2) | the Ascent block in the same section: `build-gray-scott.sh build-gs-ascent <prefix>` with `-DENABLE_CATALYST=OFF` and the patched Ascent and noarena ADIOS2 directories it lists |
+| Ibex | prebuilt in `/ibex/user/kressjm/vv-gs-builds/deps` (`sites/ibex/build-vtk-noviskores.sh` for the minimal VTK) | `sites/ibex/build-gs-catalyst.sh <prefix>` (site ParaView 6.2.1, the ADIOS2 2.13.0 it uses) | `sites/ibex/build-gs-ascent.sh` |
+| Shaheen | `sites/shaheen/build-adios2.sh`, `build-ascent.sh`, `build-paraview.sh` (long builds on login5) | `sites/shaheen/build-gs-catalyst.sh <prefix>` (site ParaView 6.2.1, the ADIOS2 2.13.0 it uses) | the Ascent block in `sites/shaheen/README.md`, "Vignette builds": `build-gray-scott.sh build-gs-ascent <prefix>` with `-DENABLE_CATALYST=OFF` and the patched Ascent and noarena ADIOS2 directories it lists |
 
 On the workstation, from the repository root (about an hour the first time,
 mostly ParaView and Ascent's dependencies, and about 9 GB of disk; later

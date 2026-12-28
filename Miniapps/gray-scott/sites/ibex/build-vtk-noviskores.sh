@@ -13,6 +13,8 @@ D=/ibex/user/kressjm/vv-gs-builds/deps
 # shellcheck source=/dev/null
 source "$D/env-gcc13.sh"
 module unload paraview 2>/dev/null || true
+# As in MODULES-ascent.sh: the tree that has this module.
+module use /sw/rl9g/modulefiles/compilers /sw/rl9g/modulefiles/libs
 module load openmpi/4.1.4/gnu11.2.1-cuda11.8
 module list 2>&1
 SRC=/sw/vis2/ibex-rl9-gpu.2026.12/paraview-build-6.2.1/superbuild/paraview/src/VTK

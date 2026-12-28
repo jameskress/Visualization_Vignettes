@@ -1,23 +1,34 @@
 #!/bin/bash
-# #182 Gray-Scott, Ibex, Catalyst vignette build against the site ParaView 6.2.1 2026.12
-# (shared, Viskores on). Linked against the ADIOS2 2.12.1 that ParaView ships, so one
-# ADIOS2 per process (#247). No Ascent: its Viskores would clash with ParaView's.
+# Build this checkout's Gray-Scott with Catalyst on Ibex, for the in situ
+# vignettes (README.md, "Vignette build"). A few minutes on a login node:
+#
+#   build-gs-catalyst.sh <install prefix>
+#
+# It links the site ParaView 6.2.1 named in MODULES-catalyst.sh, that build's
+# Catalyst library, and the one ADIOS2 ParaView itself uses (two in a process
+# corrupt the heap at exit, #247). The compiler is the system's GCC 11, as
+# theirs was. No Ascent: its Viskores would clash with ParaView's. The install
+# gets MODULES-catalyst.sh as its MODULES.sh.
 set -e -o pipefail
-D=/ibex/user/kressjm/vv-gs-builds/deps
-G=/ibex/user/kressjm/vv-gs-builds/b33ee2b9/Miniapps/gray-scott
-P=/ibex/user/kressjm/vv-gs-builds/b33ee2b9/install-pv202612-catalyst
-R=/sw/vis2/ibex-rl9-gpu.2026.12/paraview-build-6.2.1/install
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+GS=$(cd "$HERE/../.." && pwd)
+P=${1:?usage: build-gs-catalyst.sh <install prefix>}
+[ -e "$P" ] && { echo "$P exists; not overwriting an install runs may have used." >&2; exit 1; }
 # shellcheck source=/dev/null
-source "$D/env-gcc13.sh"
+source "$HERE/MODULES-catalyst.sh"
+module load cmake/3.28.4/gnu-11.3.1
 module list 2>&1
-mkdir -p $G/build-gs-pv202612-catalyst && cd $G/build-gs-pv202612-catalyst
-cmake -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_INSTALL_PREFIX=$P \
-  -DCMAKE_BUILD_TYPE=Release -DENABLE_TIMERS=ON -DENABLE_ASCENT=OFF -DENABLE_CATALYST=ON \
-  -DENABLE_ADIOS2=ON -DENABLE_KOMBYNELITE=OFF -DBUILD_ANALYSIS_READER=OFF \
-  -Dcatalyst_DIR=$R/lib/cmake/catalyst-2.0 -DVTK_DIR=$R/lib/cmake/paraview-6.2/vtk \
-  -DADIOS2_DIR=$R/lib/cmake/adios2 \
-  -DCMAKE_EXE_LINKER_FLAGS="-Wl,-rpath,/sw/rl9g/gcc/13.2.0/rl9_binary/lib64" \
-  -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=$D/nlohmann_json-v3.11.3 $G
-cmake --build . -j 24
-cmake --install .
-echo BUILD_DONE
+VIS2=${PARAVIEW_DIR%/paraview-build-6.2.1/install}
+mkdir -p "$P"
+P=$(cd "$P" && pwd)
+ARGS=(-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_INSTALL_PREFIX="$P"
+  -DCMAKE_BUILD_TYPE=Release -DENABLE_TIMERS=ON -DENABLE_ASCENT=OFF -DENABLE_CATALYST=ON
+  -DENABLE_ADIOS2=ON -DENABLE_KOMBYNELITE=OFF -DBUILD_ANALYSIS_READER=OFF
+  -Dcatalyst_DIR="$VIS2/catalyst-2.1.0/install/lib/cmake/catalyst-2.1"
+  -DVTK_DIR="$PARAVIEW_DIR/lib/cmake/paraview-6.2/vtk"
+  -DADIOS2_DIR="$VIS2/adios2-2.13.0/install/lib/cmake/adios2")
+cmake -S "$GS" -B "$P.build" "${ARGS[@]}"
+cmake --build "$P.build" -j 16
+cmake --install "$P.build"
+cp "$HERE/MODULES-catalyst.sh" "$P/MODULES.sh"
+echo "BUILD_DONE: GS_BIN_CATALYST=$P/gray-scott"
