@@ -66,7 +66,9 @@ jobs:
             # First push, or the previous tip is gone (history rewrite).
             range="$PUSH_SHA~1..$PUSH_SHA"
           fi
-          echo "commits=${commits:-$range}" >> "$GITHUB_OUTPUT"
+          # After a push, all of master's history (seconds): a range would miss
+          # commits when the old tip is gone or a newer push cancels this run.
+          echo "commits=${commits:-$PUSH_SHA}" >> "$GITHUB_OUTPUT"
           # Added, copied, modified or renamed files that still exist. A
           # failing diff must fail the job, not pass it with nothing checked.
           # NUL-separated, so unusual file names (spaces, non-ASCII,
@@ -84,10 +86,10 @@ jobs:
           fi
           pre-commit run --show-diff-on-failure --color always --files "${files[@]}"
       # Every commit, not only the final files: a secret that a later commit
-      # removes is still in the public history. --redact keeps it out of the
-      # log, and --no-color leaves out the rest of the line, where a second
-      # secret could show. Runs when the hooks failed too, so one push shows
-      # both results. Testing/test_secret_scan.py tests this step.
+      # removes is still in the public history. The log says where each finding
+      # is and never quotes the line: --redact hides the value a rule found,
+      # but not a second secret beside it. Runs when the hooks failed too, so
+      # one push shows both results. Testing/test_secret_scan.py tests this.
       - name: Scan the commits for secrets
         if: ${{ !cancelled() && steps.hooks.outputs.commits != '' }}
         env:
@@ -112,9 +114,15 @@ jobs:
           # --text: also read files that git, or a .gitattributes line, calls
           # binary.
           status=0
-          "$RUNNER_TEMP/gitleaks" git --redact --no-color --verbose --no-banner \
+          "$RUNNER_TEMP/gitleaks" git --redact --no-color --no-banner \
+            --report-format json --report-path "$RUNNER_TEMP/gitleaks.json" \
             --log-opts="-m --text $RANGE" . 2> "$RUNNER_TEMP/gitleaks.log" || status=$?
           cat "$RUNNER_TEMP/gitleaks.log"
+          python3 - "$RUNNER_TEMP/gitleaks.json" <<'EOF'
+          import json, sys
+          for f in json.load(open(sys.argv[1])):
+              print(f"{f['File']}:{f['StartLine']}: {f['RuleID']}, commit {f['Commit']}")
+          EOF
           # When git warns about anything, gitleaks logs an error, stops
           # reading and still passes.
           if grep -Eq ' (ERR|FTL) |partial scan' "$RUNNER_TEMP/gitleaks.log"; then

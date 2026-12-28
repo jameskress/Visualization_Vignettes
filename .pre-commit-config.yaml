@@ -39,8 +39,8 @@ repos:
       # The Go it is built with. pre-commit downloads it, because a system Go
       # older than 1.21 cannot read this project's go.mod.
       language_version: 1.24.11
-      # Print the redacted match only, not the rest of its line, where a
-      # second secret could show.
+      # Print the match only, with the value found hidden, not its whole line.
+      # Unlike CI, the hook does not read files that git calls binary.
       args: [--no-color]
 - repo: local
   hooks:

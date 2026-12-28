@@ -110,11 +110,21 @@ service it belongs to. If the match is a false alarm, such as a made-up value
 in a test, add the comment `gitleaks:allow` to that line in the commit that
 added it (amend or rebase, because the scan reads each commit as it was
 written), and say why in the pull request. A JSON file cannot hold a comment:
-add a line `path:rule:line` to `.gitleaksignore` instead, with the file, rule
-and line number from the report.
+allow the rule for that file in `.gitleaks.toml` at the top of the repository
+instead, with the rule and file from the report:
+
+```toml
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "why this is not a secret"
+targetRules = ["generic-api-key"]
+paths = ['''^path/to/file\.json$''']
+```
 
 The commit-time check finds nothing if git is set to always use color
-(`color.ui=always`); use `auto`, the default.
+(`color.ui` or `color.diff` set to `always`); use `auto`, the default.
 
 ### 5. Commit and Push Your Changes
 

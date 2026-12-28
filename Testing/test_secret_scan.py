@@ -17,13 +17,14 @@
 #     binary are read (--text);
 #   * the step fails when gitleaks finds something, and it is not skipped:
 #     the step before it hands over the pull request's commits;
-#   * --redact alone still prints the rest of the line, a second secret
-#     included; --no-color prints the redacted match only;
+#   * the CI log never quotes a line: --redact hides the value a rule found,
+#     but not a second secret beside it;
 #   * the hook reads staged changes, so in CI the step must do the work, with
 #     the same gitleaks version.
 #
 # Needs PyYAML, bash and git; no network.
 #
+import json
 import os
 import shutil
 import subprocess
@@ -62,7 +63,10 @@ class SecretScan(unittest.TestCase):
         self.assertNotIn("continue-on-error", self.step)
 
     def test_the_hooks_step_hands_over_the_pull_requests_commits(self):
-        self.assertIn("steps.hooks.outputs.commits != ''", self.step["if"])
+        self.assertEqual(
+            self.step["if"],
+            "${{ !cancelled() && steps.hooks.outputs.commits != '' }}",
+        )
         self.assertEqual(
             self.step["env"]["RANGE"], "${{ steps.hooks.outputs.commits }}"
         )
@@ -76,7 +80,7 @@ class SecretScan(unittest.TestCase):
             GIT + ["commit", "-q", "--allow-empty", "-m", "one"], cwd=top, check=True
         )
         output = os.path.join(top, "output")
-        for event, want in (("pull_request", "HEAD..abc"), ("push", "HEAD..HEAD")):
+        for event, want in (("pull_request", "HEAD..abc"), ("push", "HEAD")):
             open(output, "w").close()
             env = dict(
                 os.environ,
@@ -113,13 +117,21 @@ class SecretScan(unittest.TestCase):
         ):
             subprocess.run(GIT + args, cwd=work, check=True)
         log = os.path.join(top, "args")
+        finding = {
+            "File": "a.py",
+            "StartLine": 3,
+            "RuleID": "some-rule",
+            "Commit": "abc",
+            "Line": "QUOTED",
+            "Match": "QUOTED",
+            "Secret": "QUOTED",
+        }
+        report = "echo '%s' > %s/gitleaks.json" % (json.dumps([finding]), temp)
         # The download, the checksum and the unpacking are not under test.
         for name in ("curl", "sha256sum", "tar"):
             self.script(os.path.join(fakes, name), "cat > /dev/null < /dev/null")
-        self.script(
-            os.path.join(temp, "gitleaks"),
-            'printf "%s\\n" "$@" > ' + log + "\n" + gitleaks,
-        )
+        body = 'printf "%s\\n" "$@" > ' + log
+        self.script(os.path.join(temp, "gitleaks"), "\n".join((body, report, gitleaks)))
         env = dict(
             os.environ,
             PATH=fakes + os.pathsep + os.environ["PATH"],
@@ -133,10 +145,11 @@ class SecretScan(unittest.TestCase):
             ["bash", "-e", "-c", self.step["run"]],
             cwd=work,
             env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             timeout=60,
         )
+        self.output = done.stdout.decode()
         if not os.path.exists(log):
             return done.returncode, None
         with open(log) as handle:
@@ -151,9 +164,16 @@ class SecretScan(unittest.TestCase):
     def test_scans_the_range_with_merges_and_without_printing_secrets(self):
         code, args = self.run_step("HEAD~1..HEAD")
         self.assertEqual(code, 0)
-        self.assertIn("--log-opts=-m --text HEAD~1..HEAD", args)
-        self.assertIn("--redact", args)
-        self.assertIn("--no-color", args)
+        self.assertEqual(
+            [a for a in args if not a.endswith("gitleaks.json")],
+            ["git", "--redact", "--no-color", "--no-banner", "--report-format"]
+            + ["json", "--report-path", "--log-opts=-m --text HEAD~1..HEAD", "."],
+        )
+        self.assertIn("a.py:3: some-rule, commit abc", self.output)
+        self.assertNotIn("QUOTED", self.output)
+
+    def test_the_download_is_checked(self):
+        self.assertIn("| sha256sum -c -", self.step["run"])
 
     def test_a_finding_fails_the_step(self):
         self.assertNotEqual(self.run_step("HEAD~1..HEAD", "exit 1")[0], 0)
