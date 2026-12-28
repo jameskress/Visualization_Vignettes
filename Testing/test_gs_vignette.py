@@ -16,7 +16,9 @@
 #
 # Needs Pillow for the image tests, as the harness does.
 #
+import contextlib
 import hashlib
+import io
 import json
 import os
 import re
@@ -220,6 +222,9 @@ class Launch(Temp):
             ("no pvbatch", dict(variant="pvti", pvbatch=none)),
             ("no template", dict(variant="adios")),
             ("the launcher", dict(launcher="mpiexec -n {rank}")),
+            ("no launcher", dict(launcher="")),
+            ("launcher not found", dict(launcher="no-such-mpiexec -n {ranks}")),
+            ("a directory as binary", dict(gs_bin=self.vignette)),
             ("no actions", dict()),
         )
         for name, extra in cases:
@@ -231,6 +236,45 @@ class Launch(Temp):
                 with self.assertRaises((SystemExit, OSError, KeyError)):
                     gs_vignette.prepare_and_run(self.args(work, **extra))
                 self.assertTrue(os.path.isfile(os.path.join(work, "old.png")))
+
+    def test_a_refused_launch_is_not_judged_by_the_last_run(self):
+        # The last run is still there, whole and good: run_local.sh hands
+        # the launcher's status to the verdict, which must not read it.
+        work = os.path.join(self.dir, "run")
+        command = ["--vignette-dir", self.vignette, "--variant", "ascent"]
+        command += ["--work", work, "--gs-bin", self.binary]
+        self.assertEqual(gs_vignette.main(command + ["--launcher", "true"]), 0)
+        for extra in (["--set", "a=b"], ["--set", "no_such_key=1"]):
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                status = gs_vignette.main(command + ["--launcher", "true"] + extra)
+            self.assertEqual(status, gs_vignette.LAUNCH_REFUSED)
+            self.assertIn(extra[1].split("=")[0], stderr.getvalue())
+        args = types.SimpleNamespace(
+            runs={"ascent": work}, sim_status={"ascent": status}, ranks=1
+        )
+        ctx = FakeContext()
+        with self.assertRaisesRegex(RuntimeError, "did not run"):
+            gs_vignette.judge_run(ctx, args, "ascent")
+        self.assertEqual([ok for _, ok, _ in ctx.assertions], [False], ctx.assertions)
+        self.assertNotIn("simulation.log", ctx.assertions[0][2])
+        # A simulation that ends with that very status did run.
+        with open(self.binary, "w") as handle:
+            handle.write("#!/bin/sh\nexit %d\n" % gs_vignette.LAUNCH_REFUSED)
+        with contextlib.redirect_stdout(io.StringIO()):
+            status = gs_vignette.main(command + ["--launcher", "env"])
+        self.assertEqual(status, 1)
+
+    def test_a_launcher_given_by_a_relative_path(self):
+        # The run starts in the run directory, not where it was given.
+        script = os.path.join(self.dir, "launch.sh")
+        with open(script, "w") as handle:
+            handle.write('#!/bin/sh\nexec "$@"\n')
+        os.chmod(script, 0o755)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.dir)
+        args = self.args(os.path.join(self.dir, "run"), launcher="./launch.sh")
+        self.assertEqual(gs_vignette.prepare_and_run(args), 0)
 
     def test_a_last_run_with_a_moved_perf_is_replaced(self):
         # Its records moved to other storage, a link in their place: the

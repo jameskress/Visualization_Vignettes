@@ -229,7 +229,7 @@ bp_write() {
     BP_DIR=$dir BP_COMP=$comp BP_SRC=$src BP_SCRIPT=$(readlink -f "${BASH_SOURCE[${#BASH_SOURCE[@]}-1]:-$0}") \
     BP_CC=$(cc --version 2>&1 | head -1) BP_CXX=$(CC --version 2>&1 | head -1) \
     BP_MODULES=$(module -t list 2>&1) BP_LOG=${BP_LOG:-} BP_GCC_MAJOR=$BP_GCC_MAJOR \
-    bp_python - "$@" <<'EOF' || return 1
+    bp_python - "$@" <<'EOF' || { rm -f "$new"; return 1; }
 import datetime, getpass, hashlib, json, os, re, socket, subprocess, sys
 
 # git finds the repository from the source directory alone: variables that

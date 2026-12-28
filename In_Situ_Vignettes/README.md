@@ -254,6 +254,10 @@ run was on (rebuilt in place, say) gets no record, and so does one that
 cannot be read; a `chmod` or a new hard link changes nothing. Without a record that counts,
 `provenance` and `modules` are null.
 
+A launch that cannot start (a wrong setting, no launcher, no ParaView)
+stops before the last run's directory is deleted, so its results stay. The
+verdict of the refused launch fails without reading them.
+
 ---
 
 ## Adding a vignette

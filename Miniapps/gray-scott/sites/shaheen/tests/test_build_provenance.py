@@ -583,7 +583,10 @@ class CompiledObjects(unittest.TestCase):
         for name, body in (
             ("build-provenance.json", 'bp_write %s demo "" --'),
             ("build-check.json", "bp_check_install %s"),
-            ("build-libraries.json", "bp_library_check %s/build-libraries.json"),
+            (
+                "build-libraries.json",
+                "bp_library_check %s/build-libraries.json --binaries /bin/sh",
+            ),
         ):
             with self.subTest(file=name):
                 inst = os.path.join(self.t, name + ".d")
@@ -621,6 +624,10 @@ class CompiledObjects(unittest.TestCase):
                 build.wait()
                 open(go, "w").close()
                 self.wait_for(done)
+                # It did write one, under another name.
+                self.assertTrue(
+                    [f for f in os.listdir(inst) if f.startswith(name + ".new.")]
+                )
                 self.assertFalse(os.path.exists(os.path.join(inst, name)))
 
     def wait_for(self, path):

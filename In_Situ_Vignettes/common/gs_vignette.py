@@ -40,6 +40,7 @@ import stat
 import subprocess
 import sys
 import time
+import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -58,6 +59,9 @@ ASCENT_ACTIONS_NAME = "ascent_actions.yaml"
 RUN_MARKER = ".gs_vignette_run"
 # The simulation's exit status, written by the launcher when it ends.
 LAUNCH_RECORD = "launch.json"
+# The launcher's exit status when it stopped with an error of its own, such as
+# a refused launch: the run directory may then still hold an earlier run.
+LAUNCH_REFUSED = 78
 
 
 def run_owner(work):
@@ -128,7 +132,7 @@ def gs_binary(explicit=None, variant=None):
             )
         )
     path = os.path.abspath(os.path.expanduser(path))
-    if not os.access(path, os.X_OK):
+    if not (os.path.isfile(path) and os.access(path, os.X_OK)):
         raise SystemExit(
             "error: {0}={1} is not an executable file".format(source, path)
         )
@@ -208,10 +212,10 @@ def _git_run(directory, *args):
     or is missing, and error is git's own first line about it. git finds
     the repository from the directory alone, and speaks English. No optional
     locks: a verdict must never hold .git/index.lock in a clone someone is
-    committing in (git before 2.15 ignores this). No network: a partial clone would fetch what it lacks,
-    and a compute node may have no way out (GIT_ALLOW_PROTOCOL allows none;
-    newer git has GIT_NO_LAZY_FETCH too). Commits as they were made, not
-    what `git replace` puts in their place."""
+    committing in (git before 2.15 ignores this). No network: a partial
+    clone would fetch what it lacks, and a compute node may have no way out
+    (GIT_ALLOW_PROTOCOL allows none; newer git has GIT_NO_LAZY_FETCH too).
+    Commits as they were made, not what `git replace` puts in their place."""
     drop = GIT_LOCATING + GIT_PATHSPECS
     env = {k: v for k, v in os.environ.items() if k not in drop}
     env.update(GIT_OPTIONAL_LOCKS="0", LC_ALL="C", GIT_NO_REPLACE_OBJECTS="1")
@@ -797,12 +801,21 @@ def run_settings(template, overrides):
 
 def launcher_command(launcher, ranks):
     """The MPI launcher as a list: "mpiexec" -> mpiexec -n R; "srun" ->
-    srun -n R; anything else is used as given with {ranks} filled in."""
-    if launcher in ("mpiexec", "mpirun"):
-        return [launcher, "-n", str(ranks)]
-    if launcher == "srun":
-        return ["srun", "-n", str(ranks)]
-    return shlex.split(launcher.format(ranks=ranks))
+    srun -n R; anything else is used as given with {ranks} filled in. One
+    that cannot be found is refused here, not after the last run is gone."""
+    if launcher in ("mpiexec", "mpirun", "srun"):
+        command = [launcher, "-n", str(ranks)]
+    else:
+        command = shlex.split(launcher.format(ranks=ranks))
+    if not command or not shutil.which(command[0]):
+        raise SystemExit(
+            "error: the launcher {0!r} is not a program that can be run. Set "
+            "GS_LAUNCHER, or load the MPI's module.".format(launcher)
+        )
+    if os.path.dirname(command[0]):
+        # The run starts in the run directory.
+        command[0] = os.path.abspath(command[0])
+    return command
 
 
 def prepare_and_run(args):
@@ -987,7 +1000,16 @@ def main(argv=None):
         metavar="KEY=JSON",
         help="replace a settings key, e.g. --set L=128 (value parsed as JSON)",
     )
-    return prepare_and_run(parser.parse_args(argv))
+    args = parser.parse_args(argv)
+    try:
+        status = prepare_and_run(args)
+    except SystemExit as exc:
+        print(exc, file=sys.stderr)
+        return LAUNCH_REFUSED
+    except Exception:
+        traceback.print_exc()
+        return LAUNCH_REFUSED
+    return 1 if status == LAUNCH_REFUSED else status
 
 
 # ---------------------------------------------------------------------------
@@ -1094,8 +1116,8 @@ def perf_base(run_dir, settings=None):
     directory, else "perf"), refused (RuntimeError) when outside the run
     directory: the launcher clears the run directory, not what is outside
     it, so an earlier run's record could be there. With settings, those of
-    a run whose directory is still to be made: links that an earlier run's
-    directory holds in its place do not count."""
+    a run whose directory is still to be made: a relative perf_dir is then
+    judged by its path alone, not by links an earlier run's directory holds."""
     perf_dir = "perf"
     new = settings is not None
     try:
@@ -1292,6 +1314,13 @@ def judge_run(ctx, args, variant):
         # Run without --sim-status: the launcher's own record of the exit.
         record = os.path.join(run_dir, LAUNCH_RECORD)
         status = read_json(record).get("status") if os.path.isfile(record) else None
+    if status == LAUNCH_REFUSED:
+        # What the run directory holds is an earlier run, if anything.
+        reason = "the launch stopped with an error; the launcher's output says why"
+        ctx.assert_true("{0}: simulation exited cleanly".format(variant), False, reason)
+        raise RuntimeError(
+            "{0} did not run, so there is nothing to judge: {1}".format(variant, reason)
+        )
     ctx.assert_true(
         "{0}: simulation exited cleanly".format(variant),
         status == 0,
