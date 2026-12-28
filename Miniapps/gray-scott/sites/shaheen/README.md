@@ -1324,23 +1324,31 @@ cancels the run's queued reductions. The reduction job writes
   the results directory before resubmitting the reduction of a run made
   earlier, or its Ascent output stays. Resubmit it with the run's own job
   ID (not a reduction's), `sbatch --export=ALL,RUN_JOB_ID=<run job>
-  <run>/reduce.sbat`: without it, the reduction stops.
+  <run>/reduce.sbat`: without it, a run that already has a record keeps
+  its output (and a run with a `run_job.txt` is not reduced at all).
 
 `large-runs/audit_runs.py --results-dir <results>` lists runs that are missing, failed
 (time limit, out of memory, crash) or still running. If a run's reduction
 job could not be submitted, its Slurm log says `REDUCE_SUBMIT_FAILED`
 (`grep -l REDUCE_SUBMIT_FAILED <results>/*/slurm-*.out`); if it was
-submitted but failed, check `<run>/reduce-*.out`. Either way,
-`sbatch --export=ALL,RUN_JOB_ID=<run job> <run>/reduce.sbat` redoes that run's
-reduction, for any experiment (`xport_*`, `scale_*` or `paper2_*`); it first
-restores `perf/`, `reader_timers/` and `catalyst_timers/` from their `.tar.gz`
-if an earlier reduction archived them. `<run job>` is the job in
-`<run>/run_job.txt`, if its Slurm log has a `PHASE run_start` line. If it does
-not, that job stopped before it measured anything: the results are an earlier
-job's, and a reduction with the later job's ID would clear them. Write the ID
-of the last job that has the line to `run_job.txt` then, and use that. Without
-`RUN_JOB_ID` the reduction stops and names that job; only a run from before
-`run_job.txt` is reduced without it.
+submitted but failed, check `<run>/reduce-*.out`. Either way, reduce the run
+again.
+
+**Reducing a run again.** `sbatch --export=ALL,RUN_JOB_ID=<run job>
+<run>/reduce.sbat` redoes a run's reduction, for any experiment (`xport_*`,
+`scale_*` or `paper2_*`); it first restores `perf/`, `reader_timers/` and
+`catalyst_timers/` from their `.tar.gz` if an earlier reduction archived them.
+`<run job>` is the job in `<run>/run_job.txt`, the last one that took the
+directory. Wait until it has left the queue. Then, if its Slurm log has no
+`PHASE run_start` line, it measured nothing: the results are an earlier job's,
+and a reduction with this ID would clear them. To reduce that earlier job
+instead, write its ID to `run_job.txt` and pass it. If its timers were set
+aside, first put them back as directories: rename `<dir>.before<later
+job>.<time>` to `<dir>`, and unpack `<dir>.job<its ID>.tar.gz` with `tar -xzf`
+in `<run>`.
+Without `RUN_JOB_ID` the reduction stops and names the last job; only a run
+from before `run_job.txt` is reduced without it.
+
 Only one reduction of a run runs at a time (`<run>/reduce.lock`); a reduction
 killed at its time limit leaves the lock behind, so remove it by hand before
 rerunning.

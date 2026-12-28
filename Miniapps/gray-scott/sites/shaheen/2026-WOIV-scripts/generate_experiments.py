@@ -1889,11 +1889,12 @@ fi
 # By hand, the job has to be named: this directory may hold the measurements
 # of several, and one job's must not be taken for another's. Only a run from
 # before run_job.txt has no job to name.
-if [ -z "${{RUN_JOB_ID:-}}" ] && [ -n "$OWNER_RUN" ]; then
-    echo "RUN_JOB_ID is not set; not reducing. The last job here was $OWNER_RUN. If its log has"
-    echo "a 'PHASE run_start' line, use: sbatch --export=ALL,RUN_JOB_ID=$OWNER_RUN $OUTPUT_DIR/reduce.sbat"
-    echo "If not, it measured nothing, and that command would clear the results of the job before it:"
-    echo "write the ID of the last job that has the line to $OUTPUT_DIR/run_job.txt and use that ID."
+if [ -z "${{RUN_JOB_ID:-}}" ] && [ -e $OUTPUT_DIR/run_job.txt ]; then
+    echo "RUN_JOB_ID is not set; not reducing. The last job here was ${{OWNER_RUN:-unknown}}."
+    echo "Once it has ended, and if its log has a 'PHASE run_start' line, use:"
+    echo "  sbatch --export=ALL,RUN_JOB_ID=${{OWNER_RUN:-<run job>}} $OUTPUT_DIR/reduce.sbat"
+    echo "Without that line it measured nothing, and this would clear an earlier job's"
+    echo "results: sites/shaheen/README.md, \"Reducing a run again\", says what to do."
     exit 1
 fi
 {data_cleanup}

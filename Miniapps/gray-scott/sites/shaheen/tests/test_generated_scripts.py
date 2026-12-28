@@ -505,7 +505,12 @@ class GeneratedScripts(unittest.TestCase):
                 (sorted(os.listdir(d)), sorted(os.listdir(self.runs))), before
             )
             self.assertEqual(self.png_writes(out), ["0.250000"])
-            # Job 300 took the directory and measured nothing. As the message
+            # An ID that could not be written (a full quota) is no old run.
+            open(os.path.join(d, "run_job.txt"), "w").close()
+            r = self.run_reduce(i, "")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("job here was unknown", r.stdout)
+            # Job 300 took the directory and measured nothing. As the README
             # says: job 200's ID in run_job.txt, then as RUN_JOB_ID.
             for job in (300, 200):
                 with open(os.path.join(d, "run_job.txt"), "w") as f:
@@ -518,6 +523,37 @@ class GeneratedScripts(unittest.TestCase):
             for job in (100, 200):
                 log = os.path.join(d, f"ascent_images_{job}.txt")
                 self.assertTrue(os.path.getsize(log))
+
+    def test_an_earlier_job_can_be_reduced_again_as_the_readme_says(self):
+        # Job 300 measured nothing, but its reduction ran and set job 200's
+        # archive aside.
+        with self.ascent_run() as (i, d, out):
+            meta = os.path.join(self.runs, i + "_reader_metadata.json")
+            timers = os.path.join(d, "reader_timers")
+            self.ran(d, 200, "0.4")
+            os.mkdir(timers)
+            with open(os.path.join(timers, "metadata.json"), "w") as f:
+                f.write('{"slurm_job_id": "200"}')
+            subprocess.run(
+                ["tar", "-czf", timers + ".tar.gz", "-C", d, "reader_timers"]
+            )
+            shutil.rmtree(timers)
+            with open(os.path.join(self.runs, i + "_reduced_job.txt"), "w") as f:
+                f.write("200\n")
+            try:
+                for job in (300, 200):
+                    with open(os.path.join(d, "run_job.txt"), "w") as f:
+                        f.write(f"{job}\n")
+                    if job == 200:
+                        aside = timers + ".job200.tar.gz"
+                        subprocess.run(["tar", "-xzf", aside], cwd=d, check=True)
+                    self.run_reduce(i, job)
+                    self.assertEqual(os.path.exists(meta), job == 200)
+                self.assertEqual(self.png_writes(out), ["0.450000"])
+            finally:
+                shutil.rmtree(timers, ignore_errors=True)
+                for p in glob.glob(timers + "*"):
+                    os.remove(p)
 
     def test_a_run_from_before_run_job_txt_is_reduced_without_an_id(self):
         with self.ascent_run() as (i, d, out):
