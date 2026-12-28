@@ -1153,6 +1153,7 @@ gap:6px 24px;margin:8px 0 0;font-size:13px}
 gap:10px;margin-top:6px}
 .panel h4{margin:0;font-size:13px;font-weight:600}.panel h4 a{text-decoration:none}
 .muted{color:var(--muted)}
+.exempt{color:var(--ink2)}
 a{color:var(--ink)}
 .card{background:var(--surface);border:1px solid var(--ring);border-radius:10px;
 padding:12px 14px;margin:10px 0}
@@ -1189,6 +1190,8 @@ svg.chart.rows{max-width:860px}
 svg .grid{stroke:var(--grid);stroke-width:1}
 svg .axis{stroke:var(--axis);stroke-width:1}
 svg .rowline{stroke:var(--grid);stroke-width:1;stroke-dasharray:2 3}
+svg text{fill:var(--ink2);font-size:11px}
+svg .atitle{font-size:12px}
 svg .tick{fill:var(--muted);font-size:10px}
 svg .rowlabel{fill:var(--ink2);font-size:11px}
 svg .ref{stroke:var(--ink2);stroke-width:1;stroke-dasharray:4 3}
@@ -1838,9 +1841,14 @@ def svg_run_chart(
     )
     for run in range_ticks(1, max(2, n), 4):
         if float(run).is_integer() and 1 <= run <= n:
+            # Centred under its run, except where half the label would pass the
+            # chart's right edge and be cut off.
+            x, anchor = sx(run), "middle"
+            if x + 3 * len("run {0}".format(int(run))) > width:
+                x, anchor = width - 1, "end"
             out.append(
-                '<text class="tick" x="{0:.1f}" y="{1}" text-anchor="middle">run {2}'
-                "</text>".format(sx(run), height - 7, int(run))
+                '<text class="tick" x="{0:.1f}" y="{1}" text-anchor="{2}">run {3}'
+                "</text>".format(x, height - 7, anchor, int(run))
             )
     marks = {}
     for when, changes in system:
@@ -3144,7 +3152,7 @@ def verdict_text(verdicts, key):
         and verdicts.get("gpu_exempt")
     ):
         label = (
-            "<span class='muted' title='this check needs a GPU and this run "
+            "<span class='exempt' title='this check needs a GPU and this run "
             "used none (software rendering), so the vignette passes as "
             "exempt'>exempt (no GPU used)</span>"
         )

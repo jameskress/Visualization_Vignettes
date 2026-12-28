@@ -46,6 +46,12 @@ class ExemptGate(unittest.TestCase):
         )
         self.assertIn("exempt (no GPU used)", html)
         self.assertNotIn("<td>FAIL</td>", html)
+        # The image cell is a second call of its own.
+        rec["verdicts"] = dict(self.verdicts, image="FAIL")
+        html = dashboard.render_tool_section(
+            "ParaView", rows, state, dashboard.VersionStyle(["6.2.1"]), []
+        )
+        self.assertNotIn("<td>FAIL</td>", html)
 
     def test_other_gates_are_unchanged(self):
         self.assertEqual(dashboard.verdict_text(self.verdicts, "image"), "PASS")
@@ -178,6 +184,19 @@ class NotesMatchTheUnits(unittest.TestCase):
         self.assertIn("value is under 1 MB (noise", html)
         self.assertNotIn("1 unit", html)
 
+    def test_a_machine_page_names_the_floor_of_a_chart_it_leaves_out(self):
+        import test_dashboard_redesign as redesign
+
+        rows = []
+        for day in range(1, 4):
+            rec = redesign.record("r{0}".format(day), "6.2.1")
+            rec["io_read_mb"] = 0.2
+            rows.append(("2026-12-0{0}T00:00:00".format(day), rec))
+        html = dashboard.render_vignette_card(
+            "ParaView", "ex08_x", rows, dashboard.VersionStyle(["6.2.1"]), []
+        )
+        self.assertIn("(under 1 MB)", html)
+
     def test_every_energy_note_says_the_row_shares_its_unit(self):
         for group, note, metrics in dashboard.VIGNETTE_GROUPS:
             if any(dashboard.chart_info(m)[1] == "J" for m in metrics):
@@ -207,6 +226,77 @@ class LatestBars(unittest.TestCase):
         svg = dashboard.svg_latest_bars(self.runs)
         ticks = re.findall(r"text-anchor='middle'>([\d.]+)</text>", svg)
         self.assertGreaterEqual(len(ticks), 4)
+
+
+class ReadableInBothThemes(unittest.TestCase):
+    """The axis numbers and title of the fastest-machine chart had no colour
+    of their own: black on the dark theme's near-black card, 1.2:1 (re-review
+    of #271, 28 Dec 2026)."""
+
+    def test_chart_text_has_a_colour_from_the_theme(self):
+        css = dashboard.CSS
+        self.assertRegex(css, r"(?m)^svg text\{[^}]*fill:var\(--ink2\)")
+        self.assertNotRegex(css, r"svg[^{\n]*\.atitle\{[^}]*fill:(?!var)")
+
+    def test_the_exempt_label_is_not_in_the_faint_colour(self):
+        # It is the verdict itself; --muted on white is 3.8:1.
+        text = dashboard.verdict_text(ExemptGate.verdicts, "numeric")
+        self.assertIn("class='exempt'", text)
+        self.assertIn(".exempt{color:var(--ink2)}", dashboard.CSS)
+
+
+class DashboardWorkflow(unittest.TestCase):
+    """What the site is built from starts a build, and a re-run of an older
+    build must not publish over a newer change to any of it."""
+
+    def setUp(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        self.here = here
+        path = os.path.join(here, "..", ".github", "workflows", "dashboard.yml")
+        with open(path, encoding="utf-8") as handle:
+            self.text = handle.read()
+        self.lists = re.findall(r"    paths:\n((?:      - '.*'\n)+)", self.text)
+
+    def test_every_trigger_is_in_the_newest_input_list(self):
+        self.assertEqual(len(self.lists), 2)
+        self.assertEqual(self.lists[0], self.lists[1])
+        newest = self.text.split("NEWEST=", 1)[1].split("if git -C", 1)[0]
+        for path in re.findall(r"'(.*)'", self.lists[0]):
+            self.assertIn(path, newest)
+
+    def test_every_module_the_generators_import_is_a_trigger(self):
+        todo, seen = ["dashboard", "site_pages", "check_submission"], set()
+        while todo:
+            name = todo.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            self.assertIn("'Testing/{0}.py'".format(name), self.lists[0])
+            with open(os.path.join(self.here, name + ".py"), encoding="utf-8") as f:
+                found = re.findall(r"(?m)^\s*(?:import|from) (\w+)", f.read())
+            todo += [
+                m for m in found if os.path.isfile(os.path.join(self.here, m + ".py"))
+            ]
+
+
+class RunLabels(unittest.TestCase):
+    """With 15 runs the last label, "run 15", was cut to "run 1" at the
+    chart's right edge (seen 28 Dec 2026)."""
+
+    def test_no_run_label_passes_the_right_edge(self):
+        for n in (5, 10, 15, 20, 100):
+            points = [("t{0:03d}".format(i), "6.2.1", 1.0 + i, "") for i in range(n)]
+            svg, _ = dashboard.svg_run_chart(
+                "Time", "s", points, dashboard.VersionStyle(["6.2.1"]), {}, []
+            )
+            labels = re.findall(
+                r'x="([\d.]+)" y="\d+" text-anchor="(\w+)">(run \d+)<', svg
+            )
+            self.assertTrue(labels)
+            for x, anchor, text in labels:
+                # 10 px type: about 6 px a character.
+                past = {"middle": 3 * len(text), "end": 0}[anchor]
+                self.assertLessEqual(float(x) + past, 340, (n, text))
 
 
 class MainGuardLast(unittest.TestCase):
