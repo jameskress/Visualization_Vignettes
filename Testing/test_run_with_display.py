@@ -95,7 +95,9 @@ class RunWithDisplayEnvironment(unittest.TestCase):
             handle.write(
                 FAKE_XVFB.replace(
                     'touch "$sock"',
-                    'echo $$ > "' + started + '"; sleep 1; touch "$sock"',
+                    # Never ready: only the stop, or the wrapper's own limit
+                    # of 20 s, can end this phase (CodeRabbit on #267).
+                    'echo $$ > "' + started + '"; while :; do sleep 0.1; done',
                 )
             )
         env = dict(
@@ -128,11 +130,15 @@ class RunWithDisplayEnvironment(unittest.TestCase):
         # one that came while Xvfb was being stopped killed the wrapper.
         fake = os.path.join(self.tmp, "Xvfb")
         ending = os.path.join(self.tmp, "ending")
+        release = os.path.join(self.tmp, "release")
         with open(fake, "w") as handle:
             handle.write(
                 FAKE_XVFB.replace(
                     'rm -f "$sock"; exit',
-                    'rm -f "$sock"; touch "' + ending + '"; sleep 1; exit',
+                    'rm -f "$sock"; touch "{0}"; for i in $(seq 300); do '
+                    '[ -e "{1}" ] && break; sleep 0.1; done; exit'.format(
+                        ending, release
+                    ),
                 )
             )
         env = dict(
@@ -149,7 +155,10 @@ class RunWithDisplayEnvironment(unittest.TestCase):
         deadline = time.time() + 30
         while not os.path.exists(ending) and time.time() < deadline:
             time.sleep(0.02)
+        self.assertTrue(os.path.exists(ending))
         proc.send_signal(signal.SIGTERM)
+        # Only now may Xvfb go: the stop always finds the clean-up at work.
+        open(release, "w").close()
         self.assertEqual(proc.wait(timeout=30), 7)
 
 

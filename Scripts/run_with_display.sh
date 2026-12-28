@@ -68,6 +68,8 @@ xvfb_pid=$!
 # takes and still fails fast if the server dies on startup.
 ready=0
 for _ in $(seq 1 100); do
+    # No display is needed any more, whether or not Xvfb would come up.
+    [ "${stopped}" -eq 1 ] && break
     if [ -e "/tmp/.X11-unix/X${display_num}" ]; then
         ready=1
         break
@@ -78,6 +80,14 @@ for _ in $(seq 1 100); do
     sleep 0.2
 done
 
+if [ "${stopped}" -eq 1 ]; then
+    echo "run_with_display.sh: stopped before the command was started" >&2
+    kill "${xvfb_pid}" 2>/dev/null || true
+    wait "${xvfb_pid}" 2>/dev/null || true
+    rm -f "${xvfb_log}"
+    exit 143
+fi
+
 if [ "${ready}" -ne 1 ]; then
     echo "run_with_display.sh: Xvfb never came up on :${display_num}" >&2
     cat "${xvfb_log}" >&2 || true
@@ -87,14 +97,6 @@ if [ "${ready}" -ne 1 ]; then
 fi
 
 echo "run_with_display.sh: Xvfb running on :${display_num} (${XVFB_SCREEN})"
-
-if [ "${stopped}" -eq 1 ]; then
-    echo "run_with_display.sh: stopped before the command was started" >&2
-    kill "${xvfb_pid}" 2>/dev/null || true
-    wait "${xvfb_pid}" 2>/dev/null || true
-    rm -f "${xvfb_log}"
-    exit 143
-fi
 
 # In the background, so the shell is free to pass a stop on. <&0 keeps stdin,
 # which a background command would otherwise lose.

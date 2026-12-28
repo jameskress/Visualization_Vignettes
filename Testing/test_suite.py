@@ -74,7 +74,7 @@ from node_telemetry import host_platform
 import verify
 from metrics import child_rusage_snapshot, detect_significant_changes, gather_metrics
 from plot_metrics import generate_individual_graphs
-from run_tests import RUN_RESULT_FILENAME, SUITE_RESULTS_FILES  # noqa: E402
+from run_tests import RUN_RESULT_FILENAME  # noqa: E402
 from run_tests import LAUNCHER_NOTE_ENV, LAUNCHER_OVER, LAUNCHER_RUNNING  # noqa: E402
 from run_tests import read_run_result as _read_run_result_file  # noqa: E402
 import storage_probe  # noqa: E402
@@ -272,66 +272,11 @@ def forget_comparisons(testing_dir, keep_images=False):
             os.remove(os.path.join(testing_dir, name))
 
 
-def _saved_result(testing_dir):
-    """What the last run or submission left, as it was written."""
-    kept = UNWRITTEN_RESULTS.get(os.path.realpath(testing_dir))
-    return dict(kept) if kept is not None else _read_run_result_file(testing_dir)
-
-
 def read_run_result(testing_dir):
     """This invocation's result for the vignette: the one it could not write,
-    else run_tests.py's file (None when there is none), or what a submitted
-    job has left since."""
-    result = _saved_result(testing_dir)
-    if isinstance(result, dict) and result.get("submitted_job"):
-        return _submitted_result(testing_dir, result)
-    return result
-
-
-def _vignette_results(testing_dir):
-    """{name: key} of the results files the vignette itself wrote."""
-    found = {}
-    with contextlib.suppress(OSError):
-        for name in sorted(os.listdir(testing_dir)):
-            if name.endswith(RESULTS_SUFFIX) and name not in SUITE_RESULTS_FILES:
-                key = _file_key(os.path.join(testing_dir, name))
-                found[name] = list(key) if key else None  # as JSON gives it back
-    return found
-
-
-def _submitted_result(testing_dir, submitted):
-    """The result of a vignette that --submit gave to Slurm. The job writes no
-    run_result.json; what it leaves is the vignette's own results file, the
-    last thing it writes. One that has changed since the submission says how
-    the vignette ended; until then the job has not finished, whatever older
-    output is there (CodeRabbit on #267)."""
-    result = dict(submitted, succeeded=False)
-    before = submitted.get("results_before") or {}
-    for name, key in _vignette_results(testing_dir).items():
-        if key is None or key == before.get(name):
-            continue
-        try:
-            with open(os.path.join(testing_dir, name)) as handle:
-                document = json.load(handle)
-        except (OSError, ValueError):
-            continue
-        if not isinstance(document, dict):
-            continue
-        status = document.get("status", "unknown")
-        result["vignette_status"] = status
-        result["succeeded"] = status in ("ok", "skipped")
-        if status == "skipped":
-            result["skipped"] = True
-            result["skip_reason"] = document.get("message") or "no reason given"
-        elif status != "ok":
-            result["error"] = document.get("message") or "vignette reported " + status
-        return result
-    result["job_pending"] = True
-    result["suite_error"] = (
-        "Slurm job {0} has left no results since it was submitted: it has not "
-        "finished, or it failed".format(submitted["submitted_job"])
-    )
-    return result
+    else run_tests.py's file (None when there is none)."""
+    kept = UNWRITTEN_RESULTS.get(os.path.realpath(testing_dir))
+    return dict(kept) if kept is not None else _read_run_result_file(testing_dir)
 
 
 STOP_GRACE = 10  # seconds a stopped vignette's processes get to exit
@@ -1806,11 +1751,6 @@ def not_blessable(run_result):
         )
     if suite_failure(run_result):
         return suite_failure(run_result)
-    if run_result.get("submitted_job"):
-        return (
-            "it ran as Slurm job {0}, whose end the suite did not see; run the "
-            "vignette with --bless".format(run_result["submitted_job"])
-        )
     if run_result.get("timed_out"):
         return "the run timed out, so its output may be partial"
     if run_result.get("skipped"):
@@ -2119,27 +2059,6 @@ def create_summary_report(
         # verdict as this one's. Only when this invocation ran vignettes
         # locally (LOCAL_RUN): --generate-metrics exists to read results
         # already on disk, and --submit has produced none yet.
-        if (
-            run_result is not None
-            and run_result.get("submitted_job")
-            and os.path.realpath(testing_dir) not in SELECTED_THIS_RUN
-        ):
-            _report_not_run(
-                summary_report,
-                test_status,
-                subdir,
-                # A finished one is no pass either: its output is compared
-                # only when it is collected (pre-review of #267).
-                "submitted as Slurm job {0}, {1}".format(
-                    run_result["submitted_job"],
-                    (
-                        "no results yet"
-                        if run_result.get("job_pending")
-                        else "not compared in this run; use --generate-metrics"
-                    ),
-                ),
-            )
-            continue
         if (
             LOCAL_RUN
             and run_result is not None
@@ -2571,10 +2490,12 @@ def stage_copy(test_dir, stage_root):
     suite_dir = os.path.dirname(test_dir)
     repo = os.path.dirname(suite_dir)
     suite, vignette = os.path.basename(suite_dir), os.path.basename(test_dir)
+    # Judged at the start of the suite and again here, before and after it is
+    # made: somebody else may have put a directory or a link in its place, even
+    # one to this checkout (CodeRabbit on #267). What is judged is what is used.
+    check_stage_dir(stage_root, repo)
     os.makedirs(stage_root, mode=0o700, exist_ok=True)
-    # Again, now that all of it exists: somebody else may have made it since,
-    # or a link in its place. What is judged is what is used.
-    stage_root = os.path.realpath(stage_root)
+    stage_root = check_stage_dir(stage_root, repo)
     others = _others_can_change(stage_root, must_exist=True)
     if others:
         raise ValueError(others)
@@ -3134,30 +3055,8 @@ def run_test(test_dir, dir_name, args):
         script = "{0}_{1}_runScript.sbat".format(
             prefix, "shaheen" if args.machine == "shaheen" else "ibex"
         )
-        # The job writes no run_result.json: an earlier local run's must not
-        # vouch for its output (pre-review of #267).
-        before = _vignette_results(testing_dir)
-        # Not read_run_result: what it says of a waiting job is true only now.
-        earlier = _saved_result(testing_dir)
-        cannot = cannot_forget_result(testing_dir)
-        if cannot:
-            print("  NOT SUBMITTED: {0}".format(cannot))
-            return
         job_id = submit_cluster_test(test_dir, script)
-        if not job_id and earlier is not None:
-            write_run_result_file(testing_dir, earlier)  # nothing has changed
         if job_id:
-            write_run_result_file(
-                testing_dir,
-                {
-                    "submitted_job": job_id,
-                    "results_before": before,
-                    "succeeded": False,
-                    "returncode": None,
-                },
-            )
-            # They are about the output the job replaces.
-            forget_comparisons(testing_dir)
             print(
                 "Submitted job {0}. Comparison is skipped for submitted jobs; "
                 "re-run with --generate-metrics once the job completes.".format(job_id)

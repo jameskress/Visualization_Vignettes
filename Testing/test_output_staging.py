@@ -714,6 +714,25 @@ class StageDirChecks(unittest.TestCase):
         test_suite.stage_copy(vignette, stage)
         self.assertEqual(os.stat(stage).st_mode & 0o777, 0o700)
 
+    def test_a_link_into_the_checkout_made_after_the_check_is_refused(self):
+        # CodeRabbit on #267: copytree was given a destination inside its own
+        # source.
+        vignette = os.path.join(self.repo, "ParaView_Vignettes", "ex99_demo")
+        os.makedirs(vignette)
+        stage = os.path.join(self.root, "stage")
+        test_suite.check_stage_dir(stage, self.repo)
+        for target in (vignette, self.repo, self.root):
+            for path in (stage, os.path.join(stage, "below")):
+                if (target, path) == (self.root, os.path.join(stage, "below")):
+                    continue  # beside the checkout: a stage like any other
+                with self.subTest(target=target, path=path):
+                    os.symlink(target, stage)
+                    with self.assertRaisesRegex(ValueError, "overlaps"):
+                        test_suite.stage_copy(vignette, path)
+                    os.remove(stage)
+                    self.assertEqual(os.listdir(vignette), [])
+                    self.assertFalse(os.path.exists(os.path.join(target, "below")))
+
     def test_more_than_one_node_is_refused(self):
         self.main("--stage-dir", os.path.join(self.root, "stage"), "--nodes", "2")
 
@@ -1159,6 +1178,7 @@ class DisplayWrapperStop(unittest.TestCase):
             if os.path.exists(ready):
                 break
             time.sleep(0.05)
+        self.assertTrue(os.path.exists(ready), "the command never started")
         proc.send_signal(signal.SIGTERM)
         self.assertEqual(proc.wait(timeout=30), 7)  # the command's own status
         self.assertTrue(os.path.exists(done))  # it finished before the wrapper
@@ -2995,18 +3015,6 @@ class ThirdPreReview(StagingBase):
         self.assertEqual(result["returncode"], 127)
         self.assertEqual(keep, [])
 
-    def test_a_submitted_job_is_not_judged_by_an_older_local_run(self):
-        test_suite.write_run_result_file(
-            self.testing, {"succeeded": True, "vignette_status": "ok"}
-        )
-        with mock.patch.object(
-            test_suite, "submit_cluster_test", return_value="7"
-        ), mock.patch("sys.stdout"):
-            test_suite.run_test(self.vignette, "ex99_demo", self.args("--submit"))
-        result = test_suite.read_run_result(self.testing)
-        self.assertFalse(result["succeeded"])
-        self.assertNotIn("vignette_status", result)
-
     def execute(self, command, timeout):
         import run_tests
 
@@ -3329,7 +3337,6 @@ class FourthReview(StagingBase):
         self.testing = os.path.join(self.vignette, "Testing")
         self.addCleanup(test_suite.UNWRITTEN_RESULTS.clear)
         self.addCleanup(test_suite.SELECTED_THIS_RUN.clear)
-        self.results = os.path.join(self.testing, "ex99_demo_results.json")
 
     def args(self, *extra):
         return test_suite.build_parser().parse_args(
@@ -3404,106 +3411,6 @@ class FourthReview(StagingBase):
         with mock.patch.object(test_suite.os, "remove", side_effect=OSError("no")):
             self.assertIsNone(test_suite.cannot_forget_result(self.testing))
         self.assertIsNone(test_suite.read_run_result(self.testing))
-
-    # -- a submitted job: neither "did not run" nor a verdict to bless ------
-    def submit(self, job="41"):
-        with mock.patch.object(
-            test_suite, "submit_cluster_test", lambda d, s: job
-        ), mock.patch("sys.stdout"):
-            test_suite.run_test(self.vignette, "ex99_demo", self.args("--submit"))
-
-    def collect(self, *extra):
-        """Whether --generate-metrics calls the vignette failed."""
-        args = self.args("--generate-metrics", "--no-metrics", *extra)
-        with mock.patch("sys.stdout"):
-            test_suite.run_test(self.vignette, "ex99_demo", args)
-            return test_suite.check_failure(self.testing, False)
-
-    def test_a_submitted_job_is_collected_once_it_has_finished(self):
-        shutil.rmtree(os.path.join(self.testing, "Baseline"))
-        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
-        test_suite.write_run_result_file(
-            self.testing, {"succeeded": True, "vignette_status": "ok"}
-        )
-        self.submit()
-        # The results there are the earlier run's.
-        self.assertTrue(self.collect())
-        self.assertIn(
-            "job 41", test_suite.suite_failure(test_suite.read_run_result(self.testing))
-        )
-        self.write(self.results, json.dumps({"status": "ok", "metrics": {}, "n": 2}))
-        result = test_suite.read_run_result(self.testing)
-        self.assertTrue(result["succeeded"])
-        self.assertIsNone(test_suite.suite_failure(result))
-        with mock.patch.object(test_suite, "bless_test") as bless:
-            self.collect("--bless")
-        bless.assert_not_called()
-        self.write(self.results, json.dumps({"status": "failed", "message": "bad"}))
-        self.assertTrue(self.collect())
-        self.assertEqual(test_suite.read_run_result(self.testing)["error"], "bad")
-
-    def test_a_submission_that_failed_leaves_the_last_result(self):
-        test_suite.write_run_result_file(self.testing, {"succeeded": True, "n": 1})
-        self.submit(job=None)
-        self.assertEqual(
-            test_suite.read_run_result(self.testing), {"succeeded": True, "n": 1}
-        )
-
-    def test_a_finished_job_nobody_collected_is_no_pass(self):
-        # Pre-review of #267: the summary paired the job's own "ok" with the
-        # comparisons of an earlier run, and called the vignette passed.
-        compared = os.path.join(self.testing, "results_comparison.json")
-        self.write(compared, json.dumps({"status": "PASS"}))
-        self.submit()
-        self.assertFalse(os.path.exists(compared))
-        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
-        self.write(compared, json.dumps({"status": "PASS"}))
-        for selected in (False, True):
-            with self.subTest(selected=selected):
-                report = self.report(selected)
-                self.assertEqual(bool(report["skipped_tests"]), not selected)
-                run = report["test_results"]["ex99_demo"]
-                self.assertEqual(run["run_succeeded"], selected)
-
-    def report(self, selected):
-        """The summary report; `selected`: this invocation chose the vignette."""
-        test_suite.SELECTED_THIS_RUN.clear()
-        if selected:
-            test_suite.SELECTED_THIS_RUN.add(os.path.realpath(self.testing))
-        report, real = {}, json.dump
-
-        def dump(obj, *a, **k):
-            if isinstance(obj, dict) and "any_tests_failed" in obj:
-                report.update(obj)
-            return real(obj, *a, **k)
-
-        with mock.patch.object(test_suite.json, "dump", dump), mock.patch("sys.stdout"):
-            test_suite.create_summary_report(
-                os.path.dirname(self.vignette),
-                "ParaView",
-                "m",
-                False,
-                check_performance=False,
-            )
-        return report
-
-    def test_a_refused_resubmission_does_not_fail_the_waiting_job(self):
-        self.submit()
-        self.submit(job=None)
-        self.assertTrue(test_suite.read_run_result(self.testing)["job_pending"])
-        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
-        result = test_suite.read_run_result(self.testing)
-        self.assertTrue(result["succeeded"])
-        self.assertIsNone(test_suite.suite_failure(result))
-        self.assertNotIn("job_pending", result)
-
-    def test_the_report_calls_a_waiting_job_not_run_unless_collected(self):
-        self.submit()
-        for selected in (False, True):
-            with self.subTest(selected=selected):
-                report = self.report(selected)
-                self.assertEqual(report["any_tests_failed"], selected)
-                self.assertEqual(bool(report["skipped_tests"]), not selected)
 
 
 if __name__ == "__main__":
