@@ -125,6 +125,57 @@ class RunWithDisplayEnvironment(unittest.TestCase):
         with self.assertRaises(OSError):  # it was stopped and waited for
             os.kill(xvfb, 0)
 
+    def test_a_second_stop_while_xvfb_is_stopped_at_start_up_leaves_nothing(self):
+        # CodeRabbit on #267: the second stop cut the clean-up's wait short,
+        # so the wrapper was gone while Xvfb was still ending.
+        slow = os.path.join(self.tmp, "Xvfb")
+        started, ending, release = (
+            os.path.join(self.tmp, name) for name in ("started", "ending", "release")
+        )
+        with open(slow, "w") as handle:
+            handle.write(
+                "#!/bin/bash\n"
+                "end() {{ touch '{1}'; for i in $(seq 300); do "
+                "[ -e '{2}' ] && break; sleep 0.1; done; exit 0; }}\n"
+                "trap end TERM\n"
+                "echo $$ > '{0}'\n"
+                "while :; do sleep 0.1; done\n".format(started, ending, release)
+            )
+        os.chmod(slow, 0o755)
+        env = dict(os.environ, PATH=self.tmp + os.pathsep + os.environ.get("PATH", ""))
+        proc = subprocess.Popen(
+            ["bash", SCRIPT, "touch", self.cmd_out],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        def wait_for(path):
+            deadline = time.time() + 30
+            while time.time() < deadline and not (
+                os.path.exists(path) and (path != started or os.path.getsize(path))
+            ):
+                time.sleep(0.02)
+            self.assertTrue(os.path.exists(path), path)
+
+        try:
+            wait_for(started)
+            with open(started) as handle:
+                xvfb = int(handle.read())
+            self.assertGreater(xvfb, 1)
+            proc.send_signal(signal.SIGTERM)
+            wait_for(ending)
+            proc.send_signal(signal.SIGTERM)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                proc.wait(timeout=2)  # Xvfb has not ended yet
+        finally:
+            with open(release, "w"):
+                pass
+        self.assertEqual(proc.wait(timeout=30), 143)
+        self.assertFalse(os.path.exists(self.cmd_out))
+        with self.assertRaises(OSError):
+            os.kill(xvfb, 0)
+
     def test_a_second_stop_after_the_command_keeps_its_status(self):
         # Pre-review of #267: Slurm and the job script each send a stop, and
         # one that came while Xvfb was being stopped killed the wrapper.

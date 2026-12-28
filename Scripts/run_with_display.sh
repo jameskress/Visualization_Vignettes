@@ -82,6 +82,8 @@ done
 
 if [ "${stopped}" -eq 1 ]; then
     echo "run_with_display.sh: stopped before the command was started" >&2
+    # A second stop must not cut the wait for Xvfb short (CodeRabbit on #267).
+    trap '' TERM INT
     kill "${xvfb_pid}" 2>/dev/null || true
     wait "${xvfb_pid}" 2>/dev/null || true
     rm -f "${xvfb_log}"

@@ -3904,7 +3904,9 @@ def build_parser():
         "that others can write to, unless it is sticky as /tmp is. Each "
         "vignette runs from a copy of its directory there, so everything it "
         "writes (output/, logs, movies) is on node-local storage "
-        "while it is timed; what it wrote is copied back afterwards. Its data "
+        "while it is timed; what it wrote to that directory is copied back "
+        "afterwards. Files a tool leaves in the working directory (VisIt's "
+        "visitlog.py) are not kept. Its data "
         "reads still go to the checkout. One node only; not on Windows. Off by "
         "default.",
     )
