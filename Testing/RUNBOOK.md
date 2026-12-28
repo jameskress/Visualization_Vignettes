@@ -655,9 +655,11 @@ can be left over, and what to do:
 - `"interrupted"` in a vignette's `run_result.json`: the suite was stopped
   during that vignette. It counts as failed, so an older result in the file
   is never read as this run's.
-  A suite that is stopped writes no summary report: the one in `Testing/` is
-  still an earlier run's (its `summary_run` says which), and an ex11 call with
-  `--merge-summary` for the stopped run is refused.
+  A suite call that is stopped writes no summary report. Stopped in the job's
+  first call, the report in `Testing/` is still an earlier run's (a VisIt
+  report's `summary_run` says which), and an ex11 call with `--merge-summary`
+  for the stopped run is refused. Stopped later, the report is this run's and
+  lists ex11 as not run.
 
 `scancel` and the time limit stop the running vignette and copy its files
 back first (the scripts get the time limit's SIGTERM 3 minutes early). Nothing

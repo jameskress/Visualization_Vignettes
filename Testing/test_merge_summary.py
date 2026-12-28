@@ -570,7 +570,10 @@ with open(os.path.join(testing, name + "_results.json"), "w") as f:
         `slow` is running: (exit code, what it printed)."""
         argv = [sys.executable, os.path.join(HERE, "test_suite.py"), self.repo]
         argv += ["--test_type", "ParaView", "--machine_name", MACHINE]
-        argv += ["--skip-preflight", "--no-metrics", "--stage-dir", self.stage]
+        # No launcher: with srun on this machine and no mpirun, "auto" would
+        # take srun, and --stage-dir refuses a run that may leave the node.
+        argv += ["--launcher", "none", "--skip-preflight", "--no-metrics"]
+        argv += ["--stage-dir", self.stage]
         argv += ["--test_number", str(number)] + list(extra)
         env = {k: v for k, v in os.environ.items() if not k.startswith("SLURM_")}
         env.update(
@@ -660,6 +663,8 @@ with open(os.path.join(testing, name + "_results.json"), "w") as f:
                     self.assertRegex(ln, r"\brun_suite ")
                     ex11 = re.search(r"--test_number 11(\s|$)", ln)
                     self.assertEqual("--merge-summary" in ln, bool(ex11))
+                    # ex11 needs the display (independent review of the merge)
+                    self.assertEqual("run_with_display.sh" in ln, bool(ex11))
 
 
 @unittest.skipIf(os.name == "nt", "a bash script")
