@@ -8,6 +8,8 @@
 #
 # Author: James Kress, <james@jameskress.com>
 
+import contextlib
+import io
 import os
 import re
 import sys
@@ -365,6 +367,26 @@ class LandingInside(unittest.TestCase):
             self.assertIn("<code>{0}</code>".format(vid), html)
         self.assertEqual(site_pages.insitu_list([]), "")
         self.assertIn("&lt;b&gt;", site_pages.insitu_list([("is99", "<b>")]))
+
+    def test_a_broken_catalogue_does_not_stop_the_site(self):
+        # On master the records check only reports: the results and the
+        # gallery must still be published (CodeRabbit on #271).
+        for text in ("{not json", "[]", '{"is00": "a string"}'):
+            with self.subTest(text=text):
+                root = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, root, True)
+                repo, out = os.path.join(root, "repo"), os.path.join(root, "out")
+                make_repo(repo)
+                with open(os.path.join(repo, "vignettes.json"), "w") as handle:
+                    handle.write(text)
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):
+                    site_pages.build(out, repo)
+                self.assertIn("vignettes.json cannot be read", said.getvalue())
+                for page in ("root", "gallery"):
+                    self.assertTrue(
+                        os.path.isfile(os.path.join(out, page, "index.html"))
+                    )
 
     def test_the_built_page_has_no_written_in_count(self):
         with open(os.path.join(self.out, "root", "index.html"), encoding="utf-8") as fh:

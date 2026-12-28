@@ -686,7 +686,10 @@ def status_of(record):
     if isinstance(verdicts, dict):
         if verdicts.get("passed"):
             if verdicts.get("gpu_exempt"):
-                return "pass", "exempt: needs a GPU, and this run used none"
+                return "pass", (
+                    "exempt: needs a GPU, and the run was started with "
+                    "--non_gpu_machine"
+                )
             return "pass", "all gates passed"
         failed = [
             name
@@ -3158,22 +3161,23 @@ def verdict_text(verdicts, key):
     if not verdicts:
         return NOT_RECORDED
     value = verdicts.get(key) or ""
-    # A GPU-only check run on a CPU machine passes as exempt; its failed gate
-    # is expected there, and a bare FAIL beside "pass" read as a contradiction.
-    # Any verdict other than PASS gets the label: ERROR, MISSING OUTPUT or NO
-    # BASELINE beside "pass" contradict it the same way. Those keep the raw
-    # verdict after the label, so a crash on a CPU machine stays visible.
+    # A vignette that needs a GPU passes as exempt on a --non_gpu_machine; its
+    # failed gate is expected there, and a bare FAIL beside "pass" read as a
+    # contradiction. Any verdict other than PASS gets the label (ERROR,
+    # MISSING OUTPUT and NO BASELINE contradict "pass" the same way) and stays
+    # visible after it. The label repeats the flag and claims nothing about
+    # what the run used: that is measured elsewhere (CodeRabbit on #271).
     if (
         value not in ("", "PASS")
         and verdicts.get("passed")
         and verdicts.get("gpu_exempt")
     ):
         label = (
-            "<span class='exempt' title='this check needs a GPU and this run "
-            "used none (software rendering), so the vignette passes as "
-            "exempt'>exempt (no GPU used)</span>"
+            "<span class='exempt' title='this vignette needs a GPU and the run "
+            "was started with --non_gpu_machine, so it passes whatever this "
+            "check found'>exempt (needs a GPU)</span>"
         )
-        return label if value == "FAIL" else "{0}: {1}".format(label, esc(value))
+        return "{0}: {1}".format(label, esc(value))
     return esc(value)
 
 

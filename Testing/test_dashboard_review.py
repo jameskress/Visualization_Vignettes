@@ -23,18 +23,21 @@ class ExemptGate(unittest.TestCase):
 
     def test_an_exempt_failure_says_why(self):
         text = dashboard.verdict_text(self.verdicts, "numeric")
-        self.assertNotEqual(text, "FAIL")
         self.assertIn("exempt", text)
+        # And what the check found stays visible (CodeRabbit on #271).
+        self.assertTrue(text.endswith("</span>: FAIL"), text)
 
     def test_it_claims_nothing_about_the_hardware(self):
         # shaheen3-mesa-ppn renders in software on a node with two L40 GPUs;
         # "this machine has none" was false there (pre-review of #271, 28 Dec
-        # 2026). The record knows only that the run used no GPU.
+        # 2026). Nor does the record say that the run used no GPU: only that
+        # it was started with --non_gpu_machine (CodeRabbit on #271).
         text = dashboard.verdict_text(self.verdicts, "numeric")
         _, detail = dashboard.status_of({"verdicts": self.verdicts})
         for said in (text, detail):
-            self.assertNotIn("machine", said)
-            self.assertIn("used none", said)
+            self.assertNotIn("this machine", said)
+            self.assertNotIn("used", said)
+            self.assertIn("--non_gpu_machine", said)
 
     def test_the_machine_page_row_shows_the_label(self):
         import test_dashboard_redesign as redesign
@@ -47,7 +50,7 @@ class ExemptGate(unittest.TestCase):
         html = dashboard.render_tool_section(
             "ParaView", rows, state, dashboard.VersionStyle(["6.2.1"]), []
         )
-        self.assertIn("exempt (no GPU used)", html)
+        self.assertIn("exempt (needs a GPU)", html)
         self.assertNotIn("<td>FAIL</td>", html)
         # The image cell is a second call of its own.
         rec["verdicts"] = dict(self.verdicts, image="FAIL")
@@ -158,7 +161,7 @@ class ExemptVerdicts(unittest.TestCase):
             text = dashboard.verdict_text(
                 {"numeric": raw, "passed": True, "gpu_exempt": True}, "numeric"
             )
-            self.assertIn("exempt (no GPU used)", text)
+            self.assertIn("exempt (needs a GPU)", text)
             self.assertIn(raw, text)
 
     def test_pass_and_unexempt_failures_are_unchanged(self):
