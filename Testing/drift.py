@@ -104,9 +104,10 @@ def setup(record):
 
 
 def tool_version(record):
-    versions = _backend_versions(record)
-    if versions:
-        return versions
+    build = record.get("build")
+    if isinstance(build, dict) and build.get("tool") == "insitu":
+        # Its backends' or none: --paraview_version is what somebody typed.
+        return _backend_versions(record)
     info = record.get("machine_info") or {}
     if not isinstance(info, dict):
         return None

@@ -606,6 +606,11 @@ class History(unittest.TestCase):
             self.assertIs(slow["Performance_stable"], False)
             self.assertEqual(slow["previous_value"], 10)
         self.assertIsNone(self.gate(self.record(10), failed))
+        # Nor does --paraview_version stand in for the missing one.
+        given = dict(partly, machine_info={"paraview_version": "6.2.1"})
+        slow = self.gate(self.record(10), given, self.record(20))
+        self.assertEqual(slow["previous_value"], 10)
+        self.assertIsNone(self.gate(self.record(10), given))
         # Two earlier runs are not compared in the failed one's place.
         self.assertIsNone(self.gate(self.record(10), self.record(20), failed))
 
