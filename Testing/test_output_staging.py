@@ -291,7 +291,9 @@ class StageCopy(StagingBase):
         os.makedirs(real, 0o700)
         linked = os.path.join(self.root, "linked-stage")
         os.symlink(real, linked)
-        run_dir, snapshot = test_suite.stage_copy(self.vignette, linked)
+        run_dir, snapshot = test_suite.stage_copy(self.vignette, real)
+        # stage_copy resolves the stage: name it the other way here.
+        run_dir = run_dir.replace(real, linked, 1)
         out = os.path.join(run_dir, "output")
         self.write(os.path.join(out, "run_001", "f.png"), "frame")
         os.symlink(
@@ -621,10 +623,10 @@ class StageDirChecks(unittest.TestCase):
         os.symlink(stage, link)
         for mode in (0o777, 0o702, 0o770):
             os.chmod(stage, mode)
-            real = os.stat
+            real = os.lstat
             # A group of the user's own, whatever group the test runs with.
             with mock.patch.object(
-                test_suite.os, "stat", lambda p, **k: self.regrouped(p, real(p, **k))
+                test_suite.os, "lstat", lambda p, **k: self.regrouped(p, real(p, **k))
             ):
                 for path in (stage, below, link):
                     with self.subTest(mode=oct(mode), path=path):
@@ -639,16 +641,56 @@ class StageDirChecks(unittest.TestCase):
     def test_a_stage_of_another_user_is_refused(self):
         stage = os.path.join(self.root, "theirs")
         os.mkdir(stage, 0o755)
-        real = os.stat
+        with self.owned_by({stage: os.geteuid() + 54321}):
+            self.refused(stage)
 
-        def stat(path, **kwargs):
+    @staticmethod
+    def owned_by(owners):
+        """os.lstat with other owners for these paths."""
+        real = os.lstat
+
+        def lstat(path, **kwargs):
             st = real(path, **kwargs)
-            if os.path.realpath(path) == stage:
-                st = os.stat_result(st[:4] + (st.st_uid + 54321,) + st[5:])
+            if path in owners:
+                st = os.stat_result(st[:4] + (owners[path],) + st[5:])
             return st
 
-        with mock.patch.object(test_suite.os, "stat", stat):
-            self.refused(stage)
+        return mock.patch.object(test_suite.os, "lstat", lstat)
+
+    def test_nobody_is_not_taken_for_the_system(self):
+        # In a user namespace that does not map root, "/", /tmp and every
+        # other user's files all belong to nobody (65534). Sticky does not
+        # help: its owner may rename what is in it.
+        theirs = os.path.join(self.root, "theirs")
+        os.mkdir(theirs)
+        os.chmod(theirs, 0o1777)
+        with self.owned_by({"/": 65534, "/tmp": 65534, theirs: 65534}):
+            self.assertIsNone(test_suite._others_can_change("/tmp"))
+            self.refused(theirs)
+
+    def test_a_stage_that_goes_as_it_is_checked_is_refused(self):
+        # Another user makes and removes the directory over and over: gone
+        # for the check, there again (and theirs) for mkdtemp.
+        vignette = os.path.join(self.repo, "ParaView_Vignettes", "ex99_demo")
+        os.makedirs(vignette)
+        stage = os.path.join(self.root, "flickers")
+        with mock.patch.object(test_suite.os, "makedirs"), mock.patch.object(
+            test_suite.tempfile, "mkdtemp", side_effect=AssertionError("used")
+        ):
+            with self.assertRaises(ValueError):
+                test_suite.stage_copy(vignette, stage)
+
+    def test_a_link_made_after_the_check_is_not_followed_again(self):
+        # What was judged is what is used: whoever made the link could point
+        # it elsewhere before the vignette's script is opened.
+        vignette = os.path.join(self.repo, "ParaView_Vignettes", "ex99_demo")
+        os.makedirs(vignette)
+        real = os.path.join(self.root, "real")
+        os.mkdir(real, 0o700)
+        link = os.path.join(self.root, "link")
+        os.symlink(real, link)
+        run_dir, _ = test_suite.stage_copy(vignette, link)
+        self.assertTrue(run_dir.startswith(real + os.sep), run_dir)
 
     def test_a_stage_that_cannot_be_judged_is_refused(self):
         with open(os.path.join(self.root, "file"), "w"):

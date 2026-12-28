@@ -2461,41 +2461,55 @@ def check_stage_dir(stage_dir, repo_root):
     return stage
 
 
-def _others_can_change(path):
+def _others_can_change(path, must_exist=False):
     """Why another user could swap what is under `path` (a resolved path), or
     None. Who may write to a directory may rename what is in it, whoever owns
     that, unless the directory is sticky; and the vignette's script runs from
     the stage. So it, and each directory above it, must be ours or the
     system's, and writable by nobody else or sticky, as /tmp is
-    (/security-review of #267). What does not exist yet is not judged."""
+    (/security-review of #267).
+
+    From the top down: below a directory that has passed, nobody else can
+    replace what is ours or the system's, so each answer stays true. What is
+    missing is not judged, unless must_exist: then it is no answer, and so a
+    refusal."""
     if not hasattr(os, "geteuid"):
         return None
-    # "/" shows the system's IDs where a user namespace maps root to nobody.
-    top = os.stat("/")
-    while True:
+    parts = [part for part in path.split(os.sep) if part]
+    here = os.sep
+    system = os.lstat(here)
+    for depth in range(len(parts) + 1):
+        if depth:
+            here = os.path.join(here, parts[depth - 1])
         try:
-            st = os.stat(path)
-        except FileNotFoundError:
-            st = None
+            st = os.lstat(here)
         except OSError as exc:
-            return "cannot tell who may write to {0}: {1}".format(path, exc)
-        if st is not None:
-            if st.st_uid not in (os.geteuid(), 0, top.st_uid):
-                return "{0} belongs to another user, who could replace the run's files".format(
-                    path
-                )
-            shared = st.st_mode & stat.S_IWOTH or (
-                st.st_mode & stat.S_IWGRP and st.st_gid not in (0, top.st_gid)
+            if isinstance(exc, FileNotFoundError) and not must_exist:
+                return None
+            return "cannot tell who may write to {0}: {1}".format(here, exc)
+        if not stat.S_ISDIR(st.st_mode):
+            return "{0} is not a directory".format(here)
+        # Where a user namespace maps root to nobody, "/" is nobody's, and so
+        # is everything of every other user: that owner is the system's only
+        # where nobody but root can make a directory.
+        users, groups = {0}, {0}
+        if depth < 2:
+            users.add(system.st_uid)
+            groups.add(system.st_gid)
+        if st.st_uid != os.geteuid() and st.st_uid not in users:
+            return (
+                "{0} belongs to another user, who could replace the run's "
+                "files".format(here)
             )
-            if shared and not st.st_mode & stat.S_ISVTX:
-                return (
-                    "others can write to {0} and could replace the run's files; "
-                    "use /tmp, or chmod go-w it".format(path)
-                )
-        parent = os.path.dirname(path)
-        if parent == path:
-            return None
-        path = parent
+        shared = st.st_mode & stat.S_IWOTH or (
+            st.st_mode & stat.S_IWGRP and st.st_gid not in groups
+        )
+        if shared and not st.st_mode & stat.S_ISVTX:
+            return (
+                "others can write to {0} and could replace the run's files; "
+                "use /tmp, or chmod go-w it".format(here)
+            )
+    return None
 
 
 def _linked_dirs(root, dirs):
@@ -2558,8 +2572,10 @@ def stage_copy(test_dir, stage_root):
     repo = os.path.dirname(suite_dir)
     suite, vignette = os.path.basename(suite_dir), os.path.basename(test_dir)
     os.makedirs(stage_root, mode=0o700, exist_ok=True)
-    # Again, now that all of it exists: somebody else may have made it since.
-    others = _others_can_change(os.path.realpath(stage_root))
+    # Again, now that all of it exists: somebody else may have made it since,
+    # or a link in its place. What is judged is what is used.
+    stage_root = os.path.realpath(stage_root)
+    others = _others_can_change(stage_root, must_exist=True)
     if others:
         raise ValueError(others)
     stage = tempfile.mkdtemp(prefix=STAGE_PREFIX, dir=stage_root)
