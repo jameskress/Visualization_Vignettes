@@ -14,6 +14,7 @@
 
 #include "../common/reader_done_marker.hpp"
 #include "../common/teardown_guard.hpp"
+#include "../common/startup_marks.hpp"
 #include <algorithm>
 #include "../common/run_metadata_string.hpp"
 #include <filesystem>
@@ -42,8 +43,13 @@ static void usage(std::ostream &os)
 
 int main(int argc, char **argv)
 {
+    // The simulation's start-up marks (#255, startup_marks.hpp), taken at
+    // the same points; the reader reads no checkpoint.
+    gs::StartupMarks startup;
+    startup.set(gs::StartupMarks::kProcessStart);
     int provided;
     MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided);
+    startup.set(gs::StartupMarks::kMpiInitDone);
 
     int global_rank;
     std::unique_ptr<TeardownGuard> guard; // armed once the reader has finished (#75)
@@ -141,6 +147,7 @@ int main(int argc, char **argv)
         {
             MPI_Comm_split(MPI_COMM_WORLD, mpi_split_color_arg, global_rank, &app_comm);
         }
+        startup.set(gs::StartupMarks::kCommSplitDone);
 
         int rank, procs;
         MPI_Comm_rank(app_comm, &rank);
@@ -242,7 +249,12 @@ int main(int argc, char **argv)
             std::cout << "======================================================\n\n";
         }
 
+        // As in the simulation, the end of the set-up (options, the settings
+        // file); the reader reads no checkpoint. The next interval is the
+        // backend's creation alone.
+        startup.set(gs::StartupMarks::kRestartReadDone);
         auto backend = CreateBackend(opts.output_type, opts);
+        startup.set(gs::StartupMarks::kWriterOpenDone);
         // The reader's own run record, as the simulation writes one, taken
         // once the backend exists so its libraries (ParaView's Catalyst
         // implementation, Ascent) are in the list. Every rank constructs a
@@ -251,6 +263,10 @@ int main(int argc, char **argv)
         // hosts, platform, loaded libraries, settings and options).
         {
             const std::string collected = collect_run_metadata_string(app_comm);
+            // As in the simulation: just before the record is written, so it
+            // can hold the marks. Every rank, one collective.
+            startup.set(gs::StartupMarks::kLoopStart);
+            const std::string startup_json = startup.toJson(app_comm);
             if (rank == 0)
             {
                 nlohmann::json meta = nlohmann::json::parse(collected, nullptr, false);
@@ -282,6 +298,8 @@ int main(int argc, char **argv)
                                    // the setting in effect (adios_writer ignores it)
                                    {"overwrite_last_step", OverwritesLastStep(opts)}};
                 meta["command_line"] = std::vector<std::string>(argv, argv + argc);
+                const nlohmann::json marks = nlohmann::json::parse(startup_json, nullptr, false);
+                meta["startup"] = marks.is_discarded() ? nlohmann::json() : marks;
                 std::error_code ec;
                 std::filesystem::create_directories("reader_timers", ec);
                 std::ofstream out("reader_timers/metadata.json");
