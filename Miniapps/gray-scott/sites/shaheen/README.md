@@ -93,7 +93,8 @@ Configure the miniapp in the same environment with `-DCMAKE_C_COMPILER=cc
 -DTBB_DIR=$S/tbb-2021.13.1/install/lib/cmake/TBB
 -DViskores_DIR=$S/viskores-1.2.0/install/lib/cmake/viskores-1.2`.
 
-Run both programs on two debug nodes, from `Miniapps/gray-scott`:
+Run both programs on two nodes, from `Miniapps/gray-scott` (in `workq`: `debug`
+allows one node per user, so a two-node job there never starts):
 
 ```bash
 GS_EXE=<build>/gray-scott ADIOSCATALYST_DIR=<install> sbatch sites/shaheen/run-adioscatalyst.sbat
