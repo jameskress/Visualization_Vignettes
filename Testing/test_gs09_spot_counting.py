@@ -34,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 VIGNETTE = os.path.join(ROOT, "In_Situ_Vignettes", "gs09_spotCounting")
 COMMON = os.path.join(ROOT, "In_Situ_Vignettes", "common", "gs_vignette.py")
+COMMIT = "ab" * 20
 SPOTS_HEADER = ["step", "spots", "cells", "mean_cells", "largest_cells", "pieces"]
 
 
@@ -62,12 +63,20 @@ class Verdict(Temp):
     def setUp(self):
         super(Verdict, self).setUp()
         self.gs09 = load("gs09_validate")
+        # The build check (#182) compares a run's commit with the checkout's:
+        # the same made-up one here, wherever these tests run.
+        found = mock.patch.object(
+            self.gs09.gs_vignette, "checkout_commit", lambda *_: COMMIT, create=True
+        )
+        found.start()
+        self.addCleanup(found.stop)
 
     def simulation(self, name, plotgap):
         run = os.path.join(self.dir, name)
         perf = os.path.join(run, "perf", "r")
         os.makedirs(os.path.join(perf, "steps"))
         meta = {"mpi": {"ranks": 1}, "problem": {"steps": 21, "plotgap": plotgap}}
+        meta["git"] = {"commit": COMMIT}
         for path, document in (("metadata", meta), ("summary", {"loop_wall_s": 1.0})):
             with open(os.path.join(perf, path + ".json"), "w") as handle:
                 json.dump(document, handle)
