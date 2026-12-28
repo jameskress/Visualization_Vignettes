@@ -296,6 +296,62 @@ class BeforeTheLaunch(unittest.TestCase):
                     {},
                 )
 
+    def test_a_number_the_kernel_used_again_is_a_new_process(self):
+        # A process there before the launch ends and a rank gets its number:
+        # like any new process, it is looked at again until it has exec'd.
+        with tempfile.TemporaryDirectory() as root:
+            proc = FakeProc(root)
+            proc.add(10, 1000)
+            cache, before = {}, node_telemetry.process_ids(root)
+
+            def scan():
+                return node_telemetry.step_hwm_kb(
+                    "vv-a", proc=root, cache=cache, before=before
+                )
+
+            self.assertEqual(scan(), {})
+            os.rename(os.path.join(root, "10"), os.path.join(root, "gone"))
+            self.assertEqual(scan(), {})
+            proc.add(10, 1000)  # the rank, before its exec
+            self.assertEqual(scan(), {})
+            proc.add(10, 1000, "vv-a")
+            self.assertEqual(scan(), {10: 1000})
+
+    def test_the_list_reaches_the_scan(self):
+        # From run_tests to NodeTelemetry to step_hwm_kb: dropped on the way,
+        # every scan would read every process of the node again.
+        import run_tests
+
+        given, scanned = [], []
+
+        class Telemetry(node_telemetry.NodeTelemetry):
+            def __init__(self, **kwargs):
+                given.append(kwargs.get("before"))
+                # The runner names a step only inside a Slurm job.
+                super().__init__(gpu=False, **dict(kwargs, step_name="vv-a"))
+
+        def scan(*args, **kwargs):
+            scanned.append(set(kwargs["before"]))
+            return {}
+
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(
+            run_tests, "process_ids", return_value={7, 8}
+        ), mock.patch.object(run_tests, "NodeTelemetry", Telemetry), mock.patch.object(
+            node_telemetry, "step_hwm_kb", scan
+        ):
+            env = dict(os.environ)
+            env.pop("VV_NO_NODE_TELEMETRY", None)
+            with mock.patch.dict(os.environ, env, clear=True):
+                run_tests._execute(
+                    [sys.executable, "-c", "import time; time.sleep(0.3)"],
+                    out,
+                    env,
+                    20,
+                )
+        self.assertEqual(given, [{7, 8}])
+        self.assertTrue(scanned)
+        self.assertEqual(scanned[0], {7, 8})
+
     def test_the_runner_lists_them_before_it_launches(self):
         # The order is the whole point: a list taken after Popen could hold
         # a rank, which would then be read once, too early.

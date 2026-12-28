@@ -143,7 +143,7 @@ def process_ids(proc="/proc"):
 
 
 def step_hwm_kb(
-    step_name, proc="/proc", uid=None, cache=None, groups=None, before=frozenset()
+    step_name, proc="/proc", uid=None, cache=None, groups=None, before=None
 ):
     """{pid: VmHWM kB} for this user's processes whose environment names the step.
 
@@ -152,7 +152,9 @@ def step_hwm_kb(
     environment are read when its pid appears and again on each scan for
     RECHECK_S after that (it may not have exec'd yet); then a matching
     process costs one read of its status and any other process nothing.
-    The pids in `before`, there before the run was launched, are read once.
+    The pids in the set `before`, there before the run was launched, are read
+    once; one whose process has gone is taken out of the set, since the kernel
+    may give its number to a rank.
     `groups`, when given, is filled with pid -> step id for the processes
     found. A pid reused between two scans 0.1 s apart is not worth guarding
     against.
@@ -163,6 +165,8 @@ def step_hwm_kb(
     now = time.monotonic()
     found = {}
     pids = process_ids(proc)
+    before = set() if before is None else before
+    before.intersection_update(pids)
     for pid in list(cache):
         if pid not in pids:
             del cache[pid]
@@ -584,10 +588,11 @@ class NodeTelemetry(object):
         rapl=False,
         powercap_dir=POWERCAP_DIR,
         hwmon_dir=HWMON_DIR,
-        before=frozenset(),
+        before=(),
     ):
         self.step_name = step_name
-        self._before = before  # process_ids() from before the launch
+        # process_ids() from before the launch; step_hwm_kb prunes this copy.
+        self._before = set(before)
         self.power = power and os.path.isdir(pm_dir)
         # RAPL only when this run has the machine to itself (the workstation,
         # or a whole-node job): the counters cover the whole package.
