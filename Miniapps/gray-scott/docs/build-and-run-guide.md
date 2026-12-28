@@ -253,7 +253,7 @@ git -C /path/to/kombyne-stub checkout bf20df6   # the version tested here
 # In your CMake configuration, instead of ENABLE_KOMBYNELITE and kombynelite_DIR:
 # -DENABLE_KOMBYNE_STUB=ON -DKOMBYNE_STUB_DIR=/path/to/kombyne-stub
 # When you run:
-export LD_LIBRARY_PATH=/directory/with/libkombyne.so:$LD_LIBRARY_PATH
+export LD_LIBRARY_PATH=/directory/with/libkombyne.so${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 ```
 
 * `libkombyne.so` must be built with the same MPI as `gray-scott`. The stub does not remove that requirement.
