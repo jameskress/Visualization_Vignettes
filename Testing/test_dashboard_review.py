@@ -1,14 +1,17 @@
 """Display bugs found in the 13 Dec 2026 review of the published site."""
 
 import datetime
+import json
 import os
 import re
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import dashboard  # noqa: E402
+import site_pages  # noqa: E402
 import speed_index  # noqa: E402
 
 
@@ -96,6 +99,44 @@ class PValue(unittest.TestCase):
             for agree in (True, False):
                 tip = dashboard.cell_tip(dict(cell, cls=cls, agree=agree), "a", "b")
                 self.assertNotIn("0.000", tip)
+
+
+class VignetteCount(unittest.TestCase):
+    """The front page said 15 VisIt vignettes, counting those with a recorded
+    run, while the repository had 16 (28 Dec 2026)."""
+
+    def test_a_vignette_without_a_recorded_run_is_counted(self):
+        record = {
+            "execution_time": 2.0,
+            "metrics_schema": 9,
+            "machine_info": {"paraview_version": "6.2.1", "visit_version": "3.5.0"},
+        }
+        with tempfile.TemporaryDirectory() as root:
+            for name, recorded in (
+                ("ParaView_Vignettes/ex00_pvQuery", True),
+                ("VisIt_Vignettes/ex00_visitQuery", True),
+                ("VisIt_Vignettes/ex01_visitScreenshot", False),
+                ("VisIt_Vignettes/extracts", False),
+            ):
+                path = os.path.join(root, name)
+                os.makedirs(os.path.join(path, "Testing"))
+                open(os.path.join(path, "script.py"), "w").close()
+                if recorded:
+                    metrics = "Testing/performance_metrics_box.json"
+                    with open(os.path.join(path, metrics), "w") as handle:
+                        json.dump({"2026-12-01T10:00:00": record}, handle)
+            # A directory left behind by an old run holds no script.
+            os.makedirs(os.path.join(root, "VisIt_Vignettes/ex99_old/Testing"))
+            out = os.path.join(root, "site")
+            dashboard.build_site(out, repo_root=root)
+            with open(os.path.join(out, "index.html")) as handle:
+                self.assertIn(
+                    "1 ParaView and 2 VisIt vignettes on 1 active", handle.read()
+                )
+
+    def test_the_landing_page_and_the_dashboard_say_the_same(self):
+        total, _ = site_pages.vignette_stat(site_pages.baselines(), set())
+        self.assertEqual(total, sum(dashboard.vignettes_in_repo().values()))
 
 
 class SpeedIndexKey(unittest.TestCase):
