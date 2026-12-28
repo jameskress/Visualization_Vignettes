@@ -51,6 +51,8 @@ with open(target, "w") as f:
 EOF
 cd "$RUN"
 
+# If this script is stopped, so are both programs.
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 # The launch commands are split into words on purpose.
 # shellcheck disable=SC2086
 $SIM_LAUNCH "$EXE" --settings-file=settings.json > simulation.log 2>&1 &
@@ -69,5 +71,6 @@ if [ "$RC" -ne 0 ]; then
 fi
 SIM_RC=0; wait "$SIM" || SIM_RC=$?
 REP_RC=0; wait "$REP" || REP_RC=$?
+trap - EXIT
 echo "simulation status $SIM_RC, AdiosReplay status $REP_RC, output in $PWD"
 [ "$SIM_RC" -eq 0 ] && [ "$REP_RC" -eq 0 ]

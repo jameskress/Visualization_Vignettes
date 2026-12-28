@@ -12,6 +12,7 @@
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -98,24 +99,58 @@ class Scripts(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("AdiosReplay status 7", r.stdout)
 
+    def test_stopping_the_script_stops_both_programs(self):
+        pids = [self.d / "sim.pid", self.d / "replay.pid"]
+        self.programs(*(f"echo $$ > {p}; exec sleep 50" for p in pids))
+        script = subprocess.Popen(
+            ["bash", str(RUN), str(self.run_dir)],
+            env=self.env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.assertTrue(
+            self.within(20, lambda: all(p.exists() and p.read_text() for p in pids))
+        )
+        # The script's own process only, never a group.
+        script.terminate()
+        script.wait(timeout=20)
+        for p in pids:
+            proc = Path("/proc") / p.read_text().strip()
+            self.assertTrue(
+                self.within(10, lambda: not proc.exists()), f"{p.stem} still runs"
+            )
+
+    @staticmethod
+    def within(seconds, condition):
+        end = time.monotonic() + seconds
+        while not condition() and time.monotonic() < end:
+            time.sleep(0.05)
+        return condition()
+
     def test_an_existing_directory_is_refused(self):
         self.run_dir.mkdir()
         r = self.bash(RUN, self.run_dir)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("must be a new directory", r.stderr)
 
-    def job(self, site, nodes, **env):
+    def job(self, site, nodes, pv=None, **env):
         """Run a site's job script with stand-ins for Slurm and the modules;
         returns the result and the launch command of each program."""
+        pv = pv or str(self.d / "pv")
         log = self.d / "launch.log"
         log.unlink(missing_ok=True)
         launcher = f'echo "$*" >> {log}\n'
         for name in ("srun", "mpirun"):
             write_exe(self.d / "bin" / name, launcher)
         write_exe(self.d / "bin/scontrol", f"printf '%s\\n' {nodes}\n")
-        pv = str(self.d / "pv")
+        # The script with this directory as the site's software stack.
+        text = (SITES / site / "run-adioscatalyst.sbat").read_text()
+        text, n = re.subn(r"(?m)^S=/sw/.*$", f"S={self.d}", text)
+        self.assertEqual(n, 1)
+        script = self.d / f"{site}.sbat"
+        script.write_text(text)
         r = self.bash(
-            SITES / site / "run-adioscatalyst.sbat",
+            script,
             PATH=f"{self.d / 'bin'}:{os.environ['PATH']}",
             PARAVIEW_DIR=pv,
             EBROOTPARAVIEW=pv,
@@ -151,6 +186,14 @@ class Scripts(unittest.TestCase):
             with self.subTest(site=site):
                 r, sim, replay = self.job(site, "n1")
                 self.assertNotEqual(r.returncode, 0)
+                self.assertEqual(sim + replay, [])
+
+    def test_jobs_refuse_another_paraview(self):
+        for site in ("shaheen", "ibex"):
+            with self.subTest(site=site):
+                r, sim, replay = self.job(site, "n1 n2", pv="/other/paraview")
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("did not load", r.stderr)
                 self.assertEqual(sim + replay, [])
 
     def test_build_refuses_catalyst_2_0(self):

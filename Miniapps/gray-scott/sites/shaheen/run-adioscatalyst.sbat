@@ -20,6 +20,11 @@ S=/sw/vis2/shaheen3.2026.12.3
 source sites/shaheen/MODULES.sh
 module use $S/modules
 module load paraview/6.2.1-mesa catalyst/2.1.0 adios2/2.13.0
+# After a failed load this may still name the submitting shell's ParaView.
+case "${PARAVIEW_DIR:-}" in
+    "$S"/*) ;;
+    *) echo "the modules did not load $S's ParaView" >&2; exit 1 ;;
+esac
 export PARAVIEW_CATALYST_LIB=$PARAVIEW_DIR/lib/catalyst
 export OMP_NUM_THREADS=1
 unset DISPLAY
