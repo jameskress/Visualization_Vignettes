@@ -171,10 +171,10 @@ python test_suite.py <base_directory> --test_type <type> --machine_name <name> .
 * **The in situ suite (`--test_type insitu`)** runs the gray-scott vignettes in `In_Situ_Vignettes/gsNN_*/` through each one's `run_local.sh`, one rank count (`--ranks`) per call, every backend the vignette has. Set `GS_BIN` (or `GS_BIN_ASCENT`/`GS_BIN_CATALYST`) and, for Catalyst, `CATALYST_LIB` as `run_local.sh` describes. Differences from the other suites:
     * `--test_number` is the gs number (`1` runs gs01; the numbers have gaps).
     * The validator judges each final image against `Testing/Baseline/` (this configuration's per-machine directory first); a backend whose image has no baseline fails (one that draws nothing needs none). There is no `--bless` or `--submit` yet; copy a checked image to `Testing/Baseline/` by hand.
-    * `--launcher auto` keeps a `GS_LAUNCHER` the job script exported (the site's binding), else uses `srun --kill-on-bad-exit=1` in an allocation, else `mpiexec`, else `mpirun`. Threads per rank are `--threads`, else the job's `--cpus-per-task`, else 1; with more than one, `mpiexec` and `mpirun` get `--bind-to none`, and with `--nodes` above 1, `--map-by ppr:<ranks per node>:node`.
+    * `--launcher auto` keeps a `GS_LAUNCHER` the job script exported (the site's binding) as it is; `--nodes` does not change it, so give the number of nodes it uses, or the run is recorded, and compared, as a run on one node. Without a `GS_LAUNCHER` it uses `srun --kill-on-bad-exit=1` in an allocation, else `mpiexec`, else `mpirun`. Threads per rank are `--threads`, else the job's `--cpus-per-task`, else 1; with more than one, `mpiexec` and `mpirun` get `--bind-to none`, and with `--nodes` above 1, `--map-by ppr:<ranks per node>:node`.
     * The suite does not clear `output/` first: it belongs to `run_local.sh`, which allows one sweep at a time and replaces each run it repeats. While another sweep is using it, the vignette fails as not run. Run one sweep of a vignette at a time: the results are read just after `run_local.sh` gives up its lock.
     * Stopping the suite (Ctrl-C, a closed terminal, a `SIGTERM`) stops the ranks too and frees `run_local.sh`'s lock; allow it about five seconds.
-    * Each record carries an `insitu` list, one entry per backend (seconds per step for the simulation and the visualization, bytes written, the image verdict, the backend and its version, the source commit; the `build_*` fields stay null until #182 records the build), and `build.tool` `insitu` (metrics schema 10). The gate and drift compare a run only with earlier ones that succeeded on the same ranks, nodes and threads. A new backend version is a version comparison, not a regression; for Catalyst that is the Catalyst API and VTK version gray-scott records, so two ParaViews that share both are compared as one. `build.launcher_spec` keeps the launcher, its options and its counts, and `<...>` for every other value (hosts, paths, accounts, what a variable is set to), because records are published. For the same reason `machine_info.node`, the host's name, is null, and `check_submission.py` refuses one that is not (unless the configuration is itself a published host name). The dashboard shows these once #189 adds its pages; until then they are kept, and `check_submission.py` accepts them.
+    * Each record carries an `insitu` list, one entry per backend (seconds per step for the simulation and the visualization, bytes written, the image verdict, the backend and its version, the source commit; the `build_*` fields stay null until #182 records the build), and `build.tool` `insitu` (metrics schema 11). The gate and drift compare a run only with earlier ones that succeeded on the same ranks, nodes and threads. A new backend version is a version comparison, not a regression; for Catalyst that is the Catalyst API and VTK version gray-scott records, so two ParaViews that share both are compared as one. `build.launcher_spec` keeps the launcher, its options and its counts, and `<...>` for every other value (hosts, paths, accounts, what a variable is set to), because records are published. For the same reason `machine_info.node`, the host's name, is null, and `check_submission.py` refuses one that is not (unless the configuration is itself a published host name). The dashboard shows these once #189 adds its pages; until then they are kept, and `check_submission.py` accepts them.
 * **`--machine_name`** (Required): A **critical** string used to:
     1. Name the output JSON and plot files (e.g., `performance_metrics_ibex-cpu.json`).
     2. Allow the plotting script to correctly group runs from the same machine.
@@ -603,7 +603,7 @@ same for ParaView and VisIt.
 
 | The two runs differ by | Gate behaviour |
 | :--- | :--- |
-| Nothing but the numbers, same tool version | **Regression.** Over 10% on a metric fails the run and lands in `significant_performance_changes`. |
+| Nothing but the numbers, same tool version | **Regression, flagged.** Over 10% on a metric lands in the summary report's `significant_performance_changes` and sets its `any_tests_failed`. The suite's exit code does not change: short vignettes on a shared machine cross 10% routinely (`LOCAL_VALIDATION.md`). |
 | Tool version (6.0.1 against 6.1.0, 3.4.1 against 3.4.2) | **Reported, not failed.** Printed with both version numbers, either direction, any size, and recorded under `version_comparisons`. |
 | `metrics_schema` older than 5 | **Refused.** The comparison is skipped and says so. Schema 6 only added fields, so 5 and 6 compare (`MIN_COMPARABLE_SCHEMA` in `metrics.py`). |
 
@@ -876,7 +876,7 @@ python3 -m unittest -v Testing/test_io_sampler.py Testing/test_repeats.py Testin
 
 ## Drift warnings
 
-The performance gate compares the last two runs and fails at 10%.
+The performance gate compares the last two runs and flags a change over 10%.
 `Testing/drift.py` asks a different question: is this run unusual for this
 vignette, against many earlier runs? It warns and never fails the suite.
 
