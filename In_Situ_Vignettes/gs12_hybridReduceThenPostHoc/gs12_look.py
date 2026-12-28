@@ -19,9 +19,9 @@ from paraview.simple import (
 )
 
 IMAGE_SIZE = [1024, 768]
-# The middle of the 128 x 128 x 128 grid, whose points are 0.1 apart. The slice
-# is there too: halfway between two planes of grid points, so that no two ranks
-# cut the same plane of points.
+# Beside the middle (6.4) of the 128 x 128 x 128 cells, which are 0.1 wide. The
+# slice is there too: halfway between two planes of grid points, so that no two
+# ranks cut the same plane of points.
 MIDDLE = [6.35, 6.35, 6.35]
 
 
@@ -39,7 +39,7 @@ def surface(grid):
 
 
 def cut(grid):
-    """The plane z = 6.35 through the middle of the grid, with u and v."""
+    """The plane z = 6.35, half a cell from the middle of the grid, with u and v."""
     plane = Slice(registrationName="slice", Input=grid)
     plane.SliceType = "Plane"
     plane.SliceType.Origin = MIDDLE

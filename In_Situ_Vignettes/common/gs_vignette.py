@@ -801,6 +801,30 @@ def launcher_command(launcher, ranks):
     return shlex.split(launcher.format(ranks=ranks))
 
 
+def refuse_if_running(work, doing):
+    """Stop when another launch is still using a run directory."""
+    owner = run_owner(work)
+    if owner:
+        raise SystemExit(
+            "error: {0} belongs to a launch that is still running (process "
+            "{1}); refusing to {2}. Wait for it, or give this run another "
+            "directory (GS_OUTPUT).".format(work, owner, doing)
+        )
+
+
+def mark_run(work, name):
+    """Say which launch is using a run directory (see run_owner)."""
+    write_json(
+        os.path.join(work, RUN_MARKER),
+        {
+            "made_by": "In_Situ_Vignettes/common/gs_vignette.py",
+            "vignette": name,
+            "host": socket.gethostname(),
+            "pid": os.getpid(),
+        },
+    )
+
+
 def prepare_and_run(args):
     """Set up one run directory and run the simulation in it. Returns the
     simulation's exit status."""
@@ -827,25 +851,10 @@ def prepare_and_run(args):
                     work, RUN_MARKER
                 )
             )
-        owner = run_owner(work)
-        if owner:
-            raise SystemExit(
-                "error: {0} belongs to a launch that is still running (process "
-                "{1}); refusing to delete its evidence. Wait for it, or give "
-                "this run another directory (GS_OUTPUT).".format(work, owner)
-            )
+        refuse_if_running(work, "delete its evidence")
         shutil.rmtree(work)
     os.makedirs(work)
-    with open(os.path.join(work, RUN_MARKER), "w") as marker:
-        json.dump(
-            {
-                "made_by": "In_Situ_Vignettes/common/gs_vignette.py",
-                "vignette": name,
-                "host": socket.gethostname(),
-                "pid": os.getpid(),
-            },
-            marker,
-        )
+    mark_run(work, name)
 
     template = os.path.join(vignette_dir, "{0}_{1}.json".format(prefix, args.variant))
     overrides = {"perf_dir": "perf"}
@@ -927,9 +936,9 @@ def posthoc_script(args):
 
 def launch_posthoc(args, work, ran, look=None):
     """Run the vignette's post hoc script with pvbatch on the files in a run
-    directory, on the run's rank count; returns its exit status. The status
-    and the wall time, measured here so they include starting ParaView, go to
-    posthoc_launch.json for the verdict. A vignette that draws its files in
+    directory, on --ranks ranks; returns its exit status. The status, the
+    ranks and the wall time, measured here so it includes starting ParaView,
+    go to posthoc_launch.json for the verdict. A vignette that draws its files in
     several ways (gs12) names a `look`: the script gets it as --look, and the
     record is posthoc_<look>_launch.json."""
     name = os.path.basename(os.path.abspath(args.vignette_dir))
@@ -944,6 +953,10 @@ def launch_posthoc(args, work, ran, look=None):
     ]
     if look:
         command += ["--look", look]
+    record = os.path.join(work, label + "_launch.json")
+    # An earlier launch's record must not vouch for this one if it is killed.
+    if os.path.exists(record):
+        os.remove(record)
     print("[{0}] post hoc: {1}".format(name, " ".join(shlex.quote(c) for c in command)))
     sys.stdout.flush()
     start = time.time()
@@ -952,14 +965,21 @@ def launch_posthoc(args, work, ran, look=None):
             command, cwd=work, stdout=log, stderr=subprocess.STDOUT
         )
     wall = time.time() - start
-    with open(os.path.join(work, label + "_launch.json"), "w") as handle:
-        json.dump({"status": status, "wall_s": wall, "pvbatch": pvbatch}, handle)
+    write_json(
+        record,
+        {"status": status, "wall_s": wall, "pvbatch": pvbatch, "ranks": args.ranks},
+    )
     print("[{0}] post hoc exit status {1}, {2:.1f} s".format(name, status, wall))
     return status
 
 
 def posthoc_only(args):
     """Draw from a finished run again, without running the simulation."""
+    if args.set:
+        raise SystemExit(
+            "error: --set changes the simulation's settings, and "
+            "--posthoc-look runs no simulation"
+        )
     work = os.path.abspath(args.work)
     record = os.path.join(work, LAUNCH_RECORD)
     if not (os.path.isfile(os.path.join(work, RUN_MARKER)) and os.path.isfile(record)):
@@ -978,6 +998,10 @@ def posthoc_only(args):
             "digits".format(args.posthoc_look)
         )
     ran = os.path.realpath(gs_binary(args.gs_bin, args.variant))
+    # Marked as in use, so that a sweep started now does not delete the files
+    # pvbatch is reading.
+    refuse_if_running(work, "draw in it")
+    mark_run(work, os.path.basename(os.path.abspath(args.vignette_dir)))
     return launch_posthoc(args, work, ran, args.posthoc_look)
 
 

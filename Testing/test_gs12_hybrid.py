@@ -12,11 +12,13 @@
 # each kind of wrong one, that the launcher draws again from a finished run
 # without touching it, and that run_local.sh makes the runs it says it makes.
 #
+import csv
 import importlib.util
 import io
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -32,6 +34,10 @@ VIGNETTE = os.path.join(ROOT, "In_Situ_Vignettes", "gs12_hybridReduceThenPostHoc
 COMMON = os.path.join(ROOT, "In_Situ_Vignettes", "common", "gs_vignette.py")
 COMMIT = "ab" * 20
 STEPS = (0, 10, 20)
+MB = 1000000
+AS_IN_SITU = (
+    "at every step, the picture from the saved surface is the one drawn in situ"
+)
 
 
 def load():
@@ -50,7 +56,7 @@ class Temp(unittest.TestCase):
 
 
 class Verdict(Temp):
-    """gs12_validate.py on made-up runs of a 4 x 4 x 4 grid."""
+    """gs12_validate.py on made-up runs of a 100 x 100 x 100 grid."""
 
     def setUp(self):
         super(Verdict, self).setUp()
@@ -71,13 +77,13 @@ class Verdict(Temp):
         )
         image.save(path)
 
-    def simulation(self, name):
+    def simulation(self, name, write=0.01):
         run = os.path.join(self.dir, name)
         perf = os.path.join(run, "perf", "r")
         os.makedirs(os.path.join(perf, "steps"))
         meta = {
             "mpi": {"ranks": 1},
-            "problem": {"steps": 21, "plotgap": 10, "L": 4},
+            "problem": {"steps": 21, "plotgap": 10, "L": 100},
             "git": {"commit": COMMIT},
         }
         for path, document in (("metadata", meta), ("summary", {"loop_wall_s": 9.0})):
@@ -90,7 +96,7 @@ class Verdict(Temp):
                     "rank": 0,
                     "step": step,
                     "c": {"backend_bytes": 10.0 if output else 0.0},
-                    "t": {"compute_step": 0.001, "write_step": 0.01 * output},
+                    "t": {"compute_step": 0.001, "write_step": write * output},
                 }
                 handle.write(json.dumps(record) + "\n")
         with open(os.path.join(run, "launch.json"), "w") as handle:
@@ -112,32 +118,44 @@ class Verdict(Temp):
                         b'NumberOfPolys="%d"   >\n\x00\xff' % cells
                     )
 
-    def catalyst(self, name="catalyst", surface=(30, 12), slices=(8, 8)):
+    def catalyst(self, name="catalyst", surface=(30, 12), slices=(5000, 5000)):
         run = self.simulation(name)
         for step in STEPS:
             self.save(run, "surface", step, surface)
             self.save(run, "slice", step, slices)
             for look, shift in (("same", 0), ("cutaway", 100)):
                 self.picture(
-                    os.path.join(run, "gs12_{0}_{1:06d}.png".format(look, step)), shift
+                    os.path.join(run, "gs12_{0}_{1:06d}.png".format(look, step)),
+                    shift + step,
                 )
         for look, wall in (("same", 5.0), ("cutaway", 4.0)):
             self.launched(run, look, 0, wall)
         return run
 
     @staticmethod
-    def launched(run, look, status, wall=1.0):
+    def launched(run, look, status, wall=1.0, ranks=1):
         path = os.path.join(run, "posthoc_{0}_launch.json".format(look))
         with open(path, "w") as handle:
-            json.dump({"status": status, "wall_s": wall}, handle)
+            json.dump({"status": status, "wall_s": wall, "ranks": ranks}, handle)
 
     def insitu(self, shift=0):
-        run = self.simulation("insitu")
+        run = self.simulation("insitu", write=0.02)
         for step in STEPS:
             self.picture(
-                os.path.join(run, "gs12_insitu_{0:06d}.png".format(step)), shift
+                os.path.join(run, "gs12_insitu_{0:06d}.png".format(step)), shift + step
             )
         return run
+
+    @staticmethod
+    def grow(path, size):
+        """Make a file `size` bytes longer."""
+        with open(path, "ab") as handle:
+            handle.write(b"\0" * size)
+
+    @staticmethod
+    def row(text, label):
+        """The two numbers of one row of the cost table."""
+        return [x for x in text.split("\n") if label in x][0].split()[-2:]
 
     def judge(self, catalyst, insitu, *more):
         """(exit status, names of the failed assertions, results, output)."""
@@ -158,34 +176,131 @@ class Verdict(Temp):
         return status, failed, results, text
 
     def test_a_right_run_passes_and_shows_the_costs(self):
-        run = self.catalyst()
-        one = self.catalyst("one", surface=(42,), slices=(16,))
+        run, insitu = self.catalyst(), self.insitu()
+        one = self.catalyst("one", surface=(42,), slices=(10000,))
+        # 3 MB of surface, 2 MB of slice, 1 MB of pictures drawn in situ.
+        self.grow(
+            os.path.join(run, "gs12_surface_000010/gs12_surface_000010_0.vtp"), 3 * MB
+        )
+        self.grow(
+            os.path.join(run, "gs12_slice_000020/gs12_slice_000020_1.vtp"), 2 * MB
+        )
+        self.grow(os.path.join(insitu, "gs12_insitu_000010.png"), MB)
         status, failed, _, text = self.judge(
-            run, self.insitu(), "--reference-run", "catalyst=" + one
+            run, insitu, "--reference-run", "catalyst=" + one
         )
         self.assertEqual((status, failed), (0, []), text)
-        lines = {line.split("  ")[0].split("] ")[-1]: line for line in text.split("\n")}
+        self.assertEqual(self.row(text, "written during the run"), ["5.0", "1.0"])
+        self.assertEqual(self.row(text, "output calls"), ["0.03", "0.06"])
         # Simulation 9 s, pvbatch 5 s and then 4 s; in situ, 9 s each time.
-        self.assertEqual(
-            lines["start to every picture, s"].split()[-2:], ["14.00", "9.00"]
-        )
-        self.assertEqual(lines["then another look, s"].split()[-2:], ["4.00", "9.00"])
+        self.assertEqual(self.row(text, "start to every picture"), ["14.00", "9.00"])
+        self.assertEqual(self.row(text, "then another look"), ["4.00", "9.00"])
+        # 100^3 points x 2 values x 8 bytes x 3 steps.
+        self.assertIn("(surface 3.0, slice 2.0)", text)
+        self.assertIn("at the same 3 steps are 48.0 MB", text)
+        name = "gs12_hybridReduceThenPostHoc_insitu_timing.csv"
+        with open(os.path.join(self.dir, "out", name)) as handle:
+            written = [int(row["bytes_written"]) for row in csv.DictReader(handle)]
+        self.assertEqual([round(n / MB) for n in written], [5, 1])
 
-    def test_the_picture_must_be_the_one_drawn_in_situ(self):
+    def test_every_picture_must_be_the_one_drawn_in_situ(self):
         _, failed, _, _ = self.judge(self.catalyst(), self.insitu(shift=100))
+        self.assertEqual(failed, [AS_IN_SITU])
+
+    def test_one_early_picture_that_differs_fails(self):
+        run = self.catalyst()
+        self.picture(os.path.join(run, "gs12_same_000010.png"), 100)
+        _, failed, _, text = self.judge(run, self.insitu())
+        self.assertEqual(failed, [AS_IN_SITU])
+        self.assertIn("steps that differ: 10:", text)
+
+    def test_one_step_drawn_for_all_fails_in_either_look(self):
+        for look, more in (("same", [AS_IN_SITU]), ("cutaway", [])):
+            with self.subTest(look=look):
+                run = self.catalyst("run_" + look)
+                last = os.path.join(run, "gs12_{0}_000020.png".format(look))
+                for step in (0, 10):
+                    shutil.copy(
+                        last, last.replace("000020", "0000{0:02d}".format(step))
+                    )
+                _, failed, _, _ = self.judge(run, self.fresh_insitu())
+                own = look + ": every step has a picture of its own"
+                self.assertEqual(failed, [own] + more)
+
+    def test_a_missing_picture_fails(self):
+        for look, more in (("same", [AS_IN_SITU]), ("cutaway", [])):
+            with self.subTest(look=look):
+                run = self.catalyst("run_" + look)
+                os.remove(os.path.join(run, "gs12_{0}_000010.png".format(look)))
+                _, failed, _, _ = self.judge(run, self.fresh_insitu())
+                images = [
+                    look + ": one image per output step",
+                    look + ": an image for each output step",
+                ]
+                self.assertEqual(failed, images + more)
+        insitu = self.fresh_insitu()
+        os.remove(os.path.join(insitu, "gs12_insitu_000010.png"))
+        _, failed, _, _ = self.judge(self.catalyst(), insitu)
         self.assertEqual(
-            failed, ["the picture from the saved surface is the one drawn in situ"]
+            failed,
+            [
+                "insitu: one image per output step",
+                "insitu: an image for each output step",
+                AS_IN_SITU,
+            ],
         )
+
+    def test_final_pictures_match_the_first_rank_count_s(self):
+        one = self.catalyst("one")
+        for look in ("same", "cutaway"):
+            self.picture(os.path.join(one, "gs12_{0}_000020.png".format(look)), 60)
+        _, failed, _, _ = self.judge(
+            self.catalyst(), self.insitu(), "--reference-run", "catalyst=" + one
+        )
+        self.assertEqual(
+            failed,
+            [
+                look + ": final image matches the other rank count"
+                for look in ("same", "cutaway")
+            ],
+        )
+
+    def test_the_cells_of_an_early_step_are_compared_too(self):
+        one = self.catalyst("one")
+        path = "gs12_surface_000010/gs12_surface_000010_0.vtp"
+        with open(os.path.join(one, path), "wb") as handle:
+            handle.write(b'<Piece NumberOfPolys="31">')
+        _, failed, _, _ = self.judge(
+            self.catalyst(), self.insitu(), "--reference-run", "catalyst=" + one
+        )
+        self.assertEqual(
+            failed,
+            [
+                "catalyst: the same number of surface cells as the other rank "
+                "count, at every step"
+            ],
+        )
+
+    def test_a_file_that_does_not_say_its_cells_ends_the_verdict(self):
+        run = self.catalyst()
+        path = "gs12_slice_000010/gs12_slice_000010_0.vtp"
+        with open(os.path.join(run, path), "wb") as handle:
+            handle.write(b"<VTKFile>")
+        status, _, _, text = self.judge(run, self.insitu())
+        self.assertNotEqual(status, 0)
+        self.assertIn("does not say how many cells", text)
 
     def test_cells_saved_twice_fail(self):
         # Each rank's ghost cells saved as well: no picture shows it.
-        one = self.catalyst("one", surface=(42,), slices=(16,))
-        run = self.catalyst(surface=(30, 14), slices=(8, 10))
+        one = self.catalyst("one", surface=(42,), slices=(10000,))
+        run = self.catalyst(surface=(30, 14), slices=(5000, 5010))
         _, failed, _, _ = self.judge(
             run, self.insitu(), "--reference-run", "catalyst=" + one
         )
         self.assertEqual(len(failed), 3, failed)
-        self.assertIn("catalyst: every slice covers the plane once", failed)
+        self.assertIn(
+            "catalyst: every slice has one cell per grid cell of the plane", failed
+        )
         for name in ("surface", "slice"):
             self.assertIn(
                 "catalyst: the same number of {0} cells as the other rank count, "
@@ -227,8 +342,24 @@ class Verdict(Temp):
             failed,
             ["cutaway: pvbatch drew from the saved data and exited cleanly"],
         )
-        row = [x for x in text.split("\n") if "then another look" in x][0]
-        self.assertEqual(row.split()[-2:], ["-", "9.00"])
+        self.assertEqual(self.row(text, "then another look"), ["-", "9.00"])
+
+    def test_a_look_never_drawn_fails(self):
+        run = self.catalyst()
+        os.remove(os.path.join(run, "posthoc_cutaway_launch.json"))
+        _, failed, _, text = self.judge(run, self.insitu())
+        self.assertEqual(
+            failed, ["cutaway: pvbatch drew from the saved data and exited cleanly"]
+        )
+        self.assertIn("pvbatch did not run", text)
+
+    def test_a_redraw_on_other_ranks_has_no_time(self):
+        run = self.catalyst()
+        self.launched(run, "cutaway", 0, 4.0, ranks=2)
+        status, _, _, text = self.judge(run, self.insitu())
+        self.assertEqual(status, 0, text)
+        self.assertEqual(self.row(text, "then another look"), ["-", "9.00"])
+        self.assertIn("cutaway: drawn again on 2 rank(s), not on the run's 1", text)
 
     def test_the_in_situ_run_s_status_counts(self):
         _, failed, _, _ = self.judge(
@@ -257,21 +388,22 @@ class PosthocLook(Temp):
         os.chmod(path, 0o755)
         return path
 
-    def finished(self, status=0):
+    def finished(self, status=0, pid=0):
         spec = importlib.util.spec_from_file_location("gs_vignette_marker", COMMON)
         common = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(common)
         with open(os.path.join(self.work, common.RUN_MARKER), "w") as handle:
-            json.dump({"pid": 0}, handle)
+            json.dump({"pid": pid, "host": socket.gethostname()}, handle)
         with open(os.path.join(self.work, "launch.json"), "w") as handle:
             json.dump({"status": status}, handle)
 
-    def run_look(self, look):
+    def run_look(self, look, *more):
         return subprocess.run(
             [sys.executable, COMMON, "--vignette-dir", VIGNETTE]
             + ["--variant", "catalyst", "--ranks", "3", "--work", self.work]
             + ["--gs-bin", self.binary, "--pvbatch", self.pvbatch]
-            + ["--launcher", "env RANKS={ranks}", "--posthoc-look", look],
+            + ["--launcher", "env RANKS={ranks}", "--posthoc-look", look]
+            + list(more),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -292,7 +424,62 @@ class PosthocLook(Temp):
             )
         self.assertTrue(os.path.isfile(os.path.join(self.work, "saved.vtpd")))
         with open(os.path.join(self.work, "posthoc_cutaway_launch.json")) as handle:
-            self.assertEqual(json.load(handle)["status"], 0)
+            record = json.load(handle)
+        self.assertEqual((record["status"], record["ranks"]), (0, 3))
+
+    def test_a_killed_redraw_leaves_no_record_of_the_one_before(self):
+        self.finished()
+        record = os.path.join(self.work, "posthoc_same_launch.json")
+        self.assertEqual(self.run_look("same").returncode, 0)
+        self.assertTrue(os.path.exists(record))
+        # What a launch killed here would leave behind.
+        self.pvbatch = self.script("pvbatch", "ls -A > '%s'" % self.log)
+        self.run_look("same")
+        with open(self.log) as handle:
+            self.assertNotIn("posthoc_same_launch.json", handle.read().split())
+
+    def test_the_run_is_marked_as_in_use_while_it_is_drawn(self):
+        self.finished()
+        self.pvbatch = self.script("pvbatch", "cat .gs_vignette_run > '%s'" % self.log)
+        self.assertEqual(self.run_look("same").returncode, 0)
+        with open(self.log) as handle:
+            self.assertGreater(json.load(handle)["pid"], 1)
+
+    def test_a_run_another_launch_is_using_is_left_alone(self):
+        # The owner: a process whose command line names gs_vignette.
+        owner = subprocess.Popen(
+            [sys.executable, "-c", "input()", "gs_vignette"], stdin=subprocess.PIPE
+        )
+        try:
+            self.finished(pid=owner.pid)
+            redraw = self.run_look("same")
+            launch = subprocess.run(
+                [sys.executable, COMMON, "--vignette-dir", VIGNETTE]
+                + ["--variant", "catalyst", "--work", self.work]
+                + ["--gs-bin", self.binary, "--catalyst-lib", self.dir],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+                timeout=60,
+            )
+        finally:
+            owner.communicate(b"\n")
+        for proc, refused in (
+            (redraw, "refusing to draw in it"),
+            (launch, "refusing to delete its evidence"),
+        ):
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn(refused, proc.stdout)
+        self.assertFalse(os.path.exists(self.log))
+        self.assertTrue(os.path.exists(os.path.join(self.work, "saved.vtpd")))
+
+    def test_settings_cannot_be_changed_for_a_redraw(self):
+        self.finished()
+        proc = self.run_look("same", "--set", "L=64")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("runs no simulation", proc.stdout)
+        self.assertFalse(os.path.exists(self.log))
 
     def test_a_failing_pvbatch_is_reported(self):
         self.finished()
@@ -317,7 +504,11 @@ class PosthocLook(Temp):
 class RunLocal(Temp):
     """run_local.sh with a launcher and a verdict that log what they got."""
 
-    def sweep(self, ranks, **env):
+    locked = False
+
+    def sweep(self, ranks, *more, **env):
+        """run_local.sh's outcome, and the arguments of every launch and
+        verdict; self.modules has what each saw of FROM_MODULES."""
         root = os.path.join(self.dir, "tree")
         shutil.rmtree(root, ignore_errors=True)
         vignette = os.path.join(root, "gs12")
@@ -332,20 +523,24 @@ class RunLocal(Temp):
                 handle.write(
                     "import json, os, sys\n"
                     "a, e = sys.argv, os.environ\n"
-                    "open({0!r}, 'a').write(json.dumps(a[1:]) + '\\n')\n"
+                    "say = [a[1:], e.get('FROM_MODULES')]\n"
+                    "open({0!r}, 'a').write(json.dumps(say) + '\\n')\n"
                     "simulates = '--work' in a and '--posthoc-look' not in a\n"
-                    "sys.exit(int(e.get('SIM_RC', 0)) if simulates else 0)\n".format(
-                        log
-                    )
+                    "judges = '--insitu-run' in a\n"
+                    "sys.exit(int(e.get('SIM_RC' if simulates else\n"
+                    "    'JUDGE_RC' if judges else 'NONE', 0)))\n".format(log)
                 )
         clean = {
             k: v
             for k, v in os.environ.items()
             if not k.startswith(("GS_", "VV_", "SLURM_"))
         }
-        clean.update(env, RANKS=ranks, GS_PYTHON=sys.executable, GS_BIN="/b/gray-scott")
+        clean.update(RANKS=ranks, GS_PYTHON=sys.executable, GS_BIN="/b/gray-scott")
+        clean.update(env)
+        if self.locked:
+            os.makedirs(os.path.join(vignette, "output", ".run_local.lock"))
         proc = subprocess.run(
-            ["bash", "./run_local.sh"],
+            ["bash", "./run_local.sh"] + list(more),
             cwd=vignette,
             env=clean,
             stdin=subprocess.DEVNULL,
@@ -354,8 +549,12 @@ class RunLocal(Temp):
             universal_newlines=True,
             timeout=60,
         )
-        with open(log) as handle:
-            return proc, [json.loads(line) for line in handle], vignette
+        said = []
+        if os.path.exists(log):
+            with open(log) as handle:
+                said = [json.loads(line) for line in handle]
+        self.modules = [modules for _, modules in said]
+        return proc, [call for call, _ in said], vignette
 
     @staticmethod
     def after(call, option):
@@ -398,6 +597,32 @@ class RunLocal(Temp):
         self.assertEqual(len(calls), 3)
         self.assertEqual(self.after(calls[2], "--sim-status"), "catalyst=3")
         self.assertEqual(self.after(calls[2], "--insitu-status"), "3")
+
+    def test_a_failed_verdict_fails_the_sweep(self):
+        proc, calls, _ = self.sweep("1 2", JUDGE_RC="1")
+        self.assertEqual((proc.returncode, len(calls)), (1, 10))
+
+    def test_extra_arguments_go_to_the_verdict_only(self):
+        _, calls, _ = self.sweep("1", "--machine", "shaheen")
+        self.assertEqual(calls[4][-2:], ["--machine", "shaheen"])
+        self.assertFalse(any("--machine" in call for call in calls[:4]))
+
+    def test_a_catalyst_build_of_its_own_runs_in_its_own_environment(self):
+        build = os.path.join(self.dir, "build")
+        os.makedirs(build)
+        with open(os.path.join(build, "MODULES.sh"), "w") as handle:
+            handle.write("export FROM_MODULES=yes GS_BIN=/other/gray-scott\n")
+        binary = os.path.join(build, "gray-scott")
+        proc, calls, _ = self.sweep("1", GS_BIN_CATALYST=binary)
+        self.assertEqual(len(calls), 5, proc.stdout)
+        self.assertEqual({self.after(c, "--gs-bin") for c in calls[:4]}, {binary})
+        self.assertEqual(self.modules, ["yes"] * 4 + [None])
+
+    def test_two_sweeps_cannot_share_an_output_directory(self):
+        self.locked = True
+        proc, calls, _ = self.sweep("1")
+        self.assertEqual((proc.returncode, calls), (2, []))
+        self.assertIn("in use by another run_local.sh", proc.stdout)
 
 
 if __name__ == "__main__":

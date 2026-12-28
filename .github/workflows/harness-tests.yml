@@ -25,6 +25,7 @@ on:
       - '*_Vignettes/ex*/*.py'
       - 'In_Situ_Vignettes/common/*.py'
       - 'In_Situ_Vignettes/gs*/gs*_validate.py'
+      - 'In_Situ_Vignettes/gs*/run_local.sh'
   pull_request:
     branches: [ '**' ]
     paths:
@@ -43,6 +44,7 @@ on:
       - '*_Vignettes/ex*/*.py'
       - 'In_Situ_Vignettes/common/*.py'
       - 'In_Situ_Vignettes/gs*/gs*_validate.py'
+      - 'In_Situ_Vignettes/gs*/run_local.sh'
   workflow_dispatch:
 
 concurrency:

@@ -67,8 +67,8 @@ after this one keep the detailed notes from the local validation work.
   two libraries (#187).
 - gs12 HybridReduceThenPostHoc: Catalyst saves a surface and a slice every
   100 steps and pvbatch draws two different pictures from them afterwards;
-  the verdict checks that the first is the picture drawn in situ and that
-  every rank count saves the same cells. `gs_vignette.py --posthoc-look`
+  the verdict checks that the first is the picture drawn in situ, at every
+  step, and that every rank count saves the same number of cells. `gs_vignette.py --posthoc-look`
   draws again from a finished run (#277).
 - The gsNN verdicts check the build: a run fails when its gray-scott was
   built from other source than the checkout's. Another commit passes when

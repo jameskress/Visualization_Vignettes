@@ -3,7 +3,7 @@
 Save a small part of the data while the simulation runs, and make the
 pictures from it later. Every 100 steps the Gray-Scott miniapp hands its
 128 × 128 × 128 grid to ParaView Catalyst, which saves two things: the surface
-where the V chemical's concentration is 0.2, and one slice through the middle.
+where the V chemical's concentration is 0.2, and one slice, half a cell from the middle.
 When the run is over, `pvbatch` (ParaView without its window) draws from them.
 Many production runs work this way.
 
@@ -14,8 +14,9 @@ Many production runs work this way.
 Both show step 900 and come from the same saved files. Left: the surface,
 coloured by the U chemical's concentration from 0.15 (blue) to 0.5 (red).
 Right: the front half taken away, in other colours and from another side. The
-slice fills the cut ends and shows V rising inside them, from 0.2 (black) to
-0.45 (pale yellow).
+surface shows U again, from 0.15 (purple) to 0.5 (yellow). The slice fills the
+cut ends and shows V rising inside them, from 0.2 (black) to 0.45 (pale
+yellow).
 
 ## What you will learn
 
@@ -59,6 +60,10 @@ GS_BIN=/path/to/gray-scott python3 ../common/gs_vignette.py --vignette-dir . \
     --variant catalyst --ranks 2 --work output/runs/catalyst_np2 --posthoc-look cutaway
 ```
 
+`--ranks` may be smaller than the run's. On a cluster, draw inside a job, after
+loading the build's `MODULES.sh` and setting `GS_LAUNCHER` as the `.sbat` file
+does.
+
 You can also open `gs12_surface_*.vtpd` and `gs12_slice_*.vtpd` in ParaView.
 
 ## The files
@@ -78,16 +83,16 @@ On the workstation (KW61316, ParaView 6.2.1, 28 Dec 2026), one run of each:
 
 | Ranks | Way | Written during the run, MB | In the simulation's output calls, s | Start to every picture, s | Then another look, s |
 | ---: | :--- | ---: | ---: | ---: | ---: |
-| 1 | save, then draw | 23.5 | 2.2 | 31.1 | 4.5 |
-| 1 | draw in situ | 1.9 | 3.5 | 27.9 | 27.9 |
-| 2 | save, then draw | 23.7 | 2.0 | 21.0 | 5.6 |
-| 2 | draw in situ | 1.9 | 4.6 | 18.1 | 18.1 |
-| 4 | save, then draw | 23.9 | 1.8 | 15.2 | 7.5 |
-| 4 | draw in situ | 1.9 | 6.0 | 12.6 | 12.6 |
+| 1 | save, then draw | 23.5 | 2.1 | 30.9 | 4.6 |
+| 1 | draw in situ | 1.9 | 3.4 | 27.7 | 27.7 |
+| 2 | save, then draw | 23.7 | 1.9 | 20.8 | 5.6 |
+| 2 | draw in situ | 1.9 | 4.4 | 18.1 | 18.1 |
+| 4 | save, then draw | 23.9 | 1.7 | 15.4 | 6.9 |
+| 4 | draw in situ | 1.9 | 5.9 | 12.6 | 12.6 |
 
 - *Written during the run* is the saved surface and slice, or the pictures.
-  U and V on the whole grid at the same 10 steps, as gs02 saves them, would be
-  335.5 MB, 14 times as much.
+  U and V on the whole grid at the same 10 steps are 335.5 MB of numbers
+  (8 bytes each), 14 times as much; in the files gs02 writes, 465 MB.
 - *In the simulation's output calls* is the time the simulation waited for
   Catalyst (`write_step`, slowest rank, summed over the 10 output steps).
 - *Start to every picture* is the simulation's loop plus, for the first way,
@@ -95,20 +100,25 @@ On the workstation (KW61316, ParaView 6.2.1, 28 Dec 2026), one run of each:
 - *Then another look* is one more `pvbatch` run, or the simulation's loop
   again: in situ, a new picture needs a new run.
 
-The first picture comes a few seconds later than in situ. Every one after it
-is sooner, and its cost does not depend on how long the simulation ran: here
-that saves seconds, after a day-long run it saves a day.
+The first set of pictures is complete a few seconds later than in situ. The
+next one costs a `pvbatch` run instead of a simulation, and that cost depends on
+how many steps were saved, not on how long the simulation ran. This run lasts
+seconds, so there is little to save, and less on more ranks: they make the
+simulation faster but not `pvbatch`. On 16 ranks of a Shaheen node another look
+took 5.0 s, against 6.1 s for the simulation again. After a day-long run it is
+still a matter of seconds, against a day.
 
 ## What to know before you use it
 
 - **Decide what to keep before the run.** The saved surface is v = 0.2 and the
-  slice is at z = 6.35. A surface at another value, or a slice elsewhere, needs
-  the simulation again. Other colours, cameras and cuts do not.
+  slice is at z = 6.35 (the grid goes from 0 to 12.8). A surface at another
+  value, or a slice elsewhere, needs the simulation again. Other colours,
+  cameras and cuts do not.
 - **A surface is not always small.** Its size follows the pattern, not the
   grid: 0.09 MB at step 0 and 3.7 MB at step 900, and still growing. On a 64³
-  grid run for 5000 steps the pattern fills the box, and the surface and slice
-  took 40 MB against 42 MB for the whole grid. The slice is 1.0 MB at every
-  step.
+  grid run for 5000 steps and saved every 500, the pattern fills the box: the
+  surface and slice took 40 MB, and U and V on the whole grid are 42 MB of
+  numbers. The slice is 1.0 MB at every step.
 - **Save each cell once.** Each rank also holds copies of its neighbours' cells
   (ghost cells), which the surface needs to have no gaps between ranks.
   `RemoveGhostInformation` drops the copies before saving. Without it, cells at
@@ -125,12 +135,13 @@ JSON, as every other vignette does. It fails when:
 - a simulation exited non-zero, or the output was not on exactly steps 0,
   100, ..., 900;
 - a step has no saved surface or slice, or the final one is empty;
-- a slice does not hold exactly one square per grid cell of the plane
+- a slice does not hold as many squares as the plane has grid cells
   (128 × 128), or the surface or slice has a different number of cells than on
   the first rank count, at any step;
-- `pvbatch` failed, or a picture is missing or blank;
-- the final picture drawn from the saved surface differs from the one drawn in
-  situ (by more than 0.1% of pixels; on the workstation they are identical);
+- `pvbatch` failed, a picture is missing, or two steps have the same picture;
+- at any step, the picture drawn from the saved surface differs from the one
+  drawn in situ (by more than 0.1% of pixels; on the workstation they are
+  identical);
 - a final picture differs from the first rank count's, or from the baseline in
   `Testing/Baseline/`.
 

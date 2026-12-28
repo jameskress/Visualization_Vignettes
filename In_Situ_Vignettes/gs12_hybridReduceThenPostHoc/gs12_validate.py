@@ -17,10 +17,11 @@
 #
 #   It runs Catalyst's VTPD extractor and pvbatch's reader of those files on
 #   each site's stack. It fails when a step's surface or slice is missing, when
-#   a part of either is saved twice or not at all on some rank count (which a
-#   picture does not show), when pvbatch cannot draw from them, when the
-#   picture drawn from the saved surface is not the one drawn in situ, or when
-#   a picture differs from another rank count's or from the baseline.
+#   either holds more or fewer cells than it should or than on another rank
+#   count (cells saved twice do not show in a picture), when pvbatch cannot
+#   draw from them, when a picture drawn from the saved surface is not the one
+#   drawn in situ at that step, or when a final picture differs from another
+#   rank count's or from the baseline.
 #
 # Run by run_local.sh and the site .sbat scripts after the runs of one rank
 # count:
@@ -32,6 +33,7 @@
 # Author: James Kress, <james@jameskress.com>
 
 import glob
+import hashlib
 import os
 import re
 import sys
@@ -87,7 +89,8 @@ def cells_by_step(run_dir, name):
 
 
 def judge_saved(ctx, args, run):
-    """The saved surface and slice: there for every step, each cell once."""
+    """The saved surface and slice: there for every step, with the number of
+    cells they should have."""
     reference_dir = args.reference_runs.get("catalyst")
     for name in SAVED:
         gs_vignette.judge_file_steps(
@@ -109,9 +112,11 @@ def judge_saved(ctx, args, run):
             want = run["problem"]["L"] ** 2
             wrong = {step: n for step, n in counts.items() if n != want}
             ctx.assert_true(
-                "catalyst: every slice covers the plane once",
+                "catalyst: every slice has one cell per grid cell of the plane",
                 bool(counts) and not wrong,
-                "cells by step {0}, expected {1}".format(wrong, want),
+                "expected {0}, got (by step) {1}".format(want, wrong)
+                if wrong
+                else "{0} cells at each of {1} steps".format(want, len(counts)),
             )
         if reference_dir:
             reference = cells_by_step(reference_dir, name)
@@ -123,9 +128,14 @@ def judge_saved(ctx, args, run):
             )
 
 
+def digest(path):
+    with open(path, "rb") as handle:
+        return hashlib.sha256(handle.read()).digest()
+
+
 def judge_look(ctx, verify, args, run, look):
-    """One pvbatch run on the saved data. Returns (final picture, wall time);
-    the time is None when pvbatch failed."""
+    """One pvbatch run on the saved data. Returns (pictures, wall time); the
+    time is None when pvbatch failed or ran on another rank count."""
     run_dir = run["run_dir"]
     path = os.path.join(run_dir, "posthoc_{0}_launch.json".format(look))
     launch = gs_vignette.read_json(path) if os.path.isfile(path) else None
@@ -137,9 +147,54 @@ def judge_look(ctx, verify, args, run, look):
         else "pvbatch did not run (the simulation failed?)",
     )
     pattern = "gs12_{0}_*.png".format(look)
-    _, last = gs_vignette.judge_images(ctx, look, run_dir, pattern, run["expected"])
+    images, last = gs_vignette.judge_images(
+        ctx, look, run_dir, pattern, run["expected"]
+    )
+    # The pattern grows from step to step, so two equal pictures mean that
+    # one step was drawn twice.
+    different = {digest(path) for path in images}
+    ctx.assert_true(
+        "{0}: every step has a picture of its own".format(look),
+        len(different) == len(images),
+        "{0} different pictures in {1} files".format(len(different), len(images)),
+    )
     gs_vignette.judge_final_image(ctx, verify, HERE, args, look, last, pattern)
-    return last, launch["wall_s"] if drawn else None
+    if not drawn:
+        return images, None
+    if launch.get("ranks") != args.ranks:
+        ctx.log(
+            "{0}: drawn again on {1} rank(s), not on the run's {2}; its time is "
+            "left out of the table".format(look, launch.get("ranks"), args.ranks)
+        )
+        return images, None
+    return images, launch["wall_s"]
+
+
+def judge_against_insitu(ctx, verify, saved, insitu, expected):
+    """The headline check: at every step, the picture drawn from the saved
+    surface is the one drawn in situ, so saving only the surface lost nothing
+    this picture needs."""
+    ours, theirs = (
+        {gs_vignette.step_in_name(path): path for path in images}
+        for images in (saved, insitu)
+    )
+    differ = []
+    for step in expected:
+        if step not in ours or step not in theirs:
+            differ.append("{0}: a picture is missing".format(step))
+            continue
+        result = verify.compare_single_image(
+            theirs[step], ours[step], verify.DEFAULT_IMAGE_TOLERANCE
+        )
+        if verify.is_image_failure(result["status"]):
+            differ.append("{0}: {1}".format(step, result.get("detail", "")))
+    ctx.assert_true(
+        "at every step, the picture from the saved surface is the one drawn in situ",
+        bool(expected) and not differ,
+        "steps that differ: " + "; ".join(differ)
+        if differ
+        else "{0} steps compared".format(len(expected)),
+    )
 
 
 def seconds(value):
@@ -224,23 +279,15 @@ def main(argv=None):
 
         run = gs_vignette.judge_run(ctx, args, "catalyst")
         judge_saved(ctx, args, run)
-        finals, walls = {}, {}
+        pictures, walls = {}, {}
         for look in LOOKS:
-            finals[look], walls[look] = judge_look(ctx, verify, args, run, look)
+            pictures[look], walls[look] = judge_look(ctx, verify, args, run, look)
 
         insitu = gs_vignette.judge_run(ctx, args, INSITU)
-        images, last = gs_vignette.judge_images(
+        images, _ = gs_vignette.judge_images(
             ctx, INSITU, insitu["run_dir"], "gs12_insitu_*.png", insitu["expected"]
         )
-        # The headline check: nothing the picture needs was lost by saving
-        # only the surface.
-        gs_vignette.compare_final(
-            ctx,
-            verify,
-            "the picture from the saved surface is the one drawn in situ",
-            last,
-            finals["same"],
-        )
+        judge_against_insitu(ctx, verify, pictures["same"], images, run["expected"])
         drawn = gs_vignette.files_bytes(images)
         for each in (run, insitu):
             gs_vignette.log_cost(ctx, each)
