@@ -1796,6 +1796,40 @@ def not_blessable(run_result):
     return None
 
 
+def newer_than_result(test_dir):
+    """Why output on disk is not the saved result's, or None: a file that
+    --bless reads is newer than run_result.json, which a run writes last. A
+    job sent with --submit writes output but no result, so an earlier run's
+    result would vouch for it, finished or not (CodeRabbit on #267)."""
+    testing_dir = os.path.join(test_dir, "Testing")
+    paths = [os.path.join(testing_dir, vignette_script_name(test_dir) + RESULTS_SUFFIX)]
+    try:
+        for root, _, names in os.walk(
+            os.path.join(test_dir, "output"), onerror=_unlisted
+        ):
+            paths.extend(os.path.join(root, name) for name in names)
+        written = os.stat(os.path.join(testing_dir, RUN_RESULT_FILENAME)).st_mtime_ns
+        for path in paths:
+            if os.path.exists(path) and os.stat(path).st_mtime_ns > written:
+                return (
+                    "{0} is newer than {1}, so another run wrote it (a submitted "
+                    "job, say) and nothing says that run finished; run the "
+                    "vignette with --bless".format(
+                        os.path.relpath(path, test_dir), RUN_RESULT_FILENAME
+                    )
+                )
+    except OSError as exc:
+        return "cannot tell which run wrote the output: {0}".format(exc)
+    return None
+
+
+def _unlisted(exc):
+    # os.walk skips a directory it cannot list unless told; a missing output/
+    # has nothing to bless.
+    if not isinstance(exc, FileNotFoundError):
+        raise exc
+
+
 def gpu_exemption_applies(testing_dir, non_gpu_machine):
     """The GPU exemption excuses a GPU result on a CPU machine, never a
     vignette that did not run. One rule for the exit status (check_failure)
@@ -3273,12 +3307,16 @@ def run_test(test_dir, dir_name, args):
     # --generate-metrics has no run of its own: the saved verdict is the one
     # to check, or a partial copy back would be blessed (CodeRabbit on #267).
     verdict = run_result if run_result is not None else read_run_result(testing_dir)
-    if args.bless and not_blessable(verdict):
-        # Output that did not all come back, or a run the suite cannot vouch
-        # for, would replace baselines with a partial or unknown set.
-        print("  not blessed: {0}".format(not_blessable(verdict)))
-    elif args.bless:
-        bless_test(test_dir, args)
+    if args.bless:
+        refused = not_blessable(verdict)
+        if not refused and run_result is None:
+            refused = newer_than_result(test_dir)
+        if refused:
+            # Output that did not all come back, or a run the suite cannot
+            # vouch for, would replace baselines with a partial or unknown set.
+            print("  not blessed: {0}".format(refused))
+        else:
+            bless_test(test_dir, args)
 
     # Clear verdicts an earlier run left: the numeric, CSV and text files
     # below are written only when this run has something to compare, so a

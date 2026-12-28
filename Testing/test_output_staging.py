@@ -2551,6 +2551,55 @@ class ThirdPreReview(StagingBase):
                         )
                 self.assertEqual(bless.called, blessed)
 
+    def test_output_newer_than_the_saved_result_is_not_blessed(self):
+        # CodeRabbit on #267: a submitted job writes output but no result, so
+        # an earlier run's pass let --generate-metrics --bless record a job
+        # that was still running.
+        image = os.path.join(self.vignette, "output", "a.png")
+        nested = os.path.join(self.vignette, "output", "frames", "b.png")
+        numbers = os.path.join(
+            self.testing,
+            test_suite.vignette_script_name(self.vignette) + "_results.json",
+        )
+        saved = os.path.join(self.testing, "run_result.json")
+
+        def bless():
+            with mock.patch.object(test_suite, "bless_test") as recorded:
+                with mock.patch("sys.stdout"):
+                    test_suite.run_test(
+                        self.vignette,
+                        "ex99_demo",
+                        self.args("--generate-metrics", "--bless"),
+                    )
+            return recorded.called
+
+        ended = time.time_ns() + 60 * 10**9  # after the fixture's own files
+        for newer in (None, image, nested, numbers):
+            with self.subTest(newer=newer):
+                for path in (image, nested, numbers):
+                    self.write(path, "{}")
+                test_suite.write_run_result_file(
+                    self.testing, {"succeeded": True, "vignette_status": "ok"}
+                )
+                for path in (image, nested, numbers):
+                    os.utime(path, ns=(ended, ended))
+                os.utime(saved, ns=(ended, ended))
+                self.assertTrue(bless())  # the run's own output
+                if newer:
+                    os.utime(newer, ns=(ended + 10**6, ended + 10**6))
+                    self.assertFalse(bless())
+
+    def test_output_that_cannot_be_listed_is_not_blessed(self):
+        os.makedirs(os.path.join(self.vignette, "output"), exist_ok=True)
+        test_suite.write_run_result_file(
+            self.testing, {"succeeded": True, "vignette_status": "ok"}
+        )
+        self.assertIsNone(test_suite.newer_than_result(self.vignette))
+        with mock.patch.object(
+            test_suite.os, "scandir", side_effect=PermissionError(13, "denied")
+        ):
+            self.assertIn("cannot tell", test_suite.newer_than_result(self.vignette))
+
     def copy_back_with(self, result, broken=None):
         """Copy a run back; the names in the order they arrived."""
         run_dir, snapshot = test_suite.stage_copy(self.vignette, self.stage)

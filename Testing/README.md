@@ -351,6 +351,8 @@ like.
 
 A local run clears `output/` as it starts. `--generate-metrics --bless` does not:
 what is in `output/` then ends up in the baseline, an older run's files included.
+It refuses when any of it is newer than `run_result.json`: another run wrote that,
+a submitted job for example, and nothing says it finished.
 
 ### Updating a baseline
 
