@@ -146,11 +146,19 @@ def base_document(repo, base, path):
 # An absolute or home path anywhere in a string: /home/me/x, --file=~/x,
 # -L/home/me/lib, --prefix/home/me, file:///home/me, //home/me, ~me/x,
 # $HOME/x, C:\Users\me, \\server\share. "MB/s", "and/or" and "https://..."
-# are not.
+# are not. After a character that ends a word, as in "(Blackwell)/PCIe/SSE2",
+# or an option's name, only under a directory that such paths start with.
+_HOME = r"\$\{?[A-Za-z_]\w*\}?|~(?:[A-Za-z][\w.-]*)?"
+_ROOT = (
+    r"/(?:home\d*|[Uu]sers?|root|private|scratch\w*|projects?|work|data|lustre|"
+    r"gpfs|nfs|ibex|sw|opt|usr|var|tmp|mnt|media|srv|etc)"
+)
+_OPENS = r"(?:^|[\s=:,;|@`'\"(\[{<>])"
 PRIVATE_PATH = re.compile(
-    r"""(?:(?:^|[\s=:,;|@`'"()\[\]{}<>+&%*!?#-])(?:--?[A-Za-z][A-Za-z0-9-]*)?|"""
-    r"""file://|(?:^|[\s='"(,;])/)"""
-    r"""(?:(?:\$\{?[A-Za-z_]\w*\}?|~(?:[A-Za-z][\w.-]*)?|/[^\s/:,'"=]+)/|[A-Za-z]:[\\/]|\\\\\w)[^\s]"""
+    r"(?:{opens}(?:--?[A-Za-z])?|file://|(?:^|[\s='\"(,;])/)"
+    r"(?:(?:{home}|/[^\s/:,'\"=]+)/|[A-Za-z]:[\\/]|\\\\\w)[^\s]"
+    r"|(?:[)\]}}%!?#*+&-]|{opens}--?[A-Za-z][A-Za-z0-9-]{{0,40}})"
+    r"(?:{home}|{root})/[^\s]".format(opens=_OPENS, home=_HOME, root=_ROOT)
 )
 
 

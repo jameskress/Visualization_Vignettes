@@ -765,8 +765,24 @@ class Submission(unittest.TestCase):
             ),
             [],
         )
+        # Slashes in ordinary text, a graphics driver's name among them.
+        for text in (
+            "NVIDIA RTX PRO 6000 (Blackwell)/PCIe/SSE2",
+            "rate (MB)/s/node",
+            "[1]/2/3",
+            "-O2/-O3/-Os",
+            "C#/F#/VB",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(problems(note=text), [])
+        # And a long odd string is answered at once, not in minutes.
+        began = time.time()
+        self.assertEqual(problems(note="--a" * 20000), [])
+        self.assertLess(time.time() - began, 2)
         for fields in (
             {"build": {"launcher_spec": "/home/me/mpi/bin/mpiexec -n 2"}},
+            {"note": "-L/apps/me/lib"},
+            {"note": "(/apps/me/lib)"},
             {"insitu": [{"build_tree": "/home/me/gs/install"}]},
             {"note": "--hostfile=~/hosts"},
             {"note": "C:\\Users\\me\\x"},

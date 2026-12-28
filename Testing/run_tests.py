@@ -42,6 +42,7 @@
 import argparse
 import contextlib
 import csv
+import glob
 import hashlib
 import json
 import math
@@ -1790,6 +1791,15 @@ def run_local_paraview(script_path, vignette_args, output_dir, args):
 INSITU_RUNNER = "run_local.sh"
 GS_BUILD_FILE = "gs_build.json"  # gs_vignette.BUILD_INFO_FILE
 INSITU_LAUNCHERS = ("mpiexec", "mpirun", "srun")
+# Others a site's job script may name; the record can too.
+KNOWN_LAUNCHERS = INSITU_LAUNCHERS + (
+    "mpiexec.hydra",
+    "orterun",
+    "prun",
+    "aprun",
+    "jsrun",
+    "ibrun",
+)
 
 
 # What a launcher spec may say in a published record: the launcher, option and
@@ -1798,26 +1808,30 @@ INSITU_LAUNCHERS = ("mpiexec", "mpirun", "srun")
 # secret, and so could the same words and numbers after another option.
 LEFT_OUT = "<...>"
 _LAYOUT_VALUE = re.compile(
-    r"(?:(?:\{ranks\}|\d+|ppr|pe|none|no|yes|cores?|sockets?|nodes?|numa|local|"
+    r"(?:(?:\{ranks\}|0x[0-9a-f]+|\d+(?:-\d+)?|\*|plane|ppr|pe|none|no|yes|cores?|sockets?|nodes?|numa|local|"
     r"l[123]cache|package|hwthreads?|threads?|slots?|rank|rank_ldom|ldoms?|board|"
+    r"(?:cores|threads|sockets|ll_caches|numa_domains)\(\d+\)|"
+    r"single|per_task|map_gpu|mask_gpu|overload-allowed|no-overload|"
     r"closest|block|cyclic|fcyclic|map_cpu|mask_cpu|verbose|quiet|v|q|"
-    r"nomultithread|multithread|compute_bound|memory_bound|close|spread|true|false)(?:[:,=]|$))+"
+    r"nomultithread|multithread|compute_bound|memory_bound|close|spread|true|false)(?:[:,=]|$))+",
+    re.I,
 )
 _LAYOUT_OPTIONS = re.compile(
     r"--?(?:bind-to|map-by|rank-by)|--(?:cpu|mem|gpu)-bind|--hint|"
     r"--distribution|-m|OMP_PROC_BIND|OMP_PLACES"
 )
-_COUNT = re.compile(r"(?:\{ranks\}|\d+)(?:[:,=]\d+)*")
+_COUNT = re.compile(r"(?:\{ranks\}|\d+)(?:[:,=-]\d+)*")
 # What a plain number may follow. After any other option it can say who rather
 # than how many: --uid, --account.
 _COUNT_OPTIONS = re.compile(
-    r"-(?:n|N|c|G|K|ppn)|--?(?:n|np|npernode|npersocket|cpu-set)|"
+    r"-(?:n|N|c|G|K|ppn|perhost)|--?(?:n|np|npernode|npersocket|cpu-set)|"
     r"--kill-on-bad-exit|\w+_THREADS|"
     r"--[a-z-]*(?:tasks|nodes|cpus|gpus|cores|sockets|threads)[a-z-]*"
 )
 _LONG_OPTIONS_ONE_DASH = (
     "-np",
     "-ppn",
+    "-perhost",
     "-npernode",
     "-npersocket",
     "-bind-to",
@@ -1838,7 +1852,7 @@ def _public_value(value, option):
 
 
 def _public_word(word, after=None, launcher=None):
-    if os.path.basename(word) in INSITU_LAUNCHERS + ("env",):
+    if os.path.basename(word) in KNOWN_LAUNCHERS + ("env",):
         return os.path.basename(word)
     if _public_value(word, after) or word in _LONG_OPTIONS_ONE_DASH:
         return word
@@ -1929,15 +1943,15 @@ def resolve_insitu_launcher(launcher, nodes=1, threads=None, ranks=1):
 
 
 def launcher_name(spec):
-    """srun, mpiexec or mpirun when the GS_LAUNCHER spec runs one (also by
-    path, or after env VAR=...), else "other": the name is published, and a
+    """srun, mpiexec or another of KNOWN_LAUNCHERS when the GS_LAUNCHER spec
+    runs one (also by path, or after env VAR=...), else "other": the name is published, and a
     wrapper script's can be a user's."""
     try:
         words = [os.path.basename(w) for w in shlex.split(spec)]
     except ValueError:
         words = [os.path.basename(w) for w in spec.split()]
     for word in words:
-        if word in INSITU_LAUNCHERS:
+        if word in KNOWN_LAUNCHERS:
             return word
     return "other"
 
@@ -2096,6 +2110,15 @@ def insitu_entries(output_root, ranks, document, started_at=None):
     return entries
 
 
+def _has_baseline(test_dir, variant):
+    """Whether somebody blessed a picture of this variant, for any site."""
+    name = "*_{0}.png".format(glob.escape(variant))
+    root = os.path.join(glob.escape(test_dir), "Testing", "Baseline")
+    return bool(
+        glob.glob(os.path.join(root, name)) or glob.glob(os.path.join(root, "*", name))
+    )
+
+
 def _apply_insitu_verdict(payload, output_root, ranks, started_at):
     """The validator's results JSON is the verdict; run_local.sh's exit
     status must agree (it fails when a launch or the validator failed)."""
@@ -2157,7 +2180,21 @@ def _apply_insitu_verdict(payload, output_root, ranks, started_at):
                 or any(str(i).endswith("_{0}.png".format(e["variant"])) for i in drawn)
             )
         ]
-        if missing:
+        # One that somebody blessed a picture for should have drawn it.
+        absent = [
+            e["variant"]
+            for e in entries
+            if e["image_verdict"] is None
+            and e["variant"] not in missing
+            and _has_baseline(os.path.dirname(output_root), e["variant"])
+        ]
+        if absent:
+            payload[
+                "error"
+            ] = "{0} drew no image, but Testing/Baseline/ has one".format(
+                ", ".join(absent)
+            )
+        elif missing:
             payload["error"] = (
                 "no baseline image for {0}: copy the final image from {1} to "
                 "Testing/Baseline/ after checking it (the in situ suite has "

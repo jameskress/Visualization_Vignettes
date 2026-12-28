@@ -232,6 +232,20 @@ class Runner(unittest.TestCase):
                 self.assertEqual(result["succeeded"], passes, result.get("error"))
                 self.assertEqual(code, 0 if passes else 1)
 
+    def test_a_variant_with_a_baseline_that_drew_nothing_fails(self):
+        # Somebody blessed a picture for it: it should have drawn one.
+        os.environ["FAKE_CATALYST_NAME"] = "was never drawn"
+        os.environ["FAKE_IMAGES"] = '["gs99_demo_ascent.png"]'
+        baselines = os.path.join(self.vignette, "Testing", "Baseline")
+        for where in (baselines, os.path.join(baselines, "site-a")):
+            with self.subTest(where=os.path.relpath(where, self.vignette)):
+                os.makedirs(where)
+                open(os.path.join(where, "gs99_demo_catalyst.png"), "w").close()
+                code, result = self.run_it("--tool", "insitu")
+                self.assertEqual(code, 1)
+                self.assertIn("catalyst drew no image", result["error"])
+                shutil.rmtree(baselines)
+
     def test_a_variants_list_in_the_shell_does_not_drop_a_backend(self):
         os.environ["VARIANTS"] = "ascent"
         _, result = self.run_it("--tool", "insitu")
@@ -724,6 +738,26 @@ class Runner(unittest.TestCase):
         ):
             with self.subTest(spec=spec):
                 self.assertEqual(run_tests.public_launcher_spec(spec), public or spec)
+
+    def test_layout_values_are_published_in_the_forms_the_launchers_take(self):
+        for spec in (
+            "mpirun -n {ranks} --map-by ppr:2:socket:PE=4",
+            "mpirun -n {ranks} --bind-to core:overload-allowed --cpu-set 0-3",
+            "srun --nodes=2-4 --cpu-bind=mask_cpu:0xff --gpu-bind=single:1",
+            "srun -m plane=4 --distribution=*:cyclic -n {ranks}",
+            "env OMP_PLACES=cores(4) mpiexec.hydra -perhost 4 -n {ranks}",
+        ):
+            with self.subTest(spec=spec):
+                self.assertEqual(run_tests.public_launcher_spec(spec), spec)
+
+    def test_known_launchers_are_named(self):
+        for spec, name in (
+            ("/opt/x/bin/mpiexec.hydra -n {ranks}", "mpiexec.hydra"),
+            ("aprun -n {ranks}", "aprun"),
+            ("jsrun -n {ranks}", "jsrun"),
+        ):
+            with self.subTest(spec=spec):
+                self.assertEqual(run_tests.launcher_name(spec), name)
 
     def test_a_wrapper_script_is_not_named_in_the_record(self):
         # Its file name can be a user's.
