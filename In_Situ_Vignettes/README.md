@@ -177,40 +177,50 @@ cd In_Situ_Vignettes/gs01_firstInSituImage
 GS_BIN=/path/to/gray-scott ./run_local.sh
 ```
 
-The build must match the checkout. Every run's `metadata.json` records the
-commit its gray-scott was built from, and each verdict compares it with the
-checkout's commit, found much the same way: the commit a `git archive`
-export carries, else git (asked from the tree alone, so `GIT_DIR` and its
-kin are ignored, and only when the commit git checks out holds the miniapp's
-`cmake/gs_build_info.cmake` at its path, not merely staged: a copy inside
-another, unrelated checkout is not that checkout's commit), else the
-`GS_SOURCE_COMMIT` environment variable. For the checkout, that variable
-stands in only when git knows nothing of the tree (git not installed, no
-repository, including one hidden by `GIT_CEILING_DIRECTORIES` or a
-filesystem boundary, or one that does not hold the tree, with or without a
-commit of its own); when git refuses it (such as the tree staged in a
-repository with no commit yet, where the staged tree is all git has, unlike
-one with commits whose HEAD simply lacks the tree; a clone another account
-owns: "dubious ownership", or a `.git` link to a repository that is gone, or
-an index git cannot read), the check fails with git's reason, so a value
-left over from an export build cannot pass a stale build. (The build takes
-the variable whenever git gives no commit; a stale value there makes the
-commits differ, and the check fails, unless the checkout is later moved to
-that very commit or the verdict also takes the same value, from a tree git
-knows nothing of.) A run built from another commit fails the check "the
-build matches the checkout", and the message names both commits: rebuild
-with your site's script in `Miniapps/gray-scott/sites/` (or, on your own
-machine, the CMake presets;
+The build must have the checkout's gray-scott source. Every run's
+`metadata.json` records the commit its gray-scott was built from, and each
+verdict compares it with the checkout's commit, found much the same way: the
+commit a `git archive` export carries, else git (asked from the tree alone,
+so `GIT_DIR` and its kin are ignored, and only when the commit git checks
+out holds the miniapp's `cmake/gs_build_info.cmake` at its path, not merely
+staged: a copy inside another, unrelated checkout is not that checkout's
+commit), else the `GS_SOURCE_COMMIT` environment variable. For the checkout,
+that variable stands in only when git knows nothing of the tree (git not
+installed, no repository, including one hidden by `GIT_CEILING_DIRECTORIES`
+or a filesystem boundary, or one that does not hold the tree, with or
+without a commit of its own); when git refuses it (such as the tree staged
+in a repository with no commit yet, where the staged tree is all git has,
+unlike one with commits whose HEAD simply lacks the tree; a clone another
+account owns: "dubious ownership", or a `.git` link to a repository that is
+gone, or an index git cannot read), the check fails with git's reason, so a
+value left over from an export build cannot pass a stale build. (The build
+takes the variable whenever git gives no commit; a stale value there passes
+the check when that commit's source is the checkout's.)
+
+When the two commits differ, git compares the gray-scott source in them:
+everything in `Miniapps/gray-scott` but its `sites/`, `docs/`, `tests/` and
+`.md` files. The same source passes, so a new commit that changes only
+documents, vignettes or tests needs no new build. If site scripts in
+`sites/` differ, the verdict warns: they set the modules and the ParaView a
+build uses, which the check does not look at. The run fails the check "the
+build matches the checkout", and the message names both commits, when
+
+- the source differs (the message names files);
+- the clone does not have the build's commit (`git fetch`, or
+  `git fetch --unshallow` in a shallow clone, may bring it);
+- there is no git history to compare with, as in a `git archive` export:
+  there the two commits must be the same.
+
+Then rebuild with your site's script in `Miniapps/gray-scott/sites/` (or, on
+your own machine, the CMake presets;
 [Build](../Miniapps/gray-scott/README.md#build)), or run from a checkout of
-the build's commit, and run again.
-The check reads the finished runs, so a stale build is found after the
-launches, not before them. Every new commit, documents included, needs a
-new build. A matching commit is not proof of a clean tree. Uncommitted
-edits do not fail the check; the verdict warns about two kinds, in its
-output and its results: gray-scott was built with edits to tracked files
-somewhere in the repository, or this checkout has edits to tracked files
-of the miniapp's sources (its site scripts and documents aside) that the
-build may not have. Files git does not track are not looked at, and an
+the build's commit, and run again. The check reads the finished runs, so a
+stale build is found after the launches, not before them. A matching commit
+is not proof of a clean tree. Uncommitted edits do not fail the check; the
+verdict warns about two kinds, in its output and its results: gray-scott was
+built with edits to tracked files somewhere in the repository, or this
+checkout has edits to tracked files of the miniapp's source (as above) that
+the build may not have. Files git does not track are not looked at, and an
 export or a copy has no git to ask, so its edits are not seen at all.
 
 After the simulation the launcher writes `gs_build.json` in the run

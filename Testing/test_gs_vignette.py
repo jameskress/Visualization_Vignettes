@@ -951,7 +951,7 @@ def git_in(path, *args):
 
 class BuildCheck(Temp):
     """#182: the run's metadata.json names the commit the binary was built
-    from; the verdict fails a run built from another commit than the
+    from; the verdict fails a run whose gray-scott source is not the
     checkout's, and notes uncommitted edits without failing on them."""
 
     def setUp(self):
@@ -1270,6 +1270,115 @@ class BuildCheck(Temp):
         self.assertIn("Rebuild", detail)
         # Or run the checkout the build was made from (a site install).
         self.assertIn("git checkout " + other[:12], detail)
+
+    def commit_change(self, *names):
+        """A new commit that changes these files of the checkout."""
+        for name in names:
+            path = os.path.join(self.tree, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a") as h:
+                h.write("changed\n")
+        git_in(self.tree, "add", "-A")
+        git_in(self.tree, "commit", "-q", "-m", "change")
+        return git_in(self.tree, "rev-parse", "HEAD")
+
+    def test_another_commit_with_the_same_source_passes(self):
+        # A new commit needs no new build when nothing that is built changed.
+        head = self.commit_change(
+            "README.md",
+            "In_Situ_Vignettes/gs01/gs01.py",
+            "Miniapps/gray-scott/README.md",
+            "Miniapps/gray-scott/analysis/notes.md",
+            "Miniapps/gray-scott/docs/guide.txt",
+            "Miniapps/gray-scott/tests/test_a.cpp",
+        )
+        # Either way round: the build may also be of the later commit.
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
+        self.assertIn(self.head[:12], detail)
+        self.assertIn(head[:12], detail)
+        self.assertTrue(self.check(self.meta(self.head[:8]))[0])
+        git_in(self.tree, "checkout", "-q", self.head)
+        self.assertTrue(self.check(self.meta(head))[0])
+
+    def test_another_commit_with_other_source_fails(self):
+        for name in (
+            "main.cpp",
+            "CMakeLists.txt",
+            "analysis/main.cpp",
+            "cmake/gs_build_info.cmake",
+            "simulation/sites/a.cpp",
+        ):
+            with self.subTest(name=name):
+                built = git_in(self.tree, "rev-parse", "HEAD")
+                head = self.commit_change("Miniapps/gray-scott/" + name)
+                ok, detail, _ = self.check(self.meta(built))
+                self.assertFalse(ok)
+                for word in (built[:12], head[:12], name, "Rebuild"):
+                    self.assertIn(word, detail)
+
+    def test_a_moved_or_removed_source_fails(self):
+        old = os.path.join(self.gs, "main.cpp")
+        os.makedirs(os.path.join(self.gs, "docs"))
+        # Into a directory that is not compared: the source is gone.
+        os.rename(old, os.path.join(self.gs, "docs", "main.cpp"))
+        git_in(self.tree, "add", "-A")
+        git_in(self.tree, "commit", "-q", "-m", "moved")
+        ok, detail, _ = self.check(self.meta(self.head))
+        self.assertFalse(ok)
+        self.assertIn("main.cpp", detail)
+
+    def test_other_site_scripts_pass_with_a_warning(self):
+        self.commit_change(
+            "Miniapps/gray-scott/sites/ibex/MODULES.sh",
+            "Miniapps/gray-scott/sites/shaheen/README.md",
+        )
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("sites/ibex/MODULES.sh", notes[0])
+        # A document builds nothing.
+        self.assertNotIn("shaheen", notes[0])
+
+    def test_the_builds_edits_are_noted_for_another_commit_too(self):
+        self.commit_change("README.md")
+        ok, detail, notes = self.check(self.meta(self.head, dirty=True))
+        self.assertTrue(ok, detail)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("uncommitted edits somewhere", notes[0])
+
+    def test_a_build_commit_git_does_not_have_fails(self):
+        # A shallow clone, or a commit never pushed.
+        for name in ("a branch", None):
+            if name:
+                # A branch whose name reads like the short commit is not it.
+                git_in(self.tree, "branch", "1111111")
+            ok, detail, _ = self.check(self.meta("1111111"))
+            self.assertFalse(ok)
+            self.assertIn("does not have commit 1111111", detail)
+            self.assertIn("git fetch", detail)
+            if name:
+                git_in(self.tree, "branch", "-D", "1111111")
+
+    def test_without_git_history_the_commits_must_be_equal(self):
+        built = self.head
+        head = self.commit_change("README.md")
+        # An export's commit is its file's, though a .git is there too.
+        with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "w") as h:
+            h.write(head + "\n")
+        ok, detail, _ = self.check(self.meta(built))
+        self.assertFalse(ok)
+        self.assertIn("no git history", detail)
+        self.assertTrue(self.check(self.meta(head))[0])
+        # And a copy whose commit GS_SOURCE_COMMIT gives.
+        git_in(self.tree, "checkout", "-q", "--", ".")
+        shutil.rmtree(os.path.join(self.tree, ".git"))
+        os.environ["GS_SOURCE_COMMIT"] = head
+        ok, detail, _ = self.check(self.meta(built))
+        self.assertFalse(ok)
+        self.assertIn("no git history", detail)
+        self.assertTrue(self.check(self.meta(head))[0])
 
     def test_unknown_commits_fail(self):
         for meta in (self.meta("unknown"), self.meta(None), self.meta(""), {}):

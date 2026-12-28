@@ -137,12 +137,24 @@ def gs_binary(explicit=None, variant=None):
 
 # The build check (#182). Every run's metadata.json records the commit its
 # gray-scott was built from (cmake/gs_build_info.cmake); the verdict compares
-# it with the checkout it runs from, found much the same way, so a run of a build
-# made from another commit fails instead of being judged against baselines
-# it was not made for. Uncommitted edits, in the build or in the checkout's
-# miniapp, are noted, not failed: a developer's run of their own edits is
-# the point of a local build.
+# it with the checkout it runs from, found much the same way, so a run of a
+# build made from other gray-scott source fails instead of being judged
+# against baselines it was not made for. Another commit with the same source
+# passes: a merged document needs no new build. Uncommitted edits, in the
+# build or in the checkout's miniapp, are noted, not failed: a developer's
+# run of their own edits is the point of a local build.
 GS_DIR = os.path.join("Miniapps", "gray-scott")
+# The miniapp's source, as git pathspecs in GS_DIR: all of it but what the
+# program is not built from.
+GS_SOURCE = (
+    ".",
+    ":(exclude)sites",
+    ":(exclude)docs",
+    ":(exclude)tests",
+    ":(exclude)*.md",
+)
+# What sets how a site builds it: its modules, ParaView and flags.
+GS_SITE_SCRIPTS = ("sites", ":(exclude)sites/*/tests", ":(exclude)*.md")
 ARCHIVE_COMMIT = os.path.join(GS_DIR, "cmake", "git_archive_commit.txt")
 # A commit as a build can record it: a full hash, or a GS_SOURCE_COMMIT
 # that is at least git's shortest abbreviation.
@@ -337,10 +349,67 @@ def checkout_commit(checkout=REPO_ROOT):
     return None
 
 
+def _changed_files(directory, old, new, paths):
+    """The files under these pathspecs that differ between two commits."""
+    out, said = _git_run(
+        directory,
+        *("diff-tree", "-r", "-z", "--name-only", "--no-renames", "--relative"),
+        *(old, new, "--"),
+        *paths
+    )
+    if out is None:
+        raise ValueError(said)
+    return [name for name in out.split("\0") if name]
+
+
+def _compare_source(checkout, built, head):
+    """(why not, notes) for a build of another commit than the checkout's:
+    why not is None when git shows the same gray-scott source in both, and
+    notes then name site scripts that differ."""
+    gs = os.path.join(checkout, GS_DIR)
+    if _exported_commit(checkout) or _git_owns(gs)[0] != "owned":
+        return (
+            "this tree has no git history to compare the two commits' "
+            "gray-scott source with, so they must be the same",
+            [],
+        )
+    # By its hash alone: a short one can also be a branch's name.
+    full = (_git(gs, "rev-parse", "--verify", built + "^{commit}") or "").strip()
+    if not full.startswith(built):
+        return (
+            "this clone does not have commit {0}, so their gray-scott source "
+            "cannot be compared (git fetch may bring it, git fetch "
+            "--unshallow in a shallow clone)".format(built[:12]),
+            [],
+        )
+    try:
+        source = _changed_files(gs, full, head, GS_SOURCE)
+        scripts = _changed_files(gs, full, head, GS_SITE_SCRIPTS)
+    except ValueError as exc:
+        return "git cannot compare their gray-scott source ({0})".format(exc), []
+    if source:
+        return "their gray-scott source differs ({0})".format(_some(source)), []
+    if scripts:
+        return None, [
+            "the site build scripts differ between commit {0}, which "
+            "gray-scott was built from, and this checkout ({1}): if yours is "
+            "among them, the build may use other modules or another "
+            "ParaView".format(built[:12], _some(scripts))
+        ]
+    return None, []
+
+
+def _some(names, most=3):
+    """The first few names, and how many more there are."""
+    more = len(names) - most
+    return ", ".join(names[:most]) + (" and {0} more".format(more) if more > 0 else "")
+
+
 def check_build(meta, checkout=REPO_ROOT):
     """(ok, detail, notes) for one run: ok when its metadata.json records
-    the checkout's commit; detail says why not; notes name uncommitted edits,
-    which do not fail the check."""
+    the checkout's commit, or one with the same gray-scott source; detail
+    says which, or why not; notes name what does not fail the check:
+    uncommitted edits, and site scripts that differ."""
     git = meta.get("git") if isinstance(meta, dict) else None
     git = git if isinstance(git, dict) else {}
     built = git.get("commit")
@@ -392,17 +461,24 @@ def check_build(meta, checkout=REPO_ROOT):
             ),
             [],
         )
+    detail, notes = "built from {0}".format(_commit(built)[:12]), []
     if not _same_commit(built, head):
-        return (
-            False,
-            "gray-scott was built from {0}, but this checkout is at {1}. "
-            "Rebuild gray-scott from this checkout with your site's build "
-            "script (Miniapps/gray-scott/sites/<site>/), or run from a "
-            "checkout of the build's commit (git checkout {0}), and run "
-            "again.".format(_commit(built)[:12], _commit(head)[:12]),
-            [],
+        why_not, notes = _compare_source(checkout, _commit(built), _commit(head))
+        if why_not:
+            return (
+                False,
+                "gray-scott was built from {0}, but this checkout is at {1}, "
+                "and {2}. Rebuild gray-scott from this checkout with your "
+                "site's build script (Miniapps/gray-scott/sites/<site>/), or "
+                "run from a checkout of the build's commit (git checkout {0}), "
+                "and run again.".format(
+                    _commit(built)[:12], _commit(head)[:12], why_not
+                ),
+                [],
+            )
+        detail += "; this checkout is at {0}, with the same gray-scott source".format(
+            _commit(head)[:12]
         )
-    notes = []
     if git.get("dirty"):
         # The build's git status has no path (cmake/gs_build_info.cmake), so
         # the edits may be anywhere, the miniapp's sources or not.
@@ -413,10 +489,9 @@ def check_build(meta, checkout=REPO_ROOT):
                 git.get("describe"), _commit(built)[:12]
             )
         )
-    # Tracked files only, as the build decides "dirty"; and only what is
-    # compiled: not the site scripts or the documents. An export, or a copy
-    # git does not track, has no git of its own: any git found is an
-    # enclosing checkout's.
+    # Tracked files only, as the build decides "dirty"; and only the
+    # miniapp's source. An export, or a copy git does not track, has no git
+    # of its own: any git found is an enclosing checkout's.
     edited = (
         None
         if _exported_commit(checkout)
@@ -427,9 +502,7 @@ def check_build(meta, checkout=REPO_ROOT):
             "--porcelain",
             "--untracked-files=no",
             "--",
-            ".",
-            ":(exclude)sites",
-            ":(exclude)*.md",
+            *GS_SOURCE
         )
     )
     if edited and edited.strip():
@@ -437,7 +510,7 @@ def check_build(meta, checkout=REPO_ROOT):
             "this checkout has uncommitted edits to {0} sources, which the "
             "build may not have".format(GS_DIR.replace(os.sep, "/"))
         )
-    return True, "built from {0}".format(_commit(built)[:12]), notes
+    return True, detail, notes
 
 
 def _open_file(path, *mode):
@@ -1141,7 +1214,7 @@ def judge_run(ctx, args, variant):
     perf = perf_record(run_dir)
     meta = read_json(os.path.join(perf, "metadata.json"))
     record_run_facts(ctx, meta, perf, variant)
-    # A build from another commit than the checkout's (#182).
+    # A build from other gray-scott source than the checkout's (#182).
     matches, detail, notes = check_build(meta)
     ctx.assert_true(
         "{0}: the build matches the checkout".format(variant), matches, detail

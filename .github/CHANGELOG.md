@@ -65,9 +65,11 @@ after this one keep the detailed notes from the local validation work.
   instead of the whole grid; the verdict reads the slices back and checks
   they cover the plane once and match across rank counts and between the
   two libraries (#187).
-- The gsNN verdicts check the build: a run whose gray-scott was built from
-  another commit than the checkout's fails, uncommitted edits are warned
-  about, and each run directory gets `gs_build.json` with the build's
+- The gsNN verdicts check the build: a run fails when its gray-scott was
+  built from other source than the checkout's. Another commit passes when
+  git shows the same gray-scott source in both; without git history (an
+  export) the commits must be equal. Site scripts that differ and
+  uncommitted edits are warned about, and each run directory gets `gs_build.json` with the build's
   commit and install, and its module set when the build's own
   `build-provenance.json` lists the binary's digest (null otherwise, as for
   every install built before this change, until it is rebuilt). The Shaheen build
