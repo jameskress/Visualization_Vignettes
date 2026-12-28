@@ -10,6 +10,8 @@
 #                           outside the prefix, or only links into it
 #   bp_lock DIR...          stop if another build holds DIR, else hold it
 #                           until this script ends
+#   bp_install BUILD DIR    cmake --install BUILD into the prefix DIR, whose
+#                           records of an older build it removes first
 #   bp_check_compiler       stop unless the compiler really is GCC $BP_GCC_MAJOR:
 #                           PE_ENV, the module list, both wrappers' --version,
 #                           and a probe compiled with -fopenmp, read back
@@ -107,6 +109,14 @@ bp_lock() {
         fi
         BP_LOCKS+=("$lock")
     done
+}
+
+# bp_install BUILD PREFIX
+# cmake --install, after removing what an older build recorded in PREFIX: a
+# build that stops from here on must not leave that beside its own programs.
+bp_install() {
+    rm -f "$2/build-provenance.json" "$2/build-libraries.json" "$2/build-check.json"
+    cmake --install "$1"
 }
 
 bp_env_gnu() {
@@ -297,10 +307,12 @@ for name in sorted(os.listdir(e["BP_DIR"])):
 # password or a key, or when it is a URL with a user in it. A pattern can
 # miss one: keep secrets out of a build's flags all the same.
 WITHHELD = "<...>"
-SECRET = re.compile(r"(?i)token|secret|passw|passphrase|credential|authorization|bearer"
-                    r"|(api|access|private|auth|encryption|signing)[_-]?key"
-                    r"|([_-]D?|^D?)(key|pwd|pat|pass(?!_through))(?![a-z])"
-                    r"|[?&]\w*(key|sig|signature)=|://[^/\s]*@")
+SECRET = re.compile(
+    r"(?i)token|secret|passw|passphrase|credential|creds|authorization|bearer"
+    r"|(api|access|private|auth|encryption|signing)[_-]?key"
+    r"|(^|[\s;,\"'_-])D?(keys?|pwd|pat|pass(?!_through))(?![a-z])|(?-i:[a-z]Key(?![a-z]))"
+    r"|gh[pousr]_\w{20}|github_pat_\w|glpat-\w|\bhf_\w{20}|\bAKIA\w{12}"
+    r"|[?&][\w-]*(key|sig|signature)=|://[^/\s]*@")
 KNOWN = re.compile(
     r"(C|CXX|CPP|F|FC|LD)FLAGS|CMAKE_("
     r"(PREFIX|INCLUDE|LIBRARY|PROGRAM|FRAMEWORK|APPBUNDLE)_PATH"
@@ -320,7 +332,7 @@ def public_arguments(args):
             a = WITHHELD   # --api-key VALUE
         elif eq and re.fullmatch(r"[\w.+-]+(:[A-Z]+)?", name):   # -DNAME:TYPE=VALUE
             a = name + "=" + public(value, name)
-        elif eq or "://" in a or not a.startswith("-"):
+        elif not re.fullmatch(r"-[\w.+-]*", a):   # all but an option's name
             a = public(a)
         out.append(a)
         before = a

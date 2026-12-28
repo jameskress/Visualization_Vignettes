@@ -471,7 +471,7 @@ class CompiledObjects(unittest.TestCase):
         with open(os.path.join(inst, "build-provenance.json")) as f:
             return json.load(f)["configure"]
 
-    def test_names_that_look_like_a_secrets(self):
+    def test_what_looks_like_a_secret_is_withheld(self):
         secret = [
             "-DLICENSE_KEY=hush",
             "-DSSH_KEY=hush",
@@ -491,7 +491,22 @@ class CompiledObjects(unittest.TestCase):
             "-DAPI_KEYS=hush",
             "-DACCESS_KEYID=hush",
             'CFLAGS=-O2 "-DKEY=a hush"',
+            "KEY=hush",
+            "-DARGS=A;KEY=hush",
+            "-DARGS=A PWD=hush",
+            "-DLICENSE_KEYS=hush",
+            "-DLicenseKey=hush",
+            "-DCREDS=hush",
+            "-HAuthorization: Basic hush",
+            "bearer hush",
+            "-HX-Token: hush",
+            "--token:hush",
+            "-DX=ghp_hush" + "0" * 32,
+            "-DX=github_pat_hush0",
+            "-DX=glpat-hush0",
+            "-DX=hf_hush" + "0" * 30,
             "https://h/x?key=hush",
+            "https://h/x?X-Amz-Signature=hush",
             "-DU=https://h/x?a=1&sig=hush",
         ]
         got = self.recorded_arguments(*secret)
@@ -505,6 +520,9 @@ class CompiledObjects(unittest.TestCase):
             "-DURL=https://github.com/a/b.git",
             "-DPASSES=3",
             "--prefix=/a/monkey",
+            "-DHDF5_DIR=/a/half_float",
+            "-fopenmp",
+            "-Wl,-rpath,/a/lib:/b/lib",
             "patch=/a/b.patch",
         ]
         self.assertEqual(self.recorded_arguments(*plain), plain)
@@ -514,33 +532,40 @@ class CompiledObjects(unittest.TestCase):
         # bash dies of a TERM at once and leaves cmake --install running: a
         # second build would then have the prefix to itself, and the first
         # one's install would land on top of it.
-        for name, status in (("SIGTERM", 143), ("SIGHUP", 129)):
+        for name, status in (("SIGTERM", 143), ("SIGHUP", 129), ("SIGINT", 130)):
             with self.subTest(signal=name):
                 inst = os.path.join(self.t, name)
                 lock = os.path.join(inst, ".build-lock")
-                done = os.path.join(inst, "done")
+                started, go, done = [
+                    os.path.join(inst, f) for f in ("started", "go", "done")
+                ]
                 os.makedirs(inst)
+                number = getattr(signal, name)
                 build = subprocess.Popen(
                     [
                         "bash",
                         "-c",
                         "set -e; source %s; bp_lock %s; "
-                        "sh -c 'trap \"\" HUP; sleep 1.5; touch %s'; echo ON"
-                        % (BP, inst, done),
+                        'sh -c \'trap "" HUP INT TERM; touch %s; n=0; '
+                        "while [ ! -e %s ] && [ $n -lt 300 ]; do "
+                        "sleep 0.1; n=$((n + 1)); done; touch %s'; echo ON"
+                        % (BP, inst, started, go, done),
                     ],
                     stdout=subprocess.PIPE,
                     universal_newlines=True,
+                    # bash cannot trap what nohup left ignored.
+                    preexec_fn=lambda n=number: signal.signal(n, signal.SIG_DFL),
                 )
                 self.assertGreater(build.pid, 1)
-                until = time.time() + 20
-                while not os.path.exists(lock + "/owner") and time.time() < until:
+                until = time.time() + 30
+                while not os.path.exists(started) and time.time() < until:
                     time.sleep(0.05)
-                time.sleep(0.2)  # into the "install"
-                build.send_signal(getattr(signal, name))
-                time.sleep(0.5)
-                self.assertFalse(os.path.exists(done))
-                self.assertTrue(os.path.isdir(lock))
-                out = build.communicate(timeout=20)[0]
+                build.send_signal(number)
+                time.sleep(0.5)  # an untrapped signal would end it now
+                running, held = build.poll() is None, os.path.isdir(lock)
+                open(go, "w").close()
+                out = build.communicate(timeout=60)[0]
+                self.assertTrue(running and held)
                 self.assertEqual((build.returncode, out), (status, ""))
                 self.assertTrue(os.path.exists(done))
                 self.assertFalse(os.path.exists(lock))
@@ -560,6 +585,33 @@ class CompiledObjects(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("BUILD STOPPED: cannot make %s" % lock, r.stdout)
         self.assertNotIn("GO_ON", r.stdout)
+        # A lock nobody could write a name into is not left behind.
+        os.remove(lock)
+        r = self.run_bp(
+            'mkdir() { command mkdir "$@" && command mkdir "$1/owner"; }; '
+            "bp_lock %s; echo GO_ON" % inst
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("BUILD STOPPED: cannot write %s/owner" % lock, r.stdout)
+        self.assertNotIn("GO_ON", r.stdout)
+        self.assertFalse(os.path.exists(lock))
+
+    def test_an_install_removes_the_record_of_the_build_before(self):
+        # A build that stops after it installed would else leave the older
+        # build's record beside its own programs.
+        inst = os.path.join(self.t, "install")
+        os.makedirs(inst)
+        names = ("build-provenance.json", "build-libraries.json", "build-check.json")
+        for name in names + ("gray-scott",):
+            open(os.path.join(inst, name), "w").close()
+        r = self.run_bp(
+            "cmake() { ls %s; echo CMAKE $*; return 3; }; "
+            "bp_install build %s; echo GO_ON" % (inst, inst)
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(
+            r.stdout.split("\n"), ["gray-scott", "CMAKE --install build", ""]
+        )
 
     def test_one_build_at_a_time_uses_a_directory(self):
         # Two builds of one commit with the same prefix: the second could

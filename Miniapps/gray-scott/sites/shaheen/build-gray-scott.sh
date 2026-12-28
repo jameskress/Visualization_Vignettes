@@ -69,7 +69,7 @@ ARGS=(-DCMAKE_C_COMPILER=cc -DCMAKE_CXX_COMPILER=CC -DCMAKE_INSTALL_PREFIX="$PRE
 bash "$HERE/config.bash" "${ARGS[@]}"
 bp_check_prefix "$(pwd)" "$PREFIX"
 cmake --build . -j 64
-cmake --install .
+bp_install . "$PREFIX"
 bp_check_install "$PREFIX"
 # The jobs put ParaView's lib/ on the library path (OSPRay's modules); so
 # does this check, so ldd resolves what a run loads.

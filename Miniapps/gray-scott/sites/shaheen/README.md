@@ -475,7 +475,8 @@ a URL with a user in it, is recorded as `<...>`. A pattern can miss one: keep
 secrets out of a build's flags. `build-gray-scott.sh` holds its install
 prefix and its build directory (`.build-lock` in each) from before it
 configures until the record is written, and stops if another build holds
-one. A build that you stop with `kill` frees them when the step it is on has
+one. It removes an older build's records from the prefix before it installs. A
+build that you stop with `kill` frees both directories when its step has
 ended; after `kill -9`, check that no `cmake` or `make` of it still runs,
 then remove the `.build-lock` that the next build's message names. The script
 also runs the library check below on the
