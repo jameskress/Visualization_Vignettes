@@ -1585,6 +1585,20 @@ def report_to_merge_into(path, token):
     return earlier, None
 
 
+def start_run_report(path, token, merge):
+    """Before the first vignette: print the token, which a later
+    --merge-summary call has to export, so that it is in the log however this
+    call ends. A call that starts the report over also removes the run's own
+    file, or a later call would merge into the attempt before, should this one
+    stop before it writes its report (CodeRabbit on #268)."""
+    if token is None:
+        return
+    print("  summary_run: {0}".format(token))
+    if not merge:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(run_report_path(path, token))
+
+
 def replace_file(source, target, attempts=5, wait=0.2):
     """os.replace, tried again while Windows refuses it because another
     process (an editor, a virus scanner) has `target` open."""
@@ -1989,9 +2003,6 @@ def create_summary_report(
     for path in written:
         write_json_atomic(path, summary_report)
     print("\nSummary report saved at: {0}".format(written[-1]))
-    if token is not None:
-        # What a later --merge-summary call has to export as VV_SUMMARY_RUN.
-        print("  summary_run: {0}".format(token))
     return summary_report
 
 
@@ -2674,6 +2685,12 @@ def main(argv=None):
             "\n*** --no-metrics: this run appends nothing to the committed "
             "performance history. ***\n"
         )
+
+    start_run_report(
+        shared_report_path(args.test_type, args.machine_name),
+        summary_run_token(),
+        args.merge_summary,
+    )
 
     test_failed = False
     global LOCAL_RUN

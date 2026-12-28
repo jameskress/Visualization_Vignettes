@@ -390,9 +390,29 @@ class TwoCalls(unittest.TestCase):
         self.assertEqual(returned, json.loads(before))
         self.assertIn("ran no vignettes", printed)
 
-    def test_the_token_is_printed(self):
-        _, printed = call(self.suite, {self.ex00}, False, "job7")
-        self.assertIn("summary_run: job7", printed)
+    def test_a_call_that_stops_leaves_its_token_and_no_older_report(self):
+        # CodeRabbit on #268: the token was printed only after the shared
+        # report was written, and a run started over that stopped half way
+        # left its first attempt for the ex11 call to merge into.
+        vignettes = os.path.join(self.suite, "VisIt_Vignettes")
+        write_result(vignettes, "ex00_demo")
+        argv = [self.suite, "--test_type", "VisIt", "--machine_name", MACHINE]
+        argv += ["--skip-preflight", "--no-metrics"]
+        for extra, kept in ((["--merge-summary"], True), ([], False)):
+            call(self.suite, {self.ex00}, False, "job7")
+            out = io.StringIO()
+            with self.subTest(extra=extra), mock.patch.dict(
+                os.environ, {test_suite.SUMMARY_RUN_ENV: "job7"}
+            ), mock.patch.object(test_suite, "LOCAL_RUN", False), mock.patch.object(
+                test_suite, "run_test", side_effect=KeyboardInterrupt
+            ), contextlib.redirect_stdout(
+                out
+            ):
+                with self.assertRaises(KeyboardInterrupt):
+                    test_suite.main(argv + extra)
+                self.assertIn("\n  summary_run: job7\n", out.getvalue())
+                self.assertEqual(os.path.exists(self.kept("job7")), kept)
+                self.assertTrue(os.path.exists(REPORT))
 
     def test_main_passes_the_option_on(self):
         # Through main(): with merge=False there, every other test passed.
@@ -404,7 +424,8 @@ class TwoCalls(unittest.TestCase):
         env = mock.patch.dict(os.environ, {test_suite.SUMMARY_RUN_ENV: "job7"})
         env.start()
         self.addCleanup(env.stop)
-        for extra, expected in (([], False), (["--merge-summary"], True)):
+        # In this order: a call without the option starts the report over.
+        for extra, expected in ((["--merge-summary"], True), ([], False)):
             with mock.patch.object(
                 test_suite, "create_summary_report"
             ) as create, contextlib.redirect_stdout(io.StringIO()):
