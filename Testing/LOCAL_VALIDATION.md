@@ -136,9 +136,9 @@ performance gate refuses to compare across a schema boundary.
 **`any_tests_failed` in the summary report can be `true` while the suite exits
 0**, and that is not a contradiction. The five correctness gates feed the exit
 code; the *performance* gate does not, and neither does `merge_not_done` (an
-earlier call's results are missing from the report). It flags any metric that moved more than
-10% against the previous run, and on a shared workstation `cpu_usage_percent`
-crosses that on the short vignettes routinely. Read the exit code for pass/fail
+earlier call's results are missing from the report). The performance gate flags
+any metric that moved more than 10% against the previous run, and on a shared
+workstation `cpu_usage_percent` crosses that on the short vignettes routinely. Read the exit code for pass/fail
 and the performance section as a prompt to look. It will mean much more on a
 Slurm allocation than it does here.
 
