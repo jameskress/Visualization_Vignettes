@@ -192,7 +192,8 @@ without a commit of its own); when git refuses it (such as the tree staged
 in a repository with no commit yet, where the staged tree is all git has,
 unlike one with commits whose HEAD simply lacks the tree; a clone another
 account owns: "dubious ownership", or a `.git` link to a repository that is
-gone, or an index git cannot read), the check fails with git's reason, so a
+gone, or an index git cannot read when HEAD does not hold the tree, so that
+only the index could), the check fails with git's reason, so a
 value left over from an export build cannot pass a stale build. (The build
 takes the variable whenever git gives no commit; a stale value there passes
 the check when that commit's source is the checkout's.)
@@ -235,14 +236,15 @@ git to ask, so its edits are not seen at all.
 After the simulation the launcher writes `gs_build.json` in the run
 directory: the commit, `describe` and dirty state from the run's
 `metadata.json` (under the run's `perf_dir`, which must be inside the run
-directory, as the launcher clears only that; it refuses another before the
-launch), the binary's directory
+directory, as the launcher clears only that; it refuses another before it
+deletes the last run or starts the new one), the binary's directory
 (`install`), and the `modules` of the build's own `build-provenance.json`
 (`provenance`, its path). The binary is the file the gray-scott path
 (`--gs-bin`, `GS_BIN_<VARIANT>` or `GS_BIN`) resolved to when the run was
 launched, so a symlink repointed during the run changes neither it nor the
 ParaView that the Catalyst and post hoc steps load. Its record is looked
-for in its directory and that directory's parent. A record counts only
+for in its directory and that directory's parent, just before the launch: one
+that a later install writes during the run is not used. A record counts only
 when it is gray-scott's (or names no component), records the same commit,
 and its `programs` object gives the binary's SHA-256 under the binary's
 file name (the Shaheen build script's records do). A record without that

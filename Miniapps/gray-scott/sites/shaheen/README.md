@@ -478,7 +478,9 @@ configures until the record is written, and stops if another build holds
 one. It removes an older build's records from the prefix before it installs. A
 build that you stop with `kill` frees both directories when its step has
 ended; after `kill -9`, check that no `cmake` or `make` of it still runs,
-then remove the `.build-lock` that the next build's message names. The script
+then remove the `.build-lock` that the next build's message names. (Its
+`python3` needs no check: only the script itself puts a record in the prefix.)
+The script
 also runs the library check below on the
 installed programs and stops if they mix builds, so the CCE-built Ascent
 would have been refused when the sweep's `install-meshindex` was linked.

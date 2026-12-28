@@ -189,6 +189,49 @@ class Launch(Temp):
             gs_vignette.prepare_and_run(self.args(work))
         self.assertTrue(os.path.isfile(os.path.join(work, "data.bin")))
 
+    def test_a_refusal_leaves_the_last_run(self):
+        # Whatever stops a launch is found before the last run's results are
+        # deleted: correcting the command does not bring them back.
+        last = os.path.join(self.dir, "run")
+        self.assertEqual(gs_vignette.prepare_and_run(self.args(last)), 0)
+        open(os.path.join(last, "old.png"), "w").close()
+        for variant in ("catalyst", "pvti"):
+            with open(
+                os.path.join(self.vignette, "gs99_%s.json" % variant), "w"
+            ) as handle:
+                json.dump(
+                    {
+                        "perf_dir": "x",
+                        "catalyst_script_path": "",
+                        "catalyst_lib_path": "",
+                    },
+                    handle,
+                )
+        open(os.path.join(self.vignette, "gs99_posthoc.py"), "w").close()
+        actions = os.path.join(self.vignette, "gs99_actions.yaml")
+        outside = os.path.join(self.dir, "elsewhere")
+        none = os.path.join(self.dir, "none")
+        cases = (
+            ("perf_dir", dict(set=['perf_dir="%s"' % outside])),
+            ("perf_dir, relative", dict(set=['perf_dir="../elsewhere"'])),
+            ("not JSON", dict(set=["output_file_name=foo"])),
+            ("no such key", dict(set=["no_such_key=1"])),
+            ("no Catalyst", dict(variant="catalyst", catalyst_lib=none)),
+            ("no pvbatch", dict(variant="pvti", pvbatch=none)),
+            ("no template", dict(variant="adios")),
+            ("the launcher", dict(launcher="mpiexec -n {rank}")),
+            ("no actions", dict()),
+        )
+        for name, extra in cases:
+            if name == "no actions":
+                os.remove(actions)
+            with self.subTest(refused=name):
+                work = os.path.join(self.dir, "run of " + name)
+                shutil.copytree(last, work)
+                with self.assertRaises((SystemExit, OSError, KeyError)):
+                    gs_vignette.prepare_and_run(self.args(work, **extra))
+                self.assertTrue(os.path.isfile(os.path.join(work, "old.png")))
+
     def test_set_needs_json(self):
         work = os.path.join(self.dir, "run")
         with self.assertRaisesRegex(SystemExit, "quote a string"):
@@ -560,12 +603,10 @@ class Settings(Temp):
         template = os.path.join(self.dir, "t.json")
         with open(template, "w") as handle:
             json.dump({"L": 64, "perf_dir": "x"}, handle)
-        out = os.path.join(self.dir, "s.json")
-        gs_vignette.write_settings(template, out, {"perf_dir": "perf"})
-        with open(out) as handle:
-            self.assertEqual(json.load(handle), {"L": 64, "perf_dir": "perf"})
+        settings = gs_vignette.run_settings(template, {"perf_dir": "perf"})
+        self.assertEqual(settings, {"L": 64, "perf_dir": "perf"})
         with self.assertRaises(SystemExit):
-            gs_vignette.write_settings(template, out, {"no_such_key": 1})
+            gs_vignette.run_settings(template, {"no_such_key": 1})
 
     def test_launcher(self):
         self.assertEqual(
@@ -1044,7 +1085,7 @@ class BuildCheck(Temp):
             "import sys; sys.path.insert(0, sys.argv[1]); import gs_vignette as g\n"
             "d = sys.argv[2]\n"
             "print(g._file_sha256(d + '/gray-scott'),\n"
-            "      g._build_record(d + '/gray-scott', 'ab' * 20, 'cd' * 32),\n"
+            "      g.install_records(d + '/gray-scott'),\n"
             "      g._cmake_cache_value(d, 'catalyst_DIR'))\n"
         )
         common = os.path.dirname(os.path.abspath(gs_vignette.__file__))
@@ -1055,7 +1096,7 @@ class BuildCheck(Temp):
             timeout=8,
             check=True,
         ).stdout
-        self.assertEqual(out.strip(), "None (None, {}) None")
+        self.assertEqual(out.strip(), "None [] None")
 
     def test_an_export_names_its_commit_over_git(self):
         # As cmake/gs_build_info.cmake does: an exported tree unpacked
@@ -2128,6 +2169,32 @@ class BuildRecord(Temp):
         self.assertEqual(facts["install"], os.path.realpath(self.install))
         self.assertIsNone(facts["provenance"])
         self.assertIsNone(facts["modules"])
+
+    def test_a_reinstall_of_the_same_binary_during_the_run(self):
+        # The same bytes from the same commit, installed again with other
+        # modules while the run is on: the record is the one the launch saw.
+        record = os.path.join(os.path.dirname(self.install), "build-provenance.json")
+        again = "sed -i s/PrgEnv-gnu/PrgEnv-later/ '%s'\n" % record
+        self.write_binary(self.COMMIT, then=again)
+        self.provenance(os.path.dirname(self.install))
+        facts = self.launch()
+        self.assertEqual(gs_vignette.read_json(record)["modules"][0], "PrgEnv-later")
+        self.assertEqual(facts["modules"], ["PrgEnv-gnu", "paraview/6.2.1"])
+        # A record that only the later install wrote is not the launch's.
+        os.rename(record, record + ".later")
+        self.write_binary(self.COMMIT, then="mv '%s.later' '%s'\n" % (record, record))
+        self.provenance(self.dir)  # for the digest of the binary just written
+        os.rename(os.path.join(self.dir, "build-provenance.json"), record + ".later")
+        facts = self.launch()
+        self.assertTrue(os.path.isfile(record))
+        self.assertIsNone(facts["provenance"])
+        self.assertIsNone(facts["modules"])
+
+    def test_a_binary_changed_after_the_launch_claims_no_record(self):
+        # Its record was there at the launch, but the file is another now.
+        self.write_binary(self.COMMIT, then='printf "\\n" >> "$0"\n')
+        self.provenance(os.path.dirname(self.install))
+        self.assertIsNone(self.launch()["provenance"])
 
     def test_a_binary_changed_in_place_with_its_time_set_back(self):
         # The same, with the size kept and the modification time set back

@@ -625,29 +625,36 @@ def _is_this_build(data, binary, commit, digest):
     return digest is not None and programs.get(os.path.basename(binary)) == digest
 
 
-def _build_record(binary, commit, digest):
-    """The build-provenance.json in the binary's directory or its parent
-    (where the site build scripts write it) that is this build's, with its
-    contents; (None, {}) when there is none. A record is this build's when
+def install_records(binary):
+    """Each build-provenance.json in the binary's directory and its parent
+    (where the site build scripts write it), nearest first, as (path,
+    contents)."""
+    directory = os.path.dirname(binary)
+    records = []
+    for d in (directory, os.path.dirname(directory)):
+        path = os.path.join(d, "build-provenance.json")
+        try:
+            records.append((path, read_json(path)))
+        except (OSError, ValueError):
+            continue
+    return records
+
+
+def _build_record(binary, commit, digest, records):
+    """The one of records (install_records) that is this build's, as (path,
+    contents); (None, {}) when there is none. A record is this build's when
     it names gray-scott (or no component, as older ones do), records the
     same source commit, and lists the binary's SHA-256 (digest) under its
     file name in its programs. A build that does not know its commit has
     none."""
-    if not _commit(commit):
-        return None, {}
-    directory = os.path.dirname(binary)
-    for d in (directory, os.path.dirname(directory)):
-        path = os.path.join(d, "build-provenance.json")
-        try:
-            data = read_json(path)
-        except (OSError, ValueError):
-            continue
-        if _is_this_build(data, binary, commit, digest):
-            return path, data
+    if _commit(commit):
+        for path, data in records:
+            if _is_this_build(data, binary, commit, digest):
+                return path, data
     return None, {}
 
 
-def build_facts(binary, work, launched):
+def build_facts(binary, work, launched, records):
     """gs_build.json's contents: the commit, describe and dirty state the
     run's metadata.json records (null when the simulation wrote none), the
     binary's directory, and the module set of the build's own
@@ -655,7 +662,9 @@ def build_facts(binary, work, launched):
     none. binary is the file that was launched (resolved before the
     launch); launched is its SHA-256 then: a binary whose contents changed
     since is not the one that ran, and no record is claimed for it. Only
-    the contents count, so a chmod or a new hard link changes nothing."""
+    the contents count, so a chmod or a new hard link changes nothing.
+    records are the install's at the launch (install_records): another
+    install of the same bytes during the run may have other modules."""
     try:
         meta = read_json(os.path.join(perf_record(work), "metadata.json"))
     except (RuntimeError, OSError, ValueError):
@@ -666,7 +675,7 @@ def build_facts(binary, work, launched):
     digest = _file_sha256(binary)
     if digest != launched:
         digest = None
-    provenance, data = _build_record(binary, git.get("commit"), digest)
+    provenance, data = _build_record(binary, git.get("commit"), digest, records)
     return {
         "commit": git.get("commit"),
         "describe": git.get("describe"),
@@ -769,8 +778,8 @@ def paraview_tool(gs_bin, tool="pvbatch", explicit=None):
 # ---------------------------------------------------------------------------
 # Launching
 # ---------------------------------------------------------------------------
-def write_settings(template, destination, overrides):
-    """Copy a settings template with some keys replaced.
+def run_settings(template, overrides):
+    """A settings template's contents with some keys replaced.
 
     The miniapp reads every key it knows and stops on a missing one, so the
     templates carry the full set and only run-specific keys are replaced.
@@ -785,9 +794,6 @@ def write_settings(template, destination, overrides):
             )
         )
     settings.update(overrides)
-    with open(destination, "w") as handle:
-        json.dump(settings, handle, indent=4)
-        handle.write("\n")
     return settings
 
 
@@ -813,7 +819,41 @@ def prepare_and_run(args):
     # ParaView the Catalyst and post hoc steps load (#182).
     ran = os.path.realpath(gs_bin)
 
+    # Everything that can refuse the launch comes before the last run's
+    # directory is deleted: its results would be gone for nothing.
     work = os.path.abspath(args.work)
+    template = os.path.join(vignette_dir, "{0}_{1}.json".format(prefix, args.variant))
+    overrides = {"perf_dir": "perf"}
+    actions = pvbatch = None
+    if args.variant == "ascent":
+        actions = os.path.join(vignette_dir, "{0}_actions.yaml".format(prefix))
+        if not os.path.isfile(actions):
+            raise SystemExit("error: no {0}".format(actions))
+    elif args.variant == "catalyst":
+        overrides["catalyst_script_path"] = os.path.join(
+            vignette_dir, "{0}_catalyst.py".format(prefix)
+        )
+        overrides["catalyst_lib_path"] = catalyst_library_dir(ran, args.catalyst_lib)
+    for item in args.set or ():
+        key, _, value = item.partition("=")
+        try:
+            overrides[key] = json.loads(value)
+        except ValueError:
+            raise SystemExit(
+                "error: --set {0}: the value is JSON, so quote a string: "
+                "--set '{1}=\"{2}\"'".format(item, key, value)
+            )
+    settings = run_settings(template, overrides)
+    # The verdict would refuse such a run's record after the simulation.
+    try:
+        perf_base(work, settings)
+    except RuntimeError as exc:
+        raise SystemExit("error: {0}".format(exc))
+    posthoc = os.path.join(vignette_dir, "{0}_posthoc.py".format(prefix))
+    if args.variant == "pvti" and os.path.isfile(posthoc):
+        pvbatch = paraview_tool(ran, "pvbatch", args.pvbatch)
+    launcher = launcher_command(args.launcher, args.ranks)
+
     if os.path.exists(work):
         # A run directory is the evidence for one verdict. Mixing an old
         # run's images with a new one's would let a run that drew nothing
@@ -847,40 +887,17 @@ def prepare_and_run(args):
             marker,
         )
 
-    template = os.path.join(vignette_dir, "{0}_{1}.json".format(prefix, args.variant))
-    overrides = {"perf_dir": "perf"}
-    if args.variant == "ascent":
-        shutil.copy(
-            os.path.join(vignette_dir, "{0}_actions.yaml".format(prefix)),
-            os.path.join(work, ASCENT_ACTIONS_NAME),
-        )
-    elif args.variant == "catalyst":
-        overrides["catalyst_script_path"] = os.path.join(
-            vignette_dir, "{0}_catalyst.py".format(prefix)
-        )
-        overrides["catalyst_lib_path"] = catalyst_library_dir(ran, args.catalyst_lib)
-    for item in args.set or ():
-        key, _, value = item.partition("=")
-        try:
-            overrides[key] = json.loads(value)
-        except ValueError:
-            raise SystemExit(
-                "error: --set {0}: the value is JSON, so quote a string: "
-                "--set '{1}=\"{2}\"'".format(item, key, value)
-            )
-    write_settings(template, os.path.join(work, "settings.json"), overrides)
-    # Refused now, not after hours of simulation: the record would be.
-    try:
-        perf_base(work)
-    except RuntimeError as exc:
-        raise SystemExit("error: {0}".format(exc))
+    if actions:
+        shutil.copy(actions, os.path.join(work, ASCENT_ACTIONS_NAME))
+    with open(os.path.join(work, "settings.json"), "w") as handle:
+        json.dump(settings, handle, indent=4)
+        handle.write("\n")
 
-    # Its contents, to tell whether what is there after the run is what ran.
+    # Its contents, to tell whether what is there after the run is what ran,
+    # and the install's records: a reinstall during the run replaces them.
     launched = _file_sha256(ran)
-    command = launcher_command(args.launcher, args.ranks) + [
-        ran,
-        "--settings-file=settings.json",
-    ]
+    records = install_records(ran)
+    command = launcher + [ran, "--settings-file=settings.json"]
     print(
         "[{0}] {1} on {2} rank(s) in {3}".format(name, args.variant, args.ranks, work)
     )
@@ -902,7 +919,9 @@ def prepare_and_run(args):
     # the commit, the regression suite copies these fields (#184).
     try:
         write_json(
-            os.path.join(work, BUILD_RECORD), build_facts(ran, work, launched), 1
+            os.path.join(work, BUILD_RECORD),
+            build_facts(ran, work, launched, records),
+            1,
         )
     except OSError as exc:
         # The run itself is good: say so, and let the verdict go on (the
@@ -916,10 +935,8 @@ def prepare_and_run(args):
     # simulation wrote and draw from them, on the same ranks. Its exit status
     # and wall time, measured here so they include starting ParaView, go to
     # posthoc_launch.json for the verdict.
-    posthoc = os.path.join(vignette_dir, "{0}_posthoc.py".format(prefix))
-    if args.variant == "pvti" and status == 0 and os.path.isfile(posthoc):
-        pvbatch = paraview_tool(ran, "pvbatch", args.pvbatch)
-        command = launcher_command(args.launcher, args.ranks) + [
+    if pvbatch and status == 0:
+        command = launcher + [
             pvbatch,
             "--force-offscreen-rendering",
             posthoc,
@@ -1074,14 +1091,15 @@ def perf_record(run_dir):
     return os.path.dirname(found[0])
 
 
-def perf_base(run_dir):
-    """The run's perf_dir (its settings.json's, relative to the run
-    directory, else "perf"), refused (RuntimeError) when outside the run
+def perf_base(run_dir, settings=None):
+    """The run's perf_dir (its settings.json's, or that of the settings it
+    will get, relative to the run directory, else "perf"), refused (RuntimeError) when outside the run
     directory: the launcher clears the run directory, not what is outside
     it, so an earlier run's record could be there."""
     perf_dir = "perf"
     try:
-        settings = read_json(os.path.join(run_dir, "settings.json"))
+        if settings is None:
+            settings = read_json(os.path.join(run_dir, "settings.json"))
         if isinstance(settings, dict) and isinstance(settings.get("perf_dir"), str):
             perf_dir = settings["perf_dir"] or "perf"
     except (OSError, ValueError):

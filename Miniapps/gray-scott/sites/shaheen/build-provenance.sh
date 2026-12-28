@@ -18,6 +18,8 @@
 #   bp_check_install DIR    stop if any ELF file under DIR was built by another
 #                           compiler or needs another environment's OpenMP
 #                           runtime or MPI library
+#   bp_library_check REPORT ARGS...
+#                           library_provenance.py ARGS, its report to REPORT
 #   bp_write DIR COMPONENT SRC -- CONFIGURE ARGS...
 #                           write DIR/build-provenance.json (after
 #                           bp_check_install, whose result it includes);
@@ -111,11 +113,24 @@ bp_lock() {
     done
 }
 
+# bp_library_check REPORT ARGS...
+# library_provenance.py ARGS, its report to REPORT. This shell puts REPORT in
+# its place, as bp_write does its record: after kill -9 a python that still
+# runs then changes nothing in a prefix that may be another build's by now.
+bp_library_check() {
+    local report=$1 status=0
+    shift
+    bp_python "$BP_LIBPROV" "$@" --json "$report.new.$$" || status=$?
+    [ ! -f "$report.new.$$" ] || mv -f "$report.new.$$" "$report" || return 1
+    return "$status"
+}
+
 # bp_install BUILD PREFIX
 # cmake --install, after removing what an older build recorded in PREFIX: a
 # build that stops from here on must not leave that beside its own programs.
 bp_install() {
-    rm -f "$2/build-provenance.json" "$2/build-libraries.json" "$2/build-check.json"
+    rm -f "$2/build-provenance.json" "$2/build-libraries.json" "$2/build-check.json" \
+        "$2"/build-*.json.new.*
     cmake --install "$1"
 }
 
@@ -190,10 +205,9 @@ bp_check_prefix() {
 # bp_check_install DIR [ALLOW_REGEX]
 bp_check_install() {
     local dir=${1:?bp_check_install DIR [ALLOW_REGEX]}
-    local args=(--scan "$dir" --expect-compiler "gcc-$BP_GCC_MAJOR" --strict
-                --json "$dir/build-check.json")
+    local args=(--scan "$dir" --expect-compiler "gcc-$BP_GCC_MAJOR" --strict)
     [ -n "${2:-}" ] && args+=(--allow "$2")
-    bp_python "$BP_LIBPROV" "${args[@]}" \
+    bp_library_check "$dir/build-check.json" "${args[@]}" \
         || bp_die "$dir holds objects not built for gcc-$BP_GCC_MAJOR (see $dir/build-check.json)"
 }
 
@@ -210,11 +224,12 @@ bp_write() {
     mkdir -p "$dir"
     [ -z "${BP_MANIFEST:-}" ] || [ -f "$BP_MANIFEST" ] \
         || bp_die "no $BP_MANIFEST: nothing says which programs this build installed"
-    BP_MANIFEST=${BP_MANIFEST:-} \
+    local new=$dir/build-provenance.json.new.$$
+    BP_MANIFEST=${BP_MANIFEST:-} BP_OUT=$new \
     BP_DIR=$dir BP_COMP=$comp BP_SRC=$src BP_SCRIPT=$(readlink -f "${BASH_SOURCE[${#BASH_SOURCE[@]}-1]:-$0}") \
     BP_CC=$(cc --version 2>&1 | head -1) BP_CXX=$(CC --version 2>&1 | head -1) \
     BP_MODULES=$(module -t list 2>&1) BP_LOG=${BP_LOG:-} BP_GCC_MAJOR=$BP_GCC_MAJOR \
-    bp_python - "$@" <<'EOF'
+    bp_python - "$@" <<'EOF' || return 1
 import datetime, getpass, hashlib, json, os, re, socket, subprocess, sys
 
 # git finds the repository from the source directory alone: variables that
@@ -389,10 +404,9 @@ if os.path.exists(check):
     with open(check) as f:
         c = json.load(f)
     record["install_check"] = {k: c.get(k) for k in ("elf_files", "compilers", "allow", "notes")}
-out = os.path.join(e["BP_DIR"], "build-provenance.json")
-with open(out + ".tmp", "w") as f:
+with open(e["BP_OUT"], "w") as f:
     json.dump(record, f, indent=1, sort_keys=True)
-os.replace(out + ".tmp", out)
-print("build provenance: wrote " + out)
 EOF
+    mv -f "$new" "$dir/build-provenance.json" || return 1
+    echo "build provenance: wrote $dir/build-provenance.json"
 }

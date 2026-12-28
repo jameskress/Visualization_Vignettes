@@ -79,8 +79,9 @@ CAT_DIR=$(sed -n 's|^catalyst_DIR:[A-Z]*=||p' CMakeCache.txt)
 [ -n "$CAT_DIR" ] || bp_die "no catalyst_DIR in $(pwd)/CMakeCache.txt"
 PV_LIB=${CAT_DIR%/lib/cmake/catalyst*}/lib
 LD_LIBRARY_PATH=$PV_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} \
-    bp_python "$BP_LIBPROV" --binaries "$PREFIX/gray-scott" "$PREFIX/analysis-reader" \
-        --expect-compiler "gcc-$BP_GCC_MAJOR" --strict --json "$PREFIX/build-libraries.json" \
+    bp_library_check "$PREFIX/build-libraries.json" \
+        --binaries "$PREFIX/gray-scott" "$PREFIX/analysis-reader" \
+        --expect-compiler "gcc-$BP_GCC_MAJOR" --strict \
     || bp_die "the installed programs mix builds (see $PREFIX/build-libraries.json)"
 BP_MANIFEST=$(pwd)/install_manifest.txt \
     bp_write "$PREFIX" gray-scott "$GS" -- bash "$HERE/config.bash" "${ARGS[@]}"

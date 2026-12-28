@@ -576,6 +576,59 @@ class CompiledObjects(unittest.TestCase):
                 self.assertTrue(os.path.exists(done))
                 self.assertFalse(os.path.exists(lock))
 
+    def test_a_writer_that_outlives_a_killed_build_publishes_nothing(self):
+        # After kill -9 the README's check looks for the build's cmake and
+        # make. A record writer still running then must not put its record
+        # into a prefix that another build may already have.
+        for name, body in (
+            ("build-provenance.json", 'bp_write %s demo "" --'),
+            ("build-check.json", "bp_check_install %s"),
+            ("build-libraries.json", "bp_library_check %s/build-libraries.json"),
+        ):
+            with self.subTest(file=name):
+                inst = os.path.join(self.t, name + ".d")
+                os.makedirs(inst)
+                started, go, done = [
+                    os.path.join(self.t, name + "." + f)
+                    for f in ("started", "go", "done")
+                ]
+                bin_dir = os.path.join(self.t, name + ".bin")
+                os.makedirs(bin_dir)
+                write_stub(
+                    os.path.join(bin_dir, "python3"),
+                    "touch %s; n=0; while [ ! -e %s ] && [ $n -lt 300 ]; do "
+                    'sleep 0.1; n=$((n + 1)); done; %s "$@"; touch %s'
+                    % (started, go, sys.executable, done),
+                )
+                for wrapper in ("cc", "CC"):
+                    write_stub(os.path.join(bin_dir, wrapper), "echo stub")
+                build = subprocess.Popen(
+                    [
+                        "bash",
+                        "-c",
+                        "set -e; module() { :; }; source %s; bp_lock %s; %s"
+                        % (BP, inst, body % inst),
+                    ],
+                    env=dict(
+                        os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"]
+                    ),
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                self.assertGreater(build.pid, 1)
+                self.wait_for(started)
+                build.kill()
+                build.wait()
+                open(go, "w").close()
+                self.wait_for(done)
+                self.assertFalse(os.path.exists(os.path.join(inst, name)))
+
+    def wait_for(self, path):
+        until = time.time() + 30
+        while not os.path.exists(path) and time.time() < until:
+            time.sleep(0.05)
+        self.assertTrue(os.path.exists(path), path)
+
     def test_a_lock_that_is_not_this_builds_stays(self):
         inst = os.path.realpath(os.path.join(self.t, "install"))
         lock = os.path.join(inst, ".build-lock")
@@ -983,9 +1036,18 @@ class BuildScripts(unittest.TestCase):
         # from the prefix CMake recorded, before the build.
         with open(script) as f:
             s = f.read()
-        configure = s.index('bash "$HERE/config.bash"')
-        self.assertLess(configure, s.index('bp_check_prefix "$(pwd)" "$PREFIX"'))
-        self.assertLess(s.index("bp_check_prefix"), s.index("cmake --build"))
+        # The commands in order; a comment may name them anywhere.
+        commands = re.sub(r"(?m)^\s*#.*\n", "", s)
+        order = [
+            commands.index(c)
+            for c in (
+                'bash "$HERE/config.bash" "${ARGS[@]}"\n',
+                'bp_check_prefix "$(pwd)" "$PREFIX"\n',
+                "cmake --build . ",
+                'bp_install . "$PREFIX"\n',
+            )
+        ]
+        self.assertEqual(order, sorted(order))
         # The record lists the programs of this install only.
         self.assertRegex(
             s, r'BP_MANIFEST="?\$\(pwd\)/install_manifest.txt"? +(\\\n *)?bp_write'
