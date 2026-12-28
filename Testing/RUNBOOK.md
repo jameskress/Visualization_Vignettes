@@ -112,7 +112,7 @@ silent losses of a gate, which is why they are not optional.
 cd data && bash fetchData.sh
 ```
 
-Skip it if you do not want ex06. It will report SKIPPED and the other twelve
+Skip it if you do not want ex06. It will report SKIPPED and the others
 run normally, and `--check` returns 3 rather than 1.
 
 **Generated per machine**, never committed, because each is version-locked or
@@ -418,9 +418,9 @@ A100, 6 on V100). Account `pi-ghanis`.
 They expect `$VV_IBEX_SW` (default `/ibex/scratch/$USER/hpcsaudi`) to hold
 `venvs/vv` and `sw/pv-site`. Fetch ex06's data once per clone (`cd data && bash
 fetchData.sh`, 4.5 GB from the download server, 5.7 GB unpacked) or ex06 is
-skipped and the record is twelve vignettes, not thirteen. A job that runs
+skipped and the record is one vignette short. A job that runs
 ex06 needs `--mem=90G`: ex06 peaked at 54 to 57 GiB in the 13 Nov 2026
-records, and was OOM-killed at the 32 GB that suits the other twelve. Ask for
+records, and was OOM-killed at the 32 GB that suits the others. Ask for
 no more than 90G on a GPU: it is Ibex's per-GPU ceiling on a V100, and 100G
 draws a warning there. `ibex_pv_suite.sbat` asks for 90G already. And **never run two suites at once
 in one clone**: they share `data/` and every `Testing/` output directory, so

@@ -12,6 +12,9 @@ on:
     paths:
       - 'Testing/**.py'
       - 'Testing/README.md'
+      # Their test lists are checked (test_suite_test_lists.py).
+      - 'Testing/RUNBOOK.md'
+      - 'Testing/LOCAL_VALIDATION.md'
       - '*_Vignettes/MODULES.sh'
       - '.github/workflows/harness-tests.yml'
       - 'Scripts/run_with_display.sh'
@@ -30,6 +33,9 @@ on:
     paths:
       - 'Testing/**.py'
       - 'Testing/README.md'
+      # Their test lists are checked (test_suite_test_lists.py).
+      - 'Testing/RUNBOOK.md'
+      - 'Testing/LOCAL_VALIDATION.md'
       - '*_Vignettes/MODULES.sh'
       - '.github/workflows/harness-tests.yml'
       - 'Scripts/run_with_display.sh'

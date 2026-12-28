@@ -63,16 +63,17 @@ if d.get("summary_run") != os.environ["VV_SUMMARY_RUN"]:
     print("%s: no summary report from this run: the suite stopped before writing one (see the record_*.log files)" % t)
     sys.exit(1)
 if d.get("merge_not_done"):
-    print("%s: INCOMPLETE, the report covers the last call only: %s" % (t, d["merge_not_done"]))
+    print("%s: INCOMPLETE, an earlier call's results are missing from the report: %s" % (t, d["merge_not_done"]))
 bad = [k for k, v in d["test_results"].items() if not (v["run_succeeded"] and v["image_comparison_passed"] and v["text_comparison_passed"] and v["numeric_comparison_passed"] and v["csv_comparison_passed"])]
 flags = [(list(p)[0], round(p[list(p)[0]]["percent_change"])) for p in (d.get("significant_performance_changes") or [])]
 slow = [list(e)[0] for e in (d.get("slow_storage") or [])]
 unprobed = d.get("storage_probe_unavailable") or []
 print("%s: %d vignettes, gates failing on %s, performance flags %s, slow storage before %s, storage not probed for %d" % (t, len(d["test_results"]), bad or "none", flags or "none", slow or "none", len(unprobed)))
+sys.exit(1 if d.get("merge_not_done") else 0)
 PY
 done
 echo "=== done $(date). Review the lines above, then commit the performance_metrics_${MACHINE}.json files."
-# Non-zero when any suite call failed or a report is missing, so a caller sees it.
+# Non-zero when any suite call failed or a report is missing or incomplete, so a caller sees it.
 for code in "$pv_exit" "$visit_exit" "$ex11_exit" "$report_missing"; do
     [ "$code" -eq 0 ] || exit "$code"
 done

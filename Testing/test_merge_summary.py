@@ -424,8 +424,9 @@ with open(tool + "_box_summary_report.json", "w") as f:
         self.assertEqual(out.count("gates failing on ['ex00_q']"), 2, out)
 
     def test_an_incomplete_report_says_so(self):
-        _, out = self.record("incomplete")
+        code, out = self.record("incomplete")
         self.assertEqual(out.count("INCOMPLETE"), 2, out)
+        self.assertEqual(code, 1)
 
 
 if __name__ == "__main__":
