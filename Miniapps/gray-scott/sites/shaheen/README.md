@@ -1341,11 +1341,12 @@ again.
 `<run job>` is the job in `<run>/run_job.txt`, the last one that took the
 directory. Wait until it has left the queue. Then, if its Slurm log has no
 `PHASE run_start` line, it measured nothing: the results are an earlier job's,
-and a reduction with this ID would clear them. To reduce that earlier job
-instead, write its ID to `run_job.txt` and pass it. If its timers were set
-aside, first put them back as directories: rename `<dir>.before<later
-job>.<time>` to `<dir>`, and unpack `<dir>.job<its ID>.tar.gz` with `tar -xzf`
-in `<run>`.
+and a reduction with this ID would clear them. (An empty `run_job.txt` is from
+a job that stopped right there.) To reduce that earlier job instead, the last
+one whose log has the line, write its ID to `run_job.txt` and pass it. If its
+timers were set aside, first put them back as directories: rename
+`<dir>.before<later job>.<time>` to `<dir>`, and unpack `<dir>.job<its
+ID>.tar.gz` with `tar -xzf` in `<run>`.
 Without `RUN_JOB_ID` the reduction stops and names the last job; only a run
 from before `run_job.txt` is reduced without it.
 
@@ -1579,7 +1580,8 @@ records, for every run:
   clears that job's exports and keeps its archives as
   `<dir>.job<old job>.tar.gz`; a run also sets aside timer directories an
   earlier job left unreduced as `<dir>.before<job>`. Nothing reads either
-  afterwards: delete them by hand when no longer wanted.
+  afterwards, but reducing the earlier job again needs them ("Reducing a run
+  again"): delete them by hand when no longer wanted.
 * `SLURM_ACCTG_FREQ=task=30,energy=30`, so steps get memory and energy
   figures (Shaheen samples every 600 s by default).
 * Darshan 3.4.7 (`build-darshan.sh <software dir>`; Shaheen has no Darshan
