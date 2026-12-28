@@ -547,16 +547,12 @@ int main(int argc, char **argv)
                         impl_lib = lib;
                         break;
                     }
-            // Likewise the Kombyne that a stub build loaded: the Kombyne API has
-            // no version call. Null with Kombyne-lite, which is linked in.
-            if (settings.output_type == "kombyne" && meta.count("libraries"))
-                for (const auto &lib : meta["libraries"])
-                    if (lib.is_string() &&
-                        std::filesystem::path(lib.get<std::string>()).filename().string().rfind("libkombyne.so", 0) == 0)
-                    {
-                        impl_lib = lib;
-                        break;
-                    }
+#ifdef GS_KOMBYNE_STUB
+            // Likewise the libkombyne.so a stub build loaded: the Kombyne API
+            // has no version call. Null with Kombyne-lite, which is linked in.
+            if (settings.output_type == "kombyne")
+                impl_lib = WriterKombyne::libraryPath();
+#endif
             meta["backend"]["implementation_library"] = impl_lib;
             meta["vtk_version"] = vtkVersion::GetVTKVersion();
             meta["halo_bytes_per_step_rank0"] = sim.halo_bytes_per_step();

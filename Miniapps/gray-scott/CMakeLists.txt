@@ -248,11 +248,20 @@ if(ENABLE_KOMBYNE_STUB)
   set(GS_KOMBYNE_STUB_COMMIT "unknown")
   find_package(Git QUIET)
   if(GIT_FOUND AND EXISTS "${KOMBYNE_STUB_DIR}/.git")
-    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD WORKING_DIRECTORY "${KOMBYNE_STUB_DIR}"
+    execute_process(COMMAND ${GIT_EXECUTABLE} describe --always --dirty --exclude=* WORKING_DIRECTORY "${KOMBYNE_STUB_DIR}"
       OUTPUT_VARIABLE _kb_commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _kb_rc)
     if(_kb_rc EQUAL 0)
       set(GS_KOMBYNE_STUB_COMMIT "${_kb_commit}")
     endif()
+    # Configure again when the stub moves to another commit.
+    foreach(_kb_ref HEAD logs/HEAD)
+      execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --git-path ${_kb_ref} WORKING_DIRECTORY "${KOMBYNE_STUB_DIR}"
+        OUTPUT_VARIABLE _kb_file OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+      get_filename_component(_kb_file "${_kb_file}" ABSOLUTE BASE_DIR "${KOMBYNE_STUB_DIR}")
+      if(EXISTS "${_kb_file}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_kb_file}")
+      endif()
+    endforeach()
   endif()
   message(STATUS "Kombyne enabled through the API stub: ${KOMBYNE_STUB_DIR} (${GS_KOMBYNE_STUB_COMMIT})")
 endif()

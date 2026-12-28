@@ -30,6 +30,8 @@ public:
     // Why this rank cannot load libkombyne.so; empty when it can. The stub's
     // own message leaves out the loader's reason (a missing dependency, say).
     static std::string loadError();
+    // Real path of the libkombyne.so in use; empty when none is loaded.
+    static std::string libraryPath();
 #endif
 
 private:

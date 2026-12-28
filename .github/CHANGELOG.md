@@ -35,7 +35,7 @@ after this one keep the detailed notes from the local validation work.
   in the simulation; the same six start-up marks in the in transit reader
   (#255).
 - A run with `kombyne` output stops with an error when Kombyne cannot be used
-  (no readable pipeline file, a failed start or a failed step); it used to
+  (no readable pipeline file, a failed start or an error it returns at a step); it used to
   end with exit code 0 and no images. `ENABLE_KOMBYNE_STUB` builds the same
   writer on the public Kombyne API stub, which loads `libkombyne.so` at run
   time; the Kombyne-lite build is unchanged.

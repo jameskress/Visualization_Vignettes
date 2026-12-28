@@ -8,6 +8,8 @@
 #ifdef GS_KOMBYNE_STUB
 #include <cstdlib>
 #include <dlfcn.h>
+#include <filesystem>
+#include <link.h>
 #include <strings.h>
 
 std::string WriterKombyne::loadError()
@@ -22,6 +24,22 @@ std::string WriterKombyne::loadError()
     const char *why = dlerror();
     return "cannot load libkombyne.so (" + std::string(why ? why : "no reason given") +
            "); add its directory to LD_LIBRARY_PATH";
+}
+
+std::string WriterKombyne::libraryPath()
+{
+    // RTLD_NOLOAD: only the copy that is already loaded.
+    void *handle = dlopen("libkombyne.so", RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    if (!handle)
+        return "";
+    std::string path;
+    struct link_map *map = nullptr;
+    if (dlinfo(handle, RTLD_DI_LINKMAP, &map) == 0 && map && map->l_name)
+        path = map->l_name;
+    dlclose(handle);
+    std::error_code ec;
+    const std::filesystem::path real = std::filesystem::canonical(path, ec);
+    return ec ? path : real.string();
 }
 #endif
 

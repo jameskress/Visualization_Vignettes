@@ -4,15 +4,17 @@
 Before the fix such a run finished with exit code 0 and wrote no output.
 Every build: the pipeline file is not set, missing, or not valid YAML. A stub
 build (ENABLE_KOMBYNE_STUB) as well: libkombyne.so is missing, lacks the
-Kombyne functions, or is turned off with KB_ENABLED=0. No case needs a real
+Kombyne functions, is turned off with KB_ENABLED=0, or fails at a step. No case needs a real
 libkombyne.so, so a stub build runs its cases without Kombyne; the invalid
 file needs a Kombyne to parse it, so a stub build skips that one.
 
     kombyne_failures.py <gray-scott> <settings template> <mpiexec>
-        [--stub --fake-lib-dir=DIR] [--mpiexec-numproc-flag=FLAG]
+        [--stub --fake-lib-dir=DIR --failing-lib-dir=DIR]
+        [--mpiexec-numproc-flag=FLAG]
         [--mpiexec-preflag=ITEM ...] [--mpiexec-preflags=STRING]
 
---fake-lib-dir holds a libkombyne.so without any Kombyne function. The
+--fake-lib-dir holds a libkombyne.so without any Kombyne function,
+--failing-lib-dir one whose kb_simulation_execute returns an error. The
 --mpiexec-* arguments are as in the other Python MPI checks (#139).
 """
 import argparse
@@ -32,12 +34,13 @@ def main():
     ap.add_argument("mpiexec")
     ap.add_argument("--stub", action="store_true")
     ap.add_argument("--fake-lib-dir")
+    ap.add_argument("--failing-lib-dir")
     ap.add_argument("--mpiexec-numproc-flag", default="-n")
     ap.add_argument("--mpiexec-preflag", action="append", default=[])
     ap.add_argument("--mpiexec-preflags", default="")
     a = ap.parse_args()
-    if a.stub and not a.fake_lib_dir:
-        ap.error("--stub needs --fake-lib-dir")
+    if a.stub and not (a.fake_lib_dir and a.failing_lib_dir):
+        ap.error("--stub needs --fake-lib-dir and --failing-lib-dir")
     launch = [
         a.mpiexec,
         a.mpiexec_numproc_flag,
@@ -57,20 +60,29 @@ def main():
         ),
     ]
     if a.stub:
-        # An empty directory first on the path would still fall through to a
-        # real library further along it, so the path is replaced, not extended.
+        # Keep the rest of LD_LIBRARY_PATH: MPI or the compiler may need it.
+        path = [d for d in os.environ.get("LD_LIBRARY_PATH", "").split(":") if d]
+        without = ":".join(d for d in path if not Path(d, "libkombyne.so").exists())
+        fake = ":".join([a.fake_lib_dir, *path])
+        failing = ":".join([a.failing_lib_dir, *path])
         cases += [
             (
                 "no library",
                 "ok.yaml",
-                {"LD_LIBRARY_PATH": None},
+                {"LD_LIBRARY_PATH": without},
                 "cannot load libkombyne.so",
             ),
             (
                 "not Kombyne",
                 "ok.yaml",
-                {"LD_LIBRARY_PATH": a.fake_lib_dir},
+                {"LD_LIBRARY_PATH": fake},
                 "kb_initialize failed",
+            ),
+            (
+                "failed step",
+                "ok.yaml",
+                {"LD_LIBRARY_PATH": failing},
+                "Kombyne execute failed at step",
             ),
             (
                 "turned off",
@@ -92,15 +104,15 @@ def main():
         for name, script, extra, want in cases:
             s = json.loads(Path(a.template).read_text())
             s.update(
-                L=16, steps=10, output_type="kombyne", kombynelite_script_path=script
+                L=16,
+                steps=10,
+                plotgap=5,
+                output_type="kombyne",
+                kombynelite_script_path=script,
             )
             (tmp / "settings.json").write_text(json.dumps(s))
             env = {k: v for k, v in os.environ.items() if k != "KB_ENABLED"}
-            for k, v in extra.items():
-                if v is None:
-                    env.pop(k, None)
-                else:
-                    env[k] = v
+            env.update(extra)
             try:
                 p = subprocess.run(
                     [*launch, a.exe, "--settings-file=settings.json"],

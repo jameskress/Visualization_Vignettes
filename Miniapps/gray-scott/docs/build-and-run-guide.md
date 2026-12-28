@@ -973,7 +973,7 @@ OMP_NUM_THREADS=2 KB_TIMERS_ENABLED=true mpirun -np 4 ../build/kombyne/gray-scot
 
 This runs a 64^3 grid for 100 steps with output every 10 and takes about 10 seconds. Kombyne creates `extracts/` itself; it holds 20 PNG files (`kombyne_slice_u_ts_*.png`, `kombyne_iso_u_ts_*.png`). The run also writes `timings.000N.txt` per rank (Kombyne's timers, below) and `perf/<run>/` (the miniapp's performance log; the metadata records the backend as `Kombyne-lite unknown`, since the Lite package gives CMake no version). Set `OMP_NUM_THREADS`: without it each rank starts one OpenMP thread per core.
 
-If Kombyne cannot be used, the run stops at start-up with an error and a non-zero exit code: the pipeline file is not set, cannot be read or cannot be loaded, Kombyne does not start, or (stub builds) `libkombyne.so` cannot be loaded. A Kombyne error in a later output step stops the run too.
+If Kombyne cannot be used, the run stops at start-up with an error and a non-zero exit code: the pipeline file is not set, cannot be read or cannot be loaded, Kombyne does not start, or (stub builds) `libkombyne.so` cannot be loaded. An error that Kombyne returns from a later output step stops the run too. Kombyne-lite 1.5 does not return one when it cannot write an image (it only prints `KB ERROR`), and a pipeline file with no pipelines is valid, so check that the expected files are there.
 
 ### Step 4: Check it
 
@@ -983,7 +983,7 @@ From the miniapp directory (`cd ..` from `run-kombyne`):
 ctest --test-dir build/kombyne -R kombyne --no-tests=error --output-on-failure
 ```
 
-`gs_render_kombyne` (registered when CMake finds Python 3 with NumPy and Pillow) renders an isosurface on 1 and 4 ranks and compares the images; `gs_ghost_volume_kombyne` (registered only when `GS_PVPYTHON` is set, either from a `pvpython` on `PATH` at configure time or from `-DGS_PVPYTHON=<pvpython>` in Step 1) reads the `kombyne-save-data.yaml` export on 1, 2, 4 and 8 ranks and counts cells. Check that the CTest summary lists all three; `gs_startup_kombyne_failures` checks the errors described in Step 3. In a stub build the first two are registered only with `-DGS_KOMBYNE_LIBRARY_DIR=<directory with libkombyne.so>`. Kombyne's export writes its ghost mask as `__ghostCells` (1 = real), not `vtkGhostType`, so apply it before measuring anything in ParaView (`docs/in-situ-backends.md`, Kombyne-lite).
+`gs_render_kombyne` (registered when CMake finds Python 3 with NumPy and Pillow) renders an isosurface on 1 and 4 ranks and compares the images; `gs_ghost_volume_kombyne` (registered only when `GS_PVPYTHON` is set, either from a `pvpython` on `PATH` at configure time or from `-DGS_PVPYTHON=<pvpython>` in Step 1) reads the `kombyne-save-data.yaml` export on 1, 2, 4 and 8 ranks and counts cells. Check that the CTest summary lists all three; `gs_startup_kombyne_failures` checks the errors described in Step 3 (a failed step only in a stub build). In a stub build the first two are registered only with `-DGS_KOMBYNE_LIBRARY_DIR=<directory with libkombyne.so>`. Kombyne's export writes its ghost mask as `__ghostCells` (1 = real), not `vtkGhostType`, so apply it before measuring anything in ParaView (`docs/in-situ-backends.md`, Kombyne-lite).
 
 <details>
 <summary>Sample console output (4 ranks)</summary>
