@@ -275,3 +275,21 @@ From main dir run this to build the docker image locally for testing
 ```
 docker build -t visualization-vignettes-app .
 ```
+
+## Vignette builds (#182, 8 Dec 2026)
+
+The gsNN vignettes need two Gray-Scott binaries on this machine too, one per in
+situ backend, built against ParaView 6.2.1 (the dev stack) like Shaheen and Ibex:
+
+* `build-gs-deps.sh <deps>` builds ParaView 6.2.1 from `paraview-6.2.cmake` (Viskores
+  and its own ADIOS2 2.12.1 on, curl off in that ADIOS2), a five-module VTK with
+  Viskores off from the same VTK source, ADIOS2 52de5a205 with the persistent read
+  arena reverted, and Ascent 0.9.6 with the mesh-index patch. GCC 11.4 and Open MPI
+  4.1.2, the workstation's own.
+* `build-gs-catalyst.sh <deps> <prefix>` and `build-gs-ascent.sh <deps> <prefix>`
+  build the two binaries; `MODULES-catalyst.sh` and `MODULES-ascent.sh` set their run
+  environment and `GS_BIN_CATALYST` / `GS_BIN_ASCENT`.
+
+Testing/RUNBOOK.md, section 13, has the commands for every site. This ParaView is
+only for the gs vignettes: the regression suite keeps running the ParaView 6.2.1
+binary release, so its baselines do not change.

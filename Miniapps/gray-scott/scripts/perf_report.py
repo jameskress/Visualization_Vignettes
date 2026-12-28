@@ -2,9 +2,10 @@
 """Turn Gray-Scott run directories into tables and plots.
 
 Each run directory is what the miniapp writes under settings.perf_dir
-(metadata.json, summary.json and, with timers on, steps/node_*.jsonl; see
-README.md, Performance). Pass run directories or any directories above
-them:
+(metadata.json, summary.json and, with timers on, steps/node_*.jsonl, or
+steps/rank_*.jsonl in the cases README.md lists; see README.md,
+Performance). The report reads only metadata.json and summary.json. Pass
+run directories or any directories above them:
 
     python3 scripts/perf_report.py perf/ --out perf_report
 
@@ -27,8 +28,11 @@ from collections import defaultdict
 from pathlib import Path
 
 # Performance log versions this report reads: 2 added the allocation counters
-# (#25); 3 added problem.restart_read_s and backend.overwrite_last_step.
-SCHEMA_VERSIONS = {1, 2, 3, 4}
+# (#25); 3 added problem.restart_read_s and backend.overwrite_last_step; 4
+# writes the step records one file per node; 5 added the start-up marks
+# (#255). Testing/test_gs_vignette.py checks this
+# set reaches PerfLogger::kSchemaVersion.
+SCHEMA_VERSIONS = {1, 2, 3, 4, 5}
 
 # Phases stacked in the bar chart, bottom to top. "other" is total_step minus
 # their sum: barriers, logging and anything not yet timed.

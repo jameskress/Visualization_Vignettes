@@ -997,6 +997,348 @@ class Gs02Costs(Temp):
             self.assertIn("catalyst", json.dumps(json.load(handle)))
 
 
+class PerfReportSchema(unittest.TestCase):
+    """The report script reads every schema the logger writes (CodeRabbit
+    on #266: version 5 was "not understood")."""
+
+    def test_report_knows_the_loggers_schema(self):
+        import importlib.util
+        import re
+
+        gs = os.path.join(ROOT, "Miniapps", "gray-scott")
+        with open(os.path.join(gs, "common", "perf_logger.hpp")) as handle:
+            version = int(re.search(r"kSchemaVersion = (\d+);", handle.read()).group(1))
+        spec = importlib.util.spec_from_file_location(
+            "perf_report", os.path.join(gs, "scripts", "perf_report.py")
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(module.SCHEMA_VERSIONS, set(range(1, version + 1)))
+
+
+class StartupMarksTimeout(Temp):
+    """A launch that runs past the start-up test's timeout, or whose script
+    is stopped, leaves no process behind (CodeRabbit on #266: killing
+    mpiexec alone left its ranks running into later tests)."""
+
+    SCRIPT = os.path.join(
+        ROOT, "Miniapps", "gray-scott", "tests", "startup", "startup_marks.py"
+    )
+    # A rank: a process group of its own, as Open MPI gives each rank, and
+    # SIGTERM ignored, so only the SIGKILL that follows stops it. Each
+    # process the launch starts leaves "<role>.<pid>" in $GS_TEST_PIDS.
+    RANK = (
+        "import os, signal, time; os.setpgid(0, 0); "
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "open(os.path.join(os.environ['GS_TEST_PIDS'], 'rank.%d' % os.getpid()), 'w'); "
+        "time.sleep(60)"
+    )
+    SLEEPER = 'sleep 60 & touch "$GS_TEST_PIDS/rank.$!"; '
+    PYRANK = '"$GS_TEST_PYTHON" -c "{0}" & '.format(RANK)
+
+    def setUp(self):
+        super().setUp()
+        if not os.path.isdir("/proc/self"):
+            self.skipTest("needs /proc")
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("startup_marks", self.SCRIPT)
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        # Short, for launches whose processes start at once (sh, sleep).
+        self.module.LAUNCH_TIMEOUT_S = 3
+        self.module.TERM_GRACE_S = 1
+        self.module.PIPE_WAIT_S = 1
+        self.pids = os.path.join(self.dir, "pids")
+        os.mkdir(self.pids)
+        for name, value in (
+            ("GS_TEST_PYTHON", sys.executable),
+            ("GS_TEST_PIDS", self.pids),
+        ):
+            os.environ[name] = value
+            self.addCleanup(os.environ.pop, name, None)
+
+        self.scripts = []
+
+    def tearDown(self):
+        # A driver still running after a failed assertion is asked to stop
+        # its launch first; then whatever is listed goes, before Temp
+        # removes the directory that lists them.
+        import signal
+
+        for script in self.scripts:
+            if script.poll() is None:
+                script.send_signal(signal.SIGTERM)
+                try:
+                    script.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    script.kill()
+                    script.wait()
+        self.kill_listed()
+        super().tearDown()
+
+    def listed(self, role):
+        return [
+            int(name.split(".")[1])
+            for name in os.listdir(self.pids)
+            if name.startswith(role + ".")
+        ]
+
+    def kill_listed(self):
+        for pid in self.listed("rank") + self.listed("escaped"):
+            if self.alive(pid):
+                os.kill(pid, 9)
+
+    @staticmethod
+    def alive(pid):
+        try:
+            with open("/proc/{0}/stat".format(pid)) as handle:
+                return handle.read().split(")")[-1].split()[0] != "Z"
+        except OSError:
+            return False
+
+    def left_running(self):
+        """The ranks still running 5 s after the launch was stopped."""
+        import time
+
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if not any(self.alive(pid) for pid in self.listed("rank")):
+                return []
+            time.sleep(0.05)
+        return [pid for pid in self.listed("rank") if self.alive(pid)]
+
+    def launch(self, script):
+        """Run script as the launch until it times out; returns the FAIL
+        message and how long launch_and_wait took."""
+        import time
+
+        started = time.monotonic()
+        with self.assertRaises(SystemExit) as caught:
+            self.module.launch_and_wait(["sh", "-c", script], "launch", self.dir)
+        took = time.monotonic() - started
+        message = str(caught.exception.code)
+        self.assertIn(
+            "launch did not exit within {0} s".format(self.module.LAUNCH_TIMEOUT_S),
+            message,
+        )
+        return message, took
+
+    # sh waits until both ranks have listed themselves.
+    READY = 'until [ "$(ls "$GS_TEST_PIDS" | wc -l)" -ge 2 ]; do sleep 0.05; done; '
+
+    def test_timeout_kills_the_whole_launch(self):
+        # Time for the Python rank to start on a loaded runner, so it is
+        # up (and ignoring SIGTERM) when the timeout comes.
+        self.module.LAUNCH_TIMEOUT_S = 6
+        message, took = self.launch(
+            self.SLEEPER + self.PYRANK + self.READY + "echo said >&2; wait"
+        )
+        self.assertIn("said", message)
+        self.assertEqual(len(self.listed("rank")), 2)
+        self.assertEqual(self.left_running(), [], "ranks still run after the timeout")
+        self.assertLess(took, 30, "the clean-up took too long")
+
+    def test_the_launcher_is_asked_to_stop_first(self):
+        # srun and mpiexec pass SIGTERM on to ranks a SIGKILL would strand
+        # (under srun they are not in the launcher's session at all).
+        message, took = self.launch(
+            "trap 'echo got TERM; exit 1' TERM; " + self.SLEEPER + "wait"
+        )
+        self.assertIn("got TERM", message)
+        self.assertEqual(self.left_running(), [])
+
+    def test_a_held_pipe_does_not_hang_the_failure(self):
+        # A helper that left the session (setsid) still holds the output.
+        if shutil.which("setsid") is None:
+            self.skipTest("needs setsid")
+        message, took = self.launch(
+            'setsid sleep 60 & touch "$GS_TEST_PIDS/escaped.$!"; echo said; sleep 60'
+        )
+        self.assertLess(took, 30, "waited for the escaped helper's pipe")
+        self.assertIn("still held open", message)
+        # What was read before the kill is kept.
+        self.assertIn("said", message)
+
+    # Runs launch_and_wait in a script of its own; argv: startup_marks.py,
+    # the launch, its directory, then "nohup" to start with SIGHUP ignored.
+    DRIVER = (
+        "import importlib.util, os, signal, sys; "
+        "signal.signal(signal.SIGINT, signal.default_int_handler); "
+        "signal.signal(signal.SIGTERM, signal.SIG_DFL); "
+        "signal.signal(signal.SIGHUP, signal.SIG_DFL); "
+        "sys.argv[4:] and signal.signal(signal.SIGHUP, signal.SIG_IGN); "
+        "spec = importlib.util.spec_from_file_location('m', sys.argv[1]); "
+        "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); "
+        "m.TERM_GRACE_S = float(os.environ.get('GS_TEST_GRACE_S', 1)); "
+        "m.LAUNCH_TIMEOUT_S = float(os.environ.get('GS_TEST_LAUNCH_S', 60)); "
+        "m.launch_and_wait(['sh', '-c', sys.argv[2]], 'launch', sys.argv[3])"
+    )
+
+    def start_script(self, *extra, **env):
+        """Start the driver; returns it once both ranks are running."""
+        import time
+
+        for name in os.listdir(self.pids):
+            os.remove(os.path.join(self.pids, name))
+        script = subprocess.Popen(
+            [sys.executable, "-c", self.DRIVER, self.SCRIPT]
+            + [self.SLEEPER + self.PYRANK + "wait", self.dir]
+            + list(extra),
+            env=dict(os.environ, **env),
+        )
+        self.scripts.append(script)
+        deadline = time.monotonic() + 30
+        while len(self.listed("rank")) < 2 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(len(self.listed("rank")), 2)
+        return script
+
+    def stop_script(self, script, sig, code=None):
+        """Signal the driver; it must exit with code (128 + sig unless
+        given) and leave no rank running."""
+        script.send_signal(sig)
+        try:
+            got = script.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            self.fail("the script did not stop on signal {0}".format(sig))
+        self.assertEqual(got, 128 + sig if code is None else code)
+        self.assertEqual(
+            self.left_running(), [], "ranks outlive signal {0}".format(sig)
+        )
+
+    def comm(self, pid):
+        try:
+            with open("/proc/{0}/comm".format(pid)) as handle:
+                return handle.read().strip()
+        except OSError:
+            return ""
+
+    def test_a_stopped_script_stops_its_launch(self):
+        # timeout(1), a cancelled CI job or a closed terminal signals the
+        # script; its launch, in a session of its own, must stop with it.
+        import signal
+
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            self.stop_script(self.start_script(), sig)
+        # Ctrl-C: KeyboardInterrupt after the clean-up; Python then ends
+        # the process by SIGINT itself.
+        self.stop_script(self.start_script(), signal.SIGINT, -signal.SIGINT)
+
+    def test_a_signal_during_clean_up(self):
+        # The launch times out; its clean-up sends SIGTERM, which ends the
+        # sleep rank at once, then waits 5 s for the Python rank, which
+        # ignores it. A signal in that time is kept and ends the script
+        # after the clean-up, unless the script started with it ignored.
+        import signal
+        import time
+
+        cases = (
+            (signal.SIGTERM, (), None),
+            (signal.SIGHUP, ("nohup",), 1),  # ignored: the FAIL exit
+        )
+        for sig, extra, code in cases:
+            script = self.start_script(
+                *extra, GS_TEST_LAUNCH_S="8", GS_TEST_GRACE_S="5"
+            )
+            sleeper = [p for p in self.listed("rank") if self.comm(p) == "sleep"]
+            self.assertEqual(len(sleeper), 1)
+            deadline = time.monotonic() + 20
+            while self.alive(sleeper[0]) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertFalse(self.alive(sleeper[0]), "the clean-up did not start")
+            self.stop_script(script, sig, code)
+
+    def test_a_signal_while_the_launch_starts(self):
+        # A signal that arrives while Popen is starting the launch, before
+        # launch_and_wait holds it, must still stop the launch.
+        import signal
+        import threading
+        import time
+
+        if threading.current_thread() is not threading.main_thread():
+            self.skipTest("signal handlers need the main thread")
+        real = self.module.subprocess.Popen
+
+        def popen(*args, **kwargs):
+            import time
+
+            started = real(*args, **kwargs)
+            deadline = time.monotonic() + 20
+            while not self.listed("rank") and time.monotonic() < deadline:
+                time.sleep(0.02)
+            os.kill(os.getpid(), signal.SIGTERM)
+            return started
+
+        fake = types.SimpleNamespace(**vars(self.module.subprocess))
+        fake.Popen = popen
+        self.module.subprocess = fake
+        self.module.LAUNCH_TIMEOUT_S = 30
+        started = time.monotonic()
+        with self.assertRaises(SystemExit) as caught:
+            self.module.launch_and_wait(
+                ["sh", "-c", self.SLEEPER + "wait"], "launch", self.dir
+            )
+        # Acted on once the launch is held, not left for the timeout.
+        self.assertLess(time.monotonic() - started, 15)
+        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
+        self.assertEqual(len(self.listed("rank")), 1)
+        self.assertEqual(self.left_running(), [])
+
+    def test_a_signal_before_popen_fails(self):
+        # A signal recorded while Popen runs, which then fails (no such
+        # launcher), still ends the script as that signal.
+        import signal
+        import threading
+
+        if threading.current_thread() is not threading.main_thread():
+            self.skipTest("signal handlers need the main thread")
+
+        def popen(*args, **kwargs):
+            os.kill(os.getpid(), signal.SIGTERM)
+            raise FileNotFoundError("no such launcher")
+
+        fake = types.SimpleNamespace(**vars(self.module.subprocess))
+        fake.Popen = popen
+        self.module.subprocess = fake
+        with self.assertRaises(SystemExit) as caught:
+            self.module.launch_and_wait(["mpiexec"], "launch", self.dir)
+        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
+
+    def test_a_signal_as_the_launch_ends(self):
+        # A signal recorded after the launch exited, before the handlers
+        # are put back, still ends the script.
+        import signal
+        import threading
+
+        if threading.current_thread() is not threading.main_thread():
+            self.skipTest("signal handlers need the main thread")
+        real = self.module.subprocess.CompletedProcess
+
+        def completed(*args, **kwargs):
+            os.kill(os.getpid(), signal.SIGTERM)
+            return real(*args, **kwargs)
+
+        fake = types.SimpleNamespace(**vars(self.module.subprocess))
+        fake.CompletedProcess = completed
+        self.module.subprocess = fake
+        with self.assertRaises(SystemExit) as caught:
+            self.module.launch_and_wait(["true"], "launch", self.dir)
+        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
+
+    def test_an_ignored_signal_stays_ignored(self):
+        # Under nohup a hang-up must not end the script or its launch.
+        import signal
+        import time
+
+        script = self.start_script("nohup")
+        script.send_signal(signal.SIGHUP)
+        time.sleep(1)
+        self.assertIsNone(script.poll(), "SIGHUP ended a script started under nohup")
+        self.assertTrue(all(map(self.alive, self.listed("rank"))))
+        self.stop_script(script, signal.SIGTERM)
+
+
 class SiteScriptModules(Temp):
     """A site script must stop when its build's MODULES.sh refuses (the
     Ibex one returns 1 for the wrong ParaView install), before run_local.sh
