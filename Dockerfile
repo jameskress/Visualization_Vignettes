@@ -6,7 +6,8 @@
 # of 28 Dec 2026). The tag alone moves whenever Ubuntu refreshes it, which
 # invalidates every cached layer: the weekly arm64 build then reused nothing
 # and rebuilt ParaView for 3 h. Move the digest on purpose (this one ARG
-# feeds both stages), e.g. for security updates:
+# feeds both stages), e.g. for security updates. Until then the cached apt and
+# pip layers above it stay as they are too:
 #   docker buildx imagetools inspect ubuntu:22.04   (the top "Digest:" line)
 ARG UBUNTU_BASE=ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
 FROM ${UBUNTU_BASE} AS builder
@@ -262,9 +263,9 @@ USER vizuser
 WORKDIR /app/Miniapps/gray-scott
 RUN rm -rf build
 # We now install the application to /app/install, which serves as a template for the user.
-# The chmod lets the run-time user replace this build tree. To rebuild in place,
-# delete build/ and configure again: CMake sets permissions on files it wrote
-# before, which only their owner may do.
+# The chmod lets the run-time user replace these files. To rebuild in place,
+# delete build/ first, and /app/install too before `cmake --install`: CMake sets
+# permissions on files that are already there, which only their owner may do.
 RUN cmake -S . -B build \
     -DENABLE_TIMERS=1 \
     -DBUILD_ANALYSIS_READER=ON \
