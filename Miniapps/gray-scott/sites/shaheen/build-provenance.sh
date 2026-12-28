@@ -19,7 +19,9 @@
 #                           bp_check_install, whose result it includes);
 #                           with BP_MANIFEST set to CMake's
 #                           install_manifest.txt, its programs are only
-#                           those that this install put in DIR
+#                           those that this install put in DIR, and the
+#                           flags and package paths in the CMakeCache.txt
+#                           beside it are recorded
 #
 # A build script sources this file, calls bp_env_gnu before configuring, and
 # bp_check_install then bp_write on every install directory it made. set -e
@@ -63,6 +65,7 @@ bp_env_gnu() {
     bp_check_environment
     # shellcheck source=/dev/null
     source "$BP_HERE/MODULES.sh"
+    bp_check_environment   # again: a module can set them too
     bp_check_compiler
 }
 
@@ -235,6 +238,24 @@ for name in sorted(os.listdir(e["BP_DIR"])):
         continue
     if os.path.isfile(path) and os.access(path, os.X_OK):
         programs[name] = sha256(path)
+# What the configure line does not show: variables that CMake or configure
+# read from the environment, and the values CMake ended up with (its cache
+# also keeps flags from an earlier configure of the same build directory).
+environment = {k: v for k, v in e.items() if v and re.fullmatch(
+    r"(C|CXX|CPP|F|FC|LD)FLAGS|CMAKE_\w+|\w+_(ROOT|DIR)", k)
+    and not k.startswith("BP_")}
+cache = None
+if e["BP_MANIFEST"]:
+    try:
+        with open(os.path.join(os.path.dirname(e["BP_MANIFEST"]), "CMakeCache.txt"),
+                  encoding="utf-8", errors="replace") as f:
+            entries = re.findall(r"(?m)^([\w.+]+):[A-Z]+=(.*)$", f.read())
+        cache = {k: v for k, v in entries if v and re.fullmatch(
+            r"CMAKE_(BUILD_TYPE|TOOLCHAIN_FILE|PREFIX_PATH"
+            r"|(C|CXX|EXE_LINKER|SHARED_LINKER)_FLAGS\w*|(C|CXX)_COMPILER)"
+            r"|\w+_(ROOT|DIR)", k)}
+    except OSError:
+        pass
 check = os.path.join(e["BP_DIR"], "build-check.json")
 record = {
     "schema": 1,
@@ -264,6 +285,8 @@ record = {
         "diff_stat": git("diff", "--stat", "HEAD") if head else None,
     },
     "configure": sys.argv[1:],
+    "environment": environment,
+    "cmake_cache": cache,
     "programs": programs,
 }
 if os.path.exists(check):

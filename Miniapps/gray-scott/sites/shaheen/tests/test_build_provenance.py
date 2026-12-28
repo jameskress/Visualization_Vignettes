@@ -331,9 +331,67 @@ class CompiledObjects(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0)
                 self.assertIn("BUILD STOPPED: %s is set" % name, r.stdout)
                 self.assertNotIn("GO_ON", r.stdout)
+        # So does one that a loaded module sets: a copy of the script with a
+        # MODULES.sh of its own.
+        copy = os.path.join(self.t, "scripts")
+        os.makedirs(copy)
+        shutil.copy(BP, copy)
+        with open(os.path.join(copy, "MODULES.sh"), "w") as f:
+            f.write("export DESTDIR=/elsewhere\n")
+        r = self.run_bp(
+            "source %s/build-provenance.sh; bp_check_compiler() { echo GO_ON; }; "
+            "bp_env_gnu" % copy
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("BUILD STOPPED: DESTDIR is set", r.stdout)
+        self.assertNotIn("GO_ON", r.stdout)
         # Set but empty changes nothing for CMake or make.
         r = self.run_bp("export DESTDIR= CMAKE_INSTALL_MODE=; bp_check_environment")
         self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_the_record_shows_what_configured_the_build(self):
+        # Flags reach a build from the environment, or stay in the cache of
+        # a build directory used before: the configure line shows neither.
+        inst = os.path.join(self.t, "install")
+        build = os.path.join(self.t, "build")
+        os.makedirs(inst)
+        os.makedirs(build)
+        manifest = os.path.join(build, "install_manifest.txt")
+        open(manifest, "w").close()
+        with open(os.path.join(build, "CMakeCache.txt"), "w") as f:
+            f.write(
+                "# a comment\n//help\n"
+                "CMAKE_BUILD_TYPE:STRING=RelWithDebInfo\n"
+                "CMAKE_CXX_FLAGS:STRING=-O1 -DX=1\n"
+                "CMAKE_CXX_FLAGS-ADVANCED:INTERNAL=1\n"
+                "Ascent_DIR:PATH=/a/b=c\n"
+                "CMAKE_AR:FILEPATH=/usr/bin/ar\n"
+            )
+        setup = (
+            "unset CFLAGS LDFLAGS CMAKE_PREFIX_PATH; "
+            "export CXXFLAGS='-O1 -g' CMAKE_TOOLCHAIN_FILE=/t.cmake Ascent_ROOT=/r "
+            "MY_SECRET=no; "
+        )
+        r = self.run_bp(
+            setup + 'BP_MANIFEST=%s bp_write %s gray-scott "" --' % (manifest, inst)
+        )
+        self.assertEqual(r.returncode, 0, r.stdout)
+        with open(os.path.join(inst, "build-provenance.json")) as f:
+            p = json.load(f)
+        self.assertEqual(
+            p["cmake_cache"],
+            {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "CMAKE_CXX_FLAGS": "-O1 -DX=1",
+                "Ascent_DIR": "/a/b=c",
+            },
+        )
+        env = p["environment"]
+        self.assertEqual(env["CXXFLAGS"], "-O1 -g")
+        self.assertEqual(env["CMAKE_TOOLCHAIN_FILE"], "/t.cmake")
+        self.assertEqual(env["Ascent_ROOT"], "/r")
+        for name in ("CFLAGS", "MY_SECRET", "PATH", "HOME"):
+            self.assertNotIn(name, env)
 
     def test_programs_are_only_those_this_build_installed(self):
         # The prefix may hold an older build's analysis-reader or a copy of

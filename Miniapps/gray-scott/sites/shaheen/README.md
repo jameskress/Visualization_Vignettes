@@ -430,7 +430,8 @@ prefix check guards against honest mistakes, and custom cache (`-C`) or
 project-include scripts that change the install location are not
 supported.
 
-A build stops at the start if `DESTDIR` or `CMAKE_INSTALL_MODE` is set:
+A build stops before it configures if `DESTDIR` or `CMAKE_INSTALL_MODE` is
+set, by the caller or by a module:
 either one installs somewhere other than the prefix, or only links into it,
 and the record would then describe an older build's files
 (`bp_check_environment`). `build-gray-scott.sh` also refuses a set
@@ -459,7 +460,9 @@ take that checkout's commit; for a gray-scott source copied another way, or
 one git gives no commit for, `GS_SOURCE_COMMIT`, `describe`
 "GS_SOURCE_COMMIT", which the gs verdicts do not take for a checkout git
 refuses or has staged without a commit), the configure
-arguments, the SHA-256 of
+arguments, the compiler flags, `CMAKE_*` and `*_DIR`/`*_ROOT` variables set
+in the environment (`environment`), for gray-scott also the flags and
+package paths CMake ended up with (`cmake_cache`), the SHA-256 of
 each program installed at the top of the install directory (`programs`,
 which a run's `gs_build.json` is matched by; for gray-scott only the
 programs in this install's `install_manifest.txt`, not an older one left
