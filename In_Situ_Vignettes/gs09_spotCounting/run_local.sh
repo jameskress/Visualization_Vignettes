@@ -112,6 +112,28 @@ if [ -n "${GS_BIN_CATALYST:-${GS_BIN:-}}" ]; then
   echo "gray-scott: ${gs_bin[1]} ($from)"
 fi
 
+# The script counts with NumPy, which a ParaView can be built without: said
+# here, not in a traceback on the first output step. Only a pvpython that can
+# be found and says so stops the sweep.
+without_numpy() {
+  local pvpython said
+  pvpython="$(dirname "${GS_PVBATCH:-/none}")/pvpython"
+  [ -x "$pvpython" ] || pvpython="$(command -v pvpython)" || return 0
+  said="$("$pvpython" -c "import numpy" 2>&1)"
+  [[ "$said" != *"No module named 'numpy'"* ]] || echo "$pvpython"
+}
+if [ -z "$MODS" ]; then
+  missing="$(without_numpy)"
+else
+  # shellcheck disable=SC1090
+  missing="$(set +u; source "$MODS" >/dev/null 2>&1; without_numpy)"
+fi
+if [ -n "$missing" ]; then
+  echo "ERROR: $missing has no NumPy, which gs09 counts with; build Gray-Scott" \
+       "with a ParaView that has it (README.md, \"Traps\")" >&2
+  exit 2
+fi
+
 failed=0
 first=""
 for ranks in $RANKS; do

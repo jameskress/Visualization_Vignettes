@@ -106,6 +106,10 @@ On the workstation (KW61316, ParaView 6.2.1, 28 Dec 2026), the whole run of
   rank). Most of it is the first call, which loads ParaView's Python: 0.8 s
   on 4 ranks, and then 10 ms per call. One simulation step takes 0.9 ms
   there.
+- About a fifth of each later call is `pieces`, the wrong answer. Leave it
+  out (`count_alone` in the script) when you reuse the script.
+- The columns do not add up exactly: they come from different runs, and the
+  solver's own time varies by a few tenths of a second between runs.
 - **Written to disk:** the two tables are 3.9 kB together. Saving U and V at
   the same 31 steps would take about 190 MB (6 MB a step, like the recount's
   files).
@@ -114,8 +118,8 @@ On the workstation (KW61316, ParaView 6.2.1, 28 Dec 2026), the whole run of
 
 The simulation calls Catalyst on every output step and hands over its block
 of the grid, with U and V on it, under the name `grid`. Catalyst loads
-[`gs09_catalyst.py`](gs09_catalyst.py) once, at the start, and calls its
-`catalyst_execute` at each of those steps, on every rank. There:
+[`gs09_catalyst.py`](gs09_catalyst.py) once, at the first output step, and
+calls its `catalyst_execute` at each of them, on every rank. There:
 
 1. **Threshold** keeps the cells inside a spot. *All Scalars* is on, so all
    eight corners must be at or above 0.25, not just one.
@@ -166,15 +170,18 @@ you count.
 **A serial filter that is not.** Inside ParaView, making a
 `vtkConnectivityFilter` in Python gives the parallel one behind Connectivity.
 It talks to the other ranks, so calling it only on the ranks that have a spot
-stops the run with an MPI error. That is why the script counts each rank's
+stops the run with an MPI error, or hangs it. That is why the script counts each rank's
 own spots (`pieces`) in a few lines of NumPy.
 
 **A ParaView without NumPy.** ParaView can be built without it, and it does
-not use your own Python's packages. The run then stops at the first output
-step with `ModuleNotFoundError: No module named 'numpy'` in `simulation.log`.
+not use your own Python's packages. `run_local.sh` stops at the start if the
+build's `pvpython` says so. In a run of your own, the simulation stops at the
+first output step with `ModuleNotFoundError: No module named 'numpy'`.
 Two older site builds of ParaView 6.2.1 are like that: 2026.11 on Shaheen and
 2026.12 on Ibex. The current ones have NumPy. Build Gray-Scott with one of
-those: its `gray-scott` and the ParaView loaded at run time must match.
+those: its `gray-scott` and the ParaView loaded at run time must match. The
+site notes say how ([Shaheen](../../Miniapps/gray-scott/sites/shaheen/README.md),
+"Vignette builds"; [Ibex](../../Miniapps/gray-scott/sites/ibex/README.md)).
 
 **Error messages that are not errors.** With many ranks, some hold no part of
 a spot in the early steps. ParaView 6.2.1's Connectivity then prints this in

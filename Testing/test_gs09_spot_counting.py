@@ -341,6 +341,27 @@ class Recount(unittest.TestCase):
     def test_no_spot(self):
         self.assertEqual(self.recount.spot_sizes(np.zeros((2, 2, 2), bool)), [])
 
+    def test_the_per_rank_counts_are_added_up(self):
+        run = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, run)
+        block, whole = np.zeros((2, 2, 2)), np.zeros((2, 2, 3))
+        block[:], whole[:] = 1, 1  # one spot of two cells, a cell on each rank
+        grids = {os.path.join(run, "gs-7.pvti"): whole}
+        os.makedirs(os.path.join(run, "gs-7"))
+        for rank in "01":
+            grids[os.path.join(run, "gs-7", "gs-7_" + rank + ".vti")] = block
+        for path in grids:
+            open(path, "w").close()
+        self.recount.read_v = grids.__getitem__
+        with mock.patch.object(sys, "argv", ["x", "--run-dir", run]):
+            with mock.patch("builtins.print"):
+                self.recount.main()
+        with open(os.path.join(run, "gs09_recount.json")) as handle:
+            found = json.load(handle)
+        self.assertEqual(
+            found, {"threshold": 0.25, "sizes": {"7": [2]}, "pieces": {"7": 2}}
+        )
+
 
 class CatalystScript(unittest.TestCase):
     """What the script asks ParaView for. The filters themselves run only
@@ -359,19 +380,71 @@ class CatalystScript(unittest.TestCase):
         with open(os.path.join(VIGNETTE, "README.md")) as handle:
             self.assertIn("V concentration of 0.25 or more", handle.read())
 
+    def script(self):
+        """The script as a module, its ParaView replaced by stand-ins."""
+        names = ("paraview", "paraview.simple", "paraview.vtk", "vtkmodules")
+        names += ("vtkmodules.util", "vtkmodules.util.numpy_support")
+        stubs = {name: mock.MagicMock() for name in names}
+        stubs["vtkmodules.util.numpy_support"].vtk_to_numpy = lambda array: array
+        with mock.patch.dict(sys.modules, stubs):
+            return load("gs09_catalyst")
+
+    @staticmethod
+    def mesh(cells, points):
+        """A stand-in for a rank's mesh: the corner points of each cell."""
+        mesh = mock.MagicMock()
+        mesh.GetCells().GetConnectivityArray.return_value = np.ravel(cells)
+        mesh.GetNumberOfPoints.return_value = points
+        return mesh
+
+    # Four cells in a chain that share a corner each, listed out of order, a
+    # cell apart, and two points that no cell uses.
+    CHAIN = [
+        list(range(21, 29)),
+        list(range(0, 8)),
+        list(range(14, 22)),
+        list(range(7, 15)),
+        list(range(30, 38)),
+    ]
+
+    @unittest.skipIf(np is None, "needs NumPy")
+    def test_a_rank_counts_the_groups_of_its_own_cells(self):
+        count = self.script().count_alone
+        self.assertEqual(count(self.mesh(self.CHAIN, 39)), 2)
+        self.assertEqual(count(self.mesh(self.CHAIN[:1], 39)), 1)
+        self.assertEqual(count(self.mesh([self.CHAIN[0], self.CHAIN[3]], 39)), 2)
+
+    @unittest.skipIf(np is None, "needs NumPy")
+    def test_a_row_has_the_spots_and_the_per_rank_count(self):
+        # Two spots over all ranks; this rank's part of the first is two
+        # groups of its own, joined only on another rank.
+        script, rows = self.script(), {}
+        script.over_ranks = lambda values, operation: np.array(values)
+        script.write_rows = lambda path, mode, new: rows.update({path: new})
+        mesh = self.mesh([self.CHAIN[0], self.CHAIN[1], self.CHAIN[4]], 39)
+        script.my_cells = lambda data: [mesh]
+        script.region_ids = lambda meshes: np.array([0, 0, 1])
+        script.catalyst_execute(types.SimpleNamespace(time=0.0, timestep=100))
+        self.assertEqual(rows["gs09_spots.csv"], [[100, 2, 3, "1.500", 2, 3]])
+        self.assertEqual(rows["gs09_sizes.csv"], [[100, 1, 1], [100, 2, 1]])
+
     def test_the_filters_in_their_order(self):
+        lines = [line.split("  #")[0].strip() for line in self.source.split("\n")]
+        at = -1
         for line in (
-            'Threshold(registrationName="inside", Input=producer)',
+            'inside = Threshold(registrationName="inside", Input=producer)',
             'inside.Scalars = ["POINTS", "v"]',
             "inside.UpperThreshold = THRESHOLD",
             "inside.AllScalars = 1",
-            'RemoveGhostInformation(registrationName="owned", Input=inside)',
-            'Connectivity(registrationName="spots", Input=owned)',
+            'owned = RemoveGhostInformation(registrationName="owned", Input=inside)',
+            'spots = Connectivity(registrationName="spots", Input=owned)',
             'spots.ExtractionMode = "Extract All Regions"',
             "spots.ColorRegions = 1",
             "spots.UpdatePipeline(info.time)",
         ):
-            self.assertIn(line, self.source)
+            self.assertIn(line, lines)
+            self.assertGreater(lines.index(line), at, line)
+            at = lines.index(line)
 
 
 class SameRun(unittest.TestCase):
@@ -398,6 +471,17 @@ class Scripts(Temp):
         self.log = os.path.join(self.dir, "log")
         self.other = self.build("other")
         self.catalyst = self.build("catalyst")
+        self.pvpython = self.paraview("numpy", "")
+
+    def paraview(self, name, says):
+        """A ParaView's bin/, whose pvpython prints this and then fails."""
+        bin_dir = os.path.join(self.dir, "paraview-" + name)
+        os.makedirs(bin_dir)
+        path = os.path.join(bin_dir, "pvpython")
+        with open(path, "w") as handle:
+            handle.write('#!/bin/sh\necho "{0}" >&2\nexit 1\n'.format(says))
+        os.chmod(path, 0o755)
+        return bin_dir
 
     def build(self, name):
         """A build whose MODULES.sh names another binary, as a site's can."""
@@ -437,6 +521,7 @@ class Scripts(Temp):
             if not k.startswith(("GS_", "VV_", "SLURM_"))
             and k not in ("LOADED", "RANKS")
         }
+        clean["PATH"] = self.pvpython + os.pathsep + clean["PATH"]
         clean.update(env, GS_PYTHON=sys.executable, SLURM_SUBMIT_DIR=vignette)
         if os.path.exists(self.log):
             os.remove(self.log)
@@ -519,6 +604,30 @@ class Scripts(Temp):
         self.assertEqual(proc.returncode, 2, proc.stdout)
         self.assertIn("/none/MODULES.sh", proc.stdout)
         self.assertEqual(calls, [])
+
+    def test_a_paraview_without_numpy_stops_the_sweep(self):
+        missing = "ModuleNotFoundError: No module named 'numpy'"
+        without = self.paraview("without", missing)
+        pvbatch = os.path.join(without, "pvbatch")
+        proc, calls = self.run_script(RANKS="1", GS_BIN=self.other, GS_PVBATCH=pvbatch)
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("ERROR: " + os.path.join(without, "pvpython"), proc.stdout)
+        self.assertEqual(calls, [])
+        # The one that the build's own MODULES.sh sets counts, here and in a job.
+        with open(os.path.join(self.dir, "catalyst", "MODULES.sh"), "a") as handle:
+            handle.write("export GS_PVBATCH={0}\n".format(pvbatch))
+        for script in (None, "gs09_ibex_runScript.sbat", "gs09_shaheen_runScript.sbat"):
+            with self.subTest(script=script):
+                proc, calls = self.run_script(
+                    script, RANKS="1", GS_BIN_CATALYST=self.catalyst
+                )
+                self.assertEqual(proc.returncode, 2, proc.stdout)
+                self.assertEqual(calls, [])
+        # A pvpython that fails in another way proves nothing: go on.
+        other = os.path.join(self.paraview("other", "no display"), "pvbatch")
+        proc, calls = self.run_script(RANKS="1", GS_BIN=self.other, GS_PVBATCH=other)
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertEqual(len(calls), 3)
 
     def test_one_sweep_at_a_time_uses_an_output_directory(self):
         out = os.path.join(self.dir, "out")

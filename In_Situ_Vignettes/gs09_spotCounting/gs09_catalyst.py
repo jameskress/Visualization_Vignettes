@@ -104,7 +104,11 @@ def count_alone(mesh):
     Every corner point starts with a number of its own, and all corners of a
     cell take the lowest among them, until nothing changes: a group then has
     one number. Not VTK's vtkConnectivityFilter: in ParaView that name makes
-    the parallel filter, which waits for ranks that never call it."""
+    the parallel filter, which waits for ranks that never call it.
+
+    Fast enough for spots a few cells across. A number moves on by one cell
+    per pass, so a long winding group takes many: do not use this on data
+    whose groups are large."""
     corners = vtk_to_numpy(mesh.GetCells().GetConnectivityArray()).reshape(-1, 8)
     number = np.arange(mesh.GetNumberOfPoints())
     while True:
