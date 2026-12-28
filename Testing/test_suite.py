@@ -1194,16 +1194,28 @@ def snapshot_gate_files(testing_dir):
     return out
 
 
+def _result_time(testing_dir):
+    """When run_result.json was written (newer_than_result goes by it)."""
+    with contextlib.suppress(OSError):
+        return os.stat(os.path.join(testing_dir, RUN_RESULT_FILENAME)).st_mtime_ns
+    return None
+
+
+def _set_result_time(testing_dir, ended):
+    """Give a result that is put back the time of the one it stands for."""
+    # Only the owner may set it (a clone shared by a group).
+    with contextlib.suppress(OSError):
+        if ended is not None:
+            os.utime(os.path.join(testing_dir, RUN_RESULT_FILENAME), ns=(ended, ended))
+
+
 def restore_gate_files(testing_dir, snapshot):
     """Put an earlier pass's gate files back. output/ stays the last pass's:
     when that pass cannot vouch for it, the restored result says so, and it
     keeps the last result's time, or --generate-metrics --bless would take the
     output as the restored pass's (pre-review of #267)."""
     refused = not_blessable(read_run_result(testing_dir))
-    result_path = os.path.join(testing_dir, RUN_RESULT_FILENAME)
-    ended = None
-    with contextlib.suppress(OSError):
-        ended = os.stat(result_path).st_mtime_ns
+    ended = _result_time(testing_dir)
     now = _saved_result(testing_dir)
     job_note = isinstance(now, dict) and now.get("submitted_job")
     if refused and not job_note:  # a note stays, and is refused as it is
@@ -1238,10 +1250,8 @@ def restore_gate_files(testing_dir, snapshot):
         else:
             with open(path, "wb") as handle:
                 handle.write(content)
-    if ended is not None and snapshot.get(RUN_RESULT_FILENAME) is not None:
-        # Only the owner may set it (a clone shared by a group).
-        with contextlib.suppress(OSError):
-            os.utime(result_path, ns=(ended, ended))
+    if snapshot.get(RUN_RESULT_FILENAME) is not None:
+        _set_result_time(testing_dir, ended)
 
 
 def _with_refusal(snapshot, refused):
@@ -3575,6 +3585,7 @@ def run_test(test_dir, dir_name, args):
             return
         # Not read_run_result: what it says of a waiting job is true only now.
         earlier = _saved_result(testing_dir)
+        ended = _result_time(testing_dir)
         # The note comes first: a job that Slurm has accepted cannot be
         # collected without one, whatever stops this process or fills the
         # disk in between (CodeRabbit on #267). It replaces the old result.
@@ -3594,6 +3605,7 @@ def run_test(test_dir, dir_name, args):
                 forget_run_result(testing_dir)
             else:
                 write_run_result_file(testing_dir, earlier)
+                _set_result_time(testing_dir, ended)
         if not noted:
             print("  NOT SUBMITTED: its job could not be collected afterwards")
         if job_id:

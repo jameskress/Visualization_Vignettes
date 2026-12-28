@@ -2653,6 +2653,23 @@ class ThirdPreReview(StagingBase):
         ):  # a shared clone: the summary is still to come
             test_suite.restore_gate_files(self.testing, first)
 
+    def test_a_refused_submission_keeps_the_results_time(self):
+        # /code-review: put back with the time of now, it vouched for output
+        # that another run had written since.
+        test_suite.write_run_result_file(
+            self.testing, {"succeeded": True, "vignette_status": "ok"}
+        )
+        saved = os.path.join(self.testing, "run_result.json")
+        os.utime(saved, ns=(10**18, 10**18))
+        self.write(os.path.join(self.vignette, "output", "a.png"), "a job's")
+        with mock.patch.object(
+            test_suite, "submit_cluster_test", return_value=None
+        ), mock.patch.object(test_suite, "NOT_SUBMITTED", []), mock.patch("sys.stdout"):
+            test_suite.run_test(self.vignette, "ex99_demo", self.args("--submit"))
+        self.assertEqual(test_suite.read_run_result(self.testing)["succeeded"], True)
+        self.assertEqual(os.stat(saved).st_mtime_ns, 10**18)
+        self.assertIn("a.png", test_suite.newer_than_result(self.vignette))
+
     def test_a_plain_bless_does_not_ask_the_times(self):
         # Its own run just ended; only --generate-metrics reads an old result.
         with mock.patch.object(
