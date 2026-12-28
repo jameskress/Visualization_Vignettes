@@ -59,6 +59,7 @@ JSON
   done
   cat > "$OUT/np$r/gs99_demo_results.json" <<JSON
 {"vignette": "gs99_demo", "status": "$STATUS", "message": "",
+ ${FAKE_IMAGES:+\"images\": $FAKE_IMAGES,}
  "assertions": [
    {"name": "ascent: final image matches the baseline", "passed": true, "detail": ""},
    {"name": "catalyst: final image ${FAKE_CATALYST_NAME:-matches the baseline}",
@@ -116,6 +117,7 @@ class Runner(unittest.TestCase):
             "FAKE_CATALYST",
             "FAKE_CATALYST_NAME",
             "FAKE_STEPLOG",
+            "FAKE_IMAGES",
             "FAKE_NO_BUILD",
             "FAKE_NO_CSV",
             "GS_PYTHON",
@@ -214,6 +216,21 @@ class Runner(unittest.TestCase):
         self.assertIn("no baseline image for catalyst", result["error"])
         catalyst = {e["variant"]: e for e in result["insitu"]}["catalyst"]
         self.assertIsNone(catalyst["image_verdict"])
+
+    def test_a_variant_that_drew_nothing_needs_no_baseline(self):
+        # gs09 counts spots and draws no picture (/code-review of #269).
+        os.environ["FAKE_CATALYST_NAME"] = "was never drawn"
+        for images, passes in (
+            ('["gs99_demo_ascent.png"]', True),
+            ("[]", True),
+            # It drew one, and nobody has blessed it.
+            ('["gs99_demo_ascent.png", "gs99_demo_catalyst.png"]', False),
+        ):
+            with self.subTest(images=images):
+                os.environ["FAKE_IMAGES"] = images
+                code, result = self.run_it("--tool", "insitu")
+                self.assertEqual(result["succeeded"], passes, result.get("error"))
+                self.assertEqual(code, 0 if passes else 1)
 
     def test_a_variants_list_in_the_shell_does_not_drop_a_backend(self):
         os.environ["VARIANTS"] = "ascent"

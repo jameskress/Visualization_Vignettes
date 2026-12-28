@@ -2145,8 +2145,18 @@ def _apply_insitu_verdict(payload, output_root, ranks, started_at):
     else:
         # The validator only notes a missing baseline, so that run_local.sh
         # works before anything is blessed; in the suite it is a failure,
-        # as for every other vignette.
-        missing = [e["variant"] for e in entries if e["image_verdict"] is None]
+        # as for every other vignette. A variant that measures and draws
+        # nothing has no final image in the results, and needs no baseline.
+        drawn = document.get("images")
+        missing = [
+            e["variant"]
+            for e in entries
+            if e["image_verdict"] is None
+            and (
+                not isinstance(drawn, list)
+                or any(str(i).endswith("_{0}.png".format(e["variant"])) for i in drawn)
+            )
+        ]
         if missing:
             payload["error"] = (
                 "no baseline image for {0}: copy the final image from {1} to "
