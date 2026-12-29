@@ -241,10 +241,10 @@ directory, as the launcher clears only that; it refuses another before it
 deletes the last run or starts the new one), the binary's directory
 (`install`), and the `modules` of the build's own `build-provenance.json`
 (`provenance`, its path). The binary is the file the gray-scott path
-(`--gs-bin`, `GS_BIN_<VARIANT>` or `GS_BIN`) resolved to when the run was
-launched, so a symlink repointed during the run changes neither it nor the
-ParaView that the Catalyst, export and post hoc steps load. Its record is looked
-for in its directory and that directory's parent, just before the launch: one
+(`--gs-bin`, `GS_BIN_<VARIANT>`, which is `GS_BIN_CATALYST` for the export
+variant, or `GS_BIN`) resolved to when the run was launched, so a symlink
+repointed during the run changes neither it nor the ParaView that the
+Catalyst, export and post hoc steps load. Its record is looked for in its directory and that directory's parent, just before the launch: one
 that a later install writes during the run is not used. A record counts only
 when it is gray-scott's (or names no component), records the same commit,
 and its `programs` object gives the binary's SHA-256 under the binary's

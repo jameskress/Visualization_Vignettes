@@ -719,7 +719,9 @@ class CatalystExport(Temp):
                 self.refused(message)
                 os.rename(path + ".away", path)
         pvbatch, self.pvbatch = self.pvbatch, os.path.dirname(self.pvbatch)
-        self.refused("cannot find pvbatch")  # a directory, not the program
+        self.refused("bin is not an executable file")  # the path it was given
+        self.pvbatch = os.path.join(self.vignette, "gs99_export.py")
+        self.refused("gs99_export.py is not an executable file")
         self.pvbatch = pvbatch
         self.launcher = "no-such-launcher"
         self.refused("no-such-launcher")

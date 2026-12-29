@@ -786,7 +786,9 @@ def paraview_tool(gs_bin, tool="pvbatch", explicit=None, catalyst_lib=None):
     if not (path and os.path.isfile(path) and os.access(path, os.X_OK)):
         raise SystemExit(
             "error: cannot find {0} from the ParaView gray-scott was built "
-            "against. Set GS_PVBATCH.".format(tool)
+            "against{1}. Set GS_PVBATCH.".format(
+                tool, ": {0} is not an executable file".format(path) if path else ""
+            )
         )
     return os.path.abspath(path)
 

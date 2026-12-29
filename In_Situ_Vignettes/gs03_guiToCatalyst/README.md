@@ -223,8 +223,8 @@ one results JSON, as every other vignette does. It fails when:
 - the two scripts' final pictures differ, or either differs from gs01's
   Catalyst baseline, this vignette's baseline in `Testing/Baseline/`, or the
   first rank count's picture (each by more than 0.1% of pixels), or the
-  first rank count drew no picture to compare with. (First: of those whose
-  launches both started.)
+  first rank count drew no picture to compare with. The first rank
+  count is the first one where neither launch was refused.
 
 gs03's baselines are gs01's picture, so where neither vignette has a
 baseline of its own for the machine, the comparisons with gs01's baseline
