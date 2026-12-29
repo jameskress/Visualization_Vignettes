@@ -199,6 +199,11 @@ carries the measurement behind each item below.
   and colour tables.
 
 ### Fixed
+- Gray-Scott programs run from the build tree no longer look for libraries in
+  the current directory: CMake padded their library path with empty entries.
+  `cmake --install` now copies the built programs as they are. The site module
+  scripts and READMEs no longer leave an empty entry when `LD_LIBRARY_PATH`
+  was not set.
 - ParaView 6.2 compatibility, without changing a baseline: ex03 finds the
   contour normals under 6.2's `Gradients` name, ex05 accepts `CYCLE` as an int,
   and ex09 drops contour cells from blanked AMR cells, which 6.2's Contour no

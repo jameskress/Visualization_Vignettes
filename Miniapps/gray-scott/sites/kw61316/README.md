@@ -165,9 +165,9 @@ bin/AdiosReplay ../Examples/Commons/adios2.xml
 There is an issue with the install, the rpath is not working and libs are not being found
 
 ```
-export LD_LIBRARY_PATH=/home/kressjm/packages/gray-scott/paraview-build-512/install/lib/:$LD_LIBRARY_PATH
-export LD_LIBRARY_PATH=/home/kressjm/packages/ascent/build/install/ascent-checkout/lib:$LD_LIBRARY_PATH
-export LD_LIBRARY_PATH=/home/kressjm/packages/ascent/build/install/conduit-v0.9.3/lib/:$LD_LIBRARY_PATH
+export LD_LIBRARY_PATH=/home/kressjm/packages/gray-scott/paraview-build-512/install/lib/${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+export LD_LIBRARY_PATH=/home/kressjm/packages/ascent/build/install/ascent-checkout/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+export LD_LIBRARY_PATH=/home/kressjm/packages/ascent/build/install/conduit-v0.9.3/lib/${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 mpirun -np 1 kvvm-gray-scott --settings-file=settings-ascent.json --logging-level=TRACE
 ```
 

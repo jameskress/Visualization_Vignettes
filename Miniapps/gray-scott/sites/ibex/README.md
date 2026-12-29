@@ -43,7 +43,7 @@ module load ucx/1.13.1/gnu11.2.1
             --with-ucx=/sw/rl9c/ucx/1.13.1/rl9_gnu11.2.1
 make -j install
 export PATH=/ibex/user/kressjm/Visualization_Vignettes/software/openmpi-4.1.4-cxx/bin:$PATH
-export LD_LIBRARY_PATH=/ibex/user/kressjm/Visualization_Vignettes/software/openmpi-4.1.4-cxx/lib:$LD_LIBRARY_PATH
+export LD_LIBRARY_PATH=/ibex/user/kressjm/Visualization_Vignettes/software/openmpi-4.1.4-cxx/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 module load cmake/3.28.4/gnu-11.3.1
 
 
