@@ -432,7 +432,7 @@ def _how_it_ended(job_id):
         except FileNotFoundError:
             return None
         except subprocess.TimeoutExpired:
-            break  # the next vignette would wait for it again
+            break  # a minute is enough for each vignette
         except OSError:
             continue
         if "accounting storage is disabled" in done.stderr.lower():
@@ -452,13 +452,13 @@ def _checked_end(testing_dir, result):
     state = _how_it_ended(job)
     if state is None:
         print(
-            "  no Slurm accounting to ask: how job {0} ended is not checked, only "
-            "what it wrote".format(job)
+            "  no Slurm accounting, or no job number, to ask by: how job {0} "
+            "ended is not checked, only what it wrote".format(job)
         )
     elif not state:
         why = (
             "sacct does not say yet how Slurm job {0} ended; try again in a "
-            "minute".format(job)
+            "minute, or submit the vignette again if it never does".format(job)
         )
         return dict(result, succeeded=False, job_pending=True, suite_error=why)
     elif state != "COMPLETED":
@@ -2258,8 +2258,8 @@ def not_blessable(run_result):
         return suite_failure(run_result)
     if run_result.get("submitted_job"):
         return (
-            "it ran as Slurm job {0}, whose end the suite did not see; run the "
-            "vignette with --bless".format(run_result["submitted_job"])
+            "it ran as Slurm job {0}, not in this suite; run the vignette with "
+            "--bless".format(run_result["submitted_job"])
         )
     if run_result.get("timed_out"):
         return "the run timed out, so its output may be partial"
