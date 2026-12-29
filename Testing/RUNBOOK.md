@@ -1404,4 +1404,6 @@ checkout they are in: give one a new prefix, then name your binary
 (`GS_BIN_CATALYST=<prefix>/gray-scott`, or `GS_BIN_ASCENT`) and let the run
 use the `MODULES.sh` beside it (for gs02, source that file). The repository's
 own `MODULES-catalyst.sh` and `MODULES-ascent.sh` for a cluster name installs
-made on 29 Dec 2026, and run those even when you have set the binary.
+made on 29 Dec 2026. With one of these files named, gs01 and gs05 run its
+install even when you have set the binary; gs03 runs your binary, in that
+file's environment, so it must be linked to the ParaView the file loads.

@@ -28,5 +28,6 @@ bash "$HERE/build-gray-scott.sh" "build-gs-catalyst-$(basename "$P")" "$P" --fre
   -DADIOS2_DIR="$VIS2/adios2-2.13.0/install/lib/cmake/adios2" \
   -DTBB_DIR="$VIS2/tbb-2021.13.1/install/lib/cmake/TBB" \
   -DPython3_ROOT_DIR="$PV" -DPython3_EXECUTABLE="$PV/bin/python3"
+P=$(cd "$P" && pwd)
 cp "$HERE/MODULES-catalyst.sh" "$P/MODULES.sh"
 echo "BUILD_DONE: GS_BIN_CATALYST=$P/gray-scott"

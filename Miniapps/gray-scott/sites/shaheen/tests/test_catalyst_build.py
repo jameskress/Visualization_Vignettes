@@ -277,6 +277,10 @@ class CatalystBuild(unittest.TestCase):
                     self.assertEqual(steps[-1][1:3], ["--install", build])
                 with open(os.path.join(prefix, "MODULES.sh")) as f:
                     self.assertIn("_vis2=" + vis2, f.read())
+                # A relative prefix: the path it prints can be used anywhere.
+                again = "cd %s && bash %s/build-gs-catalyst.sh rel-%s"
+                r = self.bash(again % (self.t, tree, site))
+                self.assertIn("=%s/rel-%s/gray-scott" % (self.t, site), r.stdout)
                 # An install that is there is left alone.
                 r = self.bash(script)
                 self.assertNotEqual(r.returncode, 0)
