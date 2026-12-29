@@ -909,6 +909,95 @@ class History(unittest.TestCase):
         found = drift.check_latest(dict(history, zz=self.record(40)))
         self.assertEqual(found[0]["median"], 10)
 
+    def test_drift_does_not_judge_a_run_the_gate_skips(self):
+        # A failed run's time is its crash's (CodeRabbit on #269).
+        import drift
+
+        history = {str(i): self.record(10) for i in range(5)}
+        nameless = self.record(1000)
+        nameless["insitu"][1]["backend_version"] = None
+        for name, last in (
+            ("failed", self.record(1000, run_succeeded=False)),
+            ("no versions", self.record(1000, insitu=None)),
+            ("one without a version", nameless),
+        ):
+            with self.subTest(last=name):
+                # Nor against others like it.
+                alike = {"y{0}".format(i): dict(last, execution_time=10) for i in "abc"}
+                everything = dict(history, zz=last, **alike)
+                self.assertEqual(drift.check_latest(everything), [])
+                self.assertEqual(drift.check_history(everything.items())["zz"], [])
+                self.assertIsNone(self.gate(*history.values(), last))
+        # The other suites are judged as before.
+        other = {k: self.record(10, tool="paraview") for k in "abc"}
+        other["zz"] = self.record(40, tool="paraview", run_succeeded=False)
+        self.assertEqual(len(drift.check_latest(other)), 1)
+
+    def repeats(self, *runs):
+        """A history of one --run-id: (index, seconds, Ascent version), no
+        version for a repeat that failed before it could name one."""
+        history = {}
+        for number, (index, seconds, version) in enumerate(runs):
+            repeat = {"run_id": "r", "repeat": {"index": index, "of": 2}}
+            if version is None:
+                repeat.update(insitu=None, run_succeeded=False)
+            history["t{0}".format(number)] = self.record(
+                seconds, ascent=version, **repeat
+            )
+        return history
+
+    def test_backend_versions_in_one_run_id_fold_separately(self):
+        # One explicit --run-id for two builds (CodeRabbit on #269).
+        import drift
+
+        a, b = "0.9.6", "0.9.7"
+        for name, runs, expected in (
+            (
+                "two versions",
+                ((1, 10, a), (2, 12, a), (1, 40, b), (2, 42, b)),
+                {"t1": (11, True), "t3": (41, True)},
+            ),
+            (
+                "the first run's last repeat failed",
+                ((1, 10, a), (2, 1, None), (1, 40, b), (2, 42, b)),
+                {"t1": (10, False), "t3": (41, True)},
+            ),
+            (
+                "the second run's first repeat failed",
+                ((1, 10, a), (2, 12, a), (1, 1, None), (2, 42, b)),
+                {"t1": (11, True), "t3": (42, False)},
+            ),
+            (
+                "every repeat of the second run failed",
+                ((1, 10, a), (2, 12, a), (1, 1, None), (2, 3, None)),
+                {"t1": (11, True), "t3": (2, False)},
+            ),
+        ):
+            with self.subTest(name):
+                history = self.repeats(*runs)
+                folded = drift.collapse_repeats(history)
+                self.assertEqual(
+                    {
+                        t: (r["execution_time"], r["run_succeeded"])
+                        for t, r in folded.items()
+                    },
+                    expected,
+                )
+                self.assertEqual(
+                    sorted(drift.check_history(history.items())), sorted(history)
+                )
+
+    def test_a_failed_repeat_with_some_versions_folds_with_its_own_run(self):
+        # Ascent ran and Catalyst never started: one version of the two.
+        import drift
+
+        history = self.repeats((1, 10, "0.9.6"), (2, 1, "0.9.6"))
+        history["t1"]["insitu"] = history["t1"]["insitu"][1:]
+        history["t1"]["run_succeeded"] = False
+        folded = drift.collapse_repeats(history)
+        self.assertEqual(list(folded), ["t1"])
+        self.assertEqual(folded["t1"]["execution_time"], 10)
+
     def test_a_failed_repeat_folds_with_its_own_run(self):
         # It left no backend versions; judged alone it would be the last run.
         import drift
