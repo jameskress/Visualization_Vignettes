@@ -37,12 +37,15 @@ if(SITES)
     if(_f MATCHES "/generated_scripts")
       continue()
     endif()
-    # The variable last (/dir:$LD_LIBRARY_PATH), then first.
-    file(STRINGS ${_f} _lines REGEX "LD_LIBRARY_PATH=(\"[^\"]*|[^ ]*):[$]({LD_LIBRARY_PATH(:-)?}|LD_LIBRARY_PATH([^}A-Za-z0-9_]|$))")
-    file(STRINGS ${_f} _first REGEX "LD_LIBRARY_PATH=\"?[$]({LD_LIBRARY_PATH(:-)?}|LD_LIBRARY_PATH):")
-    list(APPEND _lines ${_first})
+    file(STRINGS ${_f} _lines REGEX "LD_LIBRARY_PATH=")
     foreach(_l IN LISTS _lines)
-      string(APPEND _bad "\n  ${_f}: ${_l}")
+      # Leave out the safe form, ${LD_LIBRARY_PATH:+:...}, then look for the
+      # variable last (/dir:$LD_LIBRARY_PATH) or first.
+      string(REGEX REPLACE "[$]{LD_LIBRARY_PATH:[+]:[$](LD_LIBRARY_PATH|{LD_LIBRARY_PATH})}" "" _rest "${_l}")
+      if(_rest MATCHES "LD_LIBRARY_PATH=(\"[^\"]*|[^ ]*):\"?[$]({LD_LIBRARY_PATH(:-)?}|LD_LIBRARY_PATH([^}A-Za-z0-9_]|$))"
+         OR _rest MATCHES "LD_LIBRARY_PATH=\"?[$]({LD_LIBRARY_PATH(:-)?}|LD_LIBRARY_PATH)\"?:")
+        string(APPEND _bad "\n  ${_f}: ${_l}")
+      endif()
     endforeach()
   endforeach()
 endif()
