@@ -1348,9 +1348,9 @@ in its own environment: the file named by `GS_MODULES_CATALYST` /
 `GS_MODULES_ASCENT` (the run stops if a named file does not exist), else the
 `MODULES.sh` beside its binary, else the current shell's environment
 unchanged, with no check. On the workstation and Ibex these are the site's
-`MODULES-catalyst.sh` and `MODULES-ascent.sh`; on both clusters
-`build-gs-catalyst.sh` puts the first one beside the binary it builds. On
-Shaheen, write the Ascent one yourself:
+`MODULES-catalyst.sh` and `MODULES-ascent.sh`; `build-gs-catalyst.sh` on both
+clusters, and `build-gs-ascent.sh` on Ibex, put theirs beside the binary they
+build. On Shaheen, write the Ascent one yourself:
 
 ```bash
 # <ascent prefix>/MODULES.sh
@@ -1372,7 +1372,7 @@ Running them through the suite (`test_suite.py`) is still to come (#184).
 | Site | Dependencies | Catalyst binary | Ascent binary |
 |---|---|---|---|
 | Workstation | `sites/kw61316/build-gs-deps.sh <deps>`: ParaView 6.2.1 superbuild with Viskores and its own ADIOS2 2.12.1 (as the site modules had until December 2026), a five-module VTK with Viskores off, ADIOS2 52de5a205-noarena, Ascent 0.9.6 + mesh-index patch | `sites/kw61316/build-gs-catalyst.sh <deps> <prefix>` (that ParaView and its ADIOS2) | `sites/kw61316/build-gs-ascent.sh <deps> <prefix>` (Ascent's Viskores, the minimal VTK, ADIOS2 52de5a205-noarena) |
-| Ibex | prebuilt in `/ibex/user/kressjm/vv-gs-builds/deps` (`sites/ibex/build-vtk-noviskores.sh` for the minimal VTK) | `sites/ibex/build-gs-catalyst.sh <prefix>` (site ParaView 6.2.1, the ADIOS2 2.13.0 it uses) | `sites/ibex/build-gs-ascent.sh` |
+| Ibex | prebuilt in `/ibex/user/kressjm/vv-gs-builds/deps` (`sites/ibex/build-vtk-noviskores.sh` for the minimal VTK) | `sites/ibex/build-gs-catalyst.sh <prefix>` (site ParaView 6.2.1, the ADIOS2 2.13.0 it uses) | `sites/ibex/build-gs-ascent.sh <prefix>` |
 | Shaheen | `sites/shaheen/build-adios2.sh`, `build-ascent.sh`, `build-paraview.sh` (long builds on login5) | `sites/shaheen/build-gs-catalyst.sh <prefix>` (site ParaView 6.2.1, the ADIOS2 2.13.0 it uses) | the Ascent block in `sites/shaheen/README.md`, "Vignette builds": `build-gray-scott.sh build-gs-ascent <prefix>` with `-DENABLE_CATALYST=OFF` and the patched Ascent and noarena ADIOS2 directories it lists |
 
 On the workstation, from the repository root (about an hour the first time,
@@ -1388,10 +1388,10 @@ source Miniapps/gray-scott/sites/kw61316/MODULES-catalyst.sh   # or MODULES-asce
 ```
 
 On the workstation, each binary is built from the checkout that holds the
-script, so rebuild after pulling changes to `Miniapps/gray-scott`. So it is
-with `build-gs-catalyst.sh` on both clusters: give it a new prefix, then name
-your binary (`GS_BIN_CATALYST=<prefix>/gray-scott`) and let the run use the
-`MODULES.sh` beside it. The repository's own `MODULES-catalyst.sh` for a
-cluster names the install made on 28 Dec 2026, and runs that one even when
-you have set `GS_BIN_CATALYST`. Ibex's Ascent script still builds a fixed
-tree (`b33ee2b9`, 8 Dec 2026), and its `MODULES-ascent.sh` names that install.
+script, so rebuild after pulling changes to `Miniapps/gray-scott`: a run of a
+build with other source fails. So it is with the build scripts on both
+clusters: give one a new prefix, then name your binary
+(`GS_BIN_CATALYST=<prefix>/gray-scott`, or `GS_BIN_ASCENT`) and let the run
+use the `MODULES.sh` beside it. The repository's own `MODULES-catalyst.sh` and
+`MODULES-ascent.sh` for a cluster name installs made on 29 Dec 2026, and run
+those even when you have set the binary.

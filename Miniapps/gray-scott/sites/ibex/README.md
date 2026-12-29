@@ -12,17 +12,18 @@ backend, and the Catalyst one linked against the ADIOS2 that ParaView uses.
 | Catalyst | the site ParaView 6.2.1 of `/sw/vis2/ibex-rl9-gpu.2026.12.4`, its Catalyst 2.1.0 and the ADIOS2 2.13.0 it uses | `MODULES.sh` loads that ParaView | `GS_BIN_CATALYST`, `GS_CATALYST_LIB_PATH` (also `CATALYST_LIB`), `GS_PVBATCH` |
 | Ascent and `analysis-reader` | Ascent 0.9.6 (mesh-index patch) with its own Viskores; ADIOS2 52de5a205 without the arena; a minimal VTK with Viskores off (`deps/vtk-pv621-noviskores`, built from the module's VTK source) | `MODULES.sh` loads Open MPI and GCC 13, no ParaView | `GS_BIN_ASCENT` |
 
-Catalyst build: `build-gs-catalyst.sh <new prefix>`, on a login node. It
-builds the checkout it is in, and the install gets its `MODULES.sh`.
+Catalyst build: `build-gs-catalyst.sh <new prefix>`. Ascent build:
+`build-gs-ascent.sh <new prefix>`. Both run on a login node and build the
+checkout they are in, and each install gets its `MODULES.sh`. The Ascent build
+uses the libraries in `/ibex/user/kressjm/vv-gs-builds/deps`; its minimal VTK
+is from `build-vtk-noviskores.sh` (an sbatch job, run once).
 
-Ascent build: `build-vtk-noviskores.sh` (an sbatch job, once), then
-`build-gs-ascent.sh`, and copy `MODULES-ascent.sh` into the install as
-`MODULES.sh`. The paths in these three are the 8 Dec 2026 builds; change them
-for yours.
-
-The current installs are `/ibex/user/kressjm/vv-gs-builds/catalyst-pv2026.12.4`
-(28 Dec 2026) and `install-pv202612-ascent` in
-`/ibex/user/kressjm/vv-gs-builds/b33ee2b9/`.
+The installs that the two `MODULES-*.sh` files here name are
+`/ibex/user/kressjm/vv-gs-builds/catalyst-pv2026.12.4` and
+`/ibex/user/kressjm/vv-gs-builds/ascent-0.9.6` (both 29 Dec 2026). A vignette
+fails when its gray-scott was built from other source than the checkout's
+([the build check](../../../../In_Situ_Vignettes/README.md#the-gray-scott-in-situ-vignettes-gsnn)),
+so once `Miniapps/gray-scott` has changed, build your own.
 
 - **The site rebuilds its ParaView under the same version.** The default module was 2026.12 on 7 Dec 2026 and is 2026.12.4 now. A binary runs only with the build it was linked to, so `MODULES-catalyst.sh` names one build and loads that one, whatever the default is. To move to a newer build, change `_vis2` there and build again into a new prefix. 2026.12 also has no NumPy, which a Catalyst script may want.
 - **The Ascent build's Open MPI and GCC are in the GPU nodes' module tree** (`/sw/rl9g/modulefiles`). CPU nodes and the CPU login node do not list it, so `MODULES-ascent.sh` and the build scripts add it with `module use`.

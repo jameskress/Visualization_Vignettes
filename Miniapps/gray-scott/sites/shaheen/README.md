@@ -408,10 +408,11 @@ is, and `build-gs-catalyst.sh` links the same one. To move to a newer build,
 change `_vis2` in `MODULES-catalyst.sh` and build again into a new prefix.
 2026.11 also has no NumPy, which a Catalyst script may want.
 
-The current Catalyst build is `/scratch/kressjm/vv-gs-builds/catalyst-pv2026.12.3`
-(28 Dec 2026), and the Ascent one is `install-ascent-only` in
-`/scratch/kressjm/vv-gs-builds/b33ee2b9/` (8 Dec 2026). Builds from before
-#240 fail gs02, which checks that PVTI pieces hold owned cells only.
+The current builds are `catalyst-pv2026.12.3` and `ascent-0.9.6` in
+`/scratch/kressjm/vv-gs-builds/` (both 29 Dec 2026). A vignette fails when its
+gray-scott was built from other source than the checkout's
+([the build check](../../../../In_Situ_Vignettes/README.md#the-gray-scott-in-situ-vignettes-gsnn)),
+so once `Miniapps/gray-scott` has changed, build your own.
 
 **Why the Catalyst build uses ParaView's ADIOS2.** Catalyst's Python
 modules load `vtkIOADIOS2`, and with it the site ParaView's ADIOS2. That was

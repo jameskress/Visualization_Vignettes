@@ -32,7 +32,8 @@ module() {
     esac
 }
 cmake() { echo "cmake $*" >> "$LOG"; }
-export -f module cmake
+find() { echo "$1/lib64/cmake/vtk-9.5"; }
+export -f module cmake find
 """
 
 
@@ -149,7 +150,8 @@ class CatalystBuild(unittest.TestCase):
                     path = os.path.join(self.t, "head.sh")
                     with open(path, "w") as f:
                         f.write("\n".join(lines[:last]))
-                r = self.bash("source " + path, PE_ENV="CRAY")
+                prefix = " " + os.path.join(self.t, "new")
+                r = self.bash("source " + path + prefix, PE_ENV="CRAY")
                 self.assertEqual(r.returncode, 0, r.stdout)
                 with open(self.log) as f:
                     said = [x.split(" ", 1)[1] for x in f.read().splitlines()]
@@ -205,6 +207,41 @@ class CatalystBuild(unittest.TestCase):
                 r = self.bash(script)
                 self.assertNotEqual(r.returncode, 0)
                 self.assertIn("not overwriting", r.stdout)
+
+    def test_ibexs_ascent_build_is_of_its_own_checkout(self):
+        # It built a fixed tree of 8 Dec 2026, whatever checkout it was in:
+        # the verdicts fail a run whose gray-scott has other source (#182).
+        tree = os.path.join(self.t, "tree", "sites", "ibex")
+        os.makedirs(tree)
+        for name in ("build-gs-ascent.sh", "MODULES-ascent.sh"):
+            shutil.copy(os.path.join(SITES, "ibex", name), tree)
+        prefix = os.path.join(self.t, "install")
+        build = "bash %s/build-gs-ascent.sh %s" % (tree, prefix)
+        r = self.bash(build)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        with open(self.log) as f:
+            steps = [x.split() for x in f if x.startswith("cmake ")]
+        asked = steps[0]
+        self.assertEqual(asked[asked.index("-S") + 1], os.path.join(self.t, "tree"))
+        self.assertEqual(asked[asked.index("-B") + 1], prefix + ".build")
+        self.assertIn("-DCMAKE_INSTALL_PREFIX=" + prefix, asked)
+        self.assertIn("--fresh", asked)
+        for option in ("ENABLE_ASCENT=ON", "ENABLE_CATALYST=OFF"):
+            self.assertIn("-D" + option, asked)
+        (vtk,) = [a for a in asked if a.startswith("-DVTK_DIR=")]
+        self.assertRegex(vtk, r"/vtk-pv621-noviskores/\S+/vtk-9\.5$")
+        self.assertEqual(steps[1][1:3], ["--build", prefix + ".build"])
+        self.assertEqual(steps[2][1:3], ["--install", prefix + ".build"])
+        # The install's MODULES.sh runs the program beside it, from anywhere;
+        # the repository's names an install.
+        show = "echo $GS_BIN $GS_BIN_ASCENT"
+        r = self.bash("cd /; source %s/MODULES.sh && %s" % (prefix, show))
+        self.assertEqual(r.stdout.split(), [prefix + "/gray-scott"] * 2)
+        r = self.bash("source %s/MODULES-ascent.sh && %s" % (tree, show))
+        self.assertRegex(r.stdout, r"^/ibex/user/\S+/gray-scott ")
+        r = self.bash(build)  # an install that is there is left alone
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not overwriting", r.stdout)
 
     def test_the_library_check_uses_paraviews_lib_and_this_builds_programs(self):
         # Catalyst can be installed apart from ParaView, whose lib/ is the one
