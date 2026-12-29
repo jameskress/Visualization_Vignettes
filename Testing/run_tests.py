@@ -40,12 +40,14 @@
 # Author: James Kress, <james@jameskress.com>
 #
 import argparse
+import contextlib
 import json
 import math
 import os
 import platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -74,6 +76,7 @@ HELPER_PREFIXES = ("make_", "run_", "conftest")
 DEFAULT_TIMEOUT_SECONDS = 3600
 
 RUN_RESULT_FILENAME = "run_result.json"
+TERMINATE_GRACE = 10  # seconds a timed-out vignette gets to stop its ranks
 
 
 # ---------------------------------------------------------------------------
@@ -279,6 +282,60 @@ def write_run_result(output_dir, payload):
     except OSError as exc:
         print("Warning: could not write {0}: {1}".format(path, exc))
     return path
+
+
+# test_suite.py names a file here, holding LAUNCHER_RUNNING, in which the
+# runner says how its launcher ended. The suite removes a run's stage only on
+# the word LAUNCHER_OVER, never because nothing seemed wrong.
+LAUNCHER_NOTE_ENV = "VV_LAUNCHER_NOTE"
+LAUNCHER_RUNNING = "running"
+LAUNCHER_OVER = "ended by itself"
+
+
+def note_launcher(state):
+    """Write the launcher's state for the suite, if it asked for it."""
+    path = os.environ.get(LAUNCHER_NOTE_ENV)
+    if path:
+        with open(path, "w") as handle:
+            handle.write(state)
+
+
+def launcher_state(returncode, told):
+    """How a launcher that has ended did so. One that was killed did not wait
+    for its ranks, and mpirun told to stop a second time exits at once, with
+    an ordinary exit code, and leaves them running (measured, Open MPI 4.1)."""
+    if returncode is None or returncode < 0:
+        return "killed ({0})".format(returncode)
+    if told > 1:
+        return "told to stop {0} times".format(told)
+    return LAUNCHER_OVER
+
+
+def _hold_sigterm():
+    """Count SIGTERMs instead of dying of them; return (the list they are
+    counted in, a function that ends this).
+
+    test_suite.py stops a run with one SIGTERM to its whole group. Dying of
+    it at once would lose how the launcher ended. Only for a run the suite
+    started: when the suite is stopping it, the suite ends the group itself
+    if this takes too long. A SIGTERM to the runner alone waits for the
+    launcher to end.
+    """
+    told = []
+    if (
+        not os.environ.get(LAUNCHER_NOTE_ENV)
+        or os.name == "nt"
+        or threading.current_thread() is not threading.main_thread()
+    ):
+        return told, lambda: None
+    before = signal.signal(signal.SIGTERM, lambda *a: told.append(1))
+
+    def release():
+        signal.signal(signal.SIGTERM, before)
+        if told:
+            os.kill(os.getpid(), signal.SIGTERM)
+
+    return told, release
 
 
 def read_run_result(testing_dir):
@@ -757,7 +814,15 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
         load_at_start = None
     # How fast the file system answered just now (storage_probe.py); the
     # probe's own time is taken off execution_time in metrics.py.
-    probe = storage_probe.probe(PROBE_DATA_DIR[0], output_dir, cmd=cmd)
+    # Staged (test_suite.py --stage-dir), the vignette writes to node-local
+    # storage, so the write probe times that, not Testing/ on the shared file
+    # system; the read probe still times the shared data.
+    staged_write = os.environ.get("VV_STAGE_WRITE_DIR")
+    probe = storage_probe.probe(PROBE_DATA_DIR[0], staged_write or output_dir, cmd=cmd)
+    if staged_write and probe.get("storage_probe_write_ms") is not None:
+        # Only a write that was measured is said to be staged; a failed probe
+        # keeps its error and elapsed time (CodeRabbit on #267).
+        probe["storage_probe_write_staged"] = True
     print(storage_probe.describe(probe))
     owns_nodes = job_owns_its_nodes()
     pm_before = read_pm_counters() if owns_nodes else None
@@ -768,6 +833,8 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
 
     sampler = None
     telemetry = None
+    process = None
+    told, release_sigterm = _hold_sigterm()
     try:
         with open(stdout_path, "w") as stdout_file, open(
             stderr_path, "w"
@@ -787,6 +854,11 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
                 env=env,
                 stdin=subprocess.PIPE if windows else None,
             )
+            if told:
+                # The stop came before there was a launcher to receive it;
+                # counted again, as this one may be its second.
+                told.append(1)
+                process.terminate()
             if windows:
                 try:
                     process.stdin.write(b"\n" * 8)
@@ -815,8 +887,15 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
                 if telemetry is not None:
                     telemetry.stop()
     except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
+        # SIGTERM first: srun and mpirun pass it on to their ranks and wait
+        # for them; killed outright, they leave the ranks writing (pre-review
+        # of #267).
+        process.terminate()
+        try:
+            process.wait(timeout=TERMINATE_GRACE)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
         sampler.stop()
         if telemetry is not None:
             telemetry.stop()
@@ -833,6 +912,14 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
             stderr_file.write("\n[run_tests] Could not launch: {0}\n".format(exc))
 
     ended = time.time()
+    with contextlib.suppress(OSError):  # unwritten, it still says "running"
+        note_launcher(
+            LAUNCHER_OVER
+            if process is None  # nothing was started
+            # Its own SIGTERM at a timeout, and each that reached the group.
+            else launcher_state(process.returncode, int(timed_out) + len(told))
+        )
+    release_sigterm()
     duration = ended - started
     # And how busy it was by the end: the 1-minute average then covers most
     # of a short vignette's run (its own processes included), so a start and
@@ -928,14 +1015,20 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
     # exits cleanly, so the exit code alone cannot tell the two apart. The
     # VisIt path reads the same field later for its own reasons; doing it
     # here as well means ParaView gets it too, from one place.
-    if returncode == 0 and not timed_out:
-        document = _fresh_results_document(output_dir, started)
-        if document is not None and document.get("status") == "skipped":
+    # vignette_status is there only when the vignette reached its end in this
+    # run: --bless asks for it (test_suite.not_blessable).
+    document = None if timed_out else _fresh_results_document(output_dir, started)
+    if document is not None:
+        payload["vignette_status"] = document.get("status", "unknown")
+        if returncode == 0 and document.get("status") == "skipped":
             payload["skipped"] = True
-            payload["vignette_status"] = "skipped"
             payload["skip_reason"] = document.get("message") or "no reason given"
 
-    write_run_result(output_dir, payload)
+    # Not for a caller that decides the verdict itself (VisIt): a process
+    # killed in between would leave the exit code's "succeeded" as the
+    # result, and on Ibex VisIt exits 0 pass or fail (pre-review of #267).
+    if announce_verdict:
+        write_run_result(output_dir, payload)
 
     # VisIt's launcher exits 250 (0 on Ibex) pass or fail, so for that path
     # the exit code says nothing and announcing it as a failure here would
@@ -1278,6 +1371,8 @@ def _launch_failure(output_dir, message):
         "error": message,
     }
     write_run_result(output_dir, payload)
+    with contextlib.suppress(OSError):
+        note_launcher(LAUNCHER_OVER)  # nothing was started
     return payload
 
 
@@ -1452,19 +1547,10 @@ def run_local_visit(script_path, vignette_args, output_dir, args):
 # ---------------------------------------------------------------------------
 # ParaView
 # ---------------------------------------------------------------------------
-def build_paraview_command(script_path, vignette_args, args):
-    """Assemble the pvbatch command line for the current launcher.
-
-    Returns (cmd, error_message). Exactly one of the two is meaningful.
-    """
-    pvbatch_exec = find_executable("pvbatch", "PARAVIEW_PATH")
-    if not pvbatch_exec:
-        return None, (
-            "pvbatch not found. Set PARAVIEW_PATH to the directory containing "
-            "'pvbatch', or put it on PATH."
-        )
-
-    pv_flags = ["--force-offscreen-rendering"] if args.offscreen else []
+def paraview_launcher(args, announce=False):
+    """The launcher a ParaView run actually uses: none, mpirun, srun or
+    mpiexec. test_suite.py asks the same question before staging (CodeRabbit
+    on #267), so there is one answer."""
     launcher = args.launcher
 
     if launcher == "auto":
@@ -1487,11 +1573,29 @@ def build_paraview_command(script_path, vignette_args, args):
     # exit 1 over a vignette that passed. srun does not care, mpirun does. Only a
     # multi-rank run is wrapped.
     if launcher in ("mpirun", "mpiexec") and args.ranks == 1:
-        print(
-            "One rank requested: running pvbatch directly rather than under "
-            "{0}.".format(launcher)
-        )
+        if announce:
+            print(
+                "One rank requested: running pvbatch directly rather than under "
+                "{0}.".format(launcher)
+            )
         launcher = "none"
+    return launcher
+
+
+def build_paraview_command(script_path, vignette_args, args):
+    """Assemble the pvbatch command line for the current launcher.
+
+    Returns (cmd, error_message). Exactly one of the two is meaningful.
+    """
+    pvbatch_exec = find_executable("pvbatch", "PARAVIEW_PATH")
+    if not pvbatch_exec:
+        return None, (
+            "pvbatch not found. Set PARAVIEW_PATH to the directory containing "
+            "'pvbatch', or put it on PATH."
+        )
+
+    pv_flags = ["--force-offscreen-rendering"] if args.offscreen else []
+    launcher = paraview_launcher(args, announce=True)
 
     if launcher == "none":
         if args.ranks > 1:
