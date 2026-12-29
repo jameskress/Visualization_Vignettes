@@ -91,12 +91,20 @@ HISTORY_RE = re.compile(
     r"^" + re.escape(HISTORY_GLOB_PREFIX) + r"(?P<machine>.+)" + r"\.json$"
 )
 
-# Mirrors test_suite.VIGNETTE_DIR_RE. Duplicated rather than imported so this
-# tool stays runnable on a login node where pandas -- which test_suite.py
+# test_suite.VIGNETTE_DIR_RE and INSITU_DIR_RE together (ex and gs).
+# Duplicated rather than imported so this tool stays runnable on a login node where pandas -- which test_suite.py
 # imports at module scope -- is not installed.
-VIGNETTE_DIR_RE = re.compile(r"^ex(\d+)_")
+VIGNETTE_DIR_RE = re.compile(r"^(?:ex|gs)(\d+)_")
 
-SUITE_DIRS = ("ParaView_Vignettes", "VisIt_Vignettes")
+SUITE_DIRS = ("ParaView_Vignettes", "VisIt_Vignettes", "In_Situ_Vignettes")
+
+
+def suite_dir_for(test_type):
+    """--test-type as a suite directory; mirrors test_suite.suite_directory_name."""
+    if str(test_type).lower() in ("insitu", "in_situ"):
+        return "In_Situ_Vignettes"
+    return test_type + "_Vignettes"
+
 
 EXIT_OK = 0
 EXIT_USAGE = 2
@@ -324,7 +332,7 @@ def filter_history_files(files, args):
         if args.machine_name and history.machine != args.machine_name:
             continue
         if args.test_type:
-            wanted = args.test_type + "_Vignettes"
+            wanted = suite_dir_for(args.test_type)
             if history.suite != wanted:
                 continue
         if args.vignette and history.vignette != args.vignette:
@@ -651,7 +659,7 @@ def build_parser():
         "--test-type",
         "--test_type",
         dest="test_type",
-        choices=("ParaView", "VisIt"),
+        choices=("ParaView", "VisIt", "insitu"),
         default=None,
         help="Only touch one suite's histories.",
     )

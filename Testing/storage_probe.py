@@ -166,6 +166,14 @@ def _ms(start):
     return round((time.perf_counter() - start) * 1000.0, 2)
 
 
+def _why(exc):
+    """An error without the path in it: the record is published."""
+    reason = exc.strerror or str(exc)
+    if "/" in reason or "\\" in reason:
+        reason = "no reason given"
+    return "{0}: {1}".format(type(exc).__name__, reason)
+
+
 def probe(data_dir, write_dir, software=None, cmd=None):
     """{field: value} for one probe. Never raises: a probe that fails must not
     stop the vignette.
@@ -186,7 +194,9 @@ def probe(data_dir, write_dir, software=None, cmd=None):
         # charged to the vignette.
         t = time.perf_counter()
         if not os.path.isfile(path) or not os.path.isdir(write_dir):
-            out["storage_probe_error"] = "no {0} in {1}".format(PROBE_FILE, data_dir)
+            out["storage_probe_error"] = "no {0} in the data directory".format(
+                PROBE_FILE
+            )
             return out
         fd = os.open(path, os.O_RDONLY)
         out["storage_probe_meta_ms"] = _ms(t)
@@ -231,12 +241,10 @@ def probe(data_dir, write_dir, software=None, cmd=None):
             try:
                 _probe_software(software, out)
             except OSError as exc:
-                out["storage_probe_error"] = "software tree: {0}: {1}".format(
-                    type(exc).__name__, exc
-                )
+                out["storage_probe_error"] = "software tree: " + _why(exc)
     except OSError as exc:
         # Keep what was measured; say what failed.
-        out["storage_probe_error"] = "{0}: {1}".format(type(exc).__name__, exc)
+        out["storage_probe_error"] = _why(exc)
     finally:
         out["storage_probe_s"] = round(time.perf_counter() - began, 4)
     # The limits as they are now (a test or a site may adjust either table).
