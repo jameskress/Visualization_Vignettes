@@ -254,6 +254,13 @@ class Runner(unittest.TestCase):
         }
         why = run_tests._why_it_failed(document, "error.log")
         self.assertEqual(why, message + ". See error.log")
+        # A refused launch: its check's detail is in the message.
+        document["message"] = "ascent did not run: the launch stopped"
+        document["assertions"][0].update(
+            name="simulation exited cleanly", detail="the launch stopped"
+        )
+        why = run_tests._why_it_failed(document, "error.log")
+        self.assertEqual(why, document["message"] + ". See error.log")
 
     def test_a_refused_launch_says_so_and_where_the_reason_is(self):
         os.environ.update(

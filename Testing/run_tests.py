@@ -2262,17 +2262,20 @@ def _public_modules(modules):
 def _why_it_failed(document, stderr_log):
     """What the validator's results say went wrong, for the suite's report: the
     checks that failed, and what stopped it from judging the rest."""
+    message = document.get("message") or "no reason given"
+    judged = document.get("status") == "failed"
     failed = [
         "{0} ({1})".format(a.get("name"), a.get("detail") or "no detail")
         for a in document.get("assertions") or []
         # What vignette_common's abort adds: the message again.
         if not a.get("passed") and a.get("name") != "vignette completed"
+        # A refused launch's message holds its check's detail already.
+        and (judged or not a.get("detail") or str(a["detail"]) not in str(message))
     ]
     shown = [text if len(text) <= 300 else text[:300] + "..." for text in failed[:2]]
     if len(failed) > 2:
         shown.append("and {0} more".format(len(failed) - 2))
-    if document.get("status") != "failed" or not failed:
-        message = document.get("message") or "no reason given"
+    if not judged or not failed:
         shown.append("{0}. See {1}".format(message, stderr_log))
     return "; ".join(shown)
 
