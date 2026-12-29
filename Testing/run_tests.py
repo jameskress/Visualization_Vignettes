@@ -63,7 +63,7 @@ try:
 except ImportError:  # pragma: no cover - psutil is in the documented venv
     psutil = None
 
-from node_telemetry import NodeTelemetry  # noqa: E402 - beside this file
+from node_telemetry import NodeTelemetry, process_ids  # noqa: E402 - beside this file
 from private_path import PRIVATE_PATH  # noqa: E402 - beside this file
 import storage_probe  # noqa: E402 - beside this file
 
@@ -985,6 +985,8 @@ def _execute(
     owns_nodes = job_owns_its_nodes()
     pm_before = read_pm_counters() if owns_nodes else None
 
+    pids_before = process_ids()  # none of these can be a rank of this run
+
     started = time.time()
     timed_out = False
     returncode = None
@@ -1038,6 +1040,7 @@ def _execute(
                         step_name=step_name,
                         power=owns_nodes,
                         rapl=rapl_is_the_runs(owns_nodes),
+                        before=pids_before,
                     )
                     try:
                         telemetry.start()
