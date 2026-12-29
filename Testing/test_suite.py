@@ -321,13 +321,14 @@ def read_run_result(testing_dir):
 def _vignette_results(testing_dir):
     """{name: [size, mtime_ns]} of the results files the vignette itself wrote.
     No inode: a checkout that is copied before the job is collected has new
-    ones, and its old files would pass as the job's (pre-review of #267)."""
+    ones, and its old files would pass as the job's (pre-review of #267).
+    Raises if the directory cannot be listed: "none there" would let an old
+    file pass as the job's later (CodeRabbit on #304)."""
     found = {}
-    with contextlib.suppress(OSError):
-        for name in sorted(os.listdir(testing_dir)):
-            if name.endswith(RESULTS_SUFFIX) and name not in SUITE_RESULTS_FILES:
-                key = _file_key(os.path.join(testing_dir, name))
-                found[name] = list(key[1:]) if key else None  # as JSON gives it back
+    for name in sorted(os.listdir(testing_dir)):
+        if name.endswith(RESULTS_SUFFIX) and name not in SUITE_RESULTS_FILES:
+            key = _file_key(os.path.join(testing_dir, name))
+            found[name] = list(key[1:]) if key else None  # as JSON gives it back
     return found
 
 
@@ -339,7 +340,11 @@ def _submitted_result(testing_dir, submitted):
     output is there (CodeRabbit on #267)."""
     result = dict(submitted, succeeded=False)
     before = submitted.get("results_before") or {}
-    for name, key in _vignette_results(testing_dir).items():
+    try:
+        now = _vignette_results(testing_dir)
+    except OSError:
+        now = {}  # nothing to judge the job by yet
+    for name, key in now.items():
         if key is None or key == before.get(name):
             continue
         try:
@@ -370,6 +375,7 @@ JOB_NUMBER_UNKNOWN = "(number not recorded)"
 JOB_UNCLEAR = "(sbatch gave no clear answer)"
 SQUEUE_TRIES = 3
 SQUEUE_PAUSE = 5  # seconds between them
+SBATCH_TIMEOUT = 300  # seconds; past it, Slurm may still have the job
 
 
 def _still_at_work(job_id):
@@ -979,7 +985,11 @@ def submit_cluster_test(test_dir, cluster_script):
             cwd=test_dir,
             capture_output=True,
             text=True,
+            timeout=SBATCH_TIMEOUT,
         )
+    except subprocess.TimeoutExpired:
+        print("sbatch did not answer within {0} s".format(SBATCH_TIMEOUT))
+        return JOB_UNCLEAR
     except OSError as exc:  # no sbatch on this machine
         print("sbatch could not be started: {0}".format(exc))
         return None
@@ -3908,8 +3918,8 @@ def run_test(test_dir, dir_name, args):
         )
         # The job writes no run_result.json: an earlier local run's must not
         # vouch for its output (pre-review of #267).
-        before = _vignette_results(testing_dir)
         try:
+            before = _vignette_results(testing_dir)
             output_before = _output_files(testing_dir)
         except OSError as exc:
             print(
@@ -4630,6 +4640,11 @@ def main(argv=None):
     if args.submit and args.bless:
         parser.error(
             "--submit cannot be combined with --bless: run the suite with --bless inside the job"
+        )
+    if args.submit and args.generate_metrics:
+        parser.error(
+            "--submit cannot be combined with --generate-metrics: collect the jobs "
+            "in a second call, once they have ended"
         )
     if args.stage_dir:
         if is_insitu(args.test_type):

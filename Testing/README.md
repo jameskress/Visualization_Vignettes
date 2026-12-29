@@ -360,8 +360,11 @@ like.
 A local run clears `output/` as it starts, and does not run if it cannot, so
 nothing an earlier run left there ends up in the baseline (`ex12` counts the
 files it produced). `--clean` only touches `Testing/`.
-`--generate-metrics --bless` clears nothing, and refuses when a file it would bless
-from is newer than `run_result.json`: another run may have written it.
+`--generate-metrics --bless` clears nothing a local run left, and refuses when a
+file it would bless from is newer than `run_result.json`: another run may have
+written it. For a job sent with `--submit` it blesses nothing, and
+`--generate-metrics` removes the files the job did not write again (see
+`--generate-metrics` under "Useful related flags").
 
 ### Updating a baseline
 

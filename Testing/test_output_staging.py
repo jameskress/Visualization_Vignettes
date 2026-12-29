@@ -3844,13 +3844,18 @@ class FourthReview(StagingBase):
             ),
             (done([], 1, "", ""), test_suite.JOB_UNCLEAR),
             (FileNotFoundError("sbatch"), None),
+            (
+                subprocess.TimeoutExpired("sbatch", test_suite.SBATCH_TIMEOUT),
+                test_suite.JOB_UNCLEAR,
+            ),
         ):
             with mock.patch.object(
                 test_suite.subprocess, "run", side_effect=[answer]
-            ), mock.patch("sys.stdout"):
+            ) as run, mock.patch("sys.stdout"):
                 self.assertEqual(
                     test_suite.submit_cluster_test(self.vignette, "s.sbat"), job
                 )
+            self.assertTrue(run.call_args[1].get("timeout"))
 
     def test_the_script_is_found_from_a_relative_repository_path(self):
         # On Shaheen, 28 Dec 2026: with "../" as the repository, as the README
@@ -4183,6 +4188,32 @@ class FourthReview(StagingBase):
             self.assertIn(mock.call(self.testing), cleaned.call_args_list)
         self.assertTrue(os.path.exists(note))
 
+    def test_nothing_is_submitted_when_testing_cannot_be_listed(self):
+        # CodeRabbit on #304: the failed listing was noted as "no results
+        # there", so an old one passed as the job's once it could be read.
+        old = {"succeeded": True, "vignette_status": "ok"}
+        test_suite.write_run_result_file(self.testing, old)
+        self.write(self.results, json.dumps({"status": "skipped"}))
+        real = os.listdir
+
+        def refused(path="."):
+            if os.path.realpath(path) == os.path.realpath(self.testing):
+                raise PermissionError(13, "Permission denied", path)
+            return real(path)
+
+        with mock.patch.object(test_suite.os, "listdir", refused):
+            self.assertFalse(self.submit())
+        self.assertEqual(test_suite.NOT_SUBMITTED, ["ex99_demo"])
+        self.assertEqual(test_suite.read_run_result(self.testing), old)
+        # Unreadable at the collection instead: the job is not judged.
+        self.submit()
+        self.write(self.results, json.dumps({"status": "ok", "n": 2}))
+        with mock.patch.object(test_suite.os, "listdir", refused):
+            self.assertTrue(test_suite.read_run_result(self.testing)["job_pending"])
+        self.assertEqual(
+            test_suite.read_run_result(self.testing)["vignette_status"], "ok"
+        )
+
     def test_a_vignette_named_twice_is_submitted_once(self):
         argv = [self.repo, "--test_type", "ParaView"] + self.SCRATCH
         argv += ["--submit", "--no-metrics"]
@@ -4199,8 +4230,11 @@ class FourthReview(StagingBase):
         with mock.patch("sys.stdout"), mock.patch("sys.stderr"):
             missing = ["--skip-preflight", "--test_number", "99"]
             self.assertEqual(test_suite.main(argv + missing), 13)
-            with self.assertRaises(SystemExit):  # it would bless nothing
-                test_suite.main(argv + ["--bless"])
+            # It would bless nothing; or take a job's place while that one
+            # still waits (CodeRabbit on #304).
+            for flag in ("--bless", "--generate-metrics"):
+                with self.subTest(flag=flag), self.assertRaises(SystemExit):
+                    test_suite.main(argv + [flag])
         for job, code in (("41", 0), (None, 13)):
             test_suite.NOT_SUBMITTED.clear()
             with mock.patch.object(
