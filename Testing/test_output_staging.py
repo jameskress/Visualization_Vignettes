@@ -3410,6 +3410,21 @@ class ThirdPreReview(StagingBase):
 
 
 class StageOnTmp(unittest.TestCase):
+    def test_the_ppn_script_lets_mpi_io_open_files_on_tmp(self):
+        # /tmp is XFS on the ppn nodes, and Cray MPICH's MPI-IO refuses it:
+        # ParaView's raw reader (ex13) read zeros from the stage and went on.
+        with open(os.path.join(HERE, "shaheen_ppn_pv_suite.sbat")) as fh:
+            text = fh.read()
+        block = text[text.index("STAGE=${VV_STAGE_DIR") : text.index("STAGE_REPO=")]
+        for given, expected in (({}, "ufs:"), ({"ROMIO_FSTYPE_FORCE": "nfs:"}, "nfs:")):
+            done = subprocess.run(
+                ["bash", "-c", block + "printenv ROMIO_FSTYPE_FORCE"],
+                env=dict(given, VV_STAGE_DIR="/nvme/x", PATH="/bin:/usr/bin"),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(done.stdout.strip(), expected)
+
     def test_the_job_scripts_stage_on_tmp_whatever_tmpdir_says(self):
         # A site may point TMPDIR at the shared file system, which is what
         # staging is there to avoid.
