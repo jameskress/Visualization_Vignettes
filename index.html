@@ -41,6 +41,7 @@ gap:6px 24px;margin:8px 0 0;font-size:13px}
 gap:10px;margin-top:6px}
 .panel h4{margin:0;font-size:13px;font-weight:600}.panel h4 a{text-decoration:none}
 .muted{color:var(--muted)}
+.exempt{color:var(--ink2)}
 a{color:var(--ink)}
 .card{background:var(--surface);border:1px solid var(--ring);border-radius:10px;
 padding:12px 14px;margin:10px 0}
@@ -77,6 +78,8 @@ svg.chart.rows{max-width:860px}
 svg .grid{stroke:var(--grid);stroke-width:1}
 svg .axis{stroke:var(--axis);stroke-width:1}
 svg .rowline{stroke:var(--grid);stroke-width:1;stroke-dasharray:2 3}
+svg text{fill:var(--ink2);font-size:11px}
+svg .atitle{font-size:12px}
 svg .tick{fill:var(--muted);font-size:10px}
 svg .rowlabel{fill:var(--ink2);font-size:11px}
 svg .ref{stroke:var(--ink2);stroke-width:1;stroke-dasharray:4 3}
@@ -323,7 +326,7 @@ font-size:24px}
   <div class='btns'><a class='btn primary' href='#try'>Run a vignette in two
   minutes</a><a class='btn ghost' href='dashboard/'>Browse the results</a></div>
  </div>
- <div class='stats'><div class='stat'><div class='v'>31</div><div class='k'>vignettes, the same 13 in each tool</div></div><div class='stat'><div class='v'>14</div><div class='k'>machine configurations at 3 sites</div></div><div class='stat'><div class='v'>11</div><div class='k'>tool versions tracked: ParaView 5.13.1 to 6.2.1, VisIt 3.4.1 to 3.5.0</div></div><div class='stat'><div class='v'>100.0%</div><div class='k'>258 of 258 latest results pass, 0 fail</div></div><div class='stat wide'><div class='k'>3,547 recorded runs since 2024-10, every one public in the repository.</div></div></div>
+ <div class='stats'><div class='stat'><div class='v'>32</div><div class='k'>vignettes, 16 in each tool; 1 with no recorded run yet</div></div><div class='stat'><div class='v'>14</div><div class='k'>machine configurations at 3 sites</div></div><div class='stat'><div class='v'>11</div><div class='k'>tool versions tracked: ParaView 5.13.1 to 6.2.1, VisIt 3.4.1 to 3.5.0</div></div><div class='stat'><div class='v'>100.0%</div><div class='k'>258 of 258 latest results pass, 0 fail</div></div><div class='stat wide'><div class='k'>3,547 recorded runs since 2024-10, every one public in the repository.</div></div></div>
 </section>
 <section><div class='strip'><a href='gallery/#paraview-ex03' title='ParaView ex03 Isosurface animation: open in the gallery'><img src='gallery/preview/ParaView_Vignettes/ex03_pvIsosurfaceAnimation/Testing/Baseline/ex03_contour_0002.png.jpg' loading='lazy' alt='ParaView ex03 Isosurface animation baseline image'><span>ParaView ex03 Isosurface animation</span></a><a href='gallery/#paraview-ex04' title='ParaView ex04 Streamlines: open in the gallery'><img src='gallery/preview/ParaView_Vignettes/ex04_pvStreamlineAnimation/Testing/Baseline/ex04_0002.png.jpg' loading='lazy' alt='ParaView ex04 Streamlines baseline image'><span>ParaView ex04 Streamlines</span></a><a href='gallery/#paraview-ex06' title='ParaView ex06 Large data: open in the gallery'><img src='gallery/preview/ParaView_Vignettes/ex06_pvLargeData/Testing/Baseline/ex06.png.jpg' loading='lazy' alt='ParaView ex06 Large data baseline image'><span>ParaView ex06 Large data</span></a><a href='gallery/#paraview-ex09' title='ParaView ex09 Mesh topologies: open in the gallery'><img src='gallery/preview/ParaView_Vignettes/ex09_pvMeshTopologies/Testing/Baseline/ex09_pvMeshTopologies_ragged.png.jpg' loading='lazy' alt='ParaView ex09 Mesh topologies baseline image'><span>ParaView ex09 Mesh topologies</span></a><a href='gallery/#visit-ex02' title='VisIt ex02 Camera animation: open in the gallery'><img src='gallery/preview/VisIt_Vignettes/ex02_visitAnimation/Testing/Baseline/ex02_visit_0002.png.jpg' loading='lazy' alt='VisIt ex02 Camera animation baseline image'><span>VisIt ex02 Camera animation</span></a><a href='gallery/#visit-ex06' title='VisIt ex06 Large data: open in the gallery'><img src='gallery/preview/VisIt_Vignettes/ex06_visitLargeData/Testing/Baseline/ex06_visit.png.jpeg.jpg' loading='lazy' alt='VisIt ex06 Large data baseline image'><span>VisIt ex06 Large data</span></a><a href='gallery/#visit-ex10' title='VisIt ex10 Colormap fidelity: open in the gallery'><img src='gallery/preview/VisIt_Vignettes/ex10_visitColormapFidelity/Testing/Baseline/ex10_visitColormapFidelity_log.png.jpg' loading='lazy' alt='VisIt ex10 Colormap fidelity baseline image'><span>VisIt ex10 Colormap fidelity</span></a><a href='gallery/#visit-ex12' title='VisIt ex12 Extract regression: open in the gallery'><img src='gallery/preview/VisIt_Vignettes/ex12_visitExtractRegression/Testing/Baseline/ex12_visitExtractRegression_frame_000001.png.jpg' loading='lazy' alt='VisIt ex12 Extract regression baseline image'><span>VisIt ex12 Extract regression</span></a></div><p class='note' style='margin-top:8px'>The baseline images every run is
 compared against, ParaView then VisIt. Select one to open it in the gallery.</p></section>
@@ -364,11 +367,8 @@ compared against, ParaView then VisIt. Select one to open it in the gallery.</p>
  </div>
 </section>
 <section>
- <p class='eyebrow'>What's inside</p><h2>Sixteen vignettes in each tool, and in situ
- examples</h2>
- <p class='note'>Each number is the same exercise in ParaView and in VisIt, with batch
- scripts for Ibex and Shaheen. ex00 to ex06 and ex13 to ex15 show how to do a thing;
- ex07 to ex12 check that a thing still works and fail the suite when it changes.</p>
+ <p class='eyebrow'>What's inside</p><h2>Sixteen vignettes in each tool, and in situ examples</h2>
+ <p class='note'>Each number is the same exercise in ParaView and in VisIt, with batch scripts for Ibex and Shaheen. ex00 to ex06 and ex13 to ex15 show how to do a thing; ex07 to ex12 check that a thing still works and fail the suite when it changes.</p>
  <div class='inside'>
   <div class='card'><h3>How to do a thing</h3><ol><li><span class='n'>ex00</span><span>Query<br><span class='d'>Prints facts about a dataset instead of drawing it; the printout is compared line by line with a saved copy.</span></span></li><li><span class='n'>ex01</span><span>Screenshot<br><span class='d'>The smallest rendering pipeline: load or make one dataset, save one image.</span></span></li><li><span class='n'>ex02</span><span>Camera animation<br><span class='d'>A camera flies around a scene for 100 frames, and the frames become a movie.</span></span></li><li><span class='n'>ex03</span><span>Isosurface animation<br><span class='d'>An isosurface (the surface where a field equals one value) swept from 2.0 to 5.4 over 35 frames.</span></span></li><li><span class='n'>ex04</span><span>Streamlines<br><span class='d'>343 streamlines traced through a vector field, growing over 125 frames.</span></span></li><li><span class='n'>ex05</span><span>Time series<br><span class='d'>One image per step of a 20-step time series, each labelled with its cycle and time.</span></span></li><li><span class='n'>ex06</span><span>Large data<br><span class='d'>A 5.7 GB cyclone simulation drawn as slices, terrain, volume rendering and wind, in parallel.</span></span></li><li><span class='n'>ex13</span><span>Read your data<br><span class='d'>Reads a raw binary file, a NumPy array and a CSV of points, and checks that the size, position and value range read are the ones written.</span></span></li><li><span class='n'>ex14</span><span>Slice, clip and probe<br><span class='d'>Cuts a 3D field with a plane, clips half of it away, and samples it along a line into a CSV and a chart.</span></span></li><li><span class='n'>ex15</span><span>Derived fields<br><span class='d'>Builds a vortex from the mesh coordinates, computes its vorticity and Q-criterion, and checks both against their exact values.</span></span></li></ol></div>
   <div class='card'><h3>Checks that it still works</h3><ol><li><span class='n'>ex07</span><span>Scaling<br><span class='d'>Extracts and measures one isosurface at any number of ranks; the measurements must not change with the rank count.</span></span></li><li><span class='n'>ex08</span><span>Backend check<br><span class='d'>Fails when a job that asked for a GPU renders in software.</span></span></li><li><span class='n'>ex09</span><span>Mesh topologies<br><span class='d'>The same contour over four kinds of mesh; the point, cell and contour counts of each are checked.</span></span></li><li><span class='n'>ex10</span><span>Colormap fidelity<br><span class='d'>One field through four colour maps (built in, custom, logarithmic, categorical), each with its legend.</span></span></li><li><span class='n'>ex11</span><span>State verification<br><span class='d'>A saved session reloaded without a GUI and stepped through three time steps.</span></span></li><li><span class='n'>ex12</span><span>Extract regression<br><span class='d'>Writes three kinds of output per time step (contour geometry, an image and a row of measurements) and checks each one against its baseline.</span></span></li></ol></div>
@@ -377,8 +377,7 @@ compared against, ParaView then VisIt. Select one to open it in the gallery.</p>
    and MPI, rendering in situ or in transit.</p>
    <div class='kind'>Back ends</div><p class='note'>Ascent, Catalyst2 (ParaView),
    ADIOS2, Kombyne.</p>
-   <div class='kind'>Vignettes</div><p class='note'><code>is00</code> zero-copy
-   adapter: hand a simulation's arrays to a visualization library without copying.</p>
+   <div class='kind'>Vignettes</div><p class='note'><code>is00</code> Zero-copy adapter<br><code>is01</code> Ghost correctness<br><code>gs01</code> First in situ image<br><code>gs02</code> Post hoc vs in situ<br><code>gs03</code> From the ParaView GUI to Catalyst<br><code>gs05</code> Data reduction</p>
    <div class='kind'>Runs on</div><p class='note'>Docker, Codespaces, a workstation,
    Ibex and Shaheen III.</p></div>
  </div>
