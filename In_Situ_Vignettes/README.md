@@ -66,16 +66,17 @@ Two rules keep this tree usable:
 ### `is00_zeroCopyAdapter` — implemented
 
 Proves that handing the simulation's buffer to Conduit is free. The checks,
-each made on every rank: pointer identity under `set_external`; aliasing (a
+each made on every rank: pointer identity of both fields under `set_external`; aliasing (a
 write through the sim buffer is visible through the node); up to 20 published
-meshes held at once cost less than half the memory of as many deep copies,
-which are measured too; memory grows by less than one field over N publish
-cycles; and `blueprint::mesh::verify`.
+meshes held at once cost less than a quarter of the memory of as many deep
+copies, which are measured too; memory stays flat over N publish cycles; and `blueprint::mesh::verify`.
 
 Memory is read from `/proc/self/smaps_rollup` after a warm-up, because the
 first publish brings about 1 MiB of Conduit's code into memory and the usual
-`VmRSS` figure lags behind. `--fault=copy` and `--fault=leak` put a deep copy
-and a leak back, and CTest runs both expecting the matching check to fail.
+`VmRSS` figure lags behind. `--fault=copy`, `--fault=copy-one` (one
+field of the two) and `--fault=leak` put a deep copy and a leak back, and CTest
+runs each expecting the matching check to fail. A sanitizer build skips the
+memory checks, because AddressSanitizer holds freed memory back.
 
 Needs Conduit and MPI only — no renderer, no display, no GPU. This is the
 vignette that still runs when the graphics stack is broken.
@@ -86,8 +87,8 @@ cmake --build build-insitu -j
 ctest --test-dir build-insitu --output-on-failure
 ```
 
-CI runs these tests for every change here
-(`.github/workflows/insitu-vignettes.yml`).
+CI runs these tests for every change to the `is*` vignettes, their build file
+or the shared header (`.github/workflows/insitu-vignettes.yml`).
 `bash .github/scripts/ci_insitu_vignettes.sh` does the same on your machine,
 and builds the Conduit it needs.
 

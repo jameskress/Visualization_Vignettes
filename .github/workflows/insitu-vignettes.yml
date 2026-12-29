@@ -11,7 +11,7 @@ on:
     branches: [ master ]
     paths:
       - 'In_Situ_Vignettes/CMakeLists.txt'
-      - 'In_Situ_Vignettes/common/insitu_harness.h'
+      - 'In_Situ_Vignettes/common/*.h'
       - 'In_Situ_Vignettes/is*/**'
       - '.github/scripts/ci_insitu_vignettes.sh'
       - '.github/workflows/insitu-vignettes.yml'
@@ -19,7 +19,7 @@ on:
     branches: [ '**' ]
     paths:
       - 'In_Situ_Vignettes/CMakeLists.txt'
-      - 'In_Situ_Vignettes/common/insitu_harness.h'
+      - 'In_Situ_Vignettes/common/*.h'
       - 'In_Situ_Vignettes/is*/**'
       - '.github/scripts/ci_insitu_vignettes.sh'
       - '.github/workflows/insitu-vignettes.yml'

@@ -109,7 +109,10 @@ def main():
             print(f"  - {f}")
         return 1
 
-    print(f"is00_zeroCopyAdapter.validate: PASSED ({len(seen)} checks reported)")
+    print(
+        f"is00_zeroCopyAdapter.validate: PASSED ({len(seen)} checks reported, "
+        f"{list(seen.values()).count('SKIP')} skipped)"
+    )
     return 0
 
 

@@ -17,8 +17,9 @@ add_insitu_vignette(is00_zeroCopyAdapter
 # is01_ghostCorrectness, a case passes only when the check that fault targets
 # prints its [FAIL] line, not on any non-zero exit.
 set(IS00_CATCHES_copy "\\[FAIL\\] held zero-copy meshes take no field memory")
+set(IS00_CATCHES_copy-one "${IS00_CATCHES_copy}")
 set(IS00_CATCHES_leak "\\[FAIL\\] RSS stays flat across publish cycles")
-foreach(FAULT copy leak)
+foreach(FAULT copy copy-one leak)
   add_test(NAME is00_zeroCopyAdapter.catches_${FAULT}
            COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
                    ${MPIEXEC_PREFLAGS} $<TARGET_FILE:is00_zeroCopyAdapter>

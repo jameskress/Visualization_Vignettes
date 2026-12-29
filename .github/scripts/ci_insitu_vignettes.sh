@@ -29,8 +29,8 @@ JOBS="${JOBS:-4}"
 # the environment, so the validate scripts' own mpiexec calls get it too.
 export OMPI_MCA_rmaps_base_oversubscribe=1
 
-cmake --version | head -1
-mpiexec --version | head -1
+cmake --version | sed -n 1p
+mpiexec --version | sed -n 1p
 
 # Only the folder this script made is ever deleted: a CONDUIT_PREFIX is yours.
 if [ -n "${CONDUIT_PREFIX:-}" ]; then
