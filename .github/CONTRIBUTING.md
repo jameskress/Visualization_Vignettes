@@ -101,6 +101,9 @@ To check your changes without committing (list the files you changed, for exampl
 pre-commit run --files Miniapps/gray-scott/scripts/perf_report.py README.md
 ```
 
+The check for secrets in this command reads staged changes only, whatever files
+you list: run `git add` on them first, or it passes without reading them.
+
 Pull requests run the same checks in CI (the "Lint" workflow), on the files
 they change, and look for secrets in every commit of the pull request.
 
@@ -128,7 +131,9 @@ in a test, add the comment `gitleaks:allow` to that line in the commit that
 added it (amend or rebase, because the scan reads each commit as it was
 written), and say why in the pull request. A JSON file cannot hold a comment:
 allow the rule for that file in `.gitleaks.toml` at the top of the repository
-instead, with the rule and file from the report:
+instead, with the rule and file from the report. One value can match several
+rules, and gitleaks may name the second only once the first is allowed: run the
+check again, and add each rule it names to `targetRules`:
 
 ```toml
 [extend]
