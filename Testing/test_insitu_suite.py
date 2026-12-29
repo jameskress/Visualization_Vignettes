@@ -972,6 +972,11 @@ class History(unittest.TestCase):
                 ((1, 10, a), (2, 12, a), (1, 1, None), (2, 3, None)),
                 {"t1": (11, True), "t3": (2, False)},
             ),
+            (
+                "the first run stopped after one repeat",
+                ((1, 10, a), (1, 1, None), (2, 42, b)),
+                {"t0": (10, True), "t2": (42, False)},
+            ),
         ):
             with self.subTest(name):
                 history = self.repeats(*runs)
@@ -983,9 +988,23 @@ class History(unittest.TestCase):
                     },
                     expected,
                 )
-                self.assertEqual(
-                    sorted(drift.check_history(history.items())), sorted(history)
-                )
+
+    def test_each_repeat_has_the_drift_verdict_of_its_own_version(self):
+        import drift
+
+        a, b = "0.9.6", "0.9.7"
+        history = {
+            "e{0}{1}".format(version, i): self.record(10, ascent=version)
+            for version in (a, b)
+            for i in range(4)
+        }
+        history.update(self.repeats((1, 40, a), (2, 40, a), (1, 10, b), (2, 10, b)))
+        verdicts = drift.check_history(history.items())
+        self.assertEqual(sorted(verdicts), sorted(history))
+        self.assertEqual(
+            [verdicts["t{0}".format(i)][0]["verdict"] for i in range(4)],
+            ["drift", "drift", "ok", "ok"],
+        )
 
     def test_a_failed_repeat_with_some_versions_folds_with_its_own_run(self):
         # Ascent ran and Catalyst never started: one version of the two.
