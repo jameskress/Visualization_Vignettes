@@ -80,6 +80,7 @@ BP_LOCKS=()
 BP_LOCK_OWNER=
 bp_unlock() {
     local lock
+    trap '' HUP INT TERM   # half way through it, a stop would leave a lock
     for lock in "${BP_LOCKS[@]}"; do
         # Not another build's, taken after somebody removed this one's.
         [ "$(cat "$lock/owner" 2>/dev/null)" = "$BP_LOCK_OWNER" ] || continue
@@ -88,12 +89,19 @@ bp_unlock() {
     done
     BP_LOCKS=()
 }
+bp_exit_on_stop() {
+    trap 'bp_stopped 129' HUP
+    trap 'bp_stopped 130' INT
+    trap 'bp_stopped 143' TERM
+}
+bp_stopped() {
+    bp_unlock   # not left to EXIT's trap, which this may have cut short
+    exit "$1"
+}
 bp_lock() {
-    local dir lock held
+    local dir lock held made stop=
     trap bp_unlock EXIT
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+    bp_exit_on_stop
     [ -n "$BP_LOCK_OWNER" ] \
         || BP_LOCK_OWNER="$(hostname) pid $$ since $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     for dir in "$@"; do
@@ -101,15 +109,26 @@ bp_lock() {
         for held in "${BP_LOCKS[@]}"; do
             [ "$held" != "$lock" ] || continue 2
         done
-        if ! mkdir "$lock"; then
+        # A stop between the mkdir and the list bp_unlock reads would leave
+        # the lock behind: this shell notes it and ends after both. The
+        # subshell ignores it, since Ctrl-C reaches mkdir too.
+        trap 'stop=129' HUP
+        trap 'stop=130' INT
+        trap 'stop=143' TERM
+        made=0
+        (
+            trap '' HUP INT TERM
+            mkdir "$lock" || exit 1
+            echo "$BP_LOCK_OWNER" > "$lock/owner" || { rm -rf "$lock"; exit 2; }
+        ) || made=$?
+        [ "$made" != 0 ] || BP_LOCKS+=("$lock")
+        bp_exit_on_stop
+        [ -z "$stop" ] || bp_stopped "$stop"
+        [ "$made" != 2 ] || bp_die "cannot write $lock/owner"
+        if [ "$made" != 0 ]; then
             [ -d "$lock" ] || bp_die "cannot make $lock"
             bp_die "$lock exists ($(cat "$lock/owner" 2>/dev/null || echo "no owner recorded")): another build is using this directory, or one was killed there. If none is running, remove $lock"
         fi
-        if ! echo "$BP_LOCK_OWNER" > "$lock/owner"; then
-            rm -rf "$lock"
-            bp_die "cannot write $lock/owner"
-        fi
-        BP_LOCKS+=("$lock")
     done
 }
 

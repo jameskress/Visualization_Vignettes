@@ -576,6 +576,75 @@ class CompiledObjects(unittest.TestCase):
                 self.assertTrue(os.path.exists(done))
                 self.assertFalse(os.path.exists(lock))
 
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_build_stopped_at_its_lock_leaves_none(self):
+        # Stopped right after its mkdir, before the lock was on the list that
+        # is freed (CodeRabbit on #286), or half way through freeing it: a
+        # lock stayed behind, and every later build refused to start. To the
+        # build alone (kill), or to its whole group (Ctrl-C).
+        for target in ("$$", "0"):
+            for name, status in (("TERM", 143), ("HUP", 129), ("INT", 130)):
+                stop = 'command %%s "$@"; local s=$?; kill -s %s %s; return $s' % (
+                    name,
+                    target,
+                )
+                for command, want, said in (
+                    ("mkdir", status, ""),
+                    ("rm", 0, "HELD\n"),  # as it ends: its work is done
+                ):
+                    with self.subTest(command=command, signal=name, to=target):
+                        inst = os.path.join(self.t, "-".join((command, name, target)))
+                        os.makedirs(inst)
+                        r = self.run_group(
+                            "%s() { %s; }; bp_lock '%s'; echo HELD"
+                            % (command, stop % command, inst)
+                        )
+                        self.assertEqual((r.returncode, r.stdout), (want, said))
+                        self.assertEqual(os.listdir(inst), [])
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_build_stopped_as_it_begins_to_free_its_lock(self):
+        # Before the clean-up at its exit ignores signals: the stop ends that
+        # clean-up, so it frees the lock itself.
+        inst = os.path.join(self.t, "install")
+        os.makedirs(inst)
+        r = self.run_group(
+            'bp_lock %s; trap() { [ -n "$1$once" ] || { once=1; kill -s TERM $$; }; '
+            'builtin trap "$@"; }; echo HELD' % inst
+        )
+        self.assertEqual((r.returncode, r.stdout), (143, "HELD\n"))
+        self.assertEqual(os.listdir(inst), [])
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_build_stopped_at_another_builds_lock_leaves_it(self):
+        inst = os.path.join(self.t, "install")
+        lock = os.path.join(inst, ".build-lock")
+        os.makedirs(lock)
+        r = self.run_group(
+            'mkdir() { command mkdir "$@" 2>/dev/null; kill -s TERM 0; return 1; }; '
+            "bp_lock %s; echo HELD" % inst
+        )
+        self.assertEqual((r.returncode, r.stdout), (143, ""))
+        self.assertTrue(os.path.isdir(lock))
+
+    def run_group(self, body):
+        """bp functions in a process group of their own, so that "kill 0"
+        reaches it and nothing else, with no signal left ignored."""
+
+        def default():
+            for name in ("SIGHUP", "SIGINT", "SIGTERM"):
+                signal.signal(getattr(signal, name), signal.SIG_DFL)
+
+        return subprocess.run(
+            ["bash", "-c", "set -e; source %s; %s" % (BP, body)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            start_new_session=True,
+            preexec_fn=default,
+            timeout=60,
+        )
+
     def test_a_writer_that_outlives_a_killed_build_publishes_nothing(self):
         # After kill -9 the README's check looks for the build's cmake and
         # make. A record writer still running then must not put its record
