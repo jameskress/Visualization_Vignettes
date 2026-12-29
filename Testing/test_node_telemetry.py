@@ -265,10 +265,13 @@ class MissedStep(unittest.TestCase):
         # The others are too small for a chart: the same (CodeRabbit).
         small = dict(memory_usage_mb=450.0, tool_tree_pss_peak_mb=0.4)
         for kept in (small, dict(tool_tree_pss_peak_mb=0.4)):
-            some = missed + [("2026-12-16T10:00:00", dict(kept, metrics_schema=9))]
+            # `only` is now the misses without any figure: in the second round
+            # the card has no chart at all.
+            some = only + [("2026-12-16T10:00:00", dict(kept, metrics_schema=9))]
             card = dashboard.render_vignette_card("ParaView", "ex07_x", some, style, [])
             self.assertIn("(every other value is under 1 MB): 2 runs left out", card)
             self.assertEqual(card.count("whole tool tree"), 1)
+            self.assertEqual("grid-charts" in card, "memory_usage_mb" in kept)
 
     def test_a_run_whose_step_count_is_unknown_is_a_miss(self):
         # VisIt off a workstation that left no results JSON: nobody said how
