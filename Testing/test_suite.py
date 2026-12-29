@@ -368,6 +368,8 @@ JOB_NUMBER_UNKNOWN = "(number not recorded)"
 JOB_UNCLEAR = "(sbatch gave no clear answer)"
 SQUEUE_TRIES = 3
 SQUEUE_PAUSE = 5  # seconds between them
+# What sacct may still say of a job for a moment after it has left the queue.
+SACCT_NOT_ENDED = ("RUNNING", "COMPLETING", "PENDING", "REQUEUED", "SUSPENDED")
 SBATCH_TIMEOUT = 300  # seconds; past it, Slurm may still have the job
 
 
@@ -410,6 +412,62 @@ def _still_at_work(job_id):
     )
 
 
+def _how_it_ended(job_id):
+    """The state Slurm's accounting gives a job that has left the queue, such
+    as COMPLETED, FAILED or TIMEOUT; "" when it gives no clear answer; None
+    where it keeps no record of the job, or there is nobody to ask."""
+    if not str(job_id).isdigit():
+        return None
+    # As for squeue: the user's own settings could change the answer.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SACCT_")}
+    command = ["sacct", "--allocations", "--noheader", "--parsable2"]
+    command += ["--format=State", "--jobs={0}".format(job_id)]
+    for attempt in range(SQUEUE_TRIES):
+        if attempt:
+            time.sleep(SQUEUE_PAUSE)
+        try:
+            done = subprocess.run(
+                command, capture_output=True, text=True, timeout=60, env=env
+            )
+        except FileNotFoundError:
+            return None
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if "accounting storage is disabled" in done.stderr.lower():
+            return None
+        if done.returncode == 0:
+            words = done.stdout.split()  # "CANCELLED by 1234"
+            if not words:
+                return None
+            if words[0] not in SACCT_NOT_ENDED:
+                return words[0]
+    return ""
+
+
+def _checked_end(testing_dir, result):
+    """The result of a submitted job that left good ones, with what Slurm says
+    of its end: like a local run, it may have crashed or run out of time after
+    it wrote them (CodeRabbit on #304)."""
+    job = result["submitted_job"]
+    state = _how_it_ended(job)
+    if state is None:
+        print(
+            "  Slurm's accounting has no record of job {0}: how it ended is not "
+            "checked, only what it wrote".format(job)
+        )
+    elif not state:
+        why = "sacct does not say how Slurm job {0} ended; try again".format(job)
+        return dict(result, succeeded=False, job_pending=True, suite_error=why)
+    elif state != "COMPLETED":
+        suite = os.path.basename(os.path.dirname(os.path.dirname(testing_dir)))
+        # VisIt's exit code says nothing (run_tests.VISIT_LAUNCHER_EXIT_CODE).
+        if state != "FAILED" or suite != suite_directory_name("VisIt"):
+            why = "Slurm job {0} ended as {1}, after it wrote its results"
+            why = why.format(job, state)
+            return dict(result, succeeded=False, skipped=False, error=why)
+    return result
+
+
 def judge_saved_run(testing_dir):
     """Read a vignette's saved verdict once, for this whole invocation."""
     real = os.path.realpath(testing_dir)
@@ -424,6 +482,8 @@ def judge_saved_run(testing_dir):
         # It has written results and may write more (a requeued job, or a
         # script that runs the vignette again).
         result = dict(saved, succeeded=False, job_pending=True, suite_error=active)
+    elif submitted and result is not None and result.get("succeeded"):
+        result = _checked_end(real, result)
     JUDGED[real] = result
     return result
 
@@ -453,14 +513,14 @@ def _remove(path):
 
 def _set_aside(paths, moved):
     """Move an earlier run's output out of a job's way, noting each path in
-    `moved`. The job would count the old files as there already (ParaView's
+    `moved` first, so that a stop at any point can be undone. The job would count the old files as there already (ParaView's
     ex12, pre-review of #304), and what it does not write again would be
     judged as its own. Not deleted yet: Slurm may refuse the job."""
     for path in paths:
         _remove(path + ASIDE)  # left by a submission that was stopped
         is_dir = os.path.isdir(path)
-        os.rename(path, path + ASIDE)
         moved.append(path)
+        os.rename(path, path + ASIDE)
         if is_dir:
             os.mkdir(path)
             shutil.copymode(path + ASIDE, path)  # a clone shared by a group
@@ -469,6 +529,8 @@ def _set_aside(paths, moved):
 def _put_back(moved):
     """Undo _set_aside: there is no job."""
     for path in moved:
+        if not os.path.lexists(path + ASIDE):
+            continue  # stopped before it was moved
         try:
             with contextlib.suppress(FileNotFoundError, NotADirectoryError):
                 os.rmdir(path)
@@ -4780,7 +4842,8 @@ def main(argv=None):
                 )
                 test_failed = True
 
-    if args.submit:  # once each: a second job would be refused
+    # Once each: a second job would be refused, a second verdict could differ.
+    if args.submit or args.generate_metrics:
         selected = list(dict.fromkeys(selected))
 
     # Whole passes rather than each vignette N times in a row: a burst of

@@ -3563,6 +3563,16 @@ class FourthReview(StagingBase):
         report = os.path.join(HERE, "ParaView_m_summary_report.json")
         self.addCleanup(lambda: os.path.exists(report) and os.remove(report))
         self.results = os.path.join(self.testing, "ex99_demo_results.json")
+        self.ask_sacct = getattr(test_suite, "_how_it_ended", None)
+        self.ended("COMPLETED")
+
+    def ended(self, state):
+        """What Slurm's accounting says of every job from now on."""
+        says = mock.patch.object(
+            test_suite, "_how_it_ended", lambda job: state, create=True
+        )
+        says.start()
+        self.addCleanup(says.stop)
 
     # main() writes its summary report beside test_suite.py: under a machine
     # name that no real report has.
@@ -3713,6 +3723,75 @@ class FourthReview(StagingBase):
         )
         for active in (False, None):
             self.assertFalse(self.collect(active=active))
+
+    def test_good_results_do_not_vouch_for_a_job_that_failed(self):
+        # CodeRabbit on #304: a job can write its results and then crash, or
+        # run into its time limit. A local run fails then.
+        self.numbers_only()
+        visit = os.path.join(self.root, "VisIt_Vignettes", "ex99_demo", "Testing")
+        os.makedirs(visit)
+        for status in ("ok", "skipped"):
+            for state, paraview, visits in (
+                ("COMPLETED", False, False),
+                ("FAILED", True, False),  # VisIt's exit code says nothing
+                ("TIMEOUT", True, True),
+                ("OUT_OF_MEMORY", True, True),
+                (None, False, False),  # no accounting: the results decide
+                ("", True, True),  # it did not answer: not judged yet
+            ):
+                with self.subTest(status=status, state=state):
+                    self.submit()
+                    self.write(
+                        self.results, json.dumps({"status": status, "metrics": {}})
+                    )
+                    self.ended(state)
+                    self.assertEqual(self.collect(), paraview)
+                    judged = test_suite.read_run_result(self.testing)
+                    self.assertEqual(bool(judged.get("job_pending")), state == "")
+                    if state == "TIMEOUT":
+                        self.assertIn("job 41 ended as TIMEOUT", judged["error"])
+                    shutil.copy(self.results, visit)
+                    shutil.copy(os.path.join(self.testing, "run_result.json"), visit)
+                    with self.in_queue(False), mock.patch("sys.stdout"):
+                        judged = test_suite.judge_saved_run(visit)
+                    self.assertEqual(not judged["succeeded"], visits)
+
+    def test_what_sacct_says(self):
+        done = test_suite.subprocess.CompletedProcess
+        silent = done([], 1, "", "Unable to contact slurmdbd")
+        off = done([], 1, "", "Slurm accounting storage is disabled")
+        late = test_suite.subprocess.TimeoutExpired("sacct", 60)
+        for answers, says in (
+            ([done([], 0, "COMPLETED\n", "")], "COMPLETED"),
+            ([done([], 0, "CANCELLED by 41\n", "")], "CANCELLED"),
+            # Written a moment after the job has left the queue.
+            ([done([], 0, "RUNNING\n", ""), done([], 0, "FAILED\n", "")], "FAILED"),
+            ([done([], 0, "COMPLETING\n", "")] * 3, ""),
+            ([silent, late, silent], ""),
+            ([done([], 0, "", "")], None),  # it has no record of the job
+            ([off], None),
+            ([FileNotFoundError("sacct")], None),
+        ):
+            with self.subTest(says=says), mock.patch.object(
+                test_suite.subprocess, "run", side_effect=answers
+            ), mock.patch.object(test_suite.time, "sleep"):
+                self.assertEqual(self.ask_sacct("41"), says)
+        self.assertIsNone(self.ask_sacct(test_suite.JOB_NUMBER_UNKNOWN))
+
+    def test_a_vignette_named_twice_is_judged_once(self):
+        # CodeRabbit on #304: a job that ended in between got two verdicts,
+        # and the exit status and the summary disagreed.
+        self.numbers_only()
+        self.submit()
+        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        argv = [self.repo, "--test_type", "ParaView"] + self.SCRATCH
+        argv += ["--generate-metrics", "--no-metrics", "--skip-preflight"]
+        real, judged = test_suite.judge_saved_run, []
+        with mock.patch.object(
+            test_suite, "judge_saved_run", lambda d: judged.append(d) or real(d)
+        ), self.in_queue(True), mock.patch("sys.stdout"):
+            self.assertEqual(test_suite.main(argv + ["--test_number", "0", "0"]), 13)
+        self.assertEqual(len(judged), 1)
 
     def test_nothing_runs_over_a_job_still_at_work(self):
         # Its results would be read as the new job's, or its output judged by
@@ -3996,16 +4075,22 @@ class FourthReview(StagingBase):
         old = self.earlier_output()
         real = os.rename
 
-        def stopped(source, target):
-            if source.endswith("output.log"):
-                raise KeyboardInterrupt
-            return real(source, target)
+        for at in ("output", "output.log"):
+            for renamed in (False, True):  # or just after (CodeRabbit on #304)
 
-        with mock.patch.object(test_suite.os, "rename", stopped):
-            with self.assertRaises(KeyboardInterrupt):
-                self.submit()
-        self.assertEqual([path for path in old if not os.path.exists(path)], [])
-        self.assertEqual(self.aside(), [])
+                def stopped(source, target, at=at, renamed=renamed):
+                    stop = os.path.basename(source) == at
+                    if renamed or not stop:
+                        real(source, target)
+                    if stop:
+                        raise KeyboardInterrupt
+
+                with self.subTest(at=at, renamed=renamed):
+                    with mock.patch.object(test_suite.os, "rename", stopped):
+                        with self.assertRaises(KeyboardInterrupt):
+                            self.submit()
+                    self.assertEqual([p for p in old if not os.path.exists(p)], [])
+                    self.assertEqual(self.aside(), [])
 
     def test_output_that_cannot_be_set_aside_stops_the_submission(self):
         old = self.earlier_output()
