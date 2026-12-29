@@ -273,7 +273,7 @@ class PostHoc(Temp):
         os.chmod(path, 0o755)
         return path
 
-    def run_variant(self, sim_rc=0, post_rc=0, catalyst_lib=None):
+    def run_variant(self, sim_rc=0, post_rc=0, catalyst_lib=None, pvbatch=None):
         work = os.path.join(self.dir, "run")
         args = types.SimpleNamespace(
             vignette_dir=self.vignette,
@@ -284,7 +284,7 @@ class PostHoc(Temp):
             launcher="env SIM_RC={0} POST_RC={1}".format(sim_rc, post_rc),
             gs_bin=self.binary,
             catalyst_lib=catalyst_lib,
-            pvbatch=None,
+            pvbatch=pvbatch,
             set=None,
         )
         old = os.environ.pop("GS_PVBATCH", None)
@@ -312,6 +312,31 @@ class PostHoc(Temp):
         self.assertEqual(status, 0)
         launch = gs_vignette.read_json(os.path.join(work, "posthoc_launch.json"))
         self.assertEqual(launch["pvbatch"], self.pvbatch)
+
+    def test_the_order_pvbatch_is_looked_for(self):
+        # Each place named here has one; the first that is given wins.
+        found = {}
+        for place in ("flag", "variable", "library"):
+            root = os.path.join(self.dir, place)
+            os.makedirs(os.path.join(root, "bin"))
+            os.makedirs(os.path.join(root, "lib", "catalyst"))
+            found[place] = self.script(os.path.join(root, "bin", "pvbatch"), "exit 0")
+        library = os.path.join(self.dir, "library", "lib", "catalyst")
+
+        def look(explicit=None):
+            return gs_vignette.paraview_tool(self.binary, "pvbatch", explicit, library)
+
+        with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH", "GS_PVBATCH"):
+            os.environ["GS_PVBATCH"] = found["variable"]
+            self.assertEqual(look(found["flag"]), found["flag"])
+            self.assertEqual(look(), found["variable"])
+            del os.environ["GS_PVBATCH"]
+            self.assertEqual(look(), self.pvbatch)  # the build's own ParaView
+            os.remove(os.path.join(self.build, "CMakeCache.txt"))
+            self.assertEqual(look(), found["library"])
+        _, work = self.run_variant(pvbatch=found["flag"])
+        launch = gs_vignette.read_json(os.path.join(work, "posthoc_launch.json"))
+        self.assertEqual(launch["pvbatch"], found["flag"])
 
     def test_records_status_and_time(self):
         status, work = self.run_variant()
@@ -560,7 +585,7 @@ class Gs03Export(Temp):
                 {
                     "status": status,
                     "wall_s": 1.5,
-                    "pvbatch": "pvbatch",
+                    "pvbatch": "/pv/bin/pvbatch",
                     "script": path if script else None,
                 },
                 handle,
@@ -568,8 +593,11 @@ class Gs03Export(Temp):
 
     def test_a_good_export_passes(self):
         self.record()
-        self.assertTrue(self.gs03.judge_export(self.ctx, self.run))
+        with mock.patch.object(self.ctx, "log", create=True) as log:
+            self.assertTrue(self.gs03.judge_export(self.ctx, self.run))
         self.assertEqual(self.ctx.assertions[0][1], True)
+        # Which ParaView exported it: a site's modules file can choose.
+        self.assertIn("/pv/bin/pvbatch", str(log.call_args))
 
     def test_a_failed_export_names_its_log(self):
         self.record(status=3, script=False)
@@ -1265,6 +1293,26 @@ class Images(Temp):
         self.assertIn(reference, detail)
         self.assertIn("its own verdict", detail)
 
+    def test_the_final_image_is_checked_against_the_reference_run(self):
+        # The call every gs verdict makes, not only the check it leads to.
+        _, verify = gs_vignette.import_harness()
+        image = self.image(os.path.join(self.dir, "a.png"), (0, 0, 0), True)
+        ctx = FakeContext()
+        args = self.baseline_args()
+        args.reference_runs = {"ascent": os.path.join(self.dir, "typo")}
+        for variant, checked in (("ascent", 1), ("catalyst", 0)):
+            with self.subTest(variant=variant):
+                ctx.assertions = []
+                with mock.patch.object(ctx, "image_path", lambda n: n, create=True):
+                    with mock.patch.object(shutil, "copy"), mock.patch.object(
+                        gs_vignette, "check_baseline"
+                    ):
+                        gs_vignette.judge_final_image(
+                            ctx, verify, self.dir, args, variant, image, "*.png"
+                        )
+                self.assertEqual(len(ctx.assertions), checked, ctx.assertions)
+                self.assertFalse(any(passed for _, passed, _ in ctx.assertions))
+
     def test_a_reference_run_that_does_not_exist_fails(self):
         _, verify = gs_vignette.import_harness()
         image = self.image(os.path.join(self.dir, "a.png"), (0, 0, 0), True)
@@ -1342,6 +1390,17 @@ class ValidatorArgs(unittest.TestCase):
         self.assertEqual(args.runs, {"ascent": "/a", "catalyst": "/c"})
         self.assertEqual(args.sim_status, {"ascent": 0})
         self.assertEqual(args.reference_runs, {"catalyst": "/r"})
+
+    def test_an_option_for_a_variant_that_is_not_judged_is_refused(self):
+        # Ignored, a mistyped variant would pass without its seam check.
+        for option, value in (("--reference-run", "/r"), ("--sim-status", "0")):
+            with self.subTest(option=option):
+                with self.assertRaisesRegex(SystemExit, option + ".*catalyst"):
+                    gs_vignette.validator_args(
+                        "gs99_demo",
+                        "test",
+                        ["--run", "ascent=/a", option, "catalyst=" + value],
+                    )
 
     def test_a_variant_given_twice_is_refused(self):
         with self.assertRaises(SystemExit):

@@ -186,8 +186,8 @@ def catalyst_library_dir(gs_bin, explicit=None):
 
 def paraview_tool(gs_bin, tool="pvbatch", explicit=None, catalyst_lib=None):
     """A ParaView executable (pvbatch) from the ParaView the binary was built
-    against: --pvbatch, then $GS_PVBATCH, then <install>/bin/<tool> found
-    from the build's VTK_DIR (<install>/lib/cmake/paraview-X.Y/vtk), then
+    against: --pvbatch, else $GS_PVBATCH, else <install>/bin/<tool> found
+    from the build's VTK_DIR (<install>/lib/cmake/paraview-X.Y/vtk), else
     from the Catalyst implementation directory (<install>/lib/catalyst; the
     one --catalyst-lib named, if any), for an install without its build tree.
 
@@ -586,6 +586,15 @@ def validator_args(name, description, argv=None, extend=None):
     args.reference_runs = _variant_pairs(
         args.reference_run, "--reference-run", os.path.abspath
     )
+    for what, given in (
+        ("--sim-status", args.sim_status),
+        ("--reference-run", args.reference_runs),
+    ):
+        unused = sorted(set(given) - set(args.runs))
+        if unused:
+            raise SystemExit(
+                "error: {0} for {1}, which has no --run".format(what, ", ".join(unused))
+            )
     return args
 
 

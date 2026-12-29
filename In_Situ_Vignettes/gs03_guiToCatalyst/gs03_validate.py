@@ -86,7 +86,11 @@ def judge_export(ctx, run_dir):
         and os.path.isfile(script)
     )
     if ok:
-        ctx.log("export took {0:.1f} s".format(launch.get("wall_s") or 0.0))
+        ctx.log(
+            "export took {0:.1f} s with {1}".format(
+                launch.get("wall_s") or 0.0, launch.get("pvbatch")
+            )
+        )
         detail = ""
     elif launch.get("error"):
         detail = launch["error"]
@@ -219,7 +223,7 @@ def main(argv=None):
             gs_vignette.compare_final(
                 ctx,
                 verify,
-                "the checked-in and the freshly exported script draw the same picture",
+                "the catalyst and the export run draw the same picture",
                 finals["catalyst"],
                 finals["export"],
             )
