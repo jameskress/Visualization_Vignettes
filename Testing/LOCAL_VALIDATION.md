@@ -202,7 +202,7 @@ OK   this machine is ready
   safe on a machine that has only ParaView or only VisIt.
 * It will not start the 4.3 GB `fetchData.sh` download on its own. It tells you
   when ex06's data is absent and leaves that decision to you. If you run the
-  suite without it, ex06 reports SKIPPED and the other twelve run normally;
+  suite without it, ex06 reports SKIPPED and the others run normally;
   the suite still exits 0 and the skip is listed under `skipped_tests` in the
   summary report. That is the state CI runs in permanently.
 
@@ -272,12 +272,13 @@ export PARAVIEW_PATH=/home/kressjm/packages/ParaView-6.2.0-MPI-Linux-Python3.12-
 source ~/testing_paraview_env/bin/activate
 cd Testing
 
+export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 call merges into this report
 python test_suite.py ../ \
   --test_type ParaView \
   --paraview_version 6.2.0 \
   --machine_name KW61316.kaust.edu.sa \
   --run-id pv620-local-$(date +%Y-%m-%d) \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 \
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 \
   --timeout 1800
 ```
 
@@ -292,11 +293,14 @@ XVFB_SCREEN=1280x1280x24 ../Scripts/run_with_display.sh \
   python test_suite.py ../ \
     --test_type ParaView --paraview_version 6.2.0 \
     --machine_name KW61316.kaust.edu.sa --run-id <same id as above> \
-    --test_number 11 --no-offscreen --timeout 1800
+    --test_number 11 --no-offscreen --merge-summary --timeout 1800
 ```
 
 Pass the **same `--run-id`** to both so `manage_metrics.py --remove-run` can
-undo the pair as one unit.
+undo the pair as one unit. Run both in the same shell: `--merge-summary` adds
+ex11 to the summary report the first call wrote only when `VV_SUMMARY_RUN` is
+set to the same value in both. Otherwise the second call stops with exit
+code 2 before it runs ex11.
 
 ### VisIt
 
@@ -305,25 +309,27 @@ export VISIT_PATH=/home/kressjm/packages/visit3_4_2.linux-x86_64/bin
 source ~/testing_visit_env/bin/activate
 cd Testing
 
+export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 call merges into this report
 python test_suite.py ../ --test_type VisIt --visit_version 3.4.2 \
   --machine_name KW61316.kaust.edu.sa \
   --run-id visit342-local-$(date +%Y-%m-%d) \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 \
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 \
   --timeout 1800
 ```
 
-Twelve here and ex11 on its own, the same split ParaView uses, so that one run id
+Fifteen here and ex11 on its own, the same split ParaView uses, so that one run id
 writes exactly one record per vignette. VisIt's ex11 is not the trap ParaView's
 is: ParaView's ex11 *fails* when forced offscreen, VisIt's merely warns and
 renders anyway. It is worth wrapping all the same, because the display path is
 what that vignette exists to cover, and the warning in its log is easy to scroll
-past. Running all thirteen here **and** the command below would file ex11 twice
+past. Running all sixteen here **and** the command below would file ex11 twice
 under one run id, which is what `--test_number` above avoids:
 
 ```bash
 XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh \
   python test_suite.py ../ --test_type VisIt --visit_version 3.4.2 \
-    --machine_name KW61316.kaust.edu.sa --run-id <same id> --test_number 11
+    --machine_name KW61316.kaust.edu.sa --run-id <same id> --test_number 11 \
+    --merge-summary
 ```
 
 The confirmation is written by the vignette, not the harness, so look for it in
@@ -1924,14 +1930,14 @@ cd $SCRATCH/Visualization_Vignettes/Testing
 python test_suite.py ../ --test_type ParaView --paraview_version 6.1.0 \
   --machine_name shaheen3-cpu --machine shaheen --launcher srun \
   --image-tolerance 0.0075 --non_gpu_machine \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 
 # --- Shaheen, GPU (ppn, EGL/L40) -------------------------------------------
 source ParaView_Vignettes/MODULES.sh egl
 srun --cpus-per-task=32 --ntasks=1 -p ppn -G 1 --time=00:40:00 --mem=200G -A k01 --pty /bin/bash
 python test_suite.py ../ --test_type ParaView --paraview_version 6.1.0 \
   --machine_name shaheen3-ppn-gpu-L40 --machine shaheen \
-  --image-tolerance 0.0075 --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --image-tolerance 0.0075 --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 Before the first run on each machine:

@@ -49,11 +49,11 @@
 #
 import argparse
 import atexit
+import contextlib
 import datetime
 import glob
 import hashlib
 import io
-import contextlib
 import json
 import os
 import platform
@@ -2372,12 +2372,183 @@ def _report_not_run(summary_report, test_status, subdir, reason):
     summary_report["test_results"][subdir] = test_status
 
 
+# --merge-summary. The VisIt suite scripts and the workstation recorder run
+# ex11 in a second test_suite.py call (it needs a virtual display). That call
+# rewrote the summary report from scratch, so the run's report described ex11
+# alone: every other vignette read as not run and slow_storage was empty
+# although the job log printed SLOW STORAGE (Shaheen jobs 16526447 and
+# 16526450, 8 Dec 2026). With --merge-summary a later call keeps an earlier
+# call's entries for the vignettes it did not run itself.
+def _entry_name(entry):
+    """The vignette a summary list entry is about: {name: ...} or name."""
+    if isinstance(entry, dict) and len(entry) == 1:
+        return next(iter(entry))
+    return entry if isinstance(entry, str) else None
+
+
+def merge_summary(earlier, later, ran):
+    """`later`, with `earlier`'s entries for every vignette not in `ran`.
+
+    Every summary list holds entries about one vignette each ({name: ...} or
+    the bare name). From `later` only the entries for vignettes it ran, or
+    that `earlier` does not know, are taken: its own entries for the rest only
+    say "not selected in this run" and would contradict the results kept from
+    `earlier`. test_results and the lists follow the same rule.
+    """
+    known = set(earlier.get("test_results", {}))
+    ran = set(ran) | (set(later.get("test_results", {})) - known)
+    merged = dict(earlier)
+    merged.update(later)
+    results = {
+        name: status
+        for name, status in earlier.get("test_results", {}).items()
+        if name not in ran
+    }
+    results.update(
+        {
+            name: status
+            for name, status in later.get("test_results", {}).items()
+            if name in ran
+        }
+    )
+    merged["test_results"] = dict(sorted(results.items()))
+    for key in set(earlier) | set(later):
+        if key == "baseline_refs":
+            continue
+        old = earlier.get(key)
+        new = later.get(key)
+        if not isinstance(old, list) and not isinstance(new, list):
+            continue
+        kept = [e for e in (old or []) if _entry_name(e) not in ran]
+        taken = [e for e in (new or []) if _entry_name(e) in ran and e not in kept]
+        merged[key] = sorted(kept + taken, key=lambda e: str(_entry_name(e)))
+    # As create_summary_report fills it: each result's baseline_ref once,
+    # None (the working tree's baselines) included.
+    refs = []
+    for status in merged["test_results"].values():
+        if isinstance(status, dict) and "baseline_ref" in status:
+            if status["baseline_ref"] not in refs:
+                refs.append(status["baseline_ref"])
+    merged["baseline_refs"] = refs
+    # From the merged lists alone: the later call's own flag may come from an
+    # entry dropped above (CodeRabbit on #268).
+    merged["any_tests_failed"] = any(
+        merged.get(key)
+        for key in (
+            "failed_image_comparisons",
+            "failed_text_comparisons",
+            "failed_numeric_comparisons",
+            "failed_csv_comparisons",
+            "failed_runs",
+            "significant_performance_changes",
+        )
+    )
+    return merged
+
+
+# The run a report belongs to. Each suite script sets VV_SUMMARY_RUN once,
+# before its first test_suite.py call, and every call stores it in the report
+# it writes. --merge-summary merges only into a report carrying the same
+# token: a report's age cannot tell this job's first call from an earlier
+# job's, or from another job writing the same report on a shared checkout.
+SUMMARY_RUN_ENV = "VV_SUMMARY_RUN"
+
+
+def summary_run_token():
+    return os.environ.get(SUMMARY_RUN_ENV) or None
+
+
+def shared_report_path(test_type, machine_name):
+    name = "{0}_{1}_summary_report.json".format(
+        test_type, machine_name or platform.uname().node
+    )
+    return os.path.join(os.path.dirname(__file__), name)
+
+
+def run_report_path(path, token):
+    """The run's own copy of its report at `path`: no other run writes it, so
+    it is the one a later call merges into. A token that does not fit a file
+    name is shortened and told apart by a hash."""
+    safe = re.sub(r"[^\w.-]", "_", token, flags=re.ASCII)
+    if safe != token or len(safe) > 80:
+        digest = hashlib.sha256(token.encode("utf-8", "replace")).hexdigest()
+        safe = "{0}-{1}".format(safe[:60], digest[:12])
+    return "{0}.{1}.json".format(path[: -len(".json")], safe)
+
+
+def report_to_merge_into(path, token):
+    """(the report this run's earlier call wrote, None), or (None, why there is
+    none to merge into). The report at `path` is not read: it may be another
+    run's by now (CodeRabbit on #268)."""
+    if token is None:
+        return None, "${0} is not set".format(SUMMARY_RUN_ENV)
+    own = run_report_path(path, token)
+    try:
+        with open(own) as handle:
+            earlier = json.load(handle)
+    except FileNotFoundError:
+        return None, "there is no earlier report of the run {0!r}".format(token)
+    except (OSError, ValueError) as err:
+        return None, "{0} is unreadable ({1})".format(own, type(err).__name__)
+    if not isinstance(earlier, dict) or not isinstance(
+        earlier.get("test_results"), dict
+    ):
+        return None, "{0} is not a summary report".format(own)
+    if earlier.get("summary_run") != token:
+        return None, "{0} belongs to the run {1!r}".format(
+            own, earlier.get("summary_run")
+        )
+    return earlier, None
+
+
+def start_run_report(path, token, merge):
+    """Before the first vignette: print the token, which a later
+    --merge-summary call has to export, so that it is in the log however this
+    call ends. A call that starts the report over also removes the run's own
+    file, or a later call would merge into the attempt before, should this one
+    stop before it writes its report (CodeRabbit on #268)."""
+    if token is None:
+        return
+    # Flushed: a killed job loses what Python still holds back for a log file.
+    print("  summary_run: {0}".format(token), flush=True)
+    if not merge:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(run_report_path(path, token))
+
+
+def replace_file(source, target, attempts=5, wait=0.2):
+    """os.replace, tried again while Windows refuses it because another
+    process (an editor, a virus scanner) has `target` open."""
+    for attempt in range(1, attempts + 1):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts:
+                raise
+            time.sleep(wait)
+
+
+def write_json_atomic(path, payload):
+    """Write `payload` to `path` so a reader never sees half a file."""
+    tmp = "{0}.{1}.tmp".format(path, os.getpid())
+    try:
+        with open(tmp, "w") as handle:
+            json.dump(payload, handle, indent=4)
+        replace_file(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
+
+
 def create_summary_report(
     test_directory,
     test_type,
     args_machine_name,
     args_non_gpu_machine,
     check_performance=True,
+    merge=False,
 ):
     """Aggregate every vignette's verdict into one report.
 
@@ -2755,12 +2926,32 @@ def create_summary_report(
             )
         )
 
-    report_name = test_type + "_" + machine_name + "_summary_report.json"
-    summary_report_path = os.path.join(os.path.dirname(__file__), report_name)
-    with open(summary_report_path, "w") as handle:
-        json.dump(summary_report, handle, indent=4)
-
-    print("\nSummary report saved at: {0}".format(summary_report_path))
+    summary_report_path = shared_report_path(test_type, args_machine_name)
+    token = summary_run_token()
+    if token is not None:
+        summary_report["summary_run"] = token
+    written = [summary_report_path]
+    if token is not None:
+        # The run's own copy first: if it cannot be written the call stops here,
+        # and the shared report never knows more than the copy merged into.
+        written.insert(0, run_report_path(summary_report_path, token))
+    if merge:
+        ran = {os.path.basename(os.path.dirname(t)) for t in SELECTED_THIS_RUN}
+        earlier, why_not = report_to_merge_into(summary_report_path, token)
+        if why_not is not None:  # main() asked before the vignettes ran
+            raise RuntimeError("--merge-summary: " + why_not)
+        if not ran:
+            # Nothing to add: this run's report stays as it is.
+            print(
+                "\nThis call ran no vignettes; the earlier report of this run is "
+                "unchanged: {0}".format(written[0])
+            )
+            return earlier
+        summary_report = merge_summary(earlier, summary_report, ran)
+        print("  merged into the earlier report of this run")
+    for path in written:
+        write_json_atomic(path, summary_report)
+    print("\nSummary report saved at: {0}".format(written[-1]))
     return summary_report
 
 
@@ -3454,6 +3645,8 @@ def clean_test_files(test_directory):
         "cpu_usage_*.png",
         "memory_usage_*.png",
         "*_summary_report.json",
+        "*_summary_report.*.json",
+        "*_summary_report.*.tmp",
         "visitlog.py",
     ]
 
@@ -3981,6 +4174,19 @@ def build_parser():
     )
 
     parser.add_argument(
+        "--merge-summary",
+        action="store_true",
+        help="Merge this call's results into the summary report an earlier "
+        "call of the same run wrote (e.g. the separate ex11 call), instead "
+        "of replacing it. It merges only into a report written by the same run, "
+        "the one whose $VV_SUMMARY_RUN matches; without one the call stops "
+        "before it runs a vignette, with exit code 2. The exit code covers "
+        "this call's own vignettes only: check the earlier call's too. Calls "
+        "of one run must follow each other: of two that overlap, one can lose "
+        "the other's results.",
+    )
+
+    parser.add_argument(
         "--stage-dir",
         default=None,
         help="Node-local directory outside the repository, such as /tmp; not one "
@@ -4295,6 +4501,16 @@ def main(argv=None):
     if args.clean:
         return 13 if clean_tests(test_directory, example_dirs, args) else 0
 
+    if args.merge_summary:
+        # Before anything runs: a call refused at its end had recorded its
+        # vignettes, and repeating it recorded them twice (review of #268).
+        _, why_not = report_to_merge_into(
+            shared_report_path(args.test_type, args.machine_name), summary_run_token()
+        )
+        if why_not is not None:
+            print("Error: --merge-summary: {0}. Nothing was run.".format(why_not))
+            return 2
+
     if not args.skip_preflight and not args.clean and not args.generate_metrics:
         if not preflight(args, example_dirs):
             return 2
@@ -4341,6 +4557,12 @@ def main(argv=None):
             "\n*** --no-metrics: this run appends nothing to the committed "
             "performance history. ***\n"
         )
+
+    start_run_report(
+        shared_report_path(args.test_type, args.machine_name),
+        summary_run_token(),
+        args.merge_summary,
+    )
 
     test_failed = False
     global LOCAL_RUN
@@ -4398,6 +4620,7 @@ def main(argv=None):
         args.machine_name,
         args.non_gpu_machine,
         check_performance=args.write_metrics,
+        merge=args.merge_summary,
     )
 
     if args.submit:
