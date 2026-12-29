@@ -273,7 +273,7 @@ class PostHoc(Temp):
         os.chmod(path, 0o755)
         return path
 
-    def run_variant(self, sim_rc=0, post_rc=0):
+    def run_variant(self, sim_rc=0, post_rc=0, catalyst_lib=None):
         work = os.path.join(self.dir, "run")
         args = types.SimpleNamespace(
             vignette_dir=self.vignette,
@@ -283,7 +283,7 @@ class PostHoc(Temp):
             # "env" runs the rest of the command, so the fake programs run.
             launcher="env SIM_RC={0} POST_RC={1}".format(sim_rc, post_rc),
             gs_bin=self.binary,
-            catalyst_lib=None,
+            catalyst_lib=catalyst_lib,
             pvbatch=None,
             set=None,
         )
@@ -301,6 +301,17 @@ class PostHoc(Temp):
         finally:
             if old is not None:
                 os.environ["GS_PVBATCH"] = old
+
+    def test_pvbatch_comes_from_the_catalyst_library_named(self):
+        # An install without its build tree: --catalyst-lib is all there is.
+        os.remove(os.path.join(self.build, "CMakeCache.txt"))
+        lib = os.path.join(self.dir, "pv", "lib", "catalyst")
+        os.makedirs(lib, exist_ok=True)
+        with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH"):
+            status, work = self.run_variant(catalyst_lib=lib)
+        self.assertEqual(status, 0)
+        launch = gs_vignette.read_json(os.path.join(work, "posthoc_launch.json"))
+        self.assertEqual(launch["pvbatch"], self.pvbatch)
 
     def test_records_status_and_time(self):
         status, work = self.run_variant()
@@ -466,6 +477,22 @@ class CatalystExport(Temp):
         self.assertIsNone(launch["script"])
         self.assertIn("Catalyst", launch["error"])
 
+    def test_pvbatch_comes_from_the_catalyst_library_named(self):
+        # An install without its build tree, given only --catalyst-lib: the
+        # export needs the pvbatch of that ParaView. --pvbatch still wins.
+        named = self.pvbatch
+        other = self.script(os.path.join(self.dir, "other", "pvbatch"), "exit 4")
+        with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH", "GS_PVBATCH"):
+            for given, found, expected in ((None, named, 0), (other, other, 4)):
+                with self.subTest(pvbatch=given):
+                    self.pvbatch = given
+                    status, work = self.run_export()
+                    self.assertEqual(status, expected)
+                    launch = gs_vignette.read_json(
+                        os.path.join(work, gs_vignette.EXPORT_RECORD)
+                    )
+                    self.assertEqual(launch["pvbatch"], found)
+
     def test_no_pvbatch_is_recorded(self):
         os.remove(self.pvbatch)
         with self.assertRaises(SystemExit):
@@ -607,11 +634,32 @@ class Gs03Export(Temp):
             json.dump({"catalyst_script_path": script}, handle)
 
     def test_the_export_run_used_the_exported_script(self):
+        self.record()
+        # Also when --set names it from the run directory, where the
+        # simulation reads it, and after that directory has moved.
+        for used in (os.path.join(self.run, "gs03_catalyst.py"), "gs03_catalyst.py"):
+            with self.subTest(used=used):
+                self.settings(used)
+                self.assertTrue(self.gs03.judge_script_used(self.ctx, self.run))
         self.settings(os.path.join(self.run, "gs03_catalyst.py"))
-        self.assertTrue(self.gs03.judge_script_used(self.ctx, self.run))
+        moved = os.path.join(self.dir, "moved")
+        shutil.move(self.run, moved)
+        self.assertTrue(self.gs03.judge_script_used(self.ctx, moved))
+
+    def test_an_export_run_of_another_runs_script_fails(self):
+        # The same file name, from another rank count or an older sweep.
+        self.record()
+        other = os.path.join(self.dir, "export_np2", "gs03_catalyst.py")
+        os.makedirs(os.path.dirname(other))
+        shutil.copy(os.path.join(self.run, "gs03_catalyst.py"), other)
+        for used in (other, ""):
+            with self.subTest(used=used):
+                self.settings(used)
+                self.assertFalse(self.gs03.judge_script_used(self.ctx, self.run))
 
     def test_an_export_run_of_the_checked_in_script_fails(self):
         # Every picture check would pass, comparing a script with itself.
+        self.record()
         self.settings(self.gs03.CHECKED_IN_SCRIPT)
         self.assertFalse(self.gs03.judge_script_used(self.ctx, self.run))
 
@@ -720,7 +768,7 @@ class Gs03Export(Temp):
         status, failed = self.verdict(script=self.gs03.CHECKED_IN_SCRIPT)
         self.assertNotEqual(status, 0)
         self.assertEqual(len(failed), 1, failed)
-        self.assertIn("ran the exported script", failed[0])
+        self.assertIn("ran the script it exported", failed[0])
 
     def test_the_verdict_fails_when_a_picture_differs(self):
         # From gs01's baseline (both runs), and from each other.
@@ -1198,21 +1246,24 @@ class Images(Temp):
         gs_vignette.compare_final(ctx, verify, "x", image, None)
         self.assertIn("no picture from this run", ctx.assertions[0][2])
 
-    def test_a_reference_run_that_drew_nothing_is_a_note(self):
-        # Its own verdict fails for that; failing the seam check here too
-        # would point every later rank count at the wrong problem.
+    def test_a_reference_run_that_drew_nothing_fails(self):
+        # The comparison was asked for and not made, so it cannot pass; the
+        # message sends the reader to the run that drew nothing.
         _, verify = gs_vignette.import_harness()
         reference = os.path.join(self.dir, "ref")
         os.makedirs(reference)
         image = self.image(os.path.join(self.dir, "a.png"), (0, 0, 0), True)
         ctx = FakeContext()
-        self.assertIsNone(
+        self.assertFalse(
             gs_vignette.check_reference_run(
                 ctx, verify, "ascent", reference, image, "gs99_*.png"
             )
         )
-        self.assertEqual(ctx.assertions, [])
-        self.assertTrue(any("no seam check" in n for n in ctx.notes), ctx.notes)
+        (name, passed, detail), *others = ctx.assertions
+        self.assertEqual((passed, others), (False, []))
+        self.assertIn("other rank count", name)
+        self.assertIn(reference, detail)
+        self.assertIn("its own verdict", detail)
 
     def test_a_reference_run_that_does_not_exist_fails(self):
         _, verify = gs_vignette.import_harness()

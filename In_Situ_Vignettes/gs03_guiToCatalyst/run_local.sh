@@ -144,8 +144,6 @@ for ranks in $RANKS; do
       (set +u; source "$MODS" && exec "${launch[@]}")
     fi
     args+=(--run "$variant=$run" --sim-status "$variant=$?")
-    # A reference run that drew no picture (its export failed) is a note in
-    # this verdict, not a failure: the reference's own verdict fails for it.
     [ -n "$first" ] && args+=(--reference-run "$variant=$OUT/runs/${variant}_np${first}")
   done
   "$PYTHON" "$HERE/gs03_validate.py" --ranks "$ranks" "${args[@]}" \

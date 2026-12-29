@@ -100,18 +100,24 @@ def judge_export(ctx, run_dir):
 
 
 def judge_script_used(ctx, run_dir):
-    """The export run must have run the script exported into its own run
-    directory. Were it handed the checked-in one, every picture check would
-    still pass, comparing that script with itself."""
+    """The export run must have run the script it exported. Were it handed
+    the checked-in one, or another run's, every picture check would still
+    pass, and this export would go untested."""
     settings = gs_vignette.read_json(os.path.join(run_dir, "settings.json"))
+    launch = gs_vignette.read_json(os.path.join(run_dir, gs_vignette.EXPORT_RECORD))
+    # Both paths are as they were at the run: the directory may have moved
+    # since. The simulation ran there, so a relative path starts there.
+    exported = launch["script"]
     used = settings.get("catalyst_script_path") or ""
-    ok = os.path.basename(used) == "gs03_catalyst.py" and os.path.realpath(
-        used
-    ) != os.path.realpath(CHECKED_IN_SCRIPT)
+    ok = bool(used) and os.path.realpath(
+        os.path.join(os.path.dirname(exported), used)
+    ) == os.path.realpath(exported)
     return ctx.assert_true(
-        "export: the simulation ran the exported script, not the checked-in one",
+        "export: the simulation ran the script it exported",
         ok,
-        "" if ok else "catalyst_script_path is {0}".format(used or "not set"),
+        ""
+        if ok
+        else "catalyst_script_path is {0}, not {1}".format(used or "not set", exported),
     )
 
 

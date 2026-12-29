@@ -184,12 +184,12 @@ def catalyst_library_dir(gs_bin, explicit=None):
     return os.path.abspath(path)
 
 
-def paraview_tool(gs_bin, tool="pvbatch", explicit=None):
+def paraview_tool(gs_bin, tool="pvbatch", explicit=None, catalyst_lib=None):
     """A ParaView executable (pvbatch) from the ParaView the binary was built
     against: --pvbatch, then $GS_PVBATCH, then <install>/bin/<tool> found
     from the build's VTK_DIR (<install>/lib/cmake/paraview-X.Y/vtk), then
-    from the Catalyst implementation directory (<install>/lib/catalyst), for
-    an install without its build tree.
+    from the Catalyst implementation directory (<install>/lib/catalyst; the
+    one --catalyst-lib named, if any), for an install without its build tree.
 
     The post hoc picture must come from the same ParaView as the in situ
     one, or a difference between the two pictures could be a version
@@ -204,7 +204,7 @@ def paraview_tool(gs_bin, tool="pvbatch", explicit=None):
             )
     if not path:
         try:
-            catalyst = catalyst_library_dir(gs_bin)
+            catalyst = catalyst_library_dir(gs_bin, catalyst_lib)
         except SystemExit:
             catalyst = None
         if catalyst:
@@ -363,7 +363,7 @@ def prepare_and_run(args):
     # posthoc_launch.json for the verdict.
     posthoc = os.path.join(vignette_dir, "{0}_posthoc.py".format(prefix))
     if args.variant == "pvti" and status == 0 and os.path.isfile(posthoc):
-        pvbatch = paraview_tool(gs_bin, "pvbatch", args.pvbatch)
+        pvbatch = paraview_tool(gs_bin, "pvbatch", args.pvbatch, args.catalyst_lib)
         command = launcher_command(args.launcher, args.ranks) + [
             pvbatch,
             "--force-offscreen-rendering",
@@ -429,7 +429,10 @@ def export_catalyst_script(args, vignette_dir, prefix, work):
                 "step".format(" and ".join(missing), name)
             )
         pvbatch = paraview_tool(
-            gs_binary(args.gs_bin, args.variant), "pvbatch", args.pvbatch
+            gs_binary(args.gs_bin, args.variant),
+            "pvbatch",
+            args.pvbatch,
+            args.catalyst_lib,
         )
     except SystemExit as exc:
         record_export_failure(work, exc, state)
@@ -913,10 +916,8 @@ def judge_final_image(ctx, verify, vignette_dir, args, variant, last, pattern):
 
 def check_reference_run(ctx, verify, variant, reference_dir, last, pattern):
     """The seam check: this run's final picture against the same variant's
-    on another rank count. A reference run that drew nothing is a note, not
-    a failure here: its own verdict fails for it, and failing every later
-    rank count too would point at the wrong problem. A reference directory
-    that does not exist is a mistake in the command, and fails."""
+    on another rank count. It was asked for, so a reference that drew nothing
+    or does not exist fails it; the message says which run to look at."""
     name = "{0}: final image matches the other rank count".format(variant)
     if not os.path.isdir(reference_dir):
         return ctx.assert_true(
@@ -924,12 +925,12 @@ def check_reference_run(ctx, verify, variant, reference_dir, last, pattern):
         )
     reference = final_image(sorted_images(reference_dir, pattern))
     if reference is None:
-        ctx.notes.append(
-            "{0}: no seam check: the reference run {1} drew no picture".format(
-                variant, reference_dir
-            )
+        return ctx.assert_true(
+            name,
+            False,
+            "the reference run {0} drew no picture; its own verdict says "
+            "why".format(reference_dir),
         )
-        return None
     return compare_final(ctx, verify, name, reference, last)
 
 
