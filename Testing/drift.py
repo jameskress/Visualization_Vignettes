@@ -443,8 +443,8 @@ def describe(result):
 
 
 def steps_all_sampled(fields):
-    """True when every srun step the run started has a complete PSS sample
-    from node_telemetry.py; False for a run that started steps of which one
+    """True when node_telemetry.py got a complete PSS sample of every srun
+    step the run started; False for a run that started steps of which one
     was missed (#279); None when the run started no srun step (its tool tree
     is all of it). `fields` is a run_result or a recorded record: both carry
     srun_steps_expected, step_pss_steps and step_hwm_steps.
