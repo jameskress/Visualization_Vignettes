@@ -180,7 +180,7 @@ first output step with `ModuleNotFoundError: No module named 'numpy'`.
 Two older site builds of ParaView 6.2.1 are like that: 2026.11 on Shaheen and
 2026.12 on Ibex. 2026.12.3 on Shaheen and 2026.12.4 on Ibex have it. Build
 Gray-Scott with one of those: its `gray-scott` and the ParaView loaded at run
-time must match. Each site's `build-gs-catalyst.sh <new prefix>` does that
+time must match. There, `build-gs-catalyst.sh <new prefix>` does that
 ([Shaheen](../../Miniapps/gray-scott/sites/shaheen/README.md), "Vignette
 builds"; [Ibex](../../Miniapps/gray-scott/sites/ibex/README.md)).
 

@@ -13,12 +13,11 @@
 #
 # EDIT
 #     The RUN CONFIGURATION block. Both runs use one build: GS_BIN_CATALYST,
-#     or GS_BIN when that is not set, is the Gray-Scott you built with the
-#     Shaheen stack (Miniapps/gray-scott/sites/shaheen/build-gray-scott.sh)
-#     with Catalyst on and ENABLE_TIMERS=ON. Here Ascent and Catalyst are two
-#     builds, so what you set for gs01 (GS_BIN_CATALYST, GS_MODULES_CATALYST)
-#     works unchanged. sbatch passes your environment to the job, so they can
-#     be set on the command line.
+#     or GS_BIN when that is not set, is the Catalyst build made by
+#     Miniapps/gray-scott/sites/shaheen/build-gs-catalyst.sh (timers on).
+#     Here Ascent and Catalyst are two builds, so what you set for gs01
+#     (GS_BIN_CATALYST, GS_MODULES_CATALYST) works unchanged. sbatch passes
+#     your environment to the job, so they can be set on the command line.
 #
 # Author: James Kress, <james@jameskress.com>
 #
