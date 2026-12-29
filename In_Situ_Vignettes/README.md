@@ -243,7 +243,7 @@ deletes the last run or starts the new one), the binary's directory
 (`provenance`, its path). The binary is the file the gray-scott path
 (`--gs-bin`, `GS_BIN_<VARIANT>` or `GS_BIN`) resolved to when the run was
 launched, so a symlink repointed during the run changes neither it nor the
-ParaView that the Catalyst and post hoc steps load. Its record is looked
+ParaView that the Catalyst, export and post hoc steps load. Its record is looked
 for in its directory and that directory's parent, just before the launch: one
 that a later install writes during the run is not used. A record counts only
 when it is gray-scott's (or names no component), records the same commit,

@@ -781,7 +781,9 @@ def paraview_tool(gs_bin, tool="pvbatch", explicit=None, catalyst_lib=None):
             catalyst = None
         if catalyst:
             path = os.path.normpath(os.path.join(catalyst, "..", "..", "bin", tool))
-    if not path or not os.access(path, os.X_OK):
+    # A directory passes os.access too, and would fail only after the last
+    # run is gone.
+    if not (path and os.path.isfile(path) and os.access(path, os.X_OK)):
         raise SystemExit(
             "error: cannot find {0} from the ParaView gray-scott was built "
             "against. Set GS_PVBATCH.".format(tool)
@@ -848,7 +850,7 @@ def prepare_and_run(args):
     gs_bin = gs_binary(args.gs_bin, args.variant)
     # The binary is resolved once, here: a symlink repointed while the run
     # is on must change neither the build the record describes nor the
-    # ParaView the Catalyst and post hoc steps load (#182).
+    # ParaView the Catalyst, export and post hoc steps load (#182).
     ran = os.path.realpath(gs_bin)
 
     # Everything that can refuse the launch comes before the last run's

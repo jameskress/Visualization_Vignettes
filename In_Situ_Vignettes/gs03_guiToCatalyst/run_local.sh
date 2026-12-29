@@ -9,7 +9,8 @@
 # ParaView exports the script again from the saved state and the simulation
 # runs that (the `export` variant). gs03_validate.py judges both, checks the
 # two pictures match each other and gs01's hand-written script's, and every
-# run after the first rank count against the first rank count's picture.
+# run after the first rank count against the first rank count's picture (the
+# first whose launches both started).
 #
 #   GS_BIN=/path/to/gray-scott ./run_local.sh
 #   GS_BIN=... RANKS="2" ./run_local.sh

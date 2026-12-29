@@ -718,6 +718,9 @@ class CatalystExport(Temp):
                 os.rename(path, path + ".away")
                 self.refused(message)
                 os.rename(path + ".away", path)
+        pvbatch, self.pvbatch = self.pvbatch, os.path.dirname(self.pvbatch)
+        self.refused("cannot find pvbatch")  # a directory, not the program
+        self.pvbatch = pvbatch
         self.launcher = "no-such-launcher"
         self.refused("no-such-launcher")
         self.launcher = None
@@ -737,10 +740,15 @@ class CatalystExport(Temp):
         named, self.binary, self.pvbatch = self.pvbatch, link, None
         with clean_env("GS_PVBATCH"), mock.patch.object(
             gs_vignette, "paraview_tool", wraps=gs_vignette.paraview_tool
-        ) as tool:
+        ) as tool, mock.patch.object(
+            gs_vignette,
+            "catalyst_library_dir",
+            wraps=gs_vignette.catalyst_library_dir,
+        ) as library:
             status, work = self.run_export()
         self.assertEqual(status, 0)
-        self.assertEqual(tool.call_args[0][0], os.path.realpath(link))
+        for lookup in (tool, library):
+            self.assertEqual(lookup.call_args[0][0], os.path.realpath(link))
         launch = gs_vignette.read_json(os.path.join(work, gs_vignette.EXPORT_RECORD))
         self.assertEqual(launch["pvbatch"], named)
 
@@ -851,6 +859,14 @@ class Gs03Export(Temp):
         self.assertIn("exit status 3", detail)
         self.assertIn("/pv/bin/pvbatch", detail)
         self.assertIn("export.log", detail)
+
+    def test_an_export_that_could_not_start_says_why(self):
+        with open(os.path.join(self.run, gs_vignette.EXPORT_RECORD), "w") as handle:
+            json.dump(
+                {"status": None, "script": None, "error": "cannot run it"}, handle
+            )
+        self.assertFalse(self.gs03.judge_export(self.ctx, self.run))
+        self.assertEqual(self.ctx.assertions[0][2], "cannot run it")
 
     def test_a_moved_run_directory_still_passes(self):
         # The record's path is where the script was written; judge the run

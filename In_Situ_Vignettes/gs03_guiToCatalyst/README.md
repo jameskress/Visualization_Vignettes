@@ -214,14 +214,17 @@ rank count's picture with the first one's.
 one results JSON, as every other vignette does. It fails when:
 
 - this site's ParaView could not export a script from `gs03_pipeline.pvsm`;
-- the simulation exited non-zero, or Catalyst was not called on exactly
-  steps 0, 100, ..., 900;
+- the simulation exited non-zero, ran on another rank count than asked for,
+  or Catalyst was not called on exactly steps 0, 100, ..., 900;
+- gray-scott was built from other source than this checkout's
+  ([the build check](../README.md#the-gray-scott-in-situ-vignettes-gsnn));
 - a picture is missing or blank;
 - the export run was given another script than the one it exported;
 - the two scripts' final pictures differ, or either differs from gs01's
   Catalyst baseline, this vignette's baseline in `Testing/Baseline/`, or the
   first rank count's picture (each by more than 0.1% of pixels), or the
-  first rank count drew no picture to compare with.
+  first rank count drew no picture to compare with. (First: of those whose
+  launches both started.)
 
 gs03's baselines are gs01's picture, so where neither vignette has a
 baseline of its own for the machine, the comparisons with gs01's baseline
