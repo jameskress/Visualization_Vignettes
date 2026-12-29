@@ -295,20 +295,21 @@ class EndToEnd(unittest.TestCase):
                 self.assertFalse(left, "the run's rank was left running")
                 self.assertFalse(os.path.exists(lock))
 
-    def stop_at_line(self, test_type, stops, line, stdout=None, run="sleep 60"):
+    def stop_at_line(self, test_type, stops, line, stdout=None, run=None):
         """Stop run_local_test with the first of `stops`, then with the others
         at the given line (counted from the first stop) of the code that
-        handles it and the lines after it. `run` is a shell command. Returns
-        whether that line was reached and whether the run is left; what the
-        run left to keep the stage for is in self.kept."""
+        handles it and the lines after it. `run` is a shell command that
+        prints a line once it can be stopped. Returns whether the line was
+        reached and whether the run is left; what the run left to keep the
+        stage for is in self.kept."""
         first, later = stops[0], stops[1:]
         started, seen = [], []
         real = subprocess.Popen
 
         def popen(*args, **kwargs):
             started.append(real(*args, stdout=subprocess.PIPE, **kwargs))
-            self.addCleanup(started[0].stdout.close)
-            started[0].stdout.readline()  # it runs
+            with started[0].stdout as ready:
+                ready.readline()
             return started[0]
 
         def wait(timeout=None):
@@ -348,7 +349,7 @@ class EndToEnd(unittest.TestCase):
             ), mock.patch.object(
                 test_suite,
                 "build_run_command",
-                lambda *a: (["bash", "-c", "echo; " + run], __file__),
+                lambda *a: (["bash", "-c", run or "echo; exec sleep 60"], __file__),
             ), mock.patch(
                 "sys.stdout", io.StringIO()
             ), mock.patch(
@@ -402,7 +403,7 @@ class EndToEnd(unittest.TestCase):
         # the job's shell as well. That is no impatient user: the run still
         # gets its time to end, and its output comes back from the stage.
         hup, term, ctrl_c = signal.SIGHUP, signal.SIGTERM, signal.SIGINT
-        slow = "trap 'sleep 0.3; exit' TERM; while :; do sleep 0.05; done"
+        slow = "trap 'sleep 0.3; exit' TERM; echo; while :; do sleep 0.05; done"
         for stops, killed in (
             ((hup, hup), False),
             ((hup, term), False),
