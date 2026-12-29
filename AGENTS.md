@@ -426,7 +426,13 @@ Shared with the other KVL repositories so every agent works the same way.
   with an `if: always()` step that removes it. `Testing/test_ci_workspace.py`
   checks all three; edit the script and the env copy together.
 * **No secrets** in git, docs, commit messages or chat; print key names or
-  masked values only.
+  masked values only. gitleaks looks for known patterns in staged changes
+  (the pre-commit hook) and in every commit of a pull request (the Lint job).
+  It is a safety net: what it does not see, such as images, PDFs, UTF-16 text,
+  commit messages and pull request text, is listed in
+  `.github/CONTRIBUTING.md`, and stays on you, as does chat.
+  `gitleaks:allow`, `.gitleaksignore` and `.gitleaks.toml` switch it off: check
+  them in review.
 
 ---
 
