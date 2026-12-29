@@ -91,7 +91,11 @@ def session_members(sid):
 def signal_session(sid, sig):
     """Send sig to every process in session sid. Open MPI gives each rank a
     process group of its own, so the launcher's group alone misses them;
-    they stay in its session. Without /proc, the group is all there is."""
+    they stay in its session. Without /proc, the group is all there is.
+    Never session 1 or less, nor this script's own: killpg(1) is kill(-1),
+    every process the user owns."""
+    if not isinstance(sid, int) or sid <= 1 or sid == os.getsid(0):
+        return
     try:
         os.killpg(sid, sig)
     except OSError:

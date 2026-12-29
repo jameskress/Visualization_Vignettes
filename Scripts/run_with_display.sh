@@ -50,6 +50,15 @@ if [ "${VV_XVFB_KEEP_LD_LIBRARY_PATH:-0}" = 1 ]; then
 else
     xvfb_env=(env -u LD_LIBRARY_PATH)
 fi
+# SIGTERM (scancel, the time limit, a job script stopping its suite) is passed
+# on to the command, which is waited for before Xvfb goes: dying at once would
+# leave it running unwatched while the caller cleans up after it. Set before
+# anything is started, so no stop finds the shell's own handling, which is to
+# die (reviews of VV #267).
+cmd_pid=
+stopped=0
+trap 'stopped=1; [ -n "${cmd_pid}" ] && kill -TERM "${cmd_pid}" 2>/dev/null' TERM INT
+
 "${xvfb_env[@]}" Xvfb ":${display_num}" -screen 0 "${XVFB_SCREEN}" -nolisten tcp \
     >"${xvfb_log}" 2>&1 &
 xvfb_pid=$!
@@ -59,6 +68,8 @@ xvfb_pid=$!
 # takes and still fails fast if the server dies on startup.
 ready=0
 for _ in $(seq 1 100); do
+    # No display is needed any more, whether or not Xvfb would come up.
+    [ "${stopped}" -eq 1 ] && break
     if [ -e "/tmp/.X11-unix/X${display_num}" ]; then
         ready=1
         break
@@ -68,6 +79,16 @@ for _ in $(seq 1 100); do
     fi
     sleep 0.2
 done
+
+if [ "${stopped}" -eq 1 ]; then
+    echo "run_with_display.sh: stopped before the command was started" >&2
+    # A second stop must not cut the wait for Xvfb short (CodeRabbit on #267).
+    trap '' TERM INT
+    kill "${xvfb_pid}" 2>/dev/null || true
+    wait "${xvfb_pid}" 2>/dev/null || true
+    rm -f "${xvfb_log}"
+    exit 143
+fi
 
 if [ "${ready}" -ne 1 ]; then
     echo "run_with_display.sh: Xvfb never came up on :${display_num}" >&2
@@ -79,8 +100,24 @@ fi
 
 echo "run_with_display.sh: Xvfb running on :${display_num} (${XVFB_SCREEN})"
 
+# In the background, so the shell is free to pass a stop on. <&0 keeps stdin,
+# which a background command would otherwise lose.
+DISPLAY=":${display_num}" "$@" <&0 &
+cmd_pid=$!
+# A stop between the check above and the line above found no PID to pass on.
+[ "${stopped}" -eq 1 ] && kill -TERM "${cmd_pid}" 2>/dev/null
 rc=0
-DISPLAY=":${display_num}" "$@" || rc=$?
+while :; do
+    stopped=0
+    wait "${cmd_pid}" && rc=0 || rc=$?
+    # A wait cut short by the trap returns the signal's status, not the
+    # command's: wait again. bash keeps the status of a command that has
+    # ended meanwhile.
+    [ "${stopped}" -eq 1 ] || break
+done
+# The command has ended. A second stop (Slurm and the job script each send one)
+# must not end the clean-up below and lose the command's status.
+trap '' TERM INT
 
 kill "${xvfb_pid}" 2>/dev/null || true
 wait "${xvfb_pid}" 2>/dev/null || true

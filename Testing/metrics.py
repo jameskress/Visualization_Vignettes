@@ -26,6 +26,7 @@
 #
 # Author: James Kress, <james@jameskress.com>
 #
+import math
 import os
 import sys
 
@@ -74,7 +75,18 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
 # (storage_probe_*). The probe's own
 # few milliseconds are taken off execution_time, so execution_time means
 # what it did at 8 (the vignette and its harness, without the probe).
-METRICS_SCHEMA = 9
+#
+# 10 adds output_staged (test_suite.py --stage-dir, #267): the vignette ran
+# from a copy of its directory on node-local storage and what it wrote was
+# copied back afterwards, so a staged execution_time leaves out writing to
+# the shared file system; its data reads are still in it. Staging changes
+# the whole run (drift.staged): the gate, drift, the run charts and the
+# upgrade table compare a machine's staged runs only with its staged runs,
+# for every figure. Across machines (the speed index, the latest-run bars)
+# staged and unstaged runs are compared on purpose, and staged ones are
+# marked. storage_probe_write_staged says the write probe
+# measured a write to the stage. Every other figure means what it did at 9.
+METRICS_SCHEMA = 10
 MIN_COMPARABLE_SCHEMA = 5
 
 
@@ -524,6 +536,7 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
             "storage_probe_meta_ms",
             "storage_probe_read_ms",
             "storage_probe_write_ms",
+            "storage_probe_write_staged",
             "storage_probe_scope",
             "storage_probe_slow",
             "storage_probe_error",
@@ -570,6 +583,14 @@ MEASUREMENT_SCOPE = {
     metric: drift.scope_of(metric)
     for metric in ("cpu_usage_percent", "memory_usage_mb")
 }
+
+
+def same_scope(column, latest):
+    """Rows measured as the latest row was. A missing value is a scope of its
+    own (an unstaged run has no output_staged)."""
+    if latest is None or (isinstance(latest, float) and math.isnan(latest)):
+        return column.isna()
+    return column == latest
 
 
 def detect_significant_changes(df, threshold=10, require_same_schema=True):
@@ -620,6 +641,14 @@ def detect_significant_changes(df, threshold=10, require_same_schema=True):
         "disk_usage_percent",
     ]
 
+    # Staging changes the whole run (drift.staged): every metric is compared
+    # only between runs staged as the latest was, in either order (re-review
+    # of #267: a first staged run's CPU percentage rose 25% against the
+    # unstaged one before it and failed the gate).
+    if drift.STAGING_FIELD in frame.columns:
+        column = frame[drift.STAGING_FIELD].eq(True)  # absent is unstaged
+        frame = frame[column == column.iloc[-1]]
+
     versions = _tool_versions(frame)
     version_changes = []
 
@@ -635,9 +664,7 @@ def detect_significant_changes(df, threshold=10, require_same_schema=True):
         # all, there is nothing current to compare.
         scope = MEASUREMENT_SCOPE.get(metric)
         if scope in rows.columns:
-            latest_scope = rows[scope].iloc[-1]
-            if isinstance(latest_scope, str):
-                rows = rows[rows[scope] == latest_scope]
+            rows = rows[same_scope(rows[scope], rows[scope].iloc[-1])]
         rows = rows[rows[metric].notna()].tail(2)
         if len(rows) != 2:
             continue

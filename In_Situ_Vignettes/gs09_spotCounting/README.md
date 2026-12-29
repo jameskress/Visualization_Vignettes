@@ -202,15 +202,18 @@ themselves.
 `gs09_validate.py` judges both runs of one rank count and writes one results
 JSON, as every other vignette does. It fails when:
 
-- a simulation exited non-zero, or its output was not called on exactly the
-  steps in its settings;
+- a simulation exited non-zero, ran on another rank count than asked for, or
+  its output was not called on exactly the steps in its settings;
+- gray-scott was built from other source than this checkout's
+  ([the build check](../README.md#the-gray-scott-in-situ-vignettes-gsnn));
 - `gs09_spots.csv` does not have exactly one row per output step;
 - a step's number of spots, cells, mean or largest does not match its sizes
   in `gs09_sizes.csv`;
 - the recount did not run on every saved step or used another threshold, or
   it finds another number of spots, other sizes or other per-rank counts at
   any step that both runs have (every 500);
-- any step differs from the first rank count's;
+- any step differs from the first rank count's (the first one where neither
+  launch was refused);
 - there are 100 spots or fewer at the last step: the pattern did not form.
 
 The recount ([`gs09_posthoc.py`](gs09_posthoc.py)) shares only the definition

@@ -528,6 +528,8 @@ class Scripts(Temp):
                     "    with open({0!r}, 'a') as f:\n"
                     "        f.write(json.dumps([{1!r}, e.get('LOADED', ''), "
                     "given or e.get('GS_BIN'), a[1:]]) + '\\n')\n"
+                    "    if a[a.index('--ranks') + 1] == e.get('{1}_REFUSES'):\n"
+                    "        sys.exit(78)\n"
                     "    sys.exit(int(e.get('{1}_RC', 0)))\n"
                     # Imported, to ask where ParaView is: the real answer.
                     "spec = importlib.util.spec_from_file_location('real', {2!r})\n"
@@ -693,6 +695,27 @@ class Scripts(Temp):
         self.assertNotIn("NumPy", proc.stdout)
         self.assertIn("the wrong ParaView", proc.stdout)
         self.assertEqual([c[0] for c in calls], ["VERDICT"])
+
+    def test_modules_that_fail_are_a_refused_launch(self):
+        # The run directories still hold the last runs, which the verdict must
+        # not take for this one's.
+        for wrong in ("return 1", "exit 1", "exit 0"):
+            with self.subTest(wrong=wrong):
+                with open(os.path.join(self.dir, "catalyst", "MODULES.sh"), "w") as f:
+                    f.write(wrong + "\n")
+                _, calls = self.run_script(RANKS="1", GS_BIN_CATALYST=self.catalyst)
+                ((name, _, _, argv),) = calls
+                self.assertEqual(name, "VERDICT")
+                self.assertIn("catalyst=78", argv)
+                self.assertIn("pvti=78", argv)
+
+    def test_a_refused_rank_count_is_no_reference_for_the_others(self):
+        _, calls = self.run_script(RANKS="1 2 4", GS_BIN=self.other, SIM_REFUSES="1")
+        verdicts = [c[3] for c in calls if c[0] == "VERDICT"]
+        self.assertIn("catalyst=78", verdicts[0])
+        self.assertNotIn("--reference-run", verdicts[1])
+        reference = verdicts[2][verdicts[2].index("--reference-run") + 1]
+        self.assertTrue(reference.endswith("catalyst_np2"), reference)
 
     def test_one_sweep_at_a_time_uses_an_output_directory(self):
         out = os.path.join(self.dir, "out")
