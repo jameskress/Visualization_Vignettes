@@ -3894,62 +3894,117 @@ class FourthReview(StagingBase):
             self.collect("--bless", active=None)
         blessed.assert_not_called()
 
-    def test_an_earlier_runs_output_is_not_collected_as_the_jobs(self):
-        # Pre-review of #267: an image the job no longer makes was compared
-        # from the earlier run, and passed.
+    def earlier_output(self):
+        """An earlier run's image, results and log; the image has a baseline."""
         from PIL import Image
-
-        def make_png(path):
-            Image.new("RGB", (8, 8), "red").save(path)
 
         image = os.path.join(self.vignette, "output", "a.png")
         for path in (image, os.path.join(self.testing, "Baseline", "a.png")):
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            make_png(path)
-        old = [
+            Image.new("RGB", (8, 8), "red").save(path)
+        paths = [
+            image,
             os.path.join(self.vignette, "output", "frames", "old.png"),
             os.path.join(self.testing, "output.log"),
             os.path.join(self.testing, "other_results.json"),
+            self.results,
         ]
-        os.makedirs(os.path.dirname(old[0]))
-        for path in old:
-            self.write(path, "{}")
+        os.makedirs(os.path.dirname(paths[1]))
+        for path in paths[1:]:
+            self.write(path, json.dumps({"status": "ok", "metrics": {}}))
         self.write(
             os.path.join(self.testing, "Baseline", os.path.basename(self.results)),
             json.dumps({"status": "ok", "metrics": {}}),
         )
-        self.submit()
-        self.assertTrue(os.path.exists(image))  # until the job has ended
-        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
-        self.assertTrue(self.collect(active=True))
-        self.assertTrue(os.path.exists(image))
-        self.assertTrue(self.collect())
-        for path in [image] + old:
-            self.assertFalse(os.path.exists(path), path)
-        self.assertTrue(os.path.exists(self.results))
-        make_png(image)  # the job does make it
-        self.assertFalse(self.collect())
-        self.assertTrue(os.path.exists(image))
+        return paths
 
-    def test_a_copied_checkout_has_no_new_output(self):
-        # Independent review: every inode of a `cp -a` copy is new, so the old
-        # results and images were taken for the job's, and passed.
-        self.numbers_only()
-        image = os.path.join(self.vignette, "output", "a.png")
-        linked = os.path.join(self.root, "frames")
-        os.makedirs(linked)
-        self.write(image, "x")
-        os.symlink(linked, os.path.join(self.vignette, "output", "latest"))
+    def aside(self):
+        return [
+            name
+            for directory in (self.vignette, self.testing)
+            for name in os.listdir(directory)
+            if name.endswith(test_suite.ASIDE)
+        ]
+
+    def test_an_earlier_runs_output_is_not_collected_as_the_jobs(self):
+        # Pre-review of #267: an image the job no longer makes was compared
+        # from the earlier run, and passed. Pre-review of #304: ParaView's
+        # ex12 counts the files that are new in output/, so a job that wrote
+        # the same names again counted none, and failed.
+        old = self.earlier_output()
+        image = old[0]
+        with open(image, "rb") as handle:
+            png = handle.read()
+        found = []
+
+        def sbatch(*args):
+            # The job may start before sbatch has answered.
+            found.append(os.listdir(os.path.dirname(image)))
+            found.append([path for path in old if os.path.lexists(path)])
+            return "41"
+
+        with mock.patch.object(
+            test_suite, "submit_cluster_test", sbatch
+        ), self.in_queue(False), mock.patch("sys.stdout"):
+            test_suite.run_test(self.vignette, "ex99_demo", self.args("--submit"))
+        self.assertEqual(found, [[], []])
+        self.assertEqual(self.aside(), [])
+        self.assertTrue(self.collect())  # no results yet
         self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
+        self.assertTrue(self.collect())  # no image
+        with open(image, "wb") as handle:
+            handle.write(png)
+        self.assertTrue(self.collect(active=True))
+        self.assertFalse(self.collect())
+
+    def test_a_refused_submission_puts_the_earlier_output_back(self):
+        old = self.earlier_output()
+        # Left by a submission that was stopped half way.
+        self.write(old[2] + test_suite.ASIDE, "older")
+        before = {}
+        for path in old:
+            with open(path, "rb") as handle:
+                before[path] = (handle.read(), os.stat(path).st_mtime_ns)
+        self.submit(job=None)
+        for path in old:
+            with self.subTest(path=path), open(path, "rb") as handle:
+                self.assertEqual(
+                    (handle.read(), os.stat(path).st_mtime_ns), before[path]
+                )
+        self.assertEqual(self.aside(), [])
+
+    def test_output_that_cannot_be_set_aside_stops_the_submission(self):
+        old = self.earlier_output()
+        result = {"succeeded": True, "vignette_status": "ok"}
+        test_suite.write_run_result_file(self.testing, result)
+        real = os.rename
+
+        def held(source, target):
+            if source.endswith("output.log"):
+                raise PermissionError(13, "Permission denied", source)
+            return real(source, target)
+
+        with mock.patch.object(test_suite.os, "rename", held):
+            self.assertFalse(self.submit())
+        self.assertEqual(test_suite.NOT_SUBMITTED, ["ex99_demo"])
+        self.assertEqual([path for path in old if not os.path.exists(path)], [])
+        self.assertEqual(self.aside(), [])
+        self.assertEqual(test_suite.read_run_result(self.testing), result)
+
+    def test_an_output_that_is_a_link_stays_one(self):
+        self.numbers_only()
+        output = os.path.join(self.vignette, "output")
+        target = os.path.join(self.root, "scratch", "ex99")
+        os.makedirs(target)
+        self.write(os.path.join(target, "old.csv"), "1")
+        shutil.rmtree(output, ignore_errors=True)
+        os.symlink(target, output)
+        self.submit(job=None)
+        self.assertEqual(os.listdir(output), ["old.csv"])
         self.submit()
-        note = test_suite._saved_result(self.testing)["output_before"]
-        self.assertIn("output/latest", note)  # a link to a directory counts too
-        shutil.move(self.vignette, self.vignette + ".old")
-        shutil.copytree(self.vignette + ".old", self.vignette, symlinks=True)
-        self.assertTrue(self.collect())
-        self.write(self.results, json.dumps({"status": "ok", "metrics": {}, "n": 2}))
-        self.collect()
-        self.assertFalse(os.path.exists(image))
+        self.assertTrue(os.path.islink(output))
+        self.assertEqual(os.listdir(output), [])
+        self.assertEqual(os.listdir(os.path.dirname(target)), ["ex99"])
 
     def test_the_queue_is_asked_before_the_results_are_read(self):
         # A job that ends in between has written all it will.
@@ -3966,38 +4021,6 @@ class FourthReview(StagingBase):
         ), mock.patch.object(test_suite, "_vignette_results", results):
             test_suite.judge_saved_run(self.testing)
         self.assertEqual(asked, ["41"])
-
-    def test_a_note_without_the_earlier_output_is_not_compared(self):
-        self.numbers_only()
-        self.submit()
-        note = test_suite._saved_result(self.testing)
-        del note["output_before"]
-        test_suite.write_run_result_file(self.testing, note)
-        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
-        self.assertTrue(self.collect())
-
-    def test_a_link_the_job_makes_again_is_the_jobs(self):
-        self.numbers_only()
-        output = os.path.join(self.vignette, "output")
-        links = {n: os.path.join(output, n) for n in ("again", "through", "old")}
-        targets = {n: os.path.join(self.root, n) for n in links}
-        for name, link in links.items():
-            self.write(targets[name], "1")
-            os.symlink(targets[name], link)
-            # Not of this very clock tick, as an earlier run's never are.
-            for path in (link, targets[name]):
-                os.utime(path, (1, 1), follow_symlinks=False)
-        self.submit()
-        os.remove(links["again"])
-        os.symlink(targets["again"], links["again"])
-        self.write(targets["through"], "22")
-        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
-        self.collect()
-        self.assertEqual(
-            [os.path.lexists(links[n]) for n in ("again", "through", "old")],
-            [True, True, False],
-        )
-        self.assertTrue(os.path.exists(targets["old"]))
 
     def test_output_that_cannot_be_cleared_stops_the_local_run(self):
         # Pre-review of #267: the run went on, and an image it did not make
@@ -4128,23 +4151,6 @@ class FourthReview(StagingBase):
         ), mock.patch.object(test_suite.time, "sleep"), mock.patch("sys.stdout"):
             self.assertIsNone(test_suite.clear_output_directory(self.vignette))
         self.assertEqual(tries.count(tries[0]), 2)
-
-    def test_old_output_that_cannot_be_removed_fails_the_collection(self):
-        self.numbers_only()
-        os.makedirs(os.path.join(self.vignette, "output"), exist_ok=True)
-        self.write(os.path.join(self.vignette, "output", "old.csv"), "1")
-        self.write(os.path.join(self.vignette, "output", ".nfs01"), "1")
-        self.submit()
-        note = test_suite._saved_result(self.testing)["output_before"]
-        self.assertIn("output/old.csv", note)
-        self.assertNotIn("output/.nfs01", note)
-        self.write(self.results, json.dumps({"status": "ok", "metrics": {}}))
-        with mock.patch.object(test_suite, "_output_files", side_effect=OSError("x")):
-            self.assertTrue(self.collect())
-            self.assertFalse(self.submit("42"))
-        with mock.patch.object(test_suite.os, "remove", side_effect=OSError("no")):
-            self.assertTrue(self.collect())
-        self.assertFalse(self.collect())
 
     def test_a_job_that_ends_between_two_passes_keeps_its_note(self):
         # Pre-review of #267: the second pass ran and its result was replaced

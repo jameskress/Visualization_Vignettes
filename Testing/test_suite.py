@@ -319,36 +319,29 @@ def read_run_result(testing_dir):
 
 
 def _vignette_results(testing_dir):
-    """{name: [size, mtime_ns]} of the results files the vignette itself wrote.
-    No inode: a checkout that is copied before the job is collected has new
-    ones, and its old files would pass as the job's (pre-review of #267).
-    Raises if the directory cannot be listed: "none there" would let an old
-    file pass as the job's later (CodeRabbit on #304)."""
-    found = {}
-    for name in sorted(os.listdir(testing_dir)):
-        if name.endswith(RESULTS_SUFFIX) and name not in SUITE_RESULTS_FILES:
-            key = _file_key(os.path.join(testing_dir, name))
-            found[name] = list(key[1:]) if key else None  # as JSON gives it back
-    return found
+    """The results files the vignette itself wrote. Raises if the directory
+    cannot be listed."""
+    return [
+        os.path.join(testing_dir, name)
+        for name in sorted(os.listdir(testing_dir))
+        if name.endswith(RESULTS_SUFFIX) and name not in SUITE_RESULTS_FILES
+    ]
 
 
 def _submitted_result(testing_dir, submitted):
     """The result of a vignette that --submit gave to Slurm. The job writes no
     run_result.json; what it leaves is the vignette's own results file, the
-    last thing it writes. One that has changed since the submission says how
-    the vignette ended; until then the job has not finished, whatever older
-    output is there (CodeRabbit on #267)."""
+    last thing it writes, which says how the vignette ended. An earlier run's
+    were set aside before the submission (_set_aside), so until there is one
+    the job has not finished (CodeRabbit on #267)."""
     result = dict(submitted, succeeded=False)
-    before = submitted.get("results_before") or {}
     try:
-        now = _vignette_results(testing_dir)
+        paths = _vignette_results(testing_dir)
     except OSError:
-        now = {}  # nothing to judge the job by yet
-    for name, key in now.items():
-        if key is None or key == before.get(name):
-            continue
+        paths = []  # nothing to judge the job by yet
+    for path in paths:
         try:
-            with open(os.path.join(testing_dir, name)) as handle:
+            with open(path) as handle:
                 document = json.load(handle)
         except (OSError, ValueError):
             continue
@@ -431,82 +424,56 @@ def judge_saved_run(testing_dir):
         # It has written results and may write more (a requeued job, or a
         # script that runs the vignette again).
         result = dict(saved, succeeded=False, job_pending=True, suite_error=active)
-    elif submitted and not result.get("job_pending"):
-        left = _drop_older_output(testing_dir, saved.get("output_before"))
-        if left:
-            result = dict(result, succeeded=False, suite_error=left)
     JUDGED[real] = result
     return result
 
 
-def _output_files(testing_dir):
-    """{path from the vignette's directory: key} of everything the suite
-    judges a vignette by: output/, the results files and the logs. Raises if
-    output/ cannot be read whole."""
-    vignette = os.path.dirname(testing_dir)
-    paths = []
+ASIDE = ".before-job"
 
-    def unreadable(exc):
-        raise exc
 
-    output = os.path.join(vignette, "output")
-    if os.path.isdir(output):
-        for root, dirs, names in os.walk(output, onerror=unreadable):
-            paths += [
-                os.path.join(root, name)
-                for name in names + _linked_dirs(root, dirs)
-                if not name.startswith(".nfs")  # see _only_nfs_placeholders
-            ]
-    names = list(_vignette_results(testing_dir)) + ["output.log", "error.log"]
-    paths += [
+def _earlier_output(testing_dir):
+    """What an earlier run left that the suite judges a vignette by: output/,
+    the results files and the logs. Raises if it cannot be listed."""
+    # Of an output/ that is a link, the directory it leads to: the link stays.
+    output = os.path.realpath(os.path.join(os.path.dirname(testing_dir), "output"))
+    logs = [os.path.join(testing_dir, name) for name in ("output.log", "error.log")]
+    return [
         path
-        for path in (os.path.join(testing_dir, name) for name in names)
+        for path in [output] + _vignette_results(testing_dir) + logs
         if os.path.lexists(path)
     ]
-    found = {}
+
+
+def _remove(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    elif os.path.lexists(path):
+        os.remove(path)
+
+
+def _set_aside(paths, moved):
+    """Move an earlier run's output out of a job's way, noting each path in
+    `moved`. The job would count the old files as there already (ParaView's
+    ex12, pre-review of #304), and what it does not write again would be
+    judged as its own. Not deleted yet: Slurm may refuse the job."""
     for path in paths:
-        # Of a link, its own key as well as its target's: one made again by the
-        # job is the job's, and so is one it wrote through.
-        own, target = os.lstat(path), _file_key(path)
-        found[os.path.relpath(path, vignette)] = [
-            [own.st_size, own.st_mtime_ns],
-            list(target[1:]) if target else None,
-        ]
-    return found
+        _remove(path + ASIDE)  # left by a submission that was stopped
+        is_dir = os.path.isdir(path)
+        os.rename(path, path + ASIDE)
+        moved.append(path)
+        if is_dir:
+            os.mkdir(path)
 
 
-def _drop_older_output(testing_dir, before):
-    """Remove what was there before the job was submitted and has not changed
-    since: an earlier run's files would be compared as the job's, and an image
-    it no longer makes would pass. A local run clears output/ for the same
-    reason; a submission cannot, as Slurm may refuse it (pre-review of #267).
-    Returns why some of it is still there, or None."""
-    vignette = os.path.dirname(testing_dir)
-    if not isinstance(before, dict):
-        return (
-            "the note of this job does not say what was in output/ before it, so "
-            "an earlier run's files cannot be told from the job's; submit it again"
-        )
-    try:
-        now = _output_files(testing_dir)
-    except OSError as exc:
-        return "cannot tell the job's output from an earlier run's: {0}".format(exc)
-    older = [
-        name for name, key in now.items() if name in before and key == before[name]
-    ]
-    for name in older:
+def _put_back(moved):
+    """Undo _set_aside: there is no job."""
+    for path in moved:
         try:
-            os.remove(os.path.join(vignette, name))
+            with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+                os.rmdir(path)
+            os.rename(path + ASIDE, path)
         except OSError as exc:
-            return "an earlier run's {0} would be judged as the job's: {1}".format(
-                name, exc
-            )
-    if older:
-        print(
-            "  removed {0} file(s) of an earlier run, which the job did not "
-            "write again".format(len(older))
-        )
-    return None
+            print("  an earlier run's {0} is now {0}{1}: {2}".format(path, ASIDE, exc))
 
 
 def job_in_the_way(testing_dir):
@@ -3916,28 +3883,26 @@ def run_test(test_dir, dir_name, args):
         script = "{0}_{1}_runScript.sbat".format(
             prefix, "shaheen" if args.machine == "shaheen" else "ibex"
         )
-        # The job writes no run_result.json: an earlier local run's must not
-        # vouch for its output (pre-review of #267).
-        try:
-            before = _vignette_results(testing_dir)
-            output_before = _output_files(testing_dir)
-        except OSError as exc:
-            print(
-                "  NOT SUBMITTED: an earlier run's output could not be told from "
-                "the job's: {0}".format(exc)
-            )
-            NOT_SUBMITTED.append(dir_name)
-            return
         # Not read_run_result: what it says of a waiting job is true only now.
         earlier = _saved_result(testing_dir)
         ended = _result_time(testing_dir)
-        # The note comes first: a job that Slurm has accepted cannot be
-        # collected without one, whatever stops this process or fills the
-        # disk in between (CodeRabbit on #267). It replaces the old result.
+        moved = []
+        try:
+            _set_aside(_earlier_output(testing_dir), moved)
+        except OSError as exc:
+            _put_back(moved)
+            print(
+                "  NOT SUBMITTED: an earlier run's output cannot be moved out of "
+                "the job's way: {0}".format(exc)
+            )
+            NOT_SUBMITTED.append(dir_name)
+            return
+        # The note comes before the job: one that Slurm has accepted cannot be
+        # collected without it, whatever stops this process or fills the disk
+        # in between (CodeRabbit on #267). It replaces the old result, which
+        # must not vouch for the job's output (pre-review of #267).
         note = {
             "submitted_job": JOB_NUMBER_UNKNOWN,
-            "results_before": before,
-            "output_before": output_before,
             "succeeded": False,
             "returncode": None,
         }
@@ -3945,6 +3910,7 @@ def run_test(test_dir, dir_name, args):
         job_id = submit_cluster_test(test_dir, script) if noted else None
         if not job_id:  # nothing has changed: put the old result back
             NOT_SUBMITTED.append(dir_name)
+            _put_back(moved)
             UNWRITTEN_RESULTS.pop(os.path.realpath(testing_dir), None)
             if earlier is None:
                 forget_run_result(testing_dir)
@@ -3957,6 +3923,9 @@ def run_test(test_dir, dir_name, args):
             write_run_result_file(testing_dir, dict(note, submitted_job=job_id))
             # They are about the output the job replaces.
             forget_comparisons(testing_dir)
+            for path in moved:
+                with contextlib.suppress(OSError):  # in nobody's way there
+                    _remove(path + ASIDE)
         if job_id == JOB_UNCLEAR:
             NOT_SUBMITTED.append(dir_name)
             print(
@@ -4306,8 +4275,7 @@ def build_parser():
         action="store_true",
         help="Generate metrics and graphs without running tests. Judges the "
         "output already there, also that of --submit; a vignette whose job has "
-        "not ended is not compared, and fails until it is collected. Of one that "
-        "has, what the job did not write itself is removed from output/ first.",
+        "not ended is not compared, and fails until it is collected.",
     )
     parser.add_argument(
         "--clean",
