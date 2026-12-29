@@ -3416,7 +3416,9 @@ class StageOnTmp(unittest.TestCase):
         with open(os.path.join(HERE, "shaheen_ppn_pv_suite.sbat")) as fh:
             text = fh.read()
         block = text[text.index("STAGE=${VV_STAGE_DIR") : text.index("STAGE_REPO=")]
-        for given, expected in (({}, "ufs:"), ({"ROMIO_FSTYPE_FORCE": "nfs:"}, "nfs:")):
+        # An empty value matches no driver: every open would fail.
+        for value, expected in ((None, "ufs:"), ("", "ufs:"), ("nfs:", "nfs:")):
+            given = {} if value is None else {"ROMIO_FSTYPE_FORCE": value}
             done = subprocess.run(
                 ["bash", "-c", block + "printenv ROMIO_FSTYPE_FORCE"],
                 env=dict(given, VV_STAGE_DIR="/nvme/x", PATH="/bin:/usr/bin"),

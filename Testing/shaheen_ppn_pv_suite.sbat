@@ -71,10 +71,10 @@ if [ -z "$STAGE" ]; then
     STAGE=$(readlink -f "$STAGE") || exit 1
     STAGE_OWNED=$STAGE
 fi
-# /tmp is XFS here, which Cray MPICH's MPI-IO does not know: it refuses to open
-# a file there, and ParaView's raw reader (ex13) then goes on with zeros. "ufs:"
-# makes it use plain reads and writes. (/tmp is a tmpfs on the CPU nodes.)
-export ROMIO_FSTYPE_FORCE=${ROMIO_FSTYPE_FORCE-ufs:}
+# /tmp is XFS here, for which Cray MPICH's MPI-IO has no driver: it refuses to
+# open a file there, and ParaView's raw reader (ex13) then goes on with zeros.
+# "ufs:" makes it use plain reads and writes. (On the CPU nodes /tmp is a tmpfs.)
+export ROMIO_FSTYPE_FORCE=${ROMIO_FSTYPE_FORCE:-ufs:}
 STAGE_REPO=$PWD
 # Each vignette's run directory on the stage is removed once its files are
 # copied back, so anything left there at exit did not come back (a failed
