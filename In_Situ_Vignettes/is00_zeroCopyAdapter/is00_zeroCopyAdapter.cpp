@@ -35,7 +35,7 @@
 //                 them, so the log shows the real cost and the check is seen
 //                 to notice a copy.
 //   4. NO LEAK    N publish cycles, each mesh freed, grow memory by less than
-//                 one field.
+//                 one field (or 256 KiB, for smaller fields).
 //   5. VALIDITY   the resulting mesh passes conduit::blueprint::mesh::verify
 //                 on every rank -- collectively, so one bad rank cannot slip
 //                 through while the others render.
@@ -287,8 +287,8 @@ int main(int argc, char **argv)
                     n, static_cast<double>(field_bytes) / (1024.0 * 1024.0), cycles,
                     fault == Fault::None ? "" : "  (fault injected)");
 
-    // The path under test. A copy fault replaces it everywhere, as the real
-    // defect would.
+    // The path under test. A copy fault replaces it in checks 1 to 4, the
+    // warm-up included, as the real defect would.
     const Publish zero_copy = fault == Fault::Copy      ? Publish::DeepCopy
                               : fault == Fault::CopyOne ? Publish::CopyV
                                                         : Publish::ZeroCopy;
@@ -341,10 +341,11 @@ int main(int argc, char **argv)
     else
     {
         // Two fields per mesh. Hold up to 20 meshes, fewer for large fields so
-        // the deep copies stay near 32 MiB per rank (one mesh at least).
+        // the deep copies stay near 32 MiB per rank. Two at least: a copy that
+        // starts after the first publish must show.
         const long field_kb = static_cast<long>(field_bytes / 1024);
         const int held = static_cast<int>(
-            std::max(1L, std::min(20L, 32L * 1024L / (2L * field_kb))));
+            std::max(2L, std::min(20L, 32L * 1024L / (2L * field_kb))));
         const long copies_kb = 2L * field_kb * held;
 
         // Zero-copy first: memory freed by the deep copies would be reused
@@ -359,9 +360,10 @@ int main(int argc, char **argv)
         MPI_Allreduce(worst, worst_all, 2, MPI_LONG, MPI_MAX, comm);
         MPI_Allreduce(&deep_kb, &deep_min, 1, MPI_LONG, MPI_MIN, comm);
 
-        // A quarter of the cost: half of what copying one of the two fields
-        // takes. An honest mesh needs about 10 KiB, whatever its size.
-        const long held_limit = copies_kb / 4;
+        // An honest mesh needs about 10 KiB, whatever its size, so 1 MiB is
+        // ample; for small fields a quarter of the cost of real copies, half of
+        // what copying one of the two fields takes.
+        const long held_limit = std::min(copies_kb / 4, 1024L);
         // One field, but room for a few pages where fields are tiny or pages
         // are 64 KiB.
         const long growth_limit = std::max(field_kb, 256L);

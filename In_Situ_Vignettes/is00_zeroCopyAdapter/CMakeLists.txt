@@ -19,7 +19,12 @@ add_insitu_vignette(is00_zeroCopyAdapter
 set(IS00_CATCHES_copy "\\[FAIL\\] held zero-copy meshes take no field memory")
 set(IS00_CATCHES_copy-one "${IS00_CATCHES_copy}")
 set(IS00_CATCHES_leak "\\[FAIL\\] RSS stays flat across publish cycles")
-foreach(FAULT copy copy-one leak)
+# A sanitizer build skips the memory checks, so there is nothing to catch.
+set(IS00_FAULTS copy copy-one leak)
+if(INSITU_ENABLE_ASAN)
+  set(IS00_FAULTS "")
+endif()
+foreach(FAULT IN LISTS IS00_FAULTS)
   add_test(NAME is00_zeroCopyAdapter.catches_${FAULT}
            COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
                    ${MPIEXEC_PREFLAGS} $<TARGET_FILE:is00_zeroCopyAdapter>

@@ -68,15 +68,15 @@ Two rules keep this tree usable:
 Proves that handing the simulation's buffer to Conduit is free. The checks,
 each made on every rank: pointer identity of both fields under `set_external`; aliasing (a
 write through the sim buffer is visible through the node); up to 20 published
-meshes held at once cost less than a quarter of the memory of as many deep
-copies, which are measured too; memory stays flat over N publish cycles; and `blueprint::mesh::verify`.
+meshes held at once cost at most 1 MiB, or a quarter of as many deep copies if
+that is less (the copies are measured too); memory stays flat over N publish cycles; and `blueprint::mesh::verify`.
 
 Memory is read from `/proc/self/smaps_rollup` after a warm-up, because the
 first publish brings about 1 MiB of Conduit's code into memory and the usual
 `VmRSS` figure lags behind. `--fault=copy`, `--fault=copy-one` (one
 field of the two) and `--fault=leak` put a deep copy and a leak back, and CTest
 runs each expecting the matching check to fail. A sanitizer build skips the
-memory checks, because AddressSanitizer holds freed memory back.
+memory checks and these three cases, because AddressSanitizer holds freed memory back.
 
 Needs Conduit and MPI only — no renderer, no display, no GPU. This is the
 vignette that still runs when the graphics stack is broken.
