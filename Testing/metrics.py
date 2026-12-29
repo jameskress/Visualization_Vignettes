@@ -93,8 +93,8 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
 # launcher. Every ParaView and VisIt figure means what it did at 10.
 #
 # 12 (#279): a run whose srun step node_telemetry.py missed records
-# step_pss_missed and no tool_tree_pss_peak_mb, which then held only the
-# harness's own processes. Every figure means what it did at 11.
+# step_pss_missed and no tool_tree_pss_peak_mb, which then lacked ranks.
+# Every figure means what it did at 11.
 METRICS_SCHEMA = 12
 MIN_COMPARABLE_SCHEMA = 5
 

@@ -247,7 +247,7 @@ class MissedStep(unittest.TestCase):
         card = dashboard.render_vignette_card("ParaView", "ex07_x", rows, style, [])
         why = (
             "2 runs left out, because the memory sampler may not have seen every "
-            "group of MPI ranks that srun (Slurm's launcher) started"
+            "MPI rank that srun (Slurm's launcher) started"
         )
         self.assertIn(dashboard.esc(why), card)
         # Every run missed: there is no chart to carry the note, and the
@@ -311,7 +311,7 @@ class MissedStep(unittest.TestCase):
                 self.assertEqual("step_pss_missed" in fields, missed)
                 self.assertEqual("tool_tree_pss_peak_mb" not in fields, missed)
         # Without srun there is no step to miss.
-        local = {"step_pss_samples": 20, "job_nodes": 2}
+        local = {"step_hwm_samples": 20, "step_pss_samples": 20, "job_nodes": 2}
         self.assertNotIn("step_pss_missed", metrics.node_telemetry_fields(local))
 
     def test_an_in_situ_run_under_srun_is_a_miss(self):

@@ -735,8 +735,8 @@ def status_of(record):
 
 
 # Figures that cover a run's ranks only when node_telemetry.py sampled every
-# srun step: where one was missed, the "whole tool tree" was the harness's own
-# processes alone, and is not charted (#279, drift.step_missed).
+# srun step: where one was missed, the "whole tool tree" lacked ranks, and is
+# not charted (#279, drift.step_missed).
 STEP_SAMPLED_ONLY = {"tool_tree_pss_peak_mb"}
 
 
@@ -754,7 +754,7 @@ def left_out(rows, metric):
         return ""
     return (
         "{0} run{1} left out, because the memory sampler may not have seen every "
-        "group of MPI ranks that srun (Slurm's launcher) started"
+        "MPI rank that srun (Slurm's launcher) started"
     ).format(n, "" if n == 1 else "s")
 
 
