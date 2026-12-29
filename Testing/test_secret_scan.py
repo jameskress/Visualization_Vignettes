@@ -55,7 +55,8 @@ class SecretScan(unittest.TestCase):
             s for s in steps if s.get("name") == "Scan the commits for secrets"
         )
         with open(os.path.join(REPO, ".pre-commit-config.yaml")) as handle:
-            repos = yaml.safe_load(handle)["repos"]
+            self.config = yaml.safe_load(handle)
+        repos = self.config["repos"]
         self.repo = next(r for r in repos if r["repo"].endswith("/gitleaks"))
 
     def test_same_version_in_the_hook_and_in_ci(self):
@@ -65,12 +66,15 @@ class SecretScan(unittest.TestCase):
         (hook,) = self.repo["hooks"]
         self.assertEqual(hook["id"], "gitleaks")
         self.assertEqual(hook["args"], ["--no-color"])
-        self.assertNotIn("stages", hook)
+        # Any other key (stages, files, exclude, entry) can switch the hook off.
+        self.assertLessEqual(set(hook), {"id", "language_version", "args"})
+        for key in ("default_stages", "files", "exclude"):
+            self.assertNotIn(key, self.config)
 
     def test_the_job_runs_for_every_pull_request_and_fails_with_the_step(self):
         # YAML reads the key "on" as true.
         self.assertEqual(self.workflow[True]["pull_request"], {"branches": ["**"]})
-        self.assertIn("master", self.workflow[True]["push"]["branches"])
+        self.assertEqual(self.workflow[True]["push"], {"branches": ["master"]})
         for key in ("if", "continue-on-error"):
             self.assertNotIn(key, self.job)
         self.assertEqual(set(self.step), {"name", "if", "env", "run"})
