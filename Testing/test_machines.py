@@ -112,14 +112,17 @@ class TheCommittedDescriptions(unittest.TestCase):
                 with contextlib.redirect_stderr(said):
                     dashboard.build_site(os.path.join(root, "out"), repo_root=root)
                     published = dashboard.public_machines(root)
-                    # An unreadable file is no different from a broken one.
+                self.assertEqual(sorted(published), described)
+                self.assertIn("WARNING: Testing/machines.json", said.getvalue())
+                # An unreadable file is no different from a broken one.
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):
                     with mock.patch.object(
                         machines, "load", side_effect=PermissionError("no")
                     ):
                         self.assertEqual(dashboard.public_machines(root), {})
                         with mock.patch.dict(dashboard._MACHINE_SITES, clear=True):
                             self.assertEqual(dashboard.site_of("ibex-x"), "Ibex")
-                self.assertEqual(sorted(published), described)
                 self.assertIn("WARNING: Testing/machines.json", said.getvalue())
 
 
