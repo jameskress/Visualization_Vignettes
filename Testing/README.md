@@ -357,9 +357,9 @@ structured results JSON, and any declared numeric CSV extracts. Review the diff
 before committing: a blessed baseline is an assertion about what correct looks
 like.
 
-A local run clears `output/` as it starts, and does not run if it cannot, so
-nothing an earlier run left there ends up in the baseline (`ex12` counts the
-files it produced). `--clean` only touches `Testing/`.
+A local ParaView or VisIt run clears `output/` as it starts, and does not run if
+it cannot, so nothing an earlier run left there ends up in the baseline (`ex12`
+counts the files it produced). `--clean` only touches `Testing/`.
 `--generate-metrics --bless` clears nothing, and refuses when a file it would
 bless from is newer than `run_result.json`: another run may have written it.
 For a job sent with `--submit` it blesses nothing.
@@ -407,7 +407,8 @@ Useful related flags:
 
 **One run of a vignette at a time.** While a submitted job is in the queue, the
 suite refuses to submit that vignette again, to run it here, or to `--clean` it,
-because the job writes into the same checkout. It asks `squeue`; if that fails,
+because the job writes into the same checkout. A `run_result.json` that cannot be
+read counts as the note of such a job. The suite asks `squeue`; if that fails,
 it takes the job to be still at work. Where it cannot ask (no `squeue`, or a job
 whose number it never learned), the job counts as ended once its results are
 there. To give up a job (it left no results, it never existed, or `squeue` will

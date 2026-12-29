@@ -497,8 +497,8 @@ re-running, which is useful after a long suite run you have already inspected.
 It blesses only after a finished local run, as `run_result.json` records it: not
 after a crash, a timeout or a skip, not a file newer than that result (an older one
 that someone copied in goes unnoticed), and not the output of a job sent with
-`--submit`, for which the file holds only the suite's note about the job. After `--repeat` the output is the last pass's, so that pass must have
-finished too.
+`--submit`, for which the file holds only the suite's note about the job. After
+`--repeat` the output is the last pass's, so that pass must have finished too.
 
 A local ParaView or VisIt run clears `output/` as it starts, and does not run if
 it cannot, so a blessing run never records what an earlier one left (ex12 counts

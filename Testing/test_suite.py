@@ -551,11 +551,15 @@ def job_in_the_way(testing_dir):
     if saved is None:
         note = os.path.join(testing_dir, RUN_RESULT_FILENAME)
         try:
-            open(note).close()
-        except FileNotFoundError:
-            pass
+            with open(note) as handle:
+                saved = json.load(handle)
+        except (FileNotFoundError, ValueError):
+            pass  # none, or a local run's cut short: a note is written whole
         except OSError as exc:
-            return "{0} may be a submitted job's note, but: {1}".format(note, exc)
+            return (
+                "{0} may be a submitted job's note, but cannot be read ({1}); make "
+                "it readable, or remove it if no job is at work".format(note, exc)
+            )
     if not isinstance(saved, dict) or not saved.get("submitted_job"):
         return None
     job = saved["submitted_job"]
@@ -1334,10 +1338,11 @@ def restore_gate_files(testing_dir, snapshot):
     refused = not_blessable(read_run_result(testing_dir))
     ended = _result_time(testing_dir)
     now = _saved_result(testing_dir)
+    real = os.path.realpath(testing_dir)
     job_note = isinstance(now, dict) and now.get("submitted_job")
+    job_note = job_note or real in REFUSED_HERE  # one that cannot be read too
     if refused and not job_note:  # a note stays, and is refused as it is
         snapshot = _with_refusal(snapshot, refused)
-    real = os.path.realpath(testing_dir)
     snapshot = dict(snapshot)
     held = snapshot.pop(UNWRITTEN_KEY, None)
     judged = snapshot.pop(JUDGED_KEY, None)

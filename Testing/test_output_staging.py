@@ -4305,9 +4305,7 @@ class FourthReview(StagingBase):
             test_suite.read_run_result(self.testing), {"succeeded": False, "n": 1}
         )
 
-    def test_a_note_that_cannot_be_read_may_be_a_jobs(self):
-        # CodeRabbit on #304: it counted as no note, and --clean removed it.
-        self.submit()
+    def unreadable_note(self):
         real = open
 
         def refuse(path, *args, **kwargs):
@@ -4315,7 +4313,30 @@ class FourthReview(StagingBase):
                 raise PermissionError(13, "Permission denied", path)
             return real(path, *args, **kwargs)
 
-        with mock.patch("builtins.open", refuse), mock.patch("sys.stdout"):
+        return mock.patch("builtins.open", refuse)
+
+    def test_repeat_leaves_a_note_that_cannot_be_read(self):
+        # Recheck of #304: the end of --repeat put back "no result", and so
+        # removed the note that every pass had refused to touch.
+        self.submit()
+        argv = [self.repo, "--test_type", "ParaView", "--no-metrics"] + self.SCRATCH
+        argv += ["--skip-preflight", "--repeat", "2"]
+        with self.unreadable_note(), mock.patch("sys.stdout"):
+            self.assertEqual(test_suite.main(argv), 13)
+        self.next_invocation()
+        self.assertEqual(test_suite._saved_result(self.testing)["submitted_job"], "41")
+
+    def test_a_note_that_could_not_be_read_at_first_still_counts(self):
+        self.submit()
+        with mock.patch.object(
+            test_suite, "_read_run_result_file", return_value=None
+        ), self.in_queue(True):
+            self.assertIn("job 41", test_suite.job_in_the_way(self.testing))
+
+    def test_a_note_that_cannot_be_read_may_be_a_jobs(self):
+        # CodeRabbit on #304: it counted as no note, and --clean removed it.
+        self.submit()
+        with self.unreadable_note(), mock.patch("sys.stdout"):
             self.assertFalse(self.submit(job="42"))
             self.next_invocation()
             with mock.patch.object(test_suite, "clean_test_files"):
