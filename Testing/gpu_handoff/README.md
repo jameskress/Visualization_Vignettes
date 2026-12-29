@@ -122,6 +122,10 @@ bash $KIT/Visualization_Vignettes/Testing/gpu_handoff/collect_results.sh $SCRATC
 ```
 
 That tars the metric files, the per-machine baselines, the summary reports
-and the logs. Carry the tarball back to the connected machine; on the
-workstation, untar over the repo on a branch and open a PR. Nothing else
+and the logs. Count the lines `Summary report saved at` in each job's log: the
+ParaView job must have one, the VisIt job two (one if its log says `ex11 skipped`
+or you set `TESTS`). With fewer, a call stopped before it wrote its report, and the
+report in the tarball is an older run's or lacks ex11. Carry the tarball back to
+the connected machine; on
+the workstation, untar over the repo on a branch and open a PR. Nothing else
 needs to come back.
