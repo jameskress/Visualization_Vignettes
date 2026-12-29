@@ -231,6 +231,32 @@ class MainPipelineSkipsTheChecker(unittest.TestCase):
         ):
             self.assertTrue(docs.search(path), path)
 
+    def test_the_in_situ_vignettes_run_in_their_own_workflow(self):
+        # insitu-vignettes.yml builds and tests them; no job of main.yml does.
+        docs = self.docs_re()
+        workflow = os.path.join(
+            kdc.ROOT, ".github", "workflows", "insitu-vignettes.yml"
+        )
+        with open(workflow, encoding="utf-8") as handle:
+            text = handle.read()
+        for path, trigger in (
+            ("In_Situ_Vignettes/CMakeLists.txt", None),
+            ("In_Situ_Vignettes/common/insitu_harness.h", None),
+            ("In_Situ_Vignettes/is00_zeroCopyAdapter/is00_validate.py", None),
+            (".github/scripts/ci_insitu_vignettes.sh", None),
+            (".github/workflows/insitu-vignettes.yml", None),
+        ):
+            self.assertTrue(docs.search(path), path)
+            if "/is00_" in path:
+                trigger = "In_Situ_Vignettes/is*/**"
+            # on push and on pull_request
+            self.assertEqual(text.count("- '%s'" % (trigger or path)), 2, path)
+        for path in (
+            "In_Situ_Vignettes/common/gs_vignette.py",
+            "In_Situ_Vignettes/gs01_catalystLive/CMakeLists.txt",
+        ):
+            self.assertFalse(docs.search(path), path)
+
     def test_other_code_still_runs_the_pipeline(self):
         docs = self.docs_re()
         for path in (

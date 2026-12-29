@@ -65,11 +65,17 @@ Two rules keep this tree usable:
 
 ### `is00_zeroCopyAdapter` — implemented
 
-Proves that handing the simulation's buffer to Conduit is free. Four
-collective checks: pointer identity under `set_external`, aliasing
-(a write through the sim buffer is visible through the node), RSS flatness
-across N publish cycles measured against the deep-copy path, and
-`blueprint::mesh::verify`.
+Proves that handing the simulation's buffer to Conduit is free. The checks,
+each made on every rank: pointer identity under `set_external`; aliasing (a
+write through the sim buffer is visible through the node); up to 20 published
+meshes held at once cost less than half the memory of as many deep copies,
+which are measured too; memory grows by less than one field over N publish
+cycles; and `blueprint::mesh::verify`.
+
+Memory is read from `/proc/self/smaps_rollup` after a warm-up, because the
+first publish brings about 1 MiB of Conduit's code into memory and the usual
+`VmRSS` figure lags behind. `--fault=copy` and `--fault=leak` put a deep copy
+and a leak back, and CTest runs both expecting the matching check to fail.
 
 Needs Conduit and MPI only — no renderer, no display, no GPU. This is the
 vignette that still runs when the graphics stack is broken.
@@ -79,6 +85,11 @@ cmake -S In_Situ_Vignettes -B build-insitu -DConduit_DIR=<...>/lib/cmake/conduit
 cmake --build build-insitu -j
 ctest --test-dir build-insitu --output-on-failure
 ```
+
+CI runs these tests for every change here
+(`.github/workflows/insitu-vignettes.yml`).
+`bash .github/scripts/ci_insitu_vignettes.sh` does the same on your machine,
+and builds the Conduit it needs.
 
 ### `is01_ghostCorrectness` — implemented
 

@@ -24,18 +24,25 @@
 // (ascent_backend.cpp:54), so the repository already contains both the wrong
 // and the right pattern; nothing tells you which one you compiled.
 //
-// THE FOUR CHECKS
-// ---------------
+// THE CHECKS
+// ----------
 //   1. IDENTITY   set_external leaves the Conduit node pointing at the
 //                 simulation's own buffer -- pointer equality, not a copy.
 //   2. ALIASING   writing through the simulation buffer after publish is
 //                 visible through the node. If it is not, something copied.
-//   3. FOOTPRINT  N publish cycles through the zero-copy path grow RSS by
-//                 less than one field's worth of memory. The deep-copy path
-//                 is measured alongside it so the log shows the real cost.
-//   4. VALIDITY   the resulting mesh passes conduit::blueprint::mesh::verify
+//   3. FOOTPRINT  many published meshes held at the same time cost almost no
+//                 memory. The same number of deep copies is measured next to
+//                 them, so the log shows the real cost and the check is seen
+//                 to notice a copy.
+//   4. NO LEAK    N publish cycles, each mesh freed, grow memory by less than
+//                 one field.
+//   5. VALIDITY   the resulting mesh passes conduit::blueprint::mesh::verify
 //                 on every rank -- collectively, so one bad rank cannot slip
 //                 through while the others render.
+//
+// Checks 3 and 4 can be seen to work: --fault=copy makes the "zero-copy" path
+// copy, --fault=leak keeps a copy every cycle, and CTest runs both expecting
+// the matching check to fail.
 //
 // Dependencies: Conduit + MPI only. Conduit ships inside both Ascent and
 // ParaView-Catalyst, so this vignette builds anywhere either backend does,
@@ -46,9 +53,16 @@
 #include <conduit.hpp>
 #include <conduit_blueprint.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <string>
+#include <vector>
+
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 
 namespace
 {
@@ -58,6 +72,14 @@ enum class Publish
 {
     ZeroCopy, // set_external -- node borrows the simulation's buffer
     DeepCopy  // set          -- node allocates and copies (what the miniapp does today)
+};
+
+// A defect put back on purpose, to see the memory checks catch it.
+enum class Fault
+{
+    None,
+    Copy, // the "zero-copy" path deep-copies
+    Leak  // every publish cycle leaves one deep copy behind
 };
 
 // Build a Blueprint uniform mesh describing one rank's interior points.
@@ -120,25 +142,56 @@ void build_mesh(conduit::Node &mesh,
     }
 }
 
-// Run `cycles` publish cycles and report how much RSS grew, in KiB.
-// Returns -1 when RSS is unavailable (non-Linux), so the caller can skip.
-long measure_growth(insitu::GhostedBlock &block, int cycles, double spacing, Publish mode)
+// Publish and verify twice before the first memory reading. The first
+// call brings about 1 MiB of Conduit's code into memory, once per process:
+// counted as growth, it failed this check on small fields (29 Dec 2026).
+void warm_up(insitu::GhostedBlock &block, double spacing)
 {
+    for (int i = 0; i < 2; ++i)
+    {
+        conduit::Node mesh, info;
+        build_mesh(mesh, block, 0, spacing, Publish::ZeroCopy);
+        conduit::blueprint::mesh::verify(mesh, info);
+    }
+    insitu::rss_kb();
+}
+
+// Memory, in KiB, that `count` published meshes take while all of them are
+// held. Freed meshes would show nothing: the allocator hands the same memory
+// to the next copy.
+long measure_held(insitu::GhostedBlock &block, int count, double spacing, Publish mode)
+{
+    std::vector<conduit::Node> held(static_cast<size_t>(count));
     const long before = insitu::rss_kb();
-    if (before == 0)
-        return -1;
+    for (int i = 0; i < count; ++i)
+        build_mesh(held[static_cast<size_t>(i)], block, i, spacing, mode);
+    return insitu::rss_kb() - before;
+}
+
+// Run `cycles` zero-copy publish cycles, freeing each mesh, and report how
+// much memory grew, in KiB.
+long measure_growth(insitu::GhostedBlock &block, int cycles, double spacing, Fault fault)
+{
+    std::vector<std::unique_ptr<conduit::Node>> leaked;
+    const long before = insitu::rss_kb();
 
     for (int step = 0; step < cycles; ++step)
     {
         conduit::Node mesh;
         block.seed(step);
-        build_mesh(mesh, block, step, spacing, mode);
+        build_mesh(mesh, block, step, spacing, Publish::ZeroCopy);
 
         // Touch the data the way a real backend would, so nothing is
-        // optimised away and any lazy allocation actually happens.
+        // optimised away and any lazy allocation actually happens. The
+        // verdict on validity is check 5's.
         conduit::Node info;
-        if (!conduit::blueprint::mesh::verify(mesh, info))
-            return -1;
+        conduit::blueprint::mesh::verify(mesh, info);
+
+        if (fault == Fault::Leak)
+        {
+            leaked.emplace_back(new conduit::Node);
+            build_mesh(*leaked.back(), block, step, spacing, Publish::DeepCopy);
+        }
     }
 
     return insitu::rss_kb() - before;
@@ -148,6 +201,10 @@ long measure_growth(insitu::GhostedBlock &block, int cycles, double spacing, Pub
 
 int main(int argc, char **argv)
 {
+#ifdef __linux__
+    // Huge pages come 2 MiB at a time, larger than the fields measured here.
+    prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0);
+#endif
     MPI_Init(&argc, &argv);
 
     MPI_Comm comm = MPI_COMM_WORLD;
@@ -159,6 +216,7 @@ int main(int argc, char **argv)
     // runs in a few seconds in CI; override for a scaling study.
     size_t n = 48;
     int cycles = 200;
+    Fault fault = Fault::None;
     const double spacing = 0.1;
 
     for (int i = 1; i < argc; ++i)
@@ -168,12 +226,21 @@ int main(int argc, char **argv)
             n = static_cast<size_t>(std::strtoull(a.substr(7).c_str(), nullptr, 10));
         else if (a.rfind("--cycles=", 0) == 0)
             cycles = std::atoi(a.substr(9).c_str());
-        else if (a == "-h" || a == "--help")
+        else if (a == "--fault=copy")
+            fault = Fault::Copy;
+        else if (a == "--fault=leak")
+            fault = Fault::Leak;
+        else
         {
+            // An unknown option is an error: a mistyped --fault that ran as a
+            // normal run would look like a fault nobody caught.
+            const bool help = a == "-h" || a == "--help";
             if (rank == 0)
-                std::cout << "usage: is00_zeroCopyAdapter [--size=N] [--cycles=N]\n";
+                (help ? std::cout : std::cerr)
+                    << "usage: is00_zeroCopyAdapter [--size=N] [--cycles=N] "
+                       "[--fault=copy|leak]\n";
             MPI_Finalize();
-            return 0;
+            return help ? 0 : 2;
         }
     }
 
@@ -193,8 +260,9 @@ int main(int argc, char **argv)
     const size_t field_bytes = block.padded_size() * sizeof(double);
     if (rank == 0)
         std::printf("  local block: %zu^3 interior (+ghost) = %.1f MiB per field, "
-                    "%d cycles\n",
-                    n, static_cast<double>(field_bytes) / (1024.0 * 1024.0), cycles);
+                    "%d cycles%s\n",
+                    n, static_cast<double>(field_bytes) / (1024.0 * 1024.0), cycles,
+                    fault == Fault::None ? "" : "  (fault injected)");
 
     // --- Check 1: identity -------------------------------------------------
     conduit::Node mesh;
@@ -216,31 +284,66 @@ int main(int argc, char **argv)
     checks.check_all("writes through the sim buffer reach the node", aliased);
     block.u[probe] = 0.0;
 
-    // --- Check 3: footprint ------------------------------------------------
-    const long zero_growth = measure_growth(block, cycles, spacing, Publish::ZeroCopy);
-    const long deep_growth = measure_growth(block, cycles, spacing, Publish::DeepCopy);
-
-    if (zero_growth < 0)
+    // --- Checks 3 and 4: memory --------------------------------------------
+    const char *held_check = "held zero-copy meshes take no field memory";
+    const char *control_check = "held deep copies are seen by the same reading";
+    const char *growth_check = "RSS stays flat across publish cycles";
+    warm_up(block, spacing);
+    // Collective, so that no rank skips checks the others make. Below 16^3 a
+    // mesh's own bookkeeping (about 10 KiB) hides the cost of its fields.
+    const long rss_here = insitu::rss_kb();
+    long rss_everywhere = 0;
+    MPI_Allreduce(&rss_here, &rss_everywhere, 1, MPI_LONG, MPI_MIN, comm);
+    if (rss_everywhere == 0 || n < 16)
     {
+        const char *why = n < 16 ? "needs --size of 16 or more"
+                                 : "RSS unavailable on this platform";
         if (rank == 0)
-            std::printf("  [SKIP] RSS unavailable on this platform "
-                        "(no /proc/self/status)\n");
+            for (const char *name : {held_check, control_check, growth_check})
+                std::printf("  [SKIP] %s  (%s)\n", name, why);
     }
     else
     {
-        // Budget: one field's worth of slack absorbs allocator noise and
-        // Conduit's own schema bookkeeping. A real deep copy blows straight
-        // through it.
-        const long budget_kb = static_cast<long>(field_bytes / 1024);
+        // Two fields per mesh. Hold up to 20 meshes, fewer for large fields so
+        // the deep copies stay near 32 MiB per rank (one mesh at least).
+        const long field_kb = static_cast<long>(field_bytes / 1024);
+        const int held = static_cast<int>(
+            std::max(1L, std::min(20L, 32L * 1024L / (2L * field_kb))));
+        const long copies_kb = 2L * field_kb * held;
+
+        // Zero-copy first: memory freed by the deep copies would be reused
+        // and hide a copy made here.
+        const long zero_kb = measure_held(
+            block, held, spacing, fault == Fault::Copy ? Publish::DeepCopy : Publish::ZeroCopy);
+        const long growth_kb = measure_growth(block, cycles, spacing, fault);
+        const long deep_kb = measure_held(block, held, spacing, Publish::DeepCopy);
+
+        // The numbers printed are the worst rank's, not rank 0's.
+        long worst[2] = {zero_kb, growth_kb}, worst_all[2] = {0, 0}, deep_min = 0;
+        MPI_Allreduce(worst, worst_all, 2, MPI_LONG, MPI_MAX, comm);
+        MPI_Allreduce(&deep_kb, &deep_min, 1, MPI_LONG, MPI_MIN, comm);
+
+        // Half the cost of real copies separates the two cases.
         char detail[192];
-        std::snprintf(detail, sizeof(detail),
-                      "zero-copy %+ld KiB vs deep-copy %+ld KiB (budget %ld KiB)",
-                      zero_growth, deep_growth, budget_kb);
-        checks.check_all("RSS stays flat across publish cycles",
-                         zero_growth < budget_kb, detail);
+        std::snprintf(detail, sizeof(detail), "%d meshes: %+ld KiB (limit %ld, copies cost %ld)",
+                      held, worst_all[0], copies_kb / 2, copies_kb);
+        checks.check_all(held_check, zero_kb < copies_kb / 2, detail);
+
+        std::snprintf(detail, sizeof(detail), "%d cycles: %+ld KiB (limit %ld, one field)",
+                      cycles, worst_all[1], field_kb);
+        checks.check_all(growth_check, growth_kb < field_kb, detail);
+
+        // The control. A reading that misses real copies proves nothing above.
+        // Not judged with a fault: what the fault freed is reused here.
+        if (fault == Fault::None)
+        {
+            std::snprintf(detail, sizeof(detail), "%d meshes: %+ld KiB (at least %ld)",
+                          held, deep_min, copies_kb / 2);
+            checks.check_all(control_check, deep_kb >= copies_kb / 2, detail);
+        }
     }
 
-    // --- Check 4: validity -------------------------------------------------
+    // --- Check 5: validity -------------------------------------------------
     conduit::Node final_mesh;
     block.seed(cycles);
     build_mesh(final_mesh, block, cycles, spacing, Publish::ZeroCopy);

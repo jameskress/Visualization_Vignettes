@@ -34,12 +34,19 @@ namespace insitu
 
 // ---------------------------------------------------------------------------
 // Resident set size in KiB, or 0 if it cannot be determined on this platform.
-// Linux reports VmRSS in /proc/self/status; macOS has no equivalent cheap
-// read, so vignettes must treat 0 as "unavailable" and skip RSS assertions.
+//
+// smaps_rollup (Linux 4.14 and newer) counts the pages when it is read. VmRSS
+// in /proc/self/status is a running counter the kernel updates in batches: on
+// 29 Dec 2026 it was up to 1.2 MiB behind here, more than a small field. It is
+// only the fallback. macOS has no equivalent cheap read, so vignettes must
+// treat 0 as "unavailable" and skip RSS assertions.
+//
+// The first use of a library brings its code into memory and counts too: call
+// it once before the first reading (is00_zeroCopyAdapter's warm-up).
 // ---------------------------------------------------------------------------
-inline long rss_kb()
+inline long read_kb(const char *path, const char *format)
 {
-    std::FILE *f = std::fopen("/proc/self/status", "r");
+    std::FILE *f = std::fopen(path, "r");
     if (!f)
         return 0;
 
@@ -47,11 +54,17 @@ inline long rss_kb()
     long kb = 0;
     while (std::fgets(line, sizeof(line), f))
     {
-        if (std::sscanf(line, "VmRSS: %ld kB", &kb) == 1)
+        if (std::sscanf(line, format, &kb) == 1)
             break;
     }
     std::fclose(f);
     return kb;
+}
+
+inline long rss_kb()
+{
+    const long exact = read_kb("/proc/self/smaps_rollup", "Rss: %ld kB");
+    return exact > 0 ? exact : read_kb("/proc/self/status", "VmRSS: %ld kB");
 }
 
 // ---------------------------------------------------------------------------

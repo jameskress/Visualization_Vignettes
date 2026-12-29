@@ -13,6 +13,21 @@ add_insitu_vignette(is00_zeroCopyAdapter
   ARGS    --size=32 --cycles=100
 )
 
+# Each defect the memory checks are for, put back on purpose. As in
+# is01_ghostCorrectness, a case passes only when the check that fault targets
+# prints its [FAIL] line, not on any non-zero exit.
+set(IS00_CATCHES_copy "\\[FAIL\\] held zero-copy meshes take no field memory")
+set(IS00_CATCHES_leak "\\[FAIL\\] RSS stays flat across publish cycles")
+foreach(FAULT copy leak)
+  add_test(NAME is00_zeroCopyAdapter.catches_${FAULT}
+           COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
+                   ${MPIEXEC_PREFLAGS} $<TARGET_FILE:is00_zeroCopyAdapter>
+                   ${MPIEXEC_POSTFLAGS} --size=32 --cycles=100 --fault=${FAULT})
+  set_tests_properties(is00_zeroCopyAdapter.catches_${FAULT} PROPERTIES
+    TIMEOUT 600 PROCESSORS 2
+    PASS_REGULAR_EXPRESSION "${IS00_CATCHES_${FAULT}}")
+endforeach()
+
 # The Python validator re-checks the emitted log independently of the exit
 # code, so a vignette that starts exiting 0 while printing FAIL is still caught.
 find_package(Python3 COMPONENTS Interpreter QUIET)
