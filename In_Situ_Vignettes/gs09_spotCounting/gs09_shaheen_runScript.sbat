@@ -71,9 +71,11 @@ if [ ! -f "$MODULES" ]; then
     exit 1
 fi
 # A MODULES.sh can refuse (the wrong ParaView install): stop before the
-# sweep replaces any run directory.
+# sweep replaces any run directory. The trap is for one that ends the shell.
+trap 'exit 1' EXIT
 # shellcheck disable=SC1090
 source "$MODULES" || exit 1
+trap - EXIT
 # Loaded once, here: run_local.sh is given this binary as GS_BIN, whose
 # environment is the caller's, and nothing more to load.
 export GS_BIN="$BINARY"

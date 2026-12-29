@@ -178,10 +178,11 @@ not use your own Python's packages. `run_local.sh` stops at the start if the
 build's `pvpython` says so. In a run of your own, the simulation stops at the
 first output step with `ModuleNotFoundError: No module named 'numpy'`.
 Two older site builds of ParaView 6.2.1 are like that: 2026.11 on Shaheen and
-2026.12 on Ibex. The current ones have NumPy. Build Gray-Scott with one of
-those: its `gray-scott` and the ParaView loaded at run time must match. The
-site notes say how ([Shaheen](../../Miniapps/gray-scott/sites/shaheen/README.md),
-"Vignette builds"; [Ibex](../../Miniapps/gray-scott/sites/ibex/README.md)).
+2026.12 on Ibex. 2026.12.3 on Shaheen and 2026.12.4 on Ibex have it. Build
+Gray-Scott with one of those: its `gray-scott` and the ParaView loaded at run
+time must match. Each site's `build-gs-catalyst.sh <new prefix>` does that
+([Shaheen](../../Miniapps/gray-scott/sites/shaheen/README.md), "Vignette
+builds"; [Ibex](../../Miniapps/gray-scott/sites/ibex/README.md)).
 
 **Error messages that are not errors.** With many ranks, some hold no part of
 a spot in the early steps. ParaView 6.2.1's Connectivity then prints this in
@@ -212,8 +213,8 @@ JSON, as every other vignette does. It fails when:
 - the recount did not run on every saved step or used another threshold, or
   it finds another number of spots, other sizes or other per-rank counts at
   any step that both runs have (every 500);
-- any step differs from the first rank count's (the first one where neither
-  launch was refused);
+- any step differs from the first rank count's (the first one where both runs
+  could be started: a missing launcher or modules that fail prevent that);
 - there are 100 spots or fewer at the last step: the pattern did not form.
 
 The recount ([`gs09_posthoc.py`](gs09_posthoc.py)) shares only the definition

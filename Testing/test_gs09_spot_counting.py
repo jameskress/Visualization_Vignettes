@@ -66,7 +66,7 @@ class Verdict(Temp):
         # The build check (#182) compares a run's commit with the checkout's:
         # the same made-up one here, wherever these tests run.
         found = mock.patch.object(
-            self.gs09.gs_vignette, "checkout_commit", lambda *_: COMMIT, create=True
+            self.gs09.gs_vignette, "checkout_commit", lambda *_: COMMIT
         )
         found.start()
         self.addCleanup(found.stop)
@@ -126,7 +126,7 @@ class Verdict(Temp):
             json.dump({"status": status, "wall_s": 1.0}, handle)
         return run
 
-    def judge(self, catalyst, pvti, reference=None):
+    def judge(self, catalyst, pvti, reference=None, launched=0):
         """(exit status, {assertion: passed}, results) of the real verdict."""
         out = tempfile.mkdtemp(dir=self.dir)
         argv = ["--ranks", "1", "--no-metrics", "--output-dir", out]
@@ -134,7 +134,7 @@ class Verdict(Temp):
         for variant, run in (("catalyst", catalyst), ("pvti", pvti)):
             if run:
                 argv += ["--run", variant + "=" + run]
-                argv += ["--sim-status", variant + "=0"]
+                argv += ["--sim-status", "{0}={1}".format(variant, launched)]
         if reference:
             argv += ["--reference-run", "catalyst=" + reference]
         with mock.patch("sys.stdout"), mock.patch("sys.stderr"):
@@ -210,6 +210,7 @@ class Verdict(Temp):
     def test_a_recount_at_another_threshold_fails(self):
         judged = self.judge(self.catalyst(), self.pvti(threshold=0.3))
         self.assertFailsOnly(judged, "the same threshold")
+        self.assertIn("recount 0.3, in situ 0.25", str(judged[2]["assertions"]))
 
     def test_runs_with_no_step_in_common_fail(self):
         # Nothing was compared: that must not pass as agreement.
@@ -251,6 +252,28 @@ class Verdict(Temp):
         sizes = [2] * 148 + [1, 3, 7]
         judged = self.judge(self.catalyst(), self.pvti({0: [8], 20: sizes}))
         self.assertFailsOnly(judged, "recounted from files")
+        self.assertIn(
+            "step 20: 151 spots of 307 cells in both, but the number with 1 "
+            "cell(s) is 0, not 1",
+            str(judged[2]["assertions"]),
+        )
+
+    def test_a_refused_launch_is_not_judged_by_what_is_there(self):
+        # 78: the run directories hold an earlier sweep's good runs.
+        status, passed, _ = self.judge(self.catalyst(), self.pvti(), launched=78)
+        self.assertNotEqual(status, 0)
+        self.assertNotIn("in situ and recounted", str(passed))
+
+    def test_a_build_of_other_source_fails(self):
+        catalyst = self.catalyst()
+        path = os.path.join(catalyst, "perf", "r", "metadata.json")
+        with open(path) as handle:
+            meta = json.load(handle)
+        meta["git"]["commit"] = "cd" * 20
+        with open(path, "w") as handle:
+            json.dump(meta, handle)
+        judged = self.judge(catalyst, self.pvti())
+        self.assertFailsOnly(judged, "catalyst: the build matches the checkout")
 
     def test_a_recount_with_a_missing_step_fails(self):
         judged = self.judge(self.catalyst(), self.pvti({0: [8]}))
@@ -609,6 +632,18 @@ class Scripts(Temp):
                 )
                 self.assertEqual(proc.returncode, 1, proc.stdout)
                 self.assertTrue(calls)
+
+    def test_a_job_stops_when_its_modules_refuse(self):
+        # Going on would replace the last runs, in the wrong environment.
+        for site in ("ibex", "shaheen"):
+            for end in ("return 1", "exit 1", "exit 0"):
+                with self.subTest(site=site, end=end):
+                    with open(os.path.join(self.dir, "other", "MODULES.sh"), "w") as f:
+                        f.write(end + "\n")
+                    script = "gs09_{0}_runScript.sbat".format(site)
+                    proc, calls = self.run_script(script, GS_BIN=self.other)
+                    self.assertEqual(proc.returncode, 1, proc.stdout)
+                    self.assertEqual(calls, [])
 
     def test_run_local_keeps_the_binary_a_modules_file_would_replace(self):
         for env in ({}, {"GS_BIN": self.other}):  # GS_BIN_CATALYST wins

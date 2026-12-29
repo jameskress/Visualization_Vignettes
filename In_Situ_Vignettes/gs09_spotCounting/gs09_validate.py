@@ -109,16 +109,22 @@ def differing_steps(ours, theirs, steps):
     out = []
     for step in steps:
         a, b = ours.get(step, {}), theirs.get(step, {})
-        if a != b:
-            out.append(
-                "step {0}: {1} spots of {2} cells, not {3} of {4}".format(
-                    step,
-                    sum(a.values()),
-                    sum(k * n for k, n in a.items()),
-                    sum(b.values()),
-                    sum(k * n for k, n in b.items()),
-                )
+        if a == b:
+            continue
+        found, other = (
+            "{0} spots of {1} cells".format(
+                sum(sizes.values()), sum(size * n for size, n in sizes.items())
             )
+            for sizes in (a, b)
+        )
+        if found != other:
+            out.append("step {0}: {1}, not {2}".format(step, found, other))
+            continue
+        size = min(s for s in set(a) | set(b) if a.get(s) != b.get(s))
+        out.append(
+            "step {0}: {1} in both, but the number with {2} cell(s) is {3}, "
+            "not {4}".format(step, found, size, a.get(size, 0), b.get(size, 0))
+        )
     return out
 
 
@@ -201,7 +207,7 @@ def judge_recount(ctx, run, insitu_expected, rows, sizes):
     ctx.assert_true(
         "pvti: the recount used the same threshold",
         record["threshold"] == THRESHOLD,
-        "{0}, not {1}".format(record["threshold"], THRESHOLD),
+        "recount {0}, in situ {1}".format(record["threshold"], THRESHOLD),
     )
     recount = read_recount(record)
     ctx.assert_true(
