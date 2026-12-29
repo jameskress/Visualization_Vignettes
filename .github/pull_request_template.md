@@ -35,7 +35,7 @@ organized). -->
 - [ ] A complete entry in `vignettes.json` (`check_submission.py` passes)
 - [ ] `ex` vignette: baselines blessed on KW61316 and looked at
 - [ ] `ex` vignette: `--no-metrics` pass on every active configuration in `Testing/machines.json` (not those in `Testing/retired_configurations.json`), table below
-- [ ] In situ vignette (`is`, `gs`): its own check (CTest test or validate script) passes on every site it names a run command for, table below
+- [ ] In situ vignette (`is`, `gs`): its own check (`is`: CTest test or validate script; `gs`: `run_local.sh` or the in situ suite) passes on every site it names a run command for, table below
 - [ ] At least two CodeRabbit reviews, every thread fixed or answered
 
 ## Results

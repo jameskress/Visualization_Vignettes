@@ -401,9 +401,9 @@ cp sites/shaheen/MODULES-ascent.sh <prefix>/MODULES.sh
 ```
 
 **The site rebuilds its ParaView under the same version.** The default
-`paraview/6.2.1-mesa` was 2026.11 at first and is 2026.12.3 since December
-2026. A binary runs only with the build it was linked to: with another one it
-finishes and then aborts at exit, for the reason below. So
+`paraview/6.2.1-mesa` was 2026.11 at first, 2026.12.3 on 28 Dec 2026 and
+2026.12.4 on 29 Dec. A binary runs only with the build it was linked to: with
+another one it finishes and then aborts at exit, for the reason below. So
 `MODULES-catalyst.sh` names one build and loads that one, whatever the default
 is, and `build-gs-catalyst.sh` links the same one. To move to a newer build,
 change `_vis2` in `MODULES-catalyst.sh` and build again into a new prefix.

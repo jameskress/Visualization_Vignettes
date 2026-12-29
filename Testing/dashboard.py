@@ -154,7 +154,7 @@ VIGNETTE_GROUPS = (
     (
         "Storage I/O",
         "How much the vignette read from and wrote to storage per run (each "
-        "panel names its unit: MB, or GB past 2 GB). "
+        "row of panels shares one unit: MB, or GB past 2 GB). "
         "Process tree: summed from <code>/proc/&lt;pid&gt;/io</code> over the "
         "vignette's processes (a lower bound). Slurm: the job steps' disk "
         "figures, for runs launched with srun. Two ways of counting, so they "
@@ -163,8 +163,8 @@ VIGNETTE_GROUPS = (
     ),
     (
         "Power and energy",
-        "Energy is per run, in J (kJ past 10 kJ); power is watts averaged over "
-        "the run. "
+        "Energy is per run (each row of panels shares one unit: J, or kJ past "
+        "10 kJ); power is watts averaged over the run. "
         "Each figure covers a different part of the machine, so they are "
         "never added: Energy and Mean node power are the whole node "
         "(whole-node jobs only; Mean node power on Cray nodes); Node energy "
@@ -182,11 +182,27 @@ VIGNETTE_GROUPS = (
         "GPU",
         "From <code>nvidia-smi</code> once a second during the vignette. "
         "Peak memory (MiB) and peak power (W) are the busiest GPU's; GPU energy "
-        "(J) is every GPU the job can see, idle ones included, and is part of "
+        "(each row of panels shares one unit: J, or kJ past 10 kJ) is every "
+        "GPU the job can see, idle ones included, and is part of "
         "the node's energy where both are recorded, not extra to it.",
         ("gpu_memory_peak_mib", "gpu_energy_joules", "gpu_power_peak_w"),
     ),
 )
+
+
+def floors_text(metrics):
+    """The floors below which a figure is not charted, in the recorded units
+    ("1 MB", "1 W or 1 J"). A row may be shown in GB or kJ, so "1 unit" beside
+    it read as 1 GB (pre-review of #271, 28 Dec 2026)."""
+    floors = []
+    for metric in metrics:
+        _, unit, floor = chart_info(metric)
+        text = "{0:g} {1}".format(floor, unit)
+        if text not in floors:
+            floors.append(text)
+    if len(floors) < 2:
+        return "".join(floors)
+    return ", ".join(floors[:-1]) + " or " + floors[-1]
 
 
 def chart_info(metric):
@@ -304,7 +320,7 @@ def _machine_sites():
     if not _MACHINE_SITES:
         try:
             entries = machines.load(REPO_ROOT)
-        except ValueError:
+        except (OSError, ValueError):
             entries = {}
         for config, entry in entries.items():
             site = entry.get("site") if isinstance(entry, dict) else None
@@ -387,6 +403,22 @@ def load_histories(repo_root=REPO_ROOT):
             if rows:
                 histories.setdefault((config, tool), {})[vignette] = rows
     return histories
+
+
+def vignettes_in_repo(repo_root=REPO_ROOT):
+    """{tool: {number: directory name}} of the vignettes in the repository,
+    with or without a recorded run or a baseline: the ex* directories that hold
+    a script (a leftover without one is no vignette). The one rule behind every
+    count on the site: the front page, the landing page and the gallery."""
+    found = {tool: {} for tool, _ in SUITES}
+    for tool, suite_dir in SUITES:
+        for path in sorted(
+            glob.glob(os.path.join(repo_root, suite_dir, "ex*", "*.py"))
+        ):
+            name = os.path.basename(os.path.dirname(path))
+            if VIGNETTE_RE.match(name):
+                found[tool][vignette_number(name)] = name
+    return found
 
 
 def load_retired(repo_root=REPO_ROOT):
@@ -648,23 +680,52 @@ STATUS = {
 STATUS_ORDER = ("pass", "fail", "ran_ok", "run_failed", "unknown")
 
 
+# Why a failed gate does not fail ParaView's ex00 and ex08 and VisIt's ex08 on
+# a --non_gpu_machine. It repeats what the record holds, the flag: not that the
+# vignette cannot run without a GPU (each does), nor that the run used none
+# (pre-review of #271).
+EXEMPT_REASON = (
+    "this run was started with --non_gpu_machine, the test suite's option for "
+    "a machine without a GPU, and there a failed check does not fail this "
+    "vignette: its saved result is from a machine with one"
+)
+
+
+def failed_gates(verdicts):
+    """The gates a record's verdicts say failed, whether or not they count."""
+    failed = [
+        name
+        for name in ("image", "numeric", "csv")
+        if verdicts.get(name) not in (None, "PASS")
+    ]
+    if not verdicts.get("run"):
+        failed.insert(0, "run")
+    if verdicts.get("text") is False:
+        failed.append("text")
+    return failed
+
+
+def exempt_gates(record):
+    """The failed gates that a record's GPU exemption excused, or []."""
+    verdicts = record.get("verdicts")
+    if not isinstance(verdicts, dict):
+        return []
+    excused = verdicts.get("passed") and verdicts.get("gpu_exempt")
+    return failed_gates(verdicts) if excused else []
+
+
 def status_of(record):
     """(status key, explanation) for one record."""
     verdicts = record.get("verdicts")
     if isinstance(verdicts, dict):
         if verdicts.get("passed"):
-            if verdicts.get("gpu_exempt"):
-                return "pass", "exempt: needs a GPU, run on a non-GPU machine"
+            excused = exempt_gates(record)
+            if excused:
+                return "pass", "exempt, although these failed: {0} ({1})".format(
+                    ", ".join(excused), EXEMPT_REASON
+                )
             return "pass", "all gates passed"
-        failed = [
-            name
-            for name in ("image", "numeric", "csv")
-            if verdicts.get(name) not in (None, "PASS")
-        ]
-        if not verdicts.get("run"):
-            failed.insert(0, "run")
-        if verdicts.get("text") is False:
-            failed.append("text")
+        failed = failed_gates(verdicts)
         return "fail", "failed: " + (", ".join(failed) or "unknown gate")
     if record.get("run_succeeded") is True:
         return "ran_ok", "the run succeeded (gate verdicts are recorded from schema 6)"
@@ -917,6 +978,21 @@ def status_chip(status, detail=""):
     )
 
 
+def status_cell(record):
+    """The status chip, and beside it the failed gates that an exemption
+    excused: ex00's text gate has no column of its own, and a title does not
+    show on a phone (pre-review of #271)."""
+    status, detail = status_of(record)
+    excused = exempt_gates(record)
+    return status_chip(status, detail) + (
+        " <span class='exempt' title='{0}'>exempt: {1} failed</span>".format(
+            esc(EXEMPT_REASON), esc(", ".join(excused))
+        )
+        if excused
+        else ""
+    )
+
+
 def page_names(configs):
     """{configuration: page file}, distinct for distinct names, never index.html.
 
@@ -1164,6 +1240,7 @@ gap:6px 24px;margin:8px 0 0;font-size:13px}
 gap:10px;margin-top:6px}
 .panel h4{margin:0;font-size:13px;font-weight:600}.panel h4 a{text-decoration:none}
 .muted{color:var(--muted)}
+.exempt{color:var(--ink2)}
 a{color:var(--ink)}
 .card{background:var(--surface);border:1px solid var(--ring);border-radius:10px;
 padding:12px 14px;margin:10px 0}
@@ -1200,6 +1277,8 @@ svg.chart.rows{max-width:860px}
 svg .grid{stroke:var(--grid);stroke-width:1}
 svg .axis{stroke:var(--axis);stroke-width:1}
 svg .rowline{stroke:var(--grid);stroke-width:1;stroke-dasharray:2 3}
+svg text{fill:var(--ink2);font-size:11px}
+svg .atitle{font-size:12px}
 svg .tick{fill:var(--muted);font-size:10px}
 svg .rowlabel{fill:var(--ink2);font-size:11px}
 svg .ref{stroke:var(--ink2);stroke-width:1;stroke-dasharray:4 3}
@@ -1801,7 +1880,9 @@ def range_ticks(lo, hi, target=3):
     return out
 
 
-def svg_run_chart(title, unit, points, style, drifted, system, runs=None, width=340):
+def svg_run_chart(
+    title, unit, points, style, drifted, system, runs=None, width=340, unit_values=None
+):
     """One metric over a machine's runs, x the run number (no date gaps).
 
     points: [(ts, version, value, why)] in run order, why as comparable_rows
@@ -1816,7 +1897,10 @@ def svg_run_chart(title, unit, points, style, drifted, system, runs=None, width=
     left, right, top, bottom = 46, 10, 14, 24
     runs = list(runs) if runs else [p[0] for p in points]
     number = {ts: i + 1 for i, ts in enumerate(runs)}
-    unit_shown, factor = display_unit(unit, [p[2] for p in points])
+    # unit_values: every value of a row of panels, so the row shares one unit.
+    unit_shown, factor = display_unit(
+        unit, unit_values if unit_values else [p[2] for p in points]
+    )
     values = [p[2] * factor for p in points]
     lo, hi = axis_range(values)
     n = len(runs)
@@ -1844,9 +1928,14 @@ def svg_run_chart(title, unit, points, style, drifted, system, runs=None, width=
     )
     for run in range_ticks(1, max(2, n), 4):
         if float(run).is_integer() and 1 <= run <= n:
+            # Centred under its run, except where half the label would pass the
+            # chart's right edge and be cut off.
+            x, anchor = sx(run), "middle"
+            if x + 3 * len("run {0}".format(int(run))) > width:
+                x, anchor = width - 1, "end"
             out.append(
-                '<text class="tick" x="{0:.1f}" y="{1}" text-anchor="middle">run {2}'
-                "</text>".format(sx(run), height - 7, int(run))
+                '<text class="tick" x="{0:.1f}" y="{1}" text-anchor="{2}">run {3}'
+                "</text>".format(x, height - 7, anchor, int(run))
             )
     marks = {}
     for when, changes in system:
@@ -1960,15 +2049,15 @@ def cell_tip(cell, old, new):
     if cls == "one":
         why = "one run at a version: no way to tell a change from noise yet"
     elif cls == "noise" and not cell.get("agree", True):
-        why = "not confirmed: the mean moved the other way (p = {0:.3f})".format(
-            cell["p"]
+        why = "not confirmed: the mean moved the other way ({0})".format(
+            p_phrase(cell["p"])
         )
     elif cls == "noise" and cell["p"] < SIG_P:
-        why = "below the 10% threshold (p = {0:.3f})".format(cell["p"])
+        why = "below the 10% threshold ({0})".format(p_phrase(cell["p"]))
     elif cls == "noise":
-        why = "within the noise (p = {0:.3f})".format(cell["p"])
+        why = "within the noise ({0})".format(p_phrase(cell["p"]))
     else:
-        why = "beyond the noise (p = {0:.3f})".format(cell["p"])
+        why = "beyond the noise ({0})".format(p_phrase(cell["p"]))
     return "{0} | {1} | v{2}: {3:,.3g} s ({4} run{5}) | v{6}: {7:,.3g} s ({8} run{9}) | {10}, {11}".format(
         cell["config"],
         vignette_title(cell["vignette"]),
@@ -2073,7 +2162,7 @@ def render_biggest(tool, old, cells, limit=12):
             "style='{2}:50%;width:{3:.1f}%'></b></span> <span class='num'>{4}</span>"
             "</td><td><a href='{5}'>{6}</a></td><td>{7}</td><td class='num'>{8:,.3g} s"
             "</td><td class='num'>{9:,.3g} s</td><td class='num'>{10} / {11}</td>"
-            "<td class='num'>{12:.3f}</td></tr>".format(
+            "<td class='num'>{12}</td></tr>".format(
                 esc(cell_tip(c, old, new)),
                 c["cls"],
                 side,
@@ -2086,7 +2175,7 @@ def render_biggest(tool, old, cells, limit=12):
                 c["new_s"],
                 c["n_old"],
                 c["n_new"],
-                c["p"],
+                esc(p_text(c["p"])),
             )
         )
     out.append("</tbody></table></div>")
@@ -2256,8 +2345,8 @@ def svg_latest_bars(runs, unit="s"):
         "<svg class='chart wide' viewBox='0 0 {0} {1}' role='img' "
         "aria-label='Latest time on each machine, fastest first'>".format(width, height)
     ]
-    # Five gridlines at round values, labelled, from zero.
-    step = nice_step(top_value / 4.0)
+    # Three to seven gridlines at round values, labelled, from zero.
+    step = nice_step(top_value / 6.0)
     tick = 0.0
     while tick <= top_value * 1.001:
         x = left + tick * scale
@@ -2292,7 +2381,7 @@ def svg_latest_bars(runs, unit="s"):
         )
         out.append(
             "<text x='{0}' y='{1}' text-anchor='end' class='dlabel'>{2}</text>"
-            "<rect class='s{3}' x='{0}' y='{4}' width='{5:.1f}' height='{6}' rx='3'>"
+            "<rect class='s{3}' x='{12}' y='{4}' width='{5:.1f}' height='{6}' rx='3'>"
             "<title>{7}</title></rect>"
             "<text x='{8:.1f}' y='{1}' class='dlabel'>{9} {10} &middot; {11}</text>".format(
                 left - 8,
@@ -2307,6 +2396,7 @@ def svg_latest_bars(runs, unit="s"):
                 fmt(seconds, 2),
                 esc(unit),
                 esc(long_date(ts)),
+                left,
             )
         )
     out.append("</svg>")
@@ -2403,11 +2493,18 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
     def metric_panels(metric, title, unit, floor=0.0):
         """One run-history panel per machine with values of `metric`."""
         panels = []
+        kept = {}
         for c in configs:
-            rows = histories[(c, tool)][vignette]
-            series = comparable_rows(rows, metric)
-            if not series or max(value for _, _, value, _ in series) < floor:
+            series = comparable_rows(histories[(c, tool)][vignette], metric)
+            if series and max(value for _, _, value, _ in series) >= floor:
+                kept[c] = series
+        # One unit for the whole row: MB beside GB cannot be read across.
+        row_values = [value for series in kept.values() for _, _, value, _ in series]
+        for c in configs:
+            if c not in kept:
                 continue
+            rows = histories[(c, tool)][vignette]
+            series = kept[c]
             drifted = {
                 ts: drift.describe(r)
                 for ts, (results, _) in drifts[c].items()
@@ -2420,7 +2517,14 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                 for ts, rec, value, why in series
             ]
             svg, unit_shown = svg_run_chart(
-                title, unit, points, style, drifted, system, [ts for ts, _ in rows]
+                title,
+                unit,
+                points,
+                style,
+                drifted,
+                system,
+                [ts for ts, _ in rows],
+                unit_values=row_values,
             )
             panels.append(
                 "<div class='panel'><h4><span class='swatch s{0}'></span>"
@@ -2470,7 +2574,7 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                 "<details class='group'><summary><h2>{0}</h2> <span class='muted'>"
                 "{1} figure{2}</span></summary><p class='note'>{3} "
                 "Only machines that recorded the figure are shown; one whose every "
-                "value is under 1 unit (noise, such as the few bytes Slurm reports "
+                "value is under {5} (noise, such as the few bytes Slurm reports "
                 "for a vignette that writes nothing) is left out.</p>{4}"
                 "</details>".format(
                     esc(group),
@@ -2478,6 +2582,7 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                     "" if len(parts) == 1 else "s",
                     note,
                     "".join(parts),
+                    esc(floors_text(metrics)),
                 )
             )
     body = (
@@ -2543,10 +2648,18 @@ HOW_TO_READ = (
     ),
     (
         "\u2713 \u2717",
-        "pass / fail over every comparison gate (image, numbers, CSV); \u25cf \u25cb "
+        "pass / fail over every comparison gate (image, numbers, CSV, text); \u25cf \u25cb "
         "for older runs that only say whether the vignette finished. Stale: no run "
         "in {0} days, or the last run used an older version than the one the suite "
         "tests by default.",
+    ),
+    (
+        "Exempt",
+        "a check failed, and that does not fail the vignette. It applies to "
+        "ParaView's ex00 and ex08 and VisIt's ex08, whose saved results "
+        "(baselines) are from a machine with a GPU, on a machine that the suite "
+        "is told has none (--non_gpu_machine). The checks that failed are named "
+        "beside the word.",
     ),
 )
 
@@ -2720,7 +2833,10 @@ def render_freshness(states, configs, now):
     )
 
 
-def render_index(histories, states, generated, now=None):
+def render_index(histories, states, generated, now=None, in_repo=None):
+    """The dashboard's front page. in_repo: vignettes_in_repo's result; a new
+    vignette is in the suite before its first recorded run (28 Dec 2026: the
+    page said 15 VisIt vignettes while the repository had 16)."""
     speed_section, speed_script = render_speed_index(histories, states)
     now = now or datetime.datetime.now()
     configs = sorted({config for config, _ in histories}, key=site_order)
@@ -2739,10 +2855,8 @@ def render_index(histories, states, generated, now=None):
         for c in active
         if any((c, t) in states and states[(c, t)]["stale"] for t in TOOLS)
     ]
-    vignette_count = {
-        tool: len({v for (c, t), vs in histories.items() if t == tool for v in vs})
-        for tool in TOOLS
-    }
+    if in_repo is None:
+        in_repo = vignettes_in_repo()
     pins = "ParaView {0}, VisIt {1}".format(
         CURRENT_PINS["ParaView"], CURRENT_PINS["VisIt"]
     )
@@ -2753,10 +2867,12 @@ def render_index(histories, states, generated, now=None):
         "<p class='lede'>{0} ParaView and {1} VisIt vignettes on {2} active "
         "configurations at {3} sites, each shown at its own latest run. "
         "<a href='machines.html'>What each machine is</a>.</p>".format(
-            vignette_count["ParaView"],
-            vignette_count["VisIt"],
+            len(in_repo["ParaView"]),
+            len(in_repo["VisIt"]),
             len(active),
-            len({site_of(c) for c in active}),
+            # "Other" is no site, only a name nothing describes; the landing
+            # page leaves it out too.
+            len({site_of(c) for c in active} - {"Other"}),
         ),
         render_freshness(states, active, now),
         "<div class='summary'>{0}{1}{2}<span class='pill'>Tested by default: "
@@ -3171,7 +3287,33 @@ def build_text(record):
 def verdict_text(verdicts, key):
     if not verdicts:
         return NOT_RECORDED
-    return esc(verdicts.get(key) or "")
+    value = verdicts.get(key) or ""
+    # An exempt vignette passes on a --non_gpu_machine; a failed gate is
+    # expected there, and a bare FAIL beside "pass" read as a contradiction.
+    # Any verdict other than PASS gets the label (ERROR, MISSING OUTPUT and NO
+    # BASELINE contradict "pass" the same way) and stays visible after it
+    # (CodeRabbit on #271).
+    if (
+        value not in ("", "PASS")
+        and verdicts.get("passed")
+        and verdicts.get("gpu_exempt")
+    ):
+        return "<span class='exempt' title='{0}'>exempt</span>: {1}".format(
+            esc(EXEMPT_REASON), esc(value)
+        )
+    return esc(value)
+
+
+def p_text(p):
+    """A p-value as plain text: three decimals, never a bare 0.000. Escape it
+    where it goes into HTML."""
+    return "< 0.001" if p < 0.001 else "{0:.3f}".format(p)
+
+
+def p_phrase(p):
+    """ "p < 0.001" or "p = 0.043", for a sentence."""
+    text = p_text(p)
+    return "p " + text if text.startswith("<") else "p = " + text
 
 
 def render_vignette_card(tool, vignette, rows, style, system):
@@ -3218,7 +3360,7 @@ def render_vignette_card(tool, vignette, rows, style, system):
         if not series:
             continue
         if max(value for _, _, value, _ in series) < floor:
-            hidden.append(title)
+            hidden.append("{0} (under {1})".format(title, floors_text([metric])))
             continue
         drifted = {
             ts: drift.describe(r)
@@ -3245,7 +3387,7 @@ def render_vignette_card(tool, vignette, rows, style, system):
             "<div class='note'>x is this machine's run number, colour and shape the "
             "tool version. Hollow: not comparable with the latest run (older vignette "
             "code, or measured differently).{0}</div>".format(
-                " Not charted, every value under 1 unit: {0}.".format(
+                " Not charted, every value too small to matter: {0}.".format(
                     esc(", ".join(hidden))
                 )
                 if hidden
@@ -3266,7 +3408,6 @@ def render_vignette_card(tool, vignette, rows, style, system):
         )
     )
     for ts, record in reversed(rows):
-        status, detail = status_of(record)
         read = record.get("io_read_mb", record.get("disk_read_mb"))
         write = record.get("io_write_mb", record.get("disk_write_mb"))
         scope = (
@@ -3286,7 +3427,7 @@ def render_vignette_card(tool, vignette, rows, style, system):
                 esc(str(ts)[:19].replace("T", " ")),
                 esc(record.get("run_id") or ""),
                 esc(drift.tool_version(record)),
-                status_chip(status, detail),
+                status_cell(record),
                 fmt(record.get("execution_time")),
                 fmt(record.get("cpu_seconds")),
                 fmt(record.get("memory_usage_mb"), 0),
@@ -3321,7 +3462,6 @@ def render_tool_section(tool, vignettes, state, style, system):
         "<th>Build</th><th>Baseline</th><th>Drift</th></tr></thead><tbody>",
     ]
     for vignette, ts, record, drifted, judged in state["latest"]:
-        status, detail = status_of(record)
         verdicts = record.get("verdicts")
         if drifted:
             drift_cell = " ".join(
@@ -3345,7 +3485,7 @@ def render_tool_section(tool, vignettes, state, style, system):
                 esc(vignette),
                 esc(short_date(ts)),
                 esc(drift.tool_version(record)),
-                status_chip(status, detail),
+                status_cell(record),
                 verdict_text(verdicts, "image"),
                 verdict_text(verdicts, "numeric"),
                 fmt(record.get("execution_time")),
@@ -3393,11 +3533,35 @@ MACHINE_LABELS = (
 
 
 def public_machines(repo_root=REPO_ROOT):
-    """{public configuration name: entry with host names scrubbed}."""
-    return {
-        public_text(config): scrub(entry)
-        for config, entry in machines.load(repo_root).items()
-    }
+    """{public configuration name: entry with host names scrubbed}.
+
+    A file or an entry that cannot be read is left out with a warning, as
+    dashboard.yml promises for a push to master: the results must still be
+    published. A pull request is stopped by check_submission.py."""
+    try:
+        entries = machines.load(repo_root)
+    except (OSError, ValueError) as exc:
+        print(
+            "WARNING: {0} cannot be read, so no machine is described: "
+            "{1}".format(machines.MACHINES_FILE, exc),
+            file=sys.stderr,
+        )
+        return {}
+    out = {}
+    for config, entry in entries.items():
+        # Null numbers are fine here: check_submission.py knows which
+        # configurations are retired, and the page says "not recorded".
+        problems = machines.entry_problems(config, entry, retired=True)
+        if problems:
+            print(
+                "WARNING: {0}: not described: {1}".format(
+                    machines.MACHINES_FILE, "; ".join(problems)
+                ),
+                file=sys.stderr,
+            )
+            continue
+        out[public_text(config)] = scrub(entry)
+    return out
 
 
 def machine_value(key, value):
@@ -3469,7 +3633,7 @@ def render_machines_page(described, configs, states, generated):
     missing = [c for c in configs if c not in described]
     if missing:
         body.append(
-            "<p class='banner'>No description yet: {0}.</p>".format(
+            "<p class='banner'>No description available: {0}.</p>".format(
                 esc(", ".join(missing))
             )
         )
@@ -3503,8 +3667,8 @@ def render_config(config, tools, states, styles, generated, machine=None):
         ),
         render_machine(config, machine, heading=False, folded=True)
         if machine
-        else "<p class='banner'>This machine has no description in "
-        "Testing/machines.json yet.</p>",
+        else "<p class='banner'>No description of this machine is available "
+        "from Testing/machines.json.</p>",
         "<p class='banner'>Retired {0}{1}. Kept for its history; no runs are "
         "expected.</p>".format(
             esc(retired.get("since")),
@@ -3583,7 +3747,11 @@ def build_site(out_dir, repo_root=REPO_ROOT, generated=None, now=None):
     PAGE_NAMES.clear()
     PAGE_NAMES.update(page_names({config for config, _ in histories}))
     with open(os.path.join(out_dir, "index.html"), "w") as handle:
-        handle.write(render_index(histories, states, generated, now))
+        handle.write(
+            render_index(
+                histories, states, generated, now, vignettes_in_repo(repo_root)
+            )
+        )
     described = public_machines(repo_root)
     all_configs = sorted({config for config, _ in histories}, key=site_order)
     with open(os.path.join(out_dir, "machines.html"), "w") as handle:
