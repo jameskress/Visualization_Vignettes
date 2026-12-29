@@ -1156,24 +1156,8 @@ EXE_SIM="{bin_path}/gray-scott"
 EXE_STAGE="{bin_path}/analysis-reader"
 OUTPUT_DIR="{output_dir}"
 
-# Ensure a clean slate for SST contact files
-rm -f $OUTPUT_DIR/data/*.sst
-
-mkdir -p $OUTPUT_DIR/data
-lfs setstripe -c -1 $OUTPUT_DIR/data
+mkdir -p $OUTPUT_DIR
 cd $OUTPUT_DIR
-# Timer directories an earlier job left unreduced (its reduction failed or
-# never ran) are set aside, so this job's reduction never takes them for this
-# job's: the Catalyst timers carry no run record to check.
-for d in reader_timers catalyst_timers; do
-    if [ -d $OUTPUT_DIR/$d ]; then
-        # Unique, so a requeued job (same ID) never moves it inside an
-        # earlier set-aside directory.
-        aside=$OUTPUT_DIR/$d.before$SLURM_JOB_ID.$(date +%s)
-        mv $OUTPUT_DIR/$d $aside && echo "Set aside an earlier job's $d/ as $(basename $aside)"
-    fi
-done
-
 # A stuck shutdown no longer needs a watchdog: both programs write their
 # results and timings first, then give teardown teardown_timeout_s seconds
 # (default 300) before exiting with status 0 (#75).
@@ -1212,6 +1196,29 @@ for i in $(seq 121); do
     echo "Waiting for reduction job $LOCK_JOB of an earlier run to finish ($i)"
     sleep 30
 done
+# After the wait: the reduction of an earlier data run deletes data/.
+# Ensure a clean slate for SST contact files.
+rm -f $OUTPUT_DIR/data/*.sst
+mkdir -p $OUTPUT_DIR/data
+lfs setstripe -c -1 $OUTPUT_DIR/data
+# Timer directories an earlier job left unreduced (its reduction failed or
+# never ran) are set aside, so this job's reduction never takes them for this
+# job's: the Catalyst timers carry no run record to check. Only after the wait
+# above: a reduction still running reads, archives and deletes these
+# directories.
+for d in reader_timers catalyst_timers; do
+    if [ -d $OUTPUT_DIR/$d ]; then
+        # Unique, so a requeued job (same ID) never moves it inside an
+        # earlier set-aside directory.
+        aside=$OUTPUT_DIR/$d.before$SLURM_JOB_ID.$(date +%s)
+        if ! mv $OUTPUT_DIR/$d $aside; then
+            echo "JOB ABORTED: could not set an earlier job's $d/ aside."
+            exit 1
+        fi
+        echo "Set aside an earlier job's $d/ as $(basename $aside)"
+    fi
+done
+{ascent_image_times}
 # Which build made every library the two programs load (written only now, once
 # this job owns the run directory, so the report and the measurements beside
 # it always belong to the same job; the report also names its job): per program, each
@@ -1879,6 +1886,17 @@ if [ -n "${{RUN_JOB_ID:-}}" ] && [ -n "$OWNER_RUN" ] && [ "$OWNER_RUN" != "$RUN_
     echo "Job $OWNER_RUN, a later run, owns $OUTPUT_DIR; this reduction (for job $RUN_JOB_ID) does nothing."
     exit 0
 fi
+# By hand, the job has to be named: this directory may hold the measurements
+# of several, and one job's must not be taken for another's. Only a run from
+# before run_job.txt has no job to name.
+if [ -z "${{RUN_JOB_ID:-}}" ] && [ -e $OUTPUT_DIR/run_job.txt ]; then
+    echo "RUN_JOB_ID is not set; not reducing. The last job here was ${{OWNER_RUN:-unknown}}."
+    echo "Once it has ended, and if its log has a 'PHASE run_start' line, use:"
+    echo "  sbatch --export=ALL,RUN_JOB_ID=${{OWNER_RUN:-<run job>}} $OUTPUT_DIR/reduce.sbat"
+    echo "Without that line it measured nothing, and this would clear an earlier job's"
+    echo "results: sites/shaheen/README.md, \"Reducing a run again\", says what to do."
+    exit 1
+fi
 {data_cleanup}
 # Archive a directory atomically: write the archive under a temporary name,
 # rename it, then remove the directory.
@@ -1893,9 +1911,11 @@ archive() {{
 # older results fall back to the telemetry's <id>_tel_job.txt). If it is
 # not this reduction's job, clear every measurement export first, before
 # anything can fail or exit, so this job never ends up beside an earlier
-# job's summary or CSVs. Without RUN_JOB_ID (a reduction run by hand) the
-# exports are taken as this job's.
+# job's summary or CSVs. Without RUN_JOB_ID (a run from before run_job.txt)
+# the exports are taken as this job's. The Ascent CSV is always made again
+# from its job's own log (5. below), so it is cleared for every reduction.
 OWN_EXPORTS=1
+rm -f "{results_dir}/{id}_ascent.csv"
 if [ -n "${{RUN_JOB_ID:-}}" ]; then
     OWNER=$(cat "{results_dir}/{id}_reduced_job.txt" 2>/dev/null \\
         || cat "{results_dir}/{id}_tel_job.txt" 2>/dev/null)
@@ -1949,7 +1969,7 @@ done
 # run record names a job other than this reduction's: that directory is then
 # neither reduced nor exported, and the earlier job's exports are removed, so
 # this job's results never carry another job's measurements. Without
-# RUN_JOB_ID (a reduction run by hand), and for records from before
+# RUN_JOB_ID (a run from before run_job.txt), and for records from before
 # slurm_job_id, everything is taken as before.
 other_job() {{
     [ -n "${{RUN_JOB_ID:-}}" ] && [ -f "$1" ] && grep -q slurm_job_id "$1" \\
@@ -2007,6 +2027,18 @@ if [ -d "$OUTPUT_DIR/catalyst_timers" ]; then
     else
         echo "Reduction of catalyst_timers failed; catalyst_timers/ kept."
     fi
+fi
+
+# 5. Ascent image write times (ascent_timers.py; empty, not 0, from an Ascent
+#    without the image-times patch). The log carries its job's ID and stays
+#    where the run wrote it: one small file, never archived, so no other
+#    job's times can be taken for this one's.
+ASCENT_LOG=$OUTPUT_DIR/ascent_images_${{RUN_JOB_ID:-none}}.txt
+if [ -f "$ASCENT_LOG" ]; then
+    echo "Reducing $ASCENT_LOG..."
+    python "$(dirname "$REDUCE")/ascent_timers.py" "$ASCENT_LOG" \\
+        "$OUTPUT_DIR/data" "{results_dir}/{id}_ascent.csv" \\
+        || echo "Reduction of $ASCENT_LOG failed."
 fi
 
 {telemetry_reduce}echo "PHASE reduce_end $(date +%s.%N)"
@@ -2149,7 +2181,7 @@ sleep {seconds}
 echo "PHASE idle_end $(date +%s.%N)"
 """
 
-TELEMETRY_REDUCE = """# 5. Telemetry (--telemetry): Slurm's step accounting, once the run's steps
+TELEMETRY_REDUCE = """# 6. Telemetry (--telemetry): Slurm's step accounting, once the run's steps
 #    are final (the database lags about a minute), then a summary and an
 #    archive of the per-node samples.
 # The run's job passes its ID (RUN_JOB_ID); to rerun by hand, use
@@ -2512,6 +2544,27 @@ def ascent_renders(exp):
     return backend == "ascent" and any(
         w in exp["workload"] for w in ("rendering", "volume", "isosurface")
     )
+
+
+# Ascent renders and saves an image in one filter, so its own timings cannot
+# tell the two apart. An Ascent with patches/ascent-0.9.6-image-times.patch
+# appends each image's encode and write time to this file (#255); any other
+# ignores the variable. Only the rank that saves the images writes (rank 0).
+# One file per job, emptied first: a requeued job keeps its ID, and Ascent
+# appends. The times are optional: if the file cannot be emptied or made (no
+# inodes left), the run renders without it, and has no <id>_ascent.csv. Only
+# an earlier attempt's file that cannot be removed either stops the job: its
+# times would be taken for this one's.
+ASCENT_IMAGE_TIMES = """export ASCENT_IMAGE_TIMES=$OUTPUT_DIR/ascent_images_$SLURM_JOB_ID.txt
+if ! : > $ASCENT_IMAGE_TIMES; then
+    if ! rm -f $ASCENT_IMAGE_TIMES; then
+        echo "JOB ABORTED: could not empty or remove $ASCENT_IMAGE_TIMES."
+        exit 1
+    fi
+    echo "WARNING: could not write $ASCENT_IMAGE_TIMES; this run's image write times are not recorded."
+    unset ASCENT_IMAGE_TIMES
+fi
+"""
 
 
 def reader_env(exp):
@@ -3976,6 +4029,7 @@ def generate_scripts(args):
             gallium_driver="softpipe" if exp.get("paper") == "paper1" else "llvmpipe",
             mesa_cache_line="" if exp.get("paper") == "paper1" else MESA_CACHE_LINE,
             inline_viz_env=inline_viz_env(exp, args.telemetry),
+            ascent_image_times=ASCENT_IMAGE_TIMES if ascent_renders(exp) else "",
         )
 
         reduce_content = REDUCE_TEMPLATE.format(
