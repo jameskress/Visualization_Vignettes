@@ -2253,7 +2253,7 @@ class ThirdReview(StagingBase):
             def wait(self):
                 raise KeyboardInterrupt
 
-        def stop(process):
+        def stop(process, **_):
             raise KeyboardInterrupt  # the second Ctrl-C, in the grace period
 
         keep = []
@@ -2795,7 +2795,7 @@ class ThirdPreReview(StagingBase):
         # the group gone and called it a clean end.
         calls = []
 
-        def stop(process):
+        def stop(process, **_):
             calls.append(1)
             if len(calls) == 1:
                 raise SystemExit(143)
