@@ -28,6 +28,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import check_submission  # noqa: E402
 import run_tests  # noqa: E402
 
 FAKE_RUN_LOCAL = r"""#!/bin/bash
@@ -43,7 +44,7 @@ for r in $RANKS; do
     [ -n "${FAKE_NO_BUILD:-}" ] || cat > "$run/gs_build.json" <<JSON
 {"commit": "abc123", "describe": "v1-2-gabc123", "dirty": false,
  "install": "/sw/gs/$v/bin", "provenance": "/sw/gs/build-provenance.json",
- "modules": ["PrgEnv-gnu", "paraview/6.2.1"], "spec_hash": "h$v"}
+ "modules": ["PrgEnv-gnu", "paraview/6.2.1"${FAKE_MODULE:+, \"$FAKE_MODULE\"}], "spec_hash": "h$v"}
 JSON
     perf="$run/perf/20261212-120000_${v}_np$r"
     mkdir -p "$perf"
@@ -58,12 +59,12 @@ JSON
 JSON
   done
   cat > "$OUT/np$r/gs99_demo_results.json" <<JSON
-{"vignette": "gs99_demo", "status": "$STATUS", "message": "",
+{"vignette": "gs99_demo", "status": "$STATUS", "message": "${FAKE_MESSAGE:-}",
  ${FAKE_IMAGES:+\"images\": $FAKE_IMAGES,}
  "assertions": [
    {"name": "ascent: final image matches the baseline", "passed": true, "detail": ""},
    {"name": "catalyst: final image ${FAKE_CATALYST_NAME:-matches the baseline}",
-    "passed": ${FAKE_CATALYST:-true}, "detail": ""},
+    "passed": ${FAKE_CATALYST:-true}, "detail": "${FAKE_DETAIL:-}"},
    {"name": "catalyst: step log complete", "passed": ${FAKE_STEPLOG:-true}, "detail": ""}]}
 JSON
   csv="$OUT/np$r/gs99_demo_insitu_timing.csv"
@@ -117,6 +118,9 @@ class Runner(unittest.TestCase):
             "FAKE_CATALYST",
             "FAKE_CATALYST_NAME",
             "FAKE_STEPLOG",
+            "FAKE_DETAIL",
+            "FAKE_MESSAGE",
+            "FAKE_MODULE",
             "FAKE_IMAGES",
             "FAKE_NO_BUILD",
             "FAKE_NO_CSV",
@@ -182,6 +186,15 @@ class Runner(unittest.TestCase):
         self.assertNotEqual(ascent["build_install_id"], catalyst["build_install_id"])
         self.assertNotIn("/sw/gs", json.dumps(result["insitu"]))
 
+    def test_a_module_loaded_by_its_path_is_recorded_without_it(self):
+        for path in ("/home/someone/modules/mpi/5", "~/modules/mpi", "C:/modules/mpi"):
+            with self.subTest(path=path):
+                os.environ["FAKE_MODULE"] = path
+                _, result = self.run_it("--tool", "insitu")
+                for entry in result["insitu"]:
+                    self.assertEqual(entry["build_modules"][2:], ["<...>"])
+                self.assertEqual(check_submission.private_paths(result["insitu"]), [])
+
     def test_without_gs_build_json_the_build_fields_are_null(self):
         os.environ["FAKE_NO_BUILD"] = "1"
         code, result = self.run_it("--tool", "insitu")
@@ -189,6 +202,34 @@ class Runner(unittest.TestCase):
         ascent = {e["variant"]: e for e in result["insitu"]}["ascent"]
         for key in ("build_commit", "build_modules", "build_install_id"):
             self.assertIsNone(ascent[key])
+
+    def test_a_failed_verdict_says_which_check_failed(self):
+        # Only "run_local.sh exited 1 (results JSON status failed)" was shown:
+        # a gray-scott of other source looked like any other failure.
+        os.environ.update(
+            FAKE_STATUS="failed",
+            FAKE_EXIT="1",
+            FAKE_MESSAGE="1 assertion(s) failed",
+            FAKE_CATALYST_NAME="is right",
+            FAKE_CATALYST="false",
+            FAKE_DETAIL="built from abc, " + "x" * 5000,
+        )
+        code, result = self.run_it("--tool", "insitu")
+        self.assertEqual(code, 1)
+        self.assertIn("run_local.sh exited 1", result["error"])
+        self.assertIn("catalyst: final image is right (built from abc", result["error"])
+        self.assertLess(len(result["error"]), 1000)
+
+    def test_a_refused_launch_says_so_and_where_the_reason_is(self):
+        os.environ.update(
+            FAKE_STATUS="error",
+            FAKE_EXIT="1",
+            FAKE_MESSAGE="RuntimeError: ascent did not run",
+        )
+        code, result = self.run_it("--tool", "insitu")
+        self.assertEqual(code, 1)
+        self.assertIn("RuntimeError: ascent did not run", result["error"])
+        self.assertIn(os.path.join("Testing", "error.log"), result["error"])
 
     def test_image_verdict_is_the_baseline_assertion(self):
         os.environ["FAKE_CATALYST"] = "false"
@@ -894,6 +935,15 @@ class Runner(unittest.TestCase):
         with open(source) as fh:
             self.assertIn(
                 '"{0}' + run_tests.BASELINE_ASSERTION + '".format(label)', fh.read()
+            )
+
+    def test_the_build_records_name_is_the_launchers(self):
+        source = os.path.join(
+            os.path.dirname(HERE), "In_Situ_Vignettes", "common", "gs_vignette.py"
+        )
+        with open(source) as fh:
+            self.assertIn(
+                '\nBUILD_RECORD = "{0}"\n'.format(run_tests.GS_BUILD_FILE), fh.read()
             )
 
 

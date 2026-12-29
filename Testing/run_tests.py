@@ -1893,7 +1893,7 @@ def run_local_paraview(script_path, vignette_args, output_dir, args):
 # results JSON per rank count in output/np<R>/, which is the verdict, as for
 # VisIt; the record gains an "insitu" list built from what each run left.
 INSITU_RUNNER = "run_local.sh"
-GS_BUILD_FILE = "gs_build.json"  # gs_vignette.BUILD_INFO_FILE
+GS_BUILD_FILE = "gs_build.json"  # gs_vignette.BUILD_RECORD
 INSITU_LAUNCHERS = ("mpiexec", "mpirun", "srun")
 # Others a site's job script may name; the record can too.
 KNOWN_LAUNCHERS = INSITU_LAUNCHERS + (
@@ -2218,7 +2218,7 @@ def insitu_entries(output_root, ranks, document, started_at=None):
                 # From the launcher's gs_build.json: null when it could not
                 # write one, and modules also for a build with no record.
                 "build_commit": build.get("commit"),
-                "build_modules": build.get("modules"),
+                "build_modules": _public_modules(build.get("modules")),
                 "build_install_id": _install_id(build.get("install")),
                 "startup": meta.get("startup"),
                 "startup_after_loop": summary.get("startup_after_loop"),
@@ -2248,6 +2248,37 @@ def _last_line(path):
     except OSError:
         return None
     return lines[-1] if lines else None
+
+
+def _public_modules(modules):
+    """The build's modules, for a published record: one loaded by its path is
+    named by it, and a path can hold a user's name."""
+    if not isinstance(modules, list):
+        return modules
+    return [
+        "<...>" if re.match(r"[/~$\\]|\.\.?/|[A-Za-z]:", str(module)) else module
+        for module in modules
+    ]
+
+
+def _why_it_failed(document, stderr_log):
+    """What the validator's results say went wrong, for the suite's report: the
+    checks that failed, or why it could not judge the run."""
+    failed = [
+        "{0} ({1})".format(a.get("name"), a.get("detail") or "no detail")
+        for a in document.get("assertions") or []
+        if not a.get("passed")
+    ]
+    if document.get("status") == "failed" and failed:
+        shown = [
+            text if len(text) <= 300 else text[:300] + "..." for text in failed[:2]
+        ]
+        if len(failed) > 2:
+            shown.append("and {0} more".format(len(failed) - 2))
+        return "; ".join(shown)
+    return "{0}. See {1}".format(
+        document.get("message") or "no reason given", stderr_log
+    )
 
 
 def _apply_insitu_verdict(payload, output_root, ranks, started_at):
@@ -2293,8 +2324,11 @@ def _apply_insitu_verdict(payload, output_root, ranks, started_at):
     payload.pop("skipped", None)
     if returncode:
         # Covers a skip too: a skipped vignette exits 0.
-        payload["error"] = "{0} exited {1} (results JSON status {2})".format(
-            INSITU_RUNNER, returncode, status
+        payload["error"] = "{0} exited {1} (results JSON status {2}): {3}".format(
+            INSITU_RUNNER,
+            returncode,
+            status,
+            _why_it_failed(document, payload.get("stderr_log")),
         )
     elif status == "skipped":
         payload["succeeded"] = True

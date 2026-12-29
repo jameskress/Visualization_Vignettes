@@ -4076,8 +4076,8 @@ def preflight(args, example_dirs=None):
     but the run is fine anyway; it is an escape hatch, not a default.
     """
     if is_insitu(args.test_type):
-        # The gray-scott vignettes read no generated fixtures; each launch
-        # checks its own build against the checkout instead (gs_vignette).
+        # The gray-scott vignettes read no generated fixtures. That each run's
+        # build is of this checkout, its verdict checks (gs_vignette).
         print("Preflight: not needed for the in situ suite.")
         return True
     try:

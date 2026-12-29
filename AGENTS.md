@@ -109,8 +109,9 @@ Rules that are not negotiable:
 * **Code that signals a process group refuses any id of 1 or less, and its own
   group.** `killpg(1)` is `kill(-1)`: every process of the user. A test's fake
   child with `pid = 1` logged the workstation's owner out three times (15 and
-  28 Dec 2026). Signal through `test_suite._signal_group`, give fakes a pid that
-  cannot exist, and run a test that sends signals in its own PID namespace
+  28 Dec 2026). Signal through `test_suite._signal_group` or
+  `run_tests._stop_group`, give fakes a pid that cannot exist, and run a test
+  that sends signals in its own PID namespace
   (`bwrap --dev-bind / / --unshare-pid --proc /proc --die-with-parent ...`). A
   test killed by a signal is diagnosed by reading the code, never by rerunning it.
 * **Deleting, blessing and "succeeded" need evidence that it is safe, never the
