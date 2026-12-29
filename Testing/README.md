@@ -684,8 +684,9 @@ shows every configuration's entry in `Testing/machines.json`, grouped by
 site, and each configuration page opens with its own (the fields, and why
 they are mandatory: `Testing/machines.py` and ADD_YOUR_SITE.md, *Describe
 your machine*). The landing page says what the project
-is, gives the headline numbers from the records (vignettes, configurations,
-tool versions, the latest pass rate) and links to everything else. A new
+is, gives the headline numbers (the vignettes in the repository, recorded or
+not, as on the dashboard's front page; configurations, tool versions and the
+latest pass rate from the records) and links to everything else. A new
 vignette number needs its one-line description in `ABOUT` in `dashboard.py`;
 `test_site_pages.py` fails until it has one. `.github/workflows/dashboard.yml`
 publishes all three, and rebuilds them when a baseline changes. The design
@@ -737,7 +738,7 @@ without script both show. Then:
   - *Like for like.* A row is averaged over the vignettes of its most
     complete version (so a partial run at a new version does not shrink it);
     a version lacking some of them is marked with a corner tick and covers
-    only the ones it has. Rows with fewer than all vignettes say "(12 of 13)".
+    only the ones it has. Rows with fewer than all vignettes say how many they cover, "(n of m)".
     Each machine and vignette keeps to its latest record's way of measuring
     CPU, memory or energy (the scope fields), so a change of method is never
     read as a change between versions.
