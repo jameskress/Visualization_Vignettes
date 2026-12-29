@@ -104,7 +104,10 @@ function(add_insitu_vignette NAME)
 
   add_executable(${NAME} ${V_SOURCES})
   target_link_libraries(${NAME} PRIVATE insitu_common ${V_LIBS})
-  install(TARGETS ${NAME} RUNTIME DESTINATION .)
+  # As a file, not a target: for a target it installs, CMake ends the library
+  # path of the built program with ":", which the loader reads as the current
+  # directory.
+  install(PROGRAMS $<TARGET_FILE:${NAME}> DESTINATION .)
 
   if(NOT V_RANKS)
     set(V_RANKS 1)
@@ -120,6 +123,13 @@ function(add_insitu_vignette NAME)
       PROCESSORS ${NP}
       FAIL_REGULAR_EXPRESSION "FAIL;CHECK\\(S\\) FAILED")
   endforeach()
+
+  set(_check ${PROJECT_SOURCE_DIR}/../Miniapps/gray-scott/tests/cmake/test_library_path.cmake)
+  if(CMAKE_READELF AND EXISTS ${_check})
+    add_test(NAME ${NAME}.library_path
+             COMMAND ${CMAKE_COMMAND} -DREADELF=${CMAKE_READELF}
+                     -DEXES=$<TARGET_FILE:${NAME}> -P ${_check})
+  endif()
 endfunction()
 
 #------------------------------------------------------------------------------#

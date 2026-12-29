@@ -14,10 +14,11 @@ project(Visualization_Vignettes_Miniapp
 # of every library they link. The install rules copy the built programs as
 # files (install(PROGRAMS), not install(TARGETS)). For a target it installs,
 # CMake ends the build path with ":", as room to rewrite it at install time,
-# and the loader reads each empty entry as the current directory.
+# and the loader reads each empty entry as the current directory. (So
+# "cmake --install --strip" does not strip them.)
 set(CMAKE_SKIP_BUILD_RPATH FALSE)
 set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
-set(CMAKE_BUILD_RPATH "$ORIGIN/../lib")
+list(PREPEND CMAKE_BUILD_RPATH "$ORIGIN/../lib")
 
 #------------------------------------------------------------------------------#
 # C++ Standard

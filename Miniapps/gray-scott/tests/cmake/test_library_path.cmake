@@ -7,7 +7,7 @@
 #     LD_LIBRARY_PATH=...:$LD_LIBRARY_PATH in the scripts and READMEs below
 #     <dir>: it ends in an empty entry when the variable was not set. Write
 #     LD_LIBRARY_PATH=...${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.16)
 
 set(_bad "")
 
@@ -33,7 +33,14 @@ if(SITES)
     message(FATAL_ERROR "no scripts or READMEs below ${SITES}")
   endif()
   foreach(_f IN LISTS _files)
-    file(STRINGS ${_f} _lines REGEX "LD_LIBRARY_PATH=[^ ]*:[$]({LD_LIBRARY_PATH}|LD_LIBRARY_PATH([^}A-Za-z0-9_]|$))")
+    # Jobs that generate_experiments.py wrote here are not site scripts.
+    if(_f MATCHES "/generated_scripts")
+      continue()
+    endif()
+    # The variable last (/dir:$LD_LIBRARY_PATH), then first.
+    file(STRINGS ${_f} _lines REGEX "LD_LIBRARY_PATH=(\"[^\"]*|[^ ]*):[$]({LD_LIBRARY_PATH(:-)?}|LD_LIBRARY_PATH([^}A-Za-z0-9_]|$))")
+    file(STRINGS ${_f} _first REGEX "LD_LIBRARY_PATH=\"?[$]({LD_LIBRARY_PATH(:-)?}|LD_LIBRARY_PATH):")
+    list(APPEND _lines ${_first})
     foreach(_l IN LISTS _lines)
       string(APPEND _bad "\n  ${_f}: ${_l}")
     endforeach()
