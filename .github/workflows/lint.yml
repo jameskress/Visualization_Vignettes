@@ -116,10 +116,12 @@ jobs:
           # --text: git shows no content for a file that it, or a
           # .gitattributes line, calls binary. gitleaks still leaves out the
           # file names above.
+          # --no-renames: git shows a renamed file without its content, so one
+          # renamed from a name that is left out would never be read.
           status=0
           "$RUNNER_TEMP/gitleaks" git --redact --no-color --no-banner \
-            --report-format json --report-path "$RUNNER_TEMP/gitleaks.json" \
-            --log-opts="-m --text $RANGE" . > "$RUNNER_TEMP/gitleaks.log" 2>&1 || status=$?
+            --log-level debug --report-format json --report-path "$RUNNER_TEMP/gitleaks.json" \
+            --log-opts="-m --text --no-renames $RANGE" . > "$RUNNER_TEMP/gitleaks.log" 2>&1 || status=$?
           # Not the whole log: an error, such as a broken rule in
           # .gitleaks.toml, can quote the file it is about.
           grep -Eo '[0-9]+ commits scanned' "$RUNNER_TEMP/gitleaks.log" || true
@@ -127,15 +129,17 @@ jobs:
             python3 -I - "$RUNNER_TEMP/gitleaks.json" <<'EOF'
           import json, sys
           for f in json.load(open(sys.argv[1])):
-              print(f"{f['File']}:{f['StartLine']}: {f['RuleID']}, commit {f['Commit']}")
+              print(f"{f['File']!r} line {f['StartLine']}: {f['RuleID']}, commit {f['Commit']}")
           EOF
           fi
           # When git warns about anything, gitleaks logs an error, stops
-          # reading and still passes. When it crashes, it writes no report.
+          # reading and still passes. When git is killed, it passes too and
+          # says so at debug level only ("command aborted"). When gitleaks
+          # crashes, it writes no report.
           if [ ! -s "$RUNNER_TEMP/gitleaks.json" ] ||
-             grep -Eq ' (ERR|FTL) |partial scan' "$RUNNER_TEMP/gitleaks.log"; then
+             grep -Eq '^[^ ]+ ((ERR|FTL) |WRN partial scan|DBG command aborted)' "$RUNNER_TEMP/gitleaks.log"; then
             echo "gitleaks did not finish (exit code $status). To see why, run it in a clone:"
-            echo "  gitleaks git --redact --log-opts='-m --text $RANGE' ."
+            echo "  gitleaks git --redact --log-level debug --log-opts='-m --text --no-renames $RANGE' ."
             exit 1
           fi
           exit "$status"

@@ -102,11 +102,24 @@ pre-commit run --files Miniapps/gray-scott/scripts/perf_report.py README.md
 ```
 
 Pull requests run the same checks in CI (the "Lint" workflow), on the files
-they change, and scan every commit in the pull request for secrets. Both scans
-leave out the files gitleaks skips by name: images (PNG, JPEG, GIF, SVG, TIFF,
-BMP), PDF and Office files, `.bin`, `.exe`, fonts, lock files, installed
-packages such as `node_modules`, and `.gitleaks.toml` itself. They do not
-unpack archives either. Check such a file yourself before you commit it.
+they change, and look for secrets in every commit of the pull request.
+
+The scan is a safety net, not proof that there is no secret. It looks for known
+patterns in the lines each commit adds. It does not see:
+
+- files it skips by name, such as images, PDF, Word and Excel files, `.bin`,
+  `.gltf`, fonts, common lock files, installed packages (`node_modules`),
+  bundled JavaScript libraries (jQuery, Plotly) and `.gitleaks.toml` itself.
+  The full list is `paths` in the first `[allowlist]` of
+  [gitleaks' own settings](https://github.com/gitleaks/gitleaks/blob/v8.30.1/config/gitleaks.toml);
+- compressed content, such as `.zip` and `.pptx`;
+- text saved as UTF-16, which Windows PowerShell's `>` writes;
+- a secret that only shows as one together with lines that did not change, such
+  as a new key between old `BEGIN` and `END` lines;
+- commit messages and pull request text.
+
+The commit-time check also misses files that git calls binary, and files renamed
+from a skipped name; the pull request scan reads those.
 
 If the scan finds a real secret, take it out of the commit itself, not in a
 later one. If it was already pushed, treat it as public: replace it at the
@@ -127,10 +140,13 @@ targetRules = ["generic-api-key"]
 paths = ['''^path/to/file\.json$''']
 ```
 
+Keep the `[extend]` lines: without them the file replaces every rule, and the
+scan finds nothing.
+
 Do not use `.gitleaksignore`: an entry names one line number, usually in one
 commit. The merge into `master` shows the line again, as part of the merge
-commit and perhaps at a new line number. The entry then no longer matches, and
-the scan of `master` fails although the pull request passed.
+commit and perhaps at a new line number. The entry may then no longer match,
+and the scan of `master` fails although the pull request passed.
 
 The commit-time check finds nothing if git is set to always use color
 (`color.ui` or `color.diff` set to `always`); use `auto`, the default.

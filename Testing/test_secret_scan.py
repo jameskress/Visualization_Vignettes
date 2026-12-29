@@ -12,9 +12,10 @@
 # run the steps' own scripts with stand-in tools and hold the fixes:
 #
 #   * a commit range git cannot read stops the step (gitleaks itself passes);
-#   * when git warns, gitleaks logs an error, stops and passes: the step fails;
+#   * when git warns or is killed, gitleaks stops and passes: the step fails;
 #   * merge commits are compared with their parents (-m), and files marked
-#     binary are read (--text), except those gitleaks skips by name;
+#     binary are read (--text), except those gitleaks skips by name; a file
+#     renamed from such a name is read whole (--no-renames);
 #   * the step fails when gitleaks finds something, and it is not skipped:
 #     the step before it hands over the pull request's commits;
 #   * the scan's own CI log never quotes a line: --redact hides the value a
@@ -45,7 +46,8 @@ GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
 class SecretScan(unittest.TestCase):
     def setUp(self):
         with open(os.path.join(REPO, ".github/workflows/lint.yml")) as handle:
-            self.job = yaml.safe_load(handle)["jobs"]["pre-commit"]
+            self.workflow = yaml.safe_load(handle)
+        self.job = self.workflow["jobs"]["pre-commit"]
         steps = self.job["steps"]
         self.checkout = steps[0]
         self.hooks = next(s for s in steps if s.get("id") == "hooks")
@@ -59,16 +61,36 @@ class SecretScan(unittest.TestCase):
     def test_same_version_in_the_hook_and_in_ci(self):
         self.assertEqual(self.repo["rev"], "v" + self.step["env"]["GITLEAKS_VERSION"])
 
-    def test_the_hook_does_not_print_the_rest_of_the_line(self):
-        self.assertIn("--no-color", self.repo["hooks"][0].get("args", []))
+    def test_the_hook_runs_and_does_not_print_the_rest_of_the_line(self):
+        self.assertEqual(
+            self.repo["hooks"],
+            [
+                {
+                    "id": "gitleaks",
+                    "language_version": "1.24.11",
+                    "args": ["--no-color"],
+                }
+            ],
+        )
 
-    def test_the_job_fails_with_the_step(self):
-        self.assertNotIn("continue-on-error", self.step)
-        self.assertNotIn("continue-on-error", self.job)
+    def test_the_job_runs_for_every_pull_request_and_fails_with_the_step(self):
+        # YAML reads the key "on" as true.
+        self.assertEqual(
+            self.workflow[True],
+            {"push": {"branches": ["master"]}, "pull_request": {"branches": ["**"]}},
+        )
+        for key in ("if", "continue-on-error"):
+            self.assertNotIn(key, self.job)
+        self.assertEqual(set(self.step), {"name", "if", "env", "run"})
+        self.assertEqual(
+            set(self.step["env"]), {"RANGE", "GITLEAKS_VERSION", "GITLEAKS_SHA256"}
+        )
 
     def test_the_checkout_has_the_whole_history(self):
         self.assertIn("actions/checkout", self.checkout["uses"])
-        self.assertEqual(self.checkout["with"]["fetch-depth"], 0)
+        self.assertEqual(
+            self.checkout["with"], {"fetch-depth": 0, "persist-credentials": False}
+        )
 
     def test_the_hooks_step_hands_over_the_pull_requests_commits(self):
         self.assertEqual(
@@ -174,10 +196,11 @@ class SecretScan(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(
             [a for a in args if not a.endswith("gitleaks.json")],
-            ["git", "--redact", "--no-color", "--no-banner", "--report-format"]
-            + ["json", "--report-path", "--log-opts=-m --text HEAD~1..HEAD", "."],
+            ["git", "--redact", "--no-color", "--no-banner", "--log-level", "debug"]
+            + ["--report-format", "json", "--report-path"]
+            + ["--log-opts=-m --text --no-renames HEAD~1..HEAD", "."],
         )
-        self.assertIn("a.py:3: some-rule, commit abc", self.output)
+        self.assertIn("'a.py' line 3: some-rule, commit abc", self.output)
         self.assertNotIn("QUOTED", self.output)
 
     def test_the_download_is_checked(self):
@@ -192,6 +215,11 @@ class SecretScan(unittest.TestCase):
 
     def test_a_partial_scan_warning_alone_fails_the_step(self):
         said = "echo '7:00AM WRN partial scan completed' >&2"
+        self.assertNotEqual(self.run_step("HEAD~1..HEAD", said)[0], 0)
+
+    def test_a_git_that_was_killed_fails_the_step(self):
+        # gitleaks 8.30.1 says this at debug level only, and exits 0.
+        said = "echo '7:00AM DBG command aborted error=\"signal: killed\"' >&2"
         self.assertNotEqual(self.run_step("HEAD~1..HEAD", said)[0], 0)
 
     def test_gitleaks_own_messages_stay_out_of_the_log(self):
