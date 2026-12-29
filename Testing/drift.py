@@ -53,6 +53,10 @@ import statistics
 # imported because metrics.py needs psutil and this module must not.
 MIN_COMPARABLE_SCHEMA = 5
 
+# The CPU and memory scope of a run whose ranks srun launched and Slurm's
+# accounting did not cover (metrics.gather_metrics records it).
+SRUN_SCOPE = "unavailable-ranks-launched-by-srun"
+
 K = 4.0
 MAD_TO_SIGMA = 1.4826
 MIN_HISTORY = 3
@@ -361,17 +365,19 @@ def step_missed(fields):
     every srun step of the run, so its whole-tree figure may lack ranks
     (#279). `fields` is a run_result, which says ranks_outside_tree, or a
     recorded record, which says step_pss_missed; records from before that
-    field say it by their step counts. A run whose step count is unknown (a
-    VisIt run that left no results JSON) is a missed one, except in those
-    older records: they do not say whether srun was used, so such a run reads
-    the same as a local one and is not counted. A run without the telemetry
-    (VV_NO_NODE_TELEMETRY=1) is not a missed one, since nothing looked.
+    field say it by their step counts, or by SRUN_SCOPE when the count is
+    unknown (a VisIt run that left no results JSON): that is a missed one
+    too. A run without the telemetry (VV_NO_NODE_TELEMETRY=1) is not, since
+    nothing looked.
     """
     if fields.get("step_pss_missed"):
         return True
     if not fields.get("step_hwm_samples"):
         return False
     sampled = steps_all_sampled(fields)
-    if fields.get("ranks_outside_tree"):
+    if (
+        fields.get("ranks_outside_tree")
+        or fields.get("cpu_measurement_scope") == SRUN_SCOPE
+    ):
         return not sampled
     return sampled is False

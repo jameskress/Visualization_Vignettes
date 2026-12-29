@@ -681,8 +681,9 @@ STEP_SAMPLED_ONLY = {"tool_tree_pss_peak_mb"}
 
 def left_out(rows, metric):
     """How many runs comparable_rows leaves out of `metric`'s chart because
-    their srun step was missed, as text for the chart, or "". The machine
-    page charts these figures; the vignette page does not."""
+    their srun step was missed, as text for the chart or for the note in
+    its place, or "". The machine page charts these figures; the vignette
+    page does not."""
     if metric not in STEP_SAMPLED_ONLY:
         return ""
     # Counted whether or not the record has the figure: since #279 a missed
@@ -691,8 +692,8 @@ def left_out(rows, metric):
     if not n:
         return ""
     return (
-        "{0} run{1} left out: the memory sampler may not have seen every group "
-        "of MPI ranks that srun started, so the figure may lack some"
+        "{0} run{1} left out, because the memory sampler may not have seen every "
+        "group of MPI ranks that srun (Slurm's launcher) started"
     ).format(n, "" if n == 1 else "s")
 
 

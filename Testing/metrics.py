@@ -115,7 +115,7 @@ def child_rusage_snapshot():
 # (psutil's rss there). Windows has no PSS and no getrusage.
 WINDOWS_WS_SCOPE = "child-tree-working-set"
 
-SRUN_SCOPE = "unavailable-ranks-launched-by-srun"
+SRUN_SCOPE = drift.SRUN_SCOPE
 
 # CPU and memory taken from Slurm's accounting of the run's job steps, plus
 # the process tree the harness launched itself (the srun client, or VisIt's

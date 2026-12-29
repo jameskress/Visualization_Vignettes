@@ -246,10 +246,10 @@ class MissedStep(unittest.TestCase):
         style = dashboard.VersionStyle({"6.2.1"})
         card = dashboard.render_vignette_card("ParaView", "ex07_x", rows, style, [])
         why = (
-            "2 runs left out: the memory sampler may not have seen every group "
-            "of MPI ranks that srun started, so the figure may lack some"
+            "2 runs left out, because the memory sampler may not have seen every "
+            "group of MPI ranks that srun (Slurm's launcher) started"
         )
-        self.assertIn(why, card)
+        self.assertIn(dashboard.esc(why), card)
         # Every run missed: there is no chart to carry the note, and the
         # reader is still told (CodeRabbit on #284).
         missed = [r for r in rows if dashboard.drift.step_missed(r[1])]
@@ -272,6 +272,31 @@ class MissedStep(unittest.TestCase):
         fields = metrics.node_telemetry_fields(unknown)
         self.assertTrue(fields["step_pss_missed"])
         self.assertNotIn("tool_tree_pss_peak_mb", fields)
+
+    def test_an_older_record_of_unknown_step_count_says_it_by_its_scope(self):
+        # Recorded before step_pss_missed existed: the scope still says that
+        # srun started the ranks (independent review of #284).
+        import dashboard
+        import drift
+        import metrics
+
+        unknown = dict(self.MISSED, step_hwm_samples=25)
+        del unknown["srun_steps_expected"]
+        record = metrics.gather_metrics("ex07_x", 0.0, 2.0, unknown)
+        self.assertEqual(record["cpu_measurement_scope"], metrics.SRUN_SCOPE)
+        del record["step_pss_missed"]
+        record["tool_tree_pss_peak_mb"] = 18.9
+        self.assertTrue(drift.step_missed(record))
+        rows = [("2026-12-10T10:15:00", record)]
+        self.assertEqual(dashboard.comparable_rows(rows, "tool_tree_pss_peak_mb"), [])
+        # The same record of a run without srun keeps its figure.
+        local = dict(record, cpu_measurement_scope="child-tree-sampled")
+        self.assertFalse(drift.step_missed(local))
+        # Slurm's accounting can fail for a run whose steps were all sampled.
+        sampled = dict(
+            record, srun_steps_expected=1, step_pss_steps=1, step_hwm_steps=1
+        )
+        self.assertFalse(drift.step_missed(sampled))
 
     def test_a_run_without_the_telemetry_missed_nothing(self):
         # VV_NO_NODE_TELEMETRY=1: no sampler ran.
