@@ -81,7 +81,12 @@ class TheCommittedDescriptions(unittest.TestCase):
             with self.subTest(config=config):
                 # notes is optional for an active configuration.
                 notes = entry.get("notes", "")
-                self.assertEqual("Retired" in notes, config in retired)
+                self.assertEqual(
+                    "Retired" in notes,
+                    config in retired,
+                    "Testing/retired_configurations.json and the notes in "
+                    "Testing/machines.json disagree on whether it is retired",
+                )
                 self.assertNotIn("Retired", entry["summary"])
 
     def test_every_configuration_with_results_is_described(self):

@@ -1703,6 +1703,9 @@ PLATFORM_FIELDS = (
     ("thp", "transparent huge pages"),
     ("hugepages_2m", "2 MB huge pages"),
 )
+# What those fields are, for the pages. "OS, kernel, GPU driver" was untrue of
+# the Ibex lines that mark only a boot option or the NUMA layout.
+PLATFORM_WHAT = "the OS, the GPU driver, or a kernel, CPU or memory setting"
 
 
 def platform_of(record):
@@ -1851,7 +1854,7 @@ def marks_note(hollow, system):
         )
     if system:
         text += (
-            " A dashed amber line is a system change (OS, kernel, GPU driver); "
+            " A dashed amber line is a system change (" + PLATFORM_WHAT + "); "
             "hover it for what changed."
         )
     return text
@@ -2681,8 +2684,8 @@ HOW_TO_READ = (
         "Run history",
         "on vignette and machine pages, x is the machine's own run number, colour "
         "and shape the tool version. Hollow: not comparable with the latest run "
-        "(older vignette code, or measured differently). A dashed amber line: the "
-        "OS, kernel or GPU driver changed.",
+        "(older vignette code, or measured differently). A dashed amber line: a "
+        "system change (" + PLATFORM_WHAT + ").",
     ),
     (
         "\u2713 \u2717",
@@ -2953,10 +2956,11 @@ def render_index(histories, states, generated, now=None, in_repo=None):
         )
     body.append("</section>")
     body.append(
-        "<section><h2>System changes</h2><p class='note'>OS, kernel, GPU driver "
-        "and CPU governor changes read from the records, newest first. They are "
-        "marked on every run history, so a step there can be told from a tool "
-        "change.</p>{0}</section>".format(render_system_changes(histories, states))
+        "<section><h2>System changes</h2><p class='note'>Changes to {1}, read "
+        "from the records, newest first. They are marked on every run history, "
+        "so a step there can be told from a tool change.</p>{0}</section>".format(
+            render_system_changes(histories, states), PLATFORM_WHAT
+        )
     )
     body.append(
         "<section><h2>Which machine is fastest?</h2><p class='note'>Each "

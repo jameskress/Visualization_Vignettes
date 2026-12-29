@@ -364,7 +364,8 @@ with `sinfo -N -o "%N %f %G"`).
 The other GPU types were checked the same way on 29 Nov 2026 (`sinfo`, and
 `machine_info.node` and `cpu_model` in the ParaView 6.2.1 records). Two of
 them span node kinds that time differently and are pinned to the kind of
-their 23 Nov record; the other two come in one kind and need only the GPU:
+their 23 Nov record; the P100 comes in one kind and needs only the GPU (so did
+the RTX 2080 Ti, now retired):
 
 | Configuration | GPU nodes by kind (Slurm feature) | Constraint for a recorded run |
 | :--- | :--- | :--- |

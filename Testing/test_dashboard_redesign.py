@@ -495,6 +495,13 @@ class LegendKeys(unittest.TestCase):
         self.assertIn(dashboard.HOLLOW_MARK, html)
         self.assertIn("not comparable", self.legend(html))
         self.assertIn("Hollow: not comparable", html)
+        # And the system line, drawn from the changes the card is given.
+        system = [("2026-11-21T00:00:00", [("NUMA nodes", "4", "2")])]
+        html = dashboard.render_vignette_card("ParaView", "ex01_x", rows, style, system)
+        self.assertIn(dashboard.SYSTEM_LINE, html)
+        self.assertIn("system changed", self.legend(html))
+        # The note covers a change that is no OS, kernel or driver version.
+        self.assertIn("kernel, CPU or memory setting); hover it", html)
 
     def test_the_vignette_page_note_names_only_drawn_marks(self):
         html = self.page(["5.14"] * 3, [9] * 3)
