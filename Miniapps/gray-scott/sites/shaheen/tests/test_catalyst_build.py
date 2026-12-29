@@ -216,7 +216,8 @@ class CatalystBuild(unittest.TestCase):
         first = [x.startswith("VTK_DIR=") for x in lines].index(True)
         last = ["the installed programs mix" in x for x in lines].index(True)
         code = "\n".join(lines[first : last + 1])
-        stub = 'bp_python() { echo "$LD_LIBRARY_PATH $*"; }; bp_die() { exit 1; }\n'
+        stub = "source %s\n" % os.path.join(SITES, "shaheen", "build-provenance.sh")
+        stub += 'bp_python() { echo "$LD_LIBRARY_PATH $*"; }; bp_die() { exit 1; }\n'
         stub += "PREFIX=/p BP_LIBPROV=check.py BP_GCC_MAJOR=13 LD_LIBRARY_PATH=/x\n"
         both = ["/p/gray-scott", "/p/analysis-reader"]
         for reader, programs in (
