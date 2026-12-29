@@ -67,7 +67,7 @@ All 17 tests passed this way on 22 Nov 2026 (ParaView 6.2.1 superbuild dev
 tree, 1 to 4 ranks).
 
 # Building Ascent
-Ascent 0.9.6 from its tag, with our patch, in Release (`build_ascent.sh`
+Ascent 0.9.6 from its tag, with our two patches, in Release (`build_ascent.sh`
 defaults to Debug), GCC 13, MPI, OpenMP and 32-bit IDs, with
 `build-ascent.sh`. Build on login5. Ascent did not pass the `cc` and `CC`
 compiler wrappers to all of its sub builds, hence `CC`/`CXX` and a host
@@ -96,7 +96,7 @@ and so on) and has no `ascent-checkout`, and use a new `prefix`: an old
 build tree keeps its cached install prefix and would install over the
 previous Ascent.
 
-**The patch** (`patches/ascent-0.9.6-local-mesh-index.patch`, 23 Nov 2026).
+**The mesh-index patch** (`patches/ascent-0.9.6-local-mesh-index.patch`, 23 Nov 2026).
 On every `Execute()`, Ascent's `AddPublishedMeshInfo()` calls Conduit's
 MPI `generate_index`. That gathers every rank's mesh index schema to every
 rank, as JSON (about 3.3 KB per rank here), and parses all of them, so each
@@ -114,6 +114,29 @@ per rank from 1410 to 515 MB and the time per rendered step from 1.30 to
 and 32,768 ranks. Ascent and Conduit `develop` still have the gather
 (checked 23 Nov 2026). Ascent timings from the patched build are not
 comparable with earlier ones.
+
+**The image-times patch** (`patches/ascent-0.9.6-image-times.patch`,
+28 Dec 2026, #255). Ascent encodes and saves an image inside the filter that
+renders it, so its own `timings` cannot tell the two apart. The patch times
+both steps in Ascent's PNG encoder, which saves the images of scenes (slices,
+contours and volumes), its BabelFlow compositing filter's, which no run here
+uses, and Rover's x-ray images (PNG output that Ascent 0.9.6
+itself refuses as "currently broken"). It does not time the Devil Ray extracts
+(`dray_pseudocolor`, `dray_3slice`, `dray_volume`), which have an encoder of
+their own and which no run here uses; a step with such an image has an empty
+`png_write`. With the
+environment variable `ASCENT_IMAGE_TIMES` set to a file name, each saved
+image appends one line to that file: seconds to encode, seconds to write,
+bytes, file name. Only the rank that saves the images writes, which is rank
+0. Without the variable nothing is written. The generator sets it for every
+Ascent render run but Paper 1's, and the reduction writes
+`<id>_ascent.csv` (`ascent_timers.py`). An Ascent without the patch ignores
+the variable; its steps then have an empty `png_write`, never 0. So does a step
+this job never reached whose image an earlier job left in `data/`, and a step
+with an image that is not the size Ascent wrote (its PNG library does not
+report a failed write). The two
+patches touch different files and apply in either order. Installs made before
+28 Dec 2026 do not have this one.
 
 **Conduit with our patch** (`patches/conduit-0.9.9-write-mesh-local-index.patch`,
 29 Nov 2026). Conduit's MPI `relay::io::blueprint::write_mesh`, which
@@ -419,7 +442,7 @@ Every build script for the stack sources `build-provenance.sh` and
 
 | Script | Builds | Install gets |
 | :--- | :--- | :--- |
-| `build-ascent.sh` | Ascent 0.9.6 with the mesh-index patch, and Conduit 0.9.9, Viskores 1.2, RAJA, Umpire, MFEM, HDF5 and the rest when not reused | `build-provenance.json` in `ascent-checkout/` and in each dependency directory it built |
+| `build-ascent.sh` | Ascent 0.9.6 with the mesh-index and image-times patches, and Conduit 0.9.9, Viskores 1.2, RAJA, Umpire, MFEM, HDF5 and the rest when not reused | `build-provenance.json` in `ascent-checkout/` and in each dependency directory it built |
 | `build-adios2.sh` | ADIOS2 from a checkout at the pinned commit, minimal transport options | `build-provenance.json` |
 | `build-paraview.sh` | the ParaView 6.2.1 superbuild, Viskores off | `install/build-provenance.json` |
 | `build-gray-scott.sh` | `gray-scott` and `analysis-reader` with `config.bash` (extra CMake arguments override it, except the install prefix: that is its second argument only, and the build stops if CMake records another) | `build-provenance.json`, `build-libraries.json` |
@@ -1309,6 +1332,14 @@ cancels the run's queued reductions. The reduction job writes
   `reader_timers.tar.gz` to get the rest;
 * `<results>/<id>_catalyst.csv`, from `catalyst_timers/` (in transit
   Catalyst runs; see "Catalyst reader performance");
+* `<results>/<id>_ascent.csv`, from `ascent_images_<run job>.txt` in the run
+  directory (Ascent render runs, inline and in transit; one file per job, which
+  stays there): per step, `png_write`, the time to encode and write
+  the step's images, the same scope as `png_write` in `<id>_catalyst.csv`
+  plus Ascent's conversion to 8 bits (a few percent of the encode), and its
+  two parts. Empty for an Ascent without the image-times patch
+  ("Building Ascent"); not written if the job could not make the `.txt` file
+  (its log then has a `WARNING`, and the run renders as usual);
 * `perf/`, `reader_timers/` and `catalyst_timers/` are then compressed to
   `.tar.gz`, to save inodes.
 * every Paper 2 data run writes every output step, inline and in transit
@@ -1336,17 +1367,31 @@ cancels the run's queued reductions. The reduction job writes
   earlier, or its Ascent output stays. Resubmit it with the run's own job
   ID (not a reduction's), `sbatch --export=ALL,RUN_JOB_ID=<run job>
   <run>/reduce.sbat`: without it, a run that already has a record keeps
-  its output.
+  its output (and a run with a `run_job.txt` is not reduced at all).
 
 `large-runs/audit_runs.py --results-dir <results>` lists runs that are missing, failed
 (time limit, out of memory, crash) or still running. If a run's reduction
 job could not be submitted, its Slurm log says `REDUCE_SUBMIT_FAILED`
 (`grep -l REDUCE_SUBMIT_FAILED <results>/*/slurm-*.out`); if it was
-submitted but failed, check `<run>/reduce-*.out`. Either way,
-`sbatch <run>/reduce.sbat` redoes that run's reduction, for any experiment
-(`xport_*`, `scale_*` or `paper2_*`); it first restores `perf/`,
-`reader_timers/` and `catalyst_timers/` from their `.tar.gz` if an earlier
-reduction archived them.
+submitted but failed, check `<run>/reduce-*.out`. Either way, reduce the run
+again.
+
+**Reducing a run again.** `sbatch --export=ALL,RUN_JOB_ID=<run job>
+<run>/reduce.sbat` redoes a run's reduction, for any experiment (`xport_*`,
+`scale_*` or `paper2_*`); it first restores `perf/`, `reader_timers/` and
+`catalyst_timers/` from their `.tar.gz` if an earlier reduction archived them.
+`<run job>` is the job in `<run>/run_job.txt`, the last one that took the
+directory. Wait until it has left the queue. Then, if its Slurm log has no
+`PHASE run_start` line, it measured nothing: the results are an earlier job's,
+and a reduction with this ID would clear them. (An empty `run_job.txt` is from
+a job that stopped right there.) To reduce that earlier job instead, the last
+one whose log has the line, write its ID to `run_job.txt` and pass it. If its
+timers were set aside, first put them back as directories: rename
+`<dir>.before<later job>.<time>` to `<dir>`, and unpack `<dir>.job<its
+ID>.tar.gz` with `tar -xzf` in `<run>`.
+Without `RUN_JOB_ID` the reduction stops and names the last job; only a run
+from before `run_job.txt` is reduced without it.
+
 Only one reduction of a run runs at a time (`<run>/reduce.lock`); a reduction
 killed at its time limit leaves the lock behind, so remove it by hand before
 rerunning.
@@ -1577,7 +1622,8 @@ records, for every run:
   clears that job's exports and keeps its archives as
   `<dir>.job<old job>.tar.gz`; a run also sets aside timer directories an
   earlier job left unreduced as `<dir>.before<job>`. Nothing reads either
-  afterwards: delete them by hand when no longer wanted.
+  afterwards, but reducing the earlier job again needs them ("Reducing a run
+  again"): delete them by hand when no longer wanted.
 * `SLURM_ACCTG_FREQ=task=30,energy=30`, so steps get memory and energy
   figures (Shaheen samples every 600 s by default).
 * Darshan 3.4.7 (`build-darshan.sh <software dir>`; Shaheen has no Darshan
