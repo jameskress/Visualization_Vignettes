@@ -30,6 +30,7 @@ module() {
             PARAVIEW_DIR=${PARAVIEW_DIR%/modules}/paraview-build-6.2.1/install
             [ -z "${ANOTHER:-}" ] || PARAVIEW_DIR=$ANOTHER ;;
         "load gcc/"*) GCC_LOADED=${2#gcc/} ;;
+        "swap PrgEnv-"*) PE_ENV=${SWAP_GIVES:-GNU} ;;
     esac
 }
 # FAIL_AT: the step that fails, as cmake's first argument.
@@ -189,6 +190,14 @@ class CatalystBuild(unittest.TestCase):
                     named[0].endswith("/vv-gs-builds/ascent-0.9.6/gray-scott")
                 )
                 self.assertEqual(named, named[:1] * 2)
+                # `module` can fail and return 0.
+                r = self.bash(
+                    "unset GS_BIN; source %s; echo rc=$? bin=${GS_BIN:-none}" % source,
+                    PE_ENV="CRAY",
+                    SWAP_GIVES="CRAY",
+                    GCC_IS="8.5.0",
+                )
+                self.assertIn("rc=1 bin=none", r.stdout)
         # Ibex's writer loads the minimal VTK from the library path.
         r = self.bash(
             "source %s && echo $LD_LIBRARY_PATH" % source, LD_LIBRARY_PATH="/x"
@@ -213,7 +222,6 @@ class CatalystBuild(unittest.TestCase):
                     self.assertNotIn("BUILD_DONE", r.stdout)
                     self.assertEqual(os.listdir(prefix), [])
             with self.subTest(script=name, compiler="another"):
-                # `module load` can fail and return 0.
                 r = self.bash("bash %s %s" % (script, prefix), GCC_IS="8.5.0")
                 self.assertNotEqual(r.returncode, 0, r.stdout)
                 self.assertIn("gcc is version 8.5.0", r.stdout)

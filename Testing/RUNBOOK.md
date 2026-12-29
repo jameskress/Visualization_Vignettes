@@ -1387,6 +1387,6 @@ script, so rebuild after pulling changes to `Miniapps/gray-scott`: a run of a
 build with other source fails. The clusters' build scripts also build the
 checkout they are in: give one a new prefix, then name your binary
 (`GS_BIN_CATALYST=<prefix>/gray-scott`, or `GS_BIN_ASCENT`) and let the run
-use the `MODULES.sh` beside it (for gs02, source that file). The repository's own `MODULES-catalyst.sh` and
-`MODULES-ascent.sh` for a cluster name installs made on 29 Dec 2026, and run
-those even when you have set the binary.
+use the `MODULES.sh` beside it (for gs02, source that file). The repository's
+own `MODULES-catalyst.sh` and `MODULES-ascent.sh` for a cluster name installs
+made on 29 Dec 2026, and run those even when you have set the binary.

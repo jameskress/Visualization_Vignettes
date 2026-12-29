@@ -13,7 +13,10 @@ module load gcc-native/13.2
 module unload cray-python
 module unload cray-libsci
 module unload paraview
-export CRAYPE_LINK_TYPE=dynamic
+if [ "${PE_ENV:-}" != GNU ]; then   # a swap that fails can still return 0
+  echo "${BASH_SOURCE[0]}: the programming environment is ${PE_ENV:-not set}, not GNU" >&2
+  return 1
+fi
 GS_BIN=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gray-scott
 [ "${BASH_SOURCE[0]##*/}" != MODULES-ascent.sh ] || GS_BIN=/scratch/kressjm/vv-gs-builds/ascent-0.9.6/gray-scott
 export GS_BIN
