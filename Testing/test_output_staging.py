@@ -4320,9 +4320,12 @@ class FourthReview(StagingBase):
         # removed the note that every pass had refused to touch.
         self.submit()
         argv = [self.repo, "--test_type", "ParaView", "--no-metrics"] + self.SCRATCH
-        argv += ["--skip-preflight", "--repeat", "2"]
-        with self.unreadable_note(), mock.patch("sys.stdout"):
+        argv += ["--skip-preflight", "--repeat", "2", "--test_number", "1"]
+        with self.unreadable_note(), mock.patch.object(
+            test_suite, "run_local_test"
+        ) as ran, mock.patch("sys.stdout"):
             self.assertEqual(test_suite.main(argv), 13)
+        ran.assert_not_called()
         self.next_invocation()
         self.assertEqual(test_suite._saved_result(self.testing)["submitted_job"], "41")
 
