@@ -397,6 +397,7 @@ bash sites/shaheen/build-gray-scott.sh build-gs-ascent <prefix> \
     -DENABLE_ASCENT=ON -DENABLE_CATALYST=OFF -DENABLE_ADIOS2=ON \
     -DAscent_DIR=$S/ascent-0.9.6-gcc13-meshindex-install/ascent-checkout/lib/cmake/ascent \
     -DADIOS2_DIR=$S/adios2-52de5a205-noarena-gcc13/lib64/cmake/adios2
+cp sites/shaheen/MODULES-ascent.sh <prefix>/MODULES.sh
 ```
 
 **The site rebuilds its ParaView under the same version.** The default
@@ -412,7 +413,7 @@ The current builds are `catalyst-pv2026.12.3` and `ascent-0.9.6` in
 `/scratch/kressjm/vv-gs-builds/` (both 29 Dec 2026). A vignette fails when its
 gray-scott was built from other source than the checkout's
 ([the build check](../../../../In_Situ_Vignettes/README.md#the-gray-scott-in-situ-vignettes-gsnn)),
-so once `Miniapps/gray-scott` has changed, build your own.
+so once that source has changed, build your own.
 
 **Why the Catalyst build uses ParaView's ADIOS2.** Catalyst's Python
 modules load `vtkIOADIOS2`, and with it the site ParaView's ADIOS2. That was

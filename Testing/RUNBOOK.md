@@ -1335,28 +1335,23 @@ The gsNN vignettes (`In_Situ_Vignettes/`) run the Gray-Scott miniapp with an
 in situ backend. Ascent 0.9.6 brings its own Viskores, and the ParaView every
 site uses for Catalyst has Viskores on and an ADIOS2 of its own, so the two
 cannot share one process: every site builds **two binaries**, one per backend, and points the harness
-at each through `GS_BIN_CATALYST` and `GS_BIN_ASCENT` (#182, #247). The
-workstation and Ibex have a `MODULES-catalyst.sh` and a `MODULES-ascent.sh`
-per build; source the one for the backend. Shaheen has a
-`MODULES-catalyst.sh`; its Ascent binary runs with `sites/shaheen/MODULES.sh`
-(the build toolchain) and no ParaView module, which would bring a second
-ADIOS2 and Viskores.
+at each through `GS_BIN_CATALYST` and `GS_BIN_ASCENT` (#182, #247). Each
+site has a `MODULES-catalyst.sh` and a `MODULES-ascent.sh`; source the one for
+the backend. The Ascent one loads no ParaView module, which would bring a
+second ADIOS2 and Viskores.
 
 Then run a vignette with its own `run_local.sh`, which launches each
 variant through `In_Situ_Vignettes/common/gs_vignette.py`. Each variant runs
 in its own environment: the file named by `GS_MODULES_CATALYST` /
 `GS_MODULES_ASCENT` (the run stops if a named file does not exist), else the
 `MODULES.sh` beside its binary, else the current shell's environment
-unchanged, with no check. On the workstation and Ibex these are the site's
-`MODULES-catalyst.sh` and `MODULES-ascent.sh`; `build-gs-catalyst.sh` on both
-clusters, and `build-gs-ascent.sh` on Ibex, put theirs beside the binary they
-build. On Shaheen, write the Ascent one yourself:
-
-```bash
-# <ascent prefix>/MODULES.sh
-source <repo>/Miniapps/gray-scott/sites/shaheen/MODULES.sh
-export GS_BIN=<ascent prefix>/gray-scott
-```
+unchanged, with no check. These files are the site's `MODULES-catalyst.sh` and
+`MODULES-ascent.sh`. On the clusters each is copied beside the binary it
+belongs to: by the build script, or for Shaheen's Ascent build by the last line
+of its block in `sites/shaheen/README.md`. gs02 runs one build, named by
+`GS_BIN`, and its `run_local.sh` loads no such file: source the Catalyst
+build's first (it sets `GS_BIN`), or submit gs02's site script with `GS_BIN`
+set.
 
 Then, with the two files named (on the workstation, as here) or beside the
 binaries:
@@ -1389,9 +1384,9 @@ source Miniapps/gray-scott/sites/kw61316/MODULES-catalyst.sh   # or MODULES-asce
 
 On the workstation, each binary is built from the checkout that holds the
 script, so rebuild after pulling changes to `Miniapps/gray-scott`: a run of a
-build with other source fails. So it is with the build scripts on both
-clusters: give one a new prefix, then name your binary
+build with other source fails. The clusters' build scripts also build the
+checkout they are in: give one a new prefix, then name your binary
 (`GS_BIN_CATALYST=<prefix>/gray-scott`, or `GS_BIN_ASCENT`) and let the run
-use the `MODULES.sh` beside it. The repository's own `MODULES-catalyst.sh` and
+use the `MODULES.sh` beside it (for gs02, source that file). The repository's own `MODULES-catalyst.sh` and
 `MODULES-ascent.sh` for a cluster name installs made on 29 Dec 2026, and run
 those even when you have set the binary.

@@ -22,6 +22,12 @@ fi
 source "$HERE/MODULES-catalyst.sh"
 module load cmake/3.28.4/gnu-11.3.1
 module list 2>&1
+# A module that fails can still return 0.
+GCC=$(gcc -dumpversion)
+if [ "${GCC%%.*}" != 11 ]; then
+  echo "gcc is version $GCC, not 11: the modules above did not load" >&2
+  exit 1
+fi
 VIS2=${PARAVIEW_DIR%/paraview-build-6.2.1/install}
 mkdir -p "$P"
 P=$(cd "$P" && pwd)

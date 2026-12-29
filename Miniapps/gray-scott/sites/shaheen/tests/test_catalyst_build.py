@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the Catalyst build of Gray-Scott on Shaheen and Ibex.
+"""Tests for the vignettes' Gray-Scott builds on Shaheen and Ibex.
 
 The site's default ParaView 6.2.1 is rebuilt now and then under the same
 version. On 28 Dec 2026 the Ibex scripts still named the build before, so its
@@ -29,11 +29,14 @@ module() {
         "load paraview/"*) export PARAVIEW_DIR=${USED:-/default/modules}
             PARAVIEW_DIR=${PARAVIEW_DIR%/modules}/paraview-build-6.2.1/install
             [ -z "${ANOTHER:-}" ] || PARAVIEW_DIR=$ANOTHER ;;
+        "load gcc/"*) GCC_LOADED=${2#gcc/} ;;
     esac
 }
-cmake() { echo "cmake $*" >> "$LOG"; }
+# FAIL_AT: the step that fails, as cmake's first argument.
+cmake() { echo "cmake $*" >> "$LOG"; [ "$1" != "${FAIL_AT:-}" ]; }
+gcc() { echo "${GCC_IS:-${GCC_LOADED:-11}}"; }
 find() { echo "$1/lib64/cmake/vtk-9.5"; }
-export -f module cmake find
+export -f module cmake gcc find
 """
 
 
@@ -135,6 +138,17 @@ class CatalystBuild(unittest.TestCase):
                 "ibex/MODULES-catalyst.sh",
                 ["purge", "use %s/modules" % ibex, "load paraview/6.2.1-gnu-mesa"],
             ),
+            (
+                "shaheen/MODULES-ascent.sh",
+                [
+                    "swap PrgEnv-cray PrgEnv-gnu/8.6.0",
+                    "unload gcc-native",
+                    "load gcc-native/13.2",
+                    "unload cray-python",
+                    "unload cray-libsci",
+                    "unload paraview",
+                ],
+            ),
             ("ibex/MODULES-ascent.sh", mpi + ["load gcc/13.2.0"]),
             # CPU nodes do not list the GPU nodes' tree: both scripts add it.
             ("ibex/build-gs-ascent.sh", mpi + ["load gcc/13.2.0"]),
@@ -158,6 +172,58 @@ class CatalystBuild(unittest.TestCase):
                 self.assertEqual(said[: len(expected)], expected)
                 rest = [x for x in said[len(expected) :] if "load cmake/" not in x]
                 self.assertEqual(rest, [])
+
+    def test_the_ascent_environment_runs_the_build_beside_it(self):
+        for site in ("shaheen", "ibex"):
+            with self.subTest(site=site):
+                source = os.path.join(SITES, site, "MODULES-ascent.sh")
+                install = os.path.join(self.t, site)
+                os.makedirs(install)
+                shutil.copy(source, os.path.join(install, "MODULES.sh"))
+                show = "echo $GS_BIN $GS_BIN_ASCENT"
+                r = self.bash("cd /; source %s/MODULES.sh && %s" % (install, show))
+                self.assertEqual(r.stdout.split(), [install + "/gray-scott"] * 2)
+                r = self.bash("source %s && %s" % (source, show))
+                named = r.stdout.split()
+                self.assertTrue(
+                    named[0].endswith("/vv-gs-builds/ascent-0.9.6/gray-scott")
+                )
+                self.assertEqual(named, named[:1] * 2)
+        # Ibex's writer loads the minimal VTK from the library path.
+        r = self.bash(
+            "source %s && echo $LD_LIBRARY_PATH" % source, LD_LIBRARY_PATH="/x"
+        )
+        self.assertRegex(r.stdout, r"/vtk-pv621-noviskores/lib64:\S+:/x$")
+
+    def test_the_build_scripts_can_be_run_as_the_documents_show(self):
+        for site in ("shaheen", "ibex"):
+            for name in os.listdir(os.path.join(SITES, site)):
+                if name.startswith("build-gs-"):
+                    path = os.path.join(SITES, site, name)
+                    self.assertTrue(os.access(path, os.X_OK), path)
+
+    def test_an_ibex_build_that_fails_leaves_no_install(self):
+        for name in ("build-gs-ascent.sh", "build-gs-catalyst.sh"):
+            script = os.path.join(SITES, "ibex", name)
+            prefix = os.path.join(self.t, name)
+            for fail in ("--fresh", "--build", "--install"):
+                with self.subTest(script=name, fail=fail):
+                    r = self.bash("bash %s %s" % (script, prefix), FAIL_AT=fail)
+                    self.assertNotEqual(r.returncode, 0, r.stdout)
+                    self.assertNotIn("BUILD_DONE", r.stdout)
+                    self.assertEqual(os.listdir(prefix), [])
+            with self.subTest(script=name, compiler="another"):
+                # `module load` can fail and return 0.
+                r = self.bash("bash %s %s" % (script, prefix), GCC_IS="8.5.0")
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+                self.assertIn("gcc is version 8.5.0", r.stdout)
+            with self.subTest(script=name, then="again, by a relative path"):
+                r = self.bash("cd %s && bash %s ./%s" % (self.t, script, name))
+                self.assertEqual(r.returncode, 0, r.stdout)
+                self.assertIn("=%s/gray-scott" % prefix, r.stdout)
+                self.assertEqual(os.listdir(prefix), ["MODULES.sh"])
+                with open(self.log) as f:
+                    self.assertIn("--install %s.build\n" % prefix, f.read())
 
     def test_the_build_takes_everything_from_that_directory(self):
         for site in ("shaheen", "ibex"):
@@ -226,19 +292,27 @@ class CatalystBuild(unittest.TestCase):
         self.assertEqual(asked[asked.index("-B") + 1], prefix + ".build")
         self.assertIn("-DCMAKE_INSTALL_PREFIX=" + prefix, asked)
         self.assertIn("--fresh", asked)
-        for option in ("ENABLE_ASCENT=ON", "ENABLE_CATALYST=OFF"):
+        for option in (
+            "ENABLE_ASCENT=ON",
+            "ENABLE_CATALYST=OFF",
+            "ENABLE_ADIOS2=ON",
+            "ENABLE_TIMERS=ON",
+            "BUILD_ANALYSIS_READER=ON",
+        ):
             self.assertIn("-D" + option, asked)
-        (vtk,) = [a for a in asked if a.startswith("-DVTK_DIR=")]
-        self.assertRegex(vtk, r"/vtk-pv621-noviskores/\S+/vtk-9\.5$")
+        for name, directory in (
+            ("VTK_DIR", r"vtk-pv621-noviskores/\S+/vtk-9\.5"),
+            ("Ascent_DIR", r"ascent-0\.9\.6-gcc13-meshindex/\S+/cmake/ascent"),
+            ("ADIOS2_DIR", r"adios2-52de5a205-noarena-gcc13/lib64/cmake/adios2"),
+        ):
+            (value,) = [a for a in asked if a.startswith("-D%s=" % name)]
+            self.assertRegex(value, r"=/ibex/\S+/deps/%s$" % directory)
         self.assertEqual(steps[1][1:3], ["--build", prefix + ".build"])
         self.assertEqual(steps[2][1:3], ["--install", prefix + ".build"])
-        # The install's MODULES.sh runs the program beside it, from anywhere;
-        # the repository's names an install.
-        show = "echo $GS_BIN $GS_BIN_ASCENT"
-        r = self.bash("cd /; source %s/MODULES.sh && %s" % (prefix, show))
-        self.assertEqual(r.stdout.split(), [prefix + "/gray-scott"] * 2)
-        r = self.bash("source %s/MODULES-ascent.sh && %s" % (tree, show))
-        self.assertRegex(r.stdout, r"^/ibex/user/\S+/gray-scott ")
+        with open(os.path.join(prefix, "MODULES.sh")) as f:
+            installed = f.read()
+        with open(os.path.join(tree, "MODULES-ascent.sh")) as f:
+            self.assertEqual(installed, f.read())
         r = self.bash(build)  # an install that is there is left alone
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("not overwriting", r.stdout)
@@ -262,6 +336,8 @@ class CatalystBuild(unittest.TestCase):
             ("BUILD_ANALYSIS_READER:BOOL=OFF", both[:1]),
             ("BUILD_ANALYSIS_READER:BOOL=0", both[:1]),
             ("BUILD_ANALYSIS_READER:BOOL=false", both[:1]),
+            ("BUILD_ANALYSIS_READER:BOOL=NO", both[:1]),
+            ("BUILD_ANALYSIS_READER:BOOL=n", both[:1]),
             ("", both),
         ):
             with self.subTest(reader=reader):

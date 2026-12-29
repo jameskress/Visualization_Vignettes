@@ -2,8 +2,9 @@
 # #182: the libraries the two Gray-Scott vignette builds need on the KVL
 # workstation, in one directory:
 #   paraview-6.2.1/install   ParaView 6.2.1 superbuild from paraview-6.2.cmake, with
-#                            Viskores and its own ADIOS2 2.12.1 on, like the Shaheen
-#                            and Ibex site modules: the Catalyst binary's ParaView
+#                            Viskores and its own ADIOS2 2.12.1 on (as the site
+#                            modules had until December 2026): the Catalyst
+#                            binary's ParaView
 #   vtk-pv621-noviskores     the five VTK modules gray-scott needs, built from that
 #                            ParaView's VTK source with Viskores off: the Ascent
 #                            binary's VTK (Ascent brings its own Viskores; the same
