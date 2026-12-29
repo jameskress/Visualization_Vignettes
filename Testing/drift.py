@@ -465,12 +465,15 @@ def step_missed(fields):
     field say it by their step counts, or by SRUN_SCOPE when the count is
     unknown (a VisIt run that left no results JSON): that is a missed one
     too. A run without the telemetry (VV_NO_NODE_TELEMETRY=1) is not, since
-    nothing looked.
+    nothing looked. On several nodes it is always one: the poller reads the
+    processes of its own node only.
     """
     if fields.get("step_pss_missed"):
         return True
     if not fields.get("step_hwm_samples"):
         return False
+    if fields.get("ranks_outside_tree") and (fields.get("job_nodes") or 1) > 1:
+        return True
     sampled = steps_all_sampled(fields)
     if (
         fields.get("ranks_outside_tree")

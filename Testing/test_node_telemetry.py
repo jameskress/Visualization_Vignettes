@@ -298,6 +298,42 @@ class MissedStep(unittest.TestCase):
         )
         self.assertFalse(drift.step_missed(sampled))
 
+    def test_a_run_on_several_nodes_is_a_miss(self):
+        # Independent review of #284: the poller reads this node's processes
+        # only. It found the step, so a tree without the other node's ranks
+        # was recorded as the whole.
+        import metrics
+
+        hit = dict(self.MISSED, step_pss_steps=1, step_hwm_steps=1)
+        for nodes, missed in ((1, False), (2, True)):
+            with self.subTest(nodes=nodes):
+                fields = metrics.node_telemetry_fields(dict(hit, job_nodes=nodes))
+                self.assertEqual("step_pss_missed" in fields, missed)
+                self.assertEqual("tool_tree_pss_peak_mb" not in fields, missed)
+        # Without srun there is no step to miss.
+        local = {"step_pss_samples": 20, "job_nodes": 2}
+        self.assertNotIn("step_pss_missed", metrics.node_telemetry_fields(local))
+
+    def test_an_in_situ_run_under_srun_is_a_miss(self):
+        # gs01 on Shaheen, 29 Dec 2026: 2 steps sampled, but its run_local.sh
+        # does not say how many it started. The ranks' own peak stays.
+        import metrics
+
+        run_result = {
+            "ranks_outside_tree": True,
+            "job_nodes": 1,
+            "step_hwm_samples": 313,
+            "step_pss_samples": 293,
+            "step_hwm_steps": 2,
+            "step_pss_steps": 2,
+            "step_pss_peak_bytes": 1094 * self.MB,
+            "tool_tree_pss_peak_bytes": 1100 * self.MB,
+        }
+        fields = metrics.node_telemetry_fields(run_result)
+        self.assertTrue(fields["step_pss_missed"])
+        self.assertEqual(fields["step_pss_peak_mb"], 1094)
+        self.assertNotIn("tool_tree_pss_peak_mb", fields)
+
     def test_a_run_without_the_telemetry_missed_nothing(self):
         # VV_NO_NODE_TELEMETRY=1: no sampler ran.
         import drift
