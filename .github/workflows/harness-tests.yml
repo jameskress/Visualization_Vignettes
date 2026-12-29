@@ -21,6 +21,9 @@ on:
       - 'vignettes.json'
       - 'Testing/*_suite.sbat'
       - 'Testing/record_local_run.sh'
+      # test_machines.py: the two must agree on what is retired.
+      - 'Testing/machines.json'
+      - 'Testing/retired_configurations.json'
       - '.github/scripts/ci_paraview.sh'
       - '.github/scripts/ci_visit.sh'
       - '.github/scripts/ci_clean_workspace.sh'
@@ -44,6 +47,9 @@ on:
       - 'vignettes.json'
       - 'Testing/*_suite.sbat'
       - 'Testing/record_local_run.sh'
+      # test_machines.py: the two must agree on what is retired.
+      - 'Testing/machines.json'
+      - 'Testing/retired_configurations.json'
       - '.github/scripts/ci_paraview.sh'
       - '.github/scripts/ci_visit.sh'
       - '.github/scripts/ci_clean_workspace.sh'
