@@ -605,6 +605,7 @@ class Gs03Export(Temp):
         name, passed, detail = self.ctx.assertions[0]
         self.assertFalse(passed)
         self.assertIn("exit status 3", detail)
+        self.assertIn("/pv/bin/pvbatch", detail)
         self.assertIn("export.log", detail)
 
     def test_a_moved_run_directory_still_passes(self):

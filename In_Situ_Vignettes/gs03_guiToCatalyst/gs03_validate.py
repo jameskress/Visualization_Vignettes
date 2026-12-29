@@ -95,8 +95,9 @@ def judge_export(ctx, run_dir):
     elif launch.get("error"):
         detail = launch["error"]
     else:
-        detail = "exit status {0}, script {1}; see {2}".format(
+        detail = "exit status {0} of {1}, script {2}; see {3}".format(
             launch.get("status"),
+            launch.get("pvbatch"),
             script if os.path.isfile(script) else "not written",
             os.path.join(run_dir, "export.log"),
         )
