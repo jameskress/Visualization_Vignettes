@@ -87,10 +87,15 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
 # marked. storage_probe_write_staged says the write probe
 # measured a write to the stage. Every other figure means what it did at 9.
 #
-# 11 (#279): a run whose srun step node_telemetry.py missed records
+# 11 adds tool "insitu" (the gray-scott vignettes, #184): build.tool insitu
+# with build.version null (each variant's backend version is in the record's
+# insitu list, one entry per variant) and build.launcher the simulation's MPI
+# launcher. Every ParaView and VisIt figure means what it did at 10.
+#
+# 12 (#279): a run whose srun step node_telemetry.py missed records
 # step_pss_missed and no tool_tree_pss_peak_mb, which then held only the
-# harness's own processes. Every figure means what it did at 10.
-METRICS_SCHEMA = 11
+# harness's own processes. Every figure means what it did at 11.
+METRICS_SCHEMA = 12
 MIN_COMPARABLE_SCHEMA = 5
 
 
@@ -564,20 +569,14 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
 
 
 def _tool_versions(frame):
-    """Per-row tool version, read from the machine_info each record carries.
+    """Per-row tool version (drift.tool_version, so the gate and drift agree).
 
-    Returns None when the column is absent, which is the case for the oldest
-    records in some histories.
+    Returns None when the machine_info column is absent, which is the case
+    for the oldest records in some histories.
     """
     if "machine_info" not in frame.columns:
         return None
-
-    def one(info):
-        if not isinstance(info, dict):
-            return None
-        return info.get("paraview_version") or info.get("visit_version")
-
-    return frame["machine_info"].map(one)
+    return frame.apply(lambda row: drift.tool_version(row.to_dict()), axis=1)
 
 
 # The field that says how each schema-sensitive metric was measured. Rows
@@ -604,7 +603,8 @@ def detect_significant_changes(df, threshold=10, require_same_schema=True):
     Compares the two most recent runs. Two kinds of difference are reported,
     and they are not the same thing:
 
-    * **Same tool version, metric moved.** A regression. Fails the run.
+    * **Same tool version, metric moved.** A regression: flagged in the
+      summary report, which sets its any_tests_failed.
     * **Different tool version.** Not a regression: the software itself
       changed. Reported in both directions and at any size, because comparing
       versions is a large part of what this suite is for (a new build that
@@ -638,6 +638,24 @@ def detect_significant_changes(df, threshold=10, require_same_schema=True):
                 )
             )
             return None
+
+    # An in situ history holds several rank counts: only runs set up as the
+    # latest one are compared with it.
+    setups = [drift.setup(row) for row in frame.to_dict("records")]
+    frame = frame[[setup == setups[-1] for setup in setups]]
+    if setups[-1] is not None:
+        # Nor with one that failed: its time is a crash's, and without its
+        # backends' versions the next run would look like a new version,
+        # which never fails.
+        ran = [
+            row.get("run_succeeded") not in (False,)
+            and drift.tool_version(row) is not None
+            for row in frame.to_dict("records")
+        ]
+        if not ran[-1] or sum(ran) < 2:
+            print("\t\tNo two complete runs on this setup to compare.")
+            return None
+        frame = frame[ran]
 
     metrics = [
         "execution_time",

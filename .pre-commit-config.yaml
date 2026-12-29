@@ -15,6 +15,10 @@ repos:
     rev: 22.10.0
     hooks:
     -   id: black
+        # gs03's Catalyst script is checked in exactly as ParaView's File >
+        # Save Catalyst State wrote it (the vignette compares a fresh export
+        # with it line by line); black would requote it.
+        exclude: 'In_Situ_Vignettes/gs03_guiToCatalyst/gs03_catalyst\.py$'
 -   repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.10.0.1
     hooks:
@@ -28,6 +32,8 @@ repos:
       args:
       -   --max-line-length=88
       -   --ignore=E203,E501,W503,F403,F405
+      # As for black: ParaView writes an import after code (E402).
+      exclude: 'In_Situ_Vignettes/gs03_guiToCatalyst/gs03_catalyst\.py$'
 - repo: local
   hooks:
   -   id: workflow-shell

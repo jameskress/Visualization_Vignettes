@@ -109,8 +109,9 @@ Rules that are not negotiable:
 * **Code that signals a process group refuses any id of 1 or less, and its own
   group.** `killpg(1)` is `kill(-1)`: every process of the user. A test's fake
   child with `pid = 1` logged the workstation's owner out three times (15 and
-  28 Dec 2026). Signal through `test_suite._signal_group`, give fakes a pid that
-  cannot exist, and run a test that sends signals in its own PID namespace
+  28 Dec 2026). Signal through `test_suite._signal_group` or
+  `run_tests._stop_group`, give fakes a pid that cannot exist, and run a test
+  that sends signals in its own PID namespace
   (`bwrap --dev-bind / / --unshare-pid --proc /proc --die-with-parent ...`). A
   test killed by a signal is diagnosed by reading the code, never by rerunning it.
 * **Deleting, blessing and "succeeded" need evidence that it is safe, never the
@@ -304,11 +305,12 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   `machines.json` (a per-machine baseline only where a renderer really
   differs; the numeric gates pass unchanged everywhere) with that table in
   the PR, and at least two CodeRabbit reviews with every thread fixed or
-  answered (James, 6 Dec 2026). `test_suite.py` runs only the `ex`
-  vignettes, so the baseline and `--no-metrics` items apply to them. An in
-  situ vignette (`is`, `gs`) instead needs its own check passing on every
-  site it names a run command for (its CTest test or validate script), with
-  that table in the PR, plus the catalogue entry and the two reviews.
+  answered (James, 6 Dec 2026). The baseline and `--no-metrics` items are for
+  the `ex` vignettes. An in situ vignette (`is`, `gs`) instead needs its own
+  check passing on every site it names a run command for, with that table in
+  the PR, plus the catalogue entry and the two reviews. For `gs` the check is
+  `run_local.sh`, or `test_suite.py --test_type insitu`, which runs it; for
+  `is` it is the CTest test, which the suite does not run.
 * **Every vignette header opens with `WHAT YOU WILL LEARN`** straight after
   its title: a short list of what a reader takes away, in plain words. Why it
   is tested comes after (`WHY IT IS TESTED`). Teaching comes first; a new
