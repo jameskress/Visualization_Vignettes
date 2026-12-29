@@ -114,6 +114,15 @@ def tool_version(record):
     return info.get("paraview_version") or info.get("visit_version")
 
 
+def incomplete_in_situ(record):
+    """True for an in situ run no other is compared with, as in the gate: a
+    failed one, timed to its crash, or one that does not name its backends'
+    versions."""
+    return setup(record) is not None and (
+        record.get("run_succeeded") is False or tool_version(record) is None
+    )
+
+
 def comparable(metric, record):
     """True when this record's `metric` can share a history with today's."""
     if metric in SCHEMA_FREE:
@@ -200,6 +209,8 @@ def check_record(record, earlier):
     do not share this record's history key are ignored here.
     """
     results = []
+    if incomplete_in_situ(record):
+        return results
     for metric in METRICS:
         value = _value(record, metric)
         if value is None or not comparable(metric, record):
@@ -209,8 +220,7 @@ def check_record(record, earlier):
             _value(other, metric)
             for other in earlier
             if comparable(metric, other)
-            # An in situ run that failed is timed to its crash or timeout.
-            and not (setup(other) and other.get("run_succeeded") is False)
+            and not incomplete_in_situ(other)
             and history_key(metric, other) == key
             and _value(other, metric) is not None
         ]
@@ -230,6 +240,7 @@ def check_history(records):
     one by one, a repeat's siblings would count as independent history and
     their narrow spread would call ordinary run-to-run noise drift.
     """
+    keys = _repeat_keys(dict(records))
     folded = collapse_repeats(dict(records))
     ordered = sorted(folded.items())
     run_verdicts = {}
@@ -238,13 +249,11 @@ def check_history(records):
         run_verdicts[timestamp] = check_record(record, earlier)
     # collapse_repeats files a run under its last repeat's timestamp.
     run_last = {}
-    for timestamp, record in records:
-        key = _repeat_key(record)
+    for timestamp, key in keys.items():
         if key is not None and timestamp > run_last.get(key, ""):
             run_last[key] = timestamp
     verdicts = {}
-    for timestamp, record in records:
-        key = _repeat_key(record)
+    for timestamp, key in keys.items():
         verdicts[timestamp] = run_verdicts.get(
             run_last[key] if key is not None else timestamp, []
         )
@@ -260,19 +269,44 @@ def _repeat_key(record):
     (--stage-dir, staged()) too: it is fixed for an invocation, so a
     --run-id reused across a staged and an unstaged invocation is two runs,
     never one median that keeps only the last one's staging (CodeRabbit on
-    #267).
+    #267). An in situ repeat's version is left out: _repeat_keys adds it.
     """
     if isinstance(record, dict) and record.get("repeat") and record.get("run_id"):
-        # Without the in situ backends' versions: a repeat that failed early
-        # has none, and is still one of its run's.
         return (
             record["run_id"],
             record.get("test_name"),
-            tool_version(dict(record, insitu=None)),
+            tool_version(record) if setup(record) is None else None,
             setup(record),
             staged(record),
         )
     return None
+
+
+def _repeat_keys(history):
+    """{timestamp: what it folds under, None for a single run}.
+
+    _repeat_key, with an in situ repeat's backend versions: one --run-id may
+    name invocations of two builds (CodeRabbit on #269). A repeat that failed
+    names none, or not all, and takes those of its own invocation, whose
+    repeats have rising indices.
+    """
+    keys, invocations = {}, {}
+    for timestamp, record in sorted(history.items()):
+        key = keys[timestamp] = _repeat_key(record)
+        if key is None or setup(record) is None:
+            continue
+        index = _value(record["repeat"], "index") or 0
+        runs = invocations.setdefault(key, [])
+        if not runs or index <= runs[-1][-1][0]:
+            runs.append([])
+        version = None if incomplete_in_situ(record) else tool_version(record)
+        runs[-1].append((index, timestamp, version))
+    for key, runs in invocations.items():
+        for members in runs:
+            known = [version for _, _, version in members if version]
+            for _, timestamp, version in members:
+                keys[timestamp] = key + (version or (known[0] if known else None),)
+    return keys
 
 
 def scope_of(metric):
@@ -316,8 +350,9 @@ def collapse_repeats(history):
     Records without `repeat` pass through unchanged.
     """
     groups, out = {}, {}
+    keys = _repeat_keys(history)
     for timestamp, record in sorted(history.items()):
-        key = _repeat_key(record)
+        key = keys[timestamp]
         if key is not None:
             groups.setdefault(key, []).append((timestamp, record))
         else:
