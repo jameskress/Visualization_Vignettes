@@ -121,6 +121,9 @@ after this one keep the detailed notes from the local validation work.
   tag no longer forces a full rebuild; the digest is moved on purpose.
 - Everything under `/app` in the image is writable whatever `HOST_UID` is, so
   vignettes also run in place there, not only from a copied folder.
+- Commits are scanned for passwords, tokens and keys (gitleaks), at commit
+  time by the pre-commit hooks and for every commit of a pull request in the
+  Lint job (#291).
 
 **Paper 2 tooling (Shaheen III)**
 - The experiment generator, orchestrator and large-run tools, with SST
