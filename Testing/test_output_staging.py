@@ -4305,6 +4305,31 @@ class FourthReview(StagingBase):
             test_suite.read_run_result(self.testing), {"succeeded": False, "n": 1}
         )
 
+    def test_a_note_that_cannot_be_read_may_be_a_jobs(self):
+        # CodeRabbit on #304: it counted as no note, and --clean removed it.
+        self.submit()
+        real = open
+
+        def refuse(path, *args, **kwargs):
+            if str(path).endswith("run_result.json") and "w" not in str(args):
+                raise PermissionError(13, "Permission denied", path)
+            return real(path, *args, **kwargs)
+
+        with mock.patch("builtins.open", refuse), mock.patch("sys.stdout"):
+            self.assertFalse(self.submit(job="42"))
+            self.next_invocation()
+            with mock.patch.object(test_suite, "clean_test_files"):
+                left = test_suite.clean_tests(self.repo, [self.vignette], self.args())
+            with mock.patch.object(test_suite, "run_local_test") as ran:
+                test_suite.run_test(self.vignette, "ex99_demo", self.args())
+        self.assertEqual(left, [self.vignette])
+        self.assertFalse(ran.called)
+        self.assertEqual(test_suite._saved_result(self.testing)["submitted_job"], "41")
+        # Half-written JSON is a local run's: a job's note is written whole.
+        with open(os.path.join(self.testing, "run_result.json"), "w") as fh:
+            fh.write('{"succ')
+        self.assertIsNone(test_suite.job_in_the_way(self.testing))
+
     def test_clean_leaves_a_job_at_work_its_note(self):
         argv = [self.repo, "--test_type", "ParaView", "--clean"]
         self.submit()

@@ -414,7 +414,8 @@ there. To give up a job (it left no results, it never existed, or `squeue` will
 not answer again), remove the vignette's `Testing/run_result.json`; that job can
 then no longer be collected. The suite does not notice a local run that is still
 going in the same checkout: do not submit or start that vignette until it has
-ended.
+ended. Nor does it hold two `--submit` calls for one vignette apart when they
+start at the same moment: send one at a time.
 
 ### Rendering determinism
 

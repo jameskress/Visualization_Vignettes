@@ -548,6 +548,14 @@ def job_in_the_way(testing_dir):
     submitted earlier writes into the same checkout: its output would pass for
     the new run's, and its results for the new job's (CodeRabbit on #267)."""
     saved = _saved_result(testing_dir)
+    if saved is None:
+        note = os.path.join(testing_dir, RUN_RESULT_FILENAME)
+        try:
+            open(note).close()
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            return "{0} may be a submitted job's note, but: {1}".format(note, exc)
     if not isinstance(saved, dict) or not saved.get("submitted_job"):
         return None
     job = saved["submitted_job"]
