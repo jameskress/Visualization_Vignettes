@@ -21,6 +21,7 @@ on:
     paths:
       - '**/performance_metrics_*.json'
       - 'Testing/check_submission.py'
+      - 'Testing/private_path.py'
       - '*_Vignettes/*/Testing/Baseline/**'
       - 'Testing/dashboard.py'
       - 'Testing/retired_configurations.json'
@@ -44,6 +45,7 @@ on:
     paths:
       - '**/performance_metrics_*.json'
       - 'Testing/check_submission.py'
+      - 'Testing/private_path.py'
       - '*_Vignettes/*/Testing/Baseline/**'
       - 'Testing/dashboard.py'
       - 'Testing/retired_configurations.json'
@@ -145,7 +147,8 @@ jobs:
           NEWEST=$(git -C tip log -1 --format=%H master -- \
             ':(glob)**/performance_metrics_*.json' Testing/dashboard.py \
             Testing/retired_configurations.json Testing/drift.py \
-            Testing/check_submission.py Testing/machines.json Testing/machines.py \
+            Testing/check_submission.py Testing/private_path.py \
+            Testing/machines.json Testing/machines.py \
             Testing/speed_index.py Testing/vignette_about.py Testing/metrics.py \
             vignettes.json Testing/catalogue.py \
             ':(glob)In_Situ_Vignettes/is*/**' ':(glob)In_Situ_Vignettes/gs*/**' \
