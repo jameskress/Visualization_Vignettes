@@ -280,7 +280,7 @@ class MissedStep(unittest.TestCase):
         import drift
         import metrics
 
-        unknown = dict(self.MISSED, step_hwm_samples=25)
+        unknown = dict(self.MISSED)
         del unknown["srun_steps_expected"]
         record = metrics.gather_metrics("ex07_x", 0.0, 2.0, unknown)
         self.assertEqual(record["cpu_measurement_scope"], metrics.SRUN_SCOPE)
