@@ -12,6 +12,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard  # noqa: E402
@@ -169,6 +170,40 @@ class UpgradeTable(unittest.TestCase):
         self.assertAlmostEqual(cells["ex02_pvAnimation"]["change"], 40.0 / 60.0 - 1)
 
 
+class UpgradeStaging(unittest.TestCase):
+    """CodeRabbit on #267: an upgrade compares staged with staged and
+    unstaged with unstaged, never one with the other."""
+
+    def rows(self, old, new):
+        out = []
+        for i, (s, staged) in enumerate(old):
+            rec = record("o", "k", "6.0.1", s)
+            if staged:
+                rec["output_staged"] = True
+            out.append(("2026-10-0{0}T10:00:00".format(i + 1), rec))
+        for i, (s, staged) in enumerate(new):
+            rec = record("n", "k", "6.2.1", s)
+            if staged:
+                rec["output_staged"] = True
+            out.append(("2026-11-0{0}T10:00:00".format(i + 1), rec))
+        return out
+
+    def test_no_pair_across_staging(self):
+        rows = self.rows([(20.0, False)], [(10.0, True)])
+        self.assertIsNone(dashboard.like_for_like(rows, "6.2.1", "6.0.1"))
+
+    def test_the_latest_runs_staging_is_preferred(self):
+        rows = self.rows([(20.0, False), (12.0, True)], [(18.0, False), (10.0, True)])
+        old, new, _ = dashboard.like_for_like(rows, "6.2.1", "6.0.1")
+        self.assertEqual((old, new), ([12.0], [10.0]))
+
+    def test_an_unstaged_latest_run_is_preferred_too(self):
+        # Pre-review of #267: not "staged whenever both exist".
+        rows = self.rows([(12.0, True), (20.0, False)], [(10.0, True), (18.0, False)])
+        old, new, _ = dashboard.like_for_like(rows, "6.2.1", "6.0.1")
+        self.assertEqual((old, new), ([20.0], [18.0]))
+
+
 class Boundaries(unittest.TestCase):
     def cells(self, old_times, new_times):
         rows = [
@@ -243,7 +278,61 @@ class FastestRuns(unittest.TestCase):
             ("b", "ParaView"): {"ex01_x": [("2026-11-23T02:00:00", rec("x", 5.0, 2))]},
         }
         runs = dashboard.fastest_runs("ParaView", "ex01_x", histories, ["a", "b"])
-        self.assertEqual([(c, t) for c, t, _ in runs], [("a", 11.0)])
+        self.assertEqual([(c, t) for c, t, _, _ in runs], [("a", 11.0)])
+
+    def test_repeats_fold_only_staged_alike_and_staged_runs_are_marked(self):
+        # Pre-review of #267: a --run-id reused for a staged and an unstaged
+        # invocation is two runs here too.
+        pin = dashboard.CURRENT_PINS["ParaView"]
+
+        def rec(seconds, staged):
+            r = record("same", "6.4", version=pin, seconds=seconds)
+            r["_rev"] = 1
+            if staged:
+                r["output_staged"] = True
+            return r
+
+        histories = {
+            ("a", "ParaView"): {
+                "ex01_x": [
+                    ("2026-11-23T01:00:00", rec(50.0, False)),
+                    ("2026-11-23T01:01:00", rec(52.0, False)),
+                    ("2026-11-23T02:00:00", rec(10.0, True)),
+                ]
+            }
+        }
+        runs = dashboard.fastest_runs("ParaView", "ex01_x", histories, ["a"])
+        self.assertEqual([(c, t, st) for c, t, _, st in runs], [("a", 10.0, True)])
+        svg = dashboard.svg_latest_bars(runs)
+        self.assertIn("staged: it wrote to node-local storage", svg)
+        self.assertIn("Staged (a)", dashboard.staged_note(["a"]))
+
+    def test_each_dot_says_whether_its_run_was_staged(self):
+        """CodeRabbit on #267: one machine can have staged and unstaged
+        vignettes in the dot plot."""
+        svg = dashboard.svg_dot_plot(
+            "ParaView",
+            [("ex01_x", [("a", 2.0, True)]), ("ex02_y", [("a", 3.0, False)])],
+        )
+        self.assertIn("ex01_x | a | 2 s | staged", svg)
+        self.assertNotIn("ex02_y | a | 3 s | staged", svg)
+
+    def test_the_dot_plot_note_names_staged_vignettes_of_a_mixed_machine(self):
+        runs = {
+            "ex01_x": [("a", 2.0, "t", True)],
+            "ex02_y": [("a", 3.0, "t", False)],
+        }
+        with mock.patch.object(
+            dashboard, "fastest_configs", lambda tool, states: ["a"]
+        ), mock.patch.object(
+            dashboard, "fastest_runs", lambda tool, v, h, c: runs[v]
+        ), mock.patch.object(
+            dashboard, "site_of", lambda c: dashboard.SITES[0]
+        ):
+            html_out = dashboard.render_dot_plot(
+                "ParaView", {("a", "ParaView"): {"ex01_x": [], "ex02_y": []}}, {}
+            )
+        self.assertIn("Staged (a: ex01_x)", html_out)
 
     def test_the_bars_start_at_zero_and_sort_fastest_first(self):
         svg = dashboard.svg_latest_bars(
