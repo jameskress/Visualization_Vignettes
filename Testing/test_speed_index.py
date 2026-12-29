@@ -1,6 +1,7 @@
 """Tests for speed_index.py: the every-machine, every-version grid."""
 
 import datetime
+import json
 import os
 import sys
 import unittest
@@ -204,6 +205,79 @@ class RowsAndScopes(unittest.TestCase):
         self.assertEqual(m["refs"]["ex01_x"], 4.0)
         self.assertEqual(m["moving"], [])
 
+    def test_staged_cells_say_so(self):
+        """CodeRabbit on #267: a staged time is marked in its cell, and a
+        machine's staged and unstaged runs are not mixed."""
+        h = {
+            ("shaheen", "ParaView"): {
+                "ex01_x": [
+                    (ts(10), rec(30, "6.2.1")),
+                    (ts(11), rec(10, "6.2.1", output_staged=True)),
+                ]
+            },
+            ("ws", "ParaView"): {"ex01_x": [(ts(10), rec(12, "6.2.1"))]},
+        }
+        cells = {c["c"]: c for c in build(h)["measures"]["execution_time"]["cells"]}
+        self.assertEqual(cells["shaheen"]["st"], ["ex01_x"])
+        self.assertEqual(cells["shaheen"]["per"]["ex01_x"][0], 10)
+        self.assertEqual(cells["ws"]["st"], [])
+        import html
+
+        section, script = speed_index.render({"tools": ["ParaView"]}, html.escape)
+        self.assertIn("<dt>Time</dt>", section)
+        self.assertEqual(script.count("+stagedTip(c,"), 2)  # both tooltips
+        # Pre-review of #267: it shows on every measure, not only time, and
+        # staging has its own definition, which says older unstaged
+        # versions of a staged machine are left out.
+        self.assertNotIn("in this time", script)
+        self.assertIn("<dt>Staged</dt>", section)
+        self.assertIn("left out until they are rerun staged", section)
+
+    def test_staging_is_chosen_before_runs_without_the_figure_drop_out(self):
+        """CodeRabbit on #267: a staged run with no CPU sample must not let an
+        older unstaged CPU time stand for the machine."""
+        cpu = dict(cpu_measurement_scope="process_tree")
+        h = {
+            ("shaheen", "ParaView"): {
+                "ex01_x": [
+                    (ts(10), rec(30, "6.2.1", cpu_seconds=50.0, **cpu)),
+                    (ts(11), rec(10, "6.2.1", output_staged=True)),
+                ]
+            },
+            ("ws", "ParaView"): {
+                "ex01_x": [(ts(10), rec(12, "6.2.1", cpu_seconds=20.0, **cpu))]
+            },
+        }
+        cells = {c["c"]: c for c in build(h)["measures"]["cpu_seconds"]["cells"]}
+        self.assertNotIn("shaheen", cells)  # no staged CPU time to show
+        self.assertIn("ws", cells)
+
+    def test_the_combined_tooltip_counts_only_the_vignettes_used(self):
+        import html
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if (
+            not node
+            or subprocess.run([node, "-e", "1"], capture_output=True).returncode
+        ):
+            self.skipTest("no working node to run the page's JavaScript")
+        _, script = speed_index.render({"tools": ["ParaView"]}, html.escape)
+        start = script.index("function stagedTip(c,v){")
+        end = script.index(" function view(", start)
+        probe = (
+            script[start:end]
+            + "var c={st:['ex01_x','ex09_z'],used:['ex01_x']};"
+            + "console.log(JSON.stringify([stagedTip(c,null),stagedTip(c,'ex09_z')]));"
+        )
+        out = subprocess.run(
+            [node, "-e", probe], capture_output=True, text=True, timeout=30
+        )
+        combined, single = json.loads(out.stdout)
+        self.assertIn("1 of these vignettes", combined)
+        self.assertIn("it wrote", single)  # ex09 keeps its own label
+
     def test_a_version_outside_the_rows_set_still_shows_per_vignette(self):
         h = {
             ("a", "ParaView"): {
@@ -274,6 +348,20 @@ class Memory(unittest.TestCase):
         }
         m = build(h)["measures"]["memory_usage_mb"]
         self.assertEqual(m["refs"]["ex01_x"], 400.0)
+
+
+class EmptyFrozenSelection(unittest.TestCase):
+    """CodeRabbit on #267: an empty frozen selection is an answer; live
+    samples must not stand in for it."""
+
+    def test_an_empty_frozen_selection_is_kept(self):
+        early = datetime.datetime(2026, 11, 10)
+        late = datetime.datetime(2026, 11, 25)
+        until = datetime.datetime(2026, 11, 24)
+        samples = {("cfg", "ex01", "v"): [(early, 2.0), (late, 30.0)]}
+        refs, moving = speed_index.references(samples, until, frozen_samples={})
+        self.assertEqual(refs["ex01"], 16.0)
+        self.assertIn("ex01", moving)
 
 
 if __name__ == "__main__":

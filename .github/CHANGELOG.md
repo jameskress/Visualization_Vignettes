@@ -61,10 +61,35 @@ after this one keep the detailed notes from the local validation work.
 - gs02 PostHocVsInSitu: the same pictures from .pvti files with pvbatch and
   in situ with Catalyst, drawn by one shared pipeline; the verdict checks
   the two match and reports bytes written and time to every picture (#186).
+- gs03 GuiToCatalyst: gs01's Catalyst picture built in the ParaView GUI on
+  one saved step and exported with File > Save Catalyst State; the
+  simulation runs the checked-in export and one this site's ParaView makes
+  from the saved state before the run, and the verdict checks both draw
+  gs01's picture on every rank count. The README shows the Ghost Cells
+  filter the GUI never asks for and the shading seams without it (#190).
 - gs05 DataReduction: Ascent and Catalyst save one slice every 100 steps
   instead of the whole grid; the verdict reads the slices back and checks
   they cover the plane once and match across rank counts and between the
   two libraries (#187).
+- The gsNN verdicts check the build: a run fails when its gray-scott was
+  built from other source than the checkout's. Another commit passes when
+  git shows the same gray-scott source in both; without git history (an
+  export) the commits must be equal. A site whose build scripts differ and
+  uncommitted edits are warned about, and each run directory gets
+  `gs_build.json` with the build's commit and install, and its module set
+  when the build's own `build-provenance.json` lists the binary's digest
+  (null otherwise, as for every install built before this change, until it
+  is rebuilt). The Shaheen build record now takes a `git archive` export's
+  commit, or `GS_SOURCE_COMMIT`, as the miniapp does; neither takes the
+  commit of an unrelated checkout around a copied tree.
+  `build-gray-scott.sh` takes the install prefix only as its own argument:
+  it refuses CMake arguments that set or remove `CMAKE_INSTALL_PREFIX` (or
+  `--install-prefix`), and stops before building if CMake recorded another
+  prefix. The Shaheen build scripts stop if `DESTDIR` or
+  `CMAKE_INSTALL_MODE` is set, and gray-scott's record lists only the
+  programs its own install put there. Two gray-scott builds cannot use one
+  prefix or build directory at the same time, and a record withholds values
+  that look like a token, a password or a key, or whose names do (#182).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on
@@ -83,6 +108,10 @@ after this one keep the detailed notes from the local validation work.
 - CI runs only what a change can affect, runs pre-commit on changed files,
   and builds the arm64 image natively on GitHub's hosted arm64 runner, off
   the shared self-hosted runner (#58, #70, #89, #121, #129).
+- The image's Ubuntu base is pinned by digest, so a refreshed `ubuntu:22.04`
+  tag no longer forces a full rebuild; the digest is moved on purpose.
+- Everything under `/app` in the image is writable whatever `HOST_UID` is, so
+  vignettes also run in place there, not only from a copied folder.
 
 **Paper 2 tooling (Shaheen III)**
 - The experiment generator, orchestrator and large-run tools, with SST

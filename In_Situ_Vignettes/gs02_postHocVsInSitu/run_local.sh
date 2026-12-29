@@ -17,7 +17,9 @@
 #              Catalyst on, ENABLE_TIMERS=ON
 # CATALYST_LIB optional: ParaView's lib/catalyst; else GS_CATALYST_LIB_PATH
 #              (a site install's MODULES.sh), else found from GS_BIN's build
-# GS_PVBATCH   optional: pvbatch; found from the ParaView GS_BIN was built with
+# GS_PVBATCH   optional: pvbatch; found from the ParaView GS_BIN was built with.
+#              In a site .sbat, a MODULES.sh that sets either of these two
+#              wins over yours: they must be the ParaView of its build
 # RANKS        rank counts (default: "1 2 4")
 # GS_LAUNCHER  mpiexec (default), srun, or a command with {ranks}
 # GS_PYTHON    Python 3 with Pillow for the verdict (default: python3)
@@ -103,6 +105,7 @@ for ranks in $RANKS; do
   done
   "$PYTHON" "$HERE/gs02_validate.py" --ranks "$ranks" "${args[@]}" \
     --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1
-  [ -z "$first" ] && first="$ranks"
+  # Not one with a refused launch (78): its directory may hold an old run.
+  [ -z "$first" ] && [[ "${args[*]} " != *"=78 "* ]] && first="$ranks"
 done
 exit $failed

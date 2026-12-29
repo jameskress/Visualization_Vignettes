@@ -28,7 +28,7 @@ def build(source):
     `source` is the simulation's grid: Catalyst's producer in situ, the
     .pvti reader post hoc. Either way each rank holds its block with one
     layer of ghost cells on the low side; GhostCells adds the rest so the
-    surface has no gaps at rank boundaries.
+    surface is shaded as on one rank along rank boundaries.
     """
     ghosts = GhostCells(Input=source)
     surface = Contour(Input=ghosts)
