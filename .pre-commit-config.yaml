@@ -40,7 +40,8 @@ repos:
       # older than 1.21 cannot read this project's go.mod.
       language_version: 1.24.11
       # Print the match only, with the value found hidden, not its whole line.
-      # Unlike CI, the hook does not read files that git calls binary.
+      # Unlike CI, the hook does not read files that git calls binary. Both
+      # leave out the file names listed in .github/CONTRIBUTING.md.
       args: [--no-color]
 - repo: local
   hooks:

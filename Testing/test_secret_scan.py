@@ -14,11 +14,12 @@
 #   * a commit range git cannot read stops the step (gitleaks itself passes);
 #   * when git warns, gitleaks logs an error, stops and passes: the step fails;
 #   * merge commits are compared with their parents (-m), and files marked
-#     binary are read (--text);
+#     binary are read (--text), except those gitleaks skips by name;
 #   * the step fails when gitleaks finds something, and it is not skipped:
 #     the step before it hands over the pull request's commits;
-#   * the scan's own CI log never quotes a line: --redact hides the value a rule found,
-#     but not a second secret beside it;
+#   * the scan's own CI log never quotes a line: --redact hides the value a
+#     rule found, but not a second secret beside it, and gitleaks' own errors
+#     can quote a file, so its raw messages stay out of the log;
 #   * the hook reads staged changes, so in CI the step must do the work, with
 #     the same gitleaks version.
 #
@@ -188,6 +189,26 @@ class SecretScan(unittest.TestCase):
     def test_a_scan_that_stopped_early_fails_the_step(self):
         said = "echo '7:00AM ERR error=\"stderr is not empty\"' >&2"
         self.assertNotEqual(self.run_step("HEAD~1..HEAD", said)[0], 0)
+
+    def test_a_partial_scan_warning_alone_fails_the_step(self):
+        said = "echo '7:00AM WRN partial scan completed' >&2"
+        self.assertNotEqual(self.run_step("HEAD~1..HEAD", said)[0], 0)
+
+    def test_gitleaks_own_messages_stay_out_of_the_log(self):
+        # A rule with a broken pattern makes gitleaks 8.30.1 crash, quote the
+        # pattern, write no report and exit 2.
+        crash = "echo 'panic: Compile(QUOTED)' >&2; rm %s; exit 2"
+        said = "echo '7:00AM ERR error=\"QUOTED\"' >&2; echo QUOTED"
+        for stand_in in (crash % '"$(dirname "$0")/gitleaks.json"', said):
+            code, _ = self.run_step("HEAD~1..HEAD", stand_in)
+            self.assertNotEqual(code, 0)
+            self.assertNotIn("QUOTED", self.output)
+            self.assertIn("did not finish", self.output)
+
+    def test_the_log_says_how_much_was_scanned(self):
+        said = "echo '7:00AM INF 2 commits scanned.' >&2"
+        self.assertEqual(self.run_step("HEAD~1..HEAD", said)[0], 0)
+        self.assertIn("2 commits scanned", self.output)
 
     def test_a_range_git_cannot_read_fails_the_step(self):
         code, args = self.run_step("nosuchcommit..HEAD")

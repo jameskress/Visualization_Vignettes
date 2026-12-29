@@ -102,7 +102,11 @@ pre-commit run --files Miniapps/gray-scott/scripts/perf_report.py README.md
 ```
 
 Pull requests run the same checks in CI (the "Lint" workflow), on the files
-they change, and scan every commit in the pull request for secrets.
+they change, and scan every commit in the pull request for secrets. Both scans
+leave out the files gitleaks skips by name: images (PNG, JPEG, GIF, SVG, TIFF,
+BMP), PDF and Office files, `.bin`, `.exe`, fonts, lock files, installed
+packages such as `node_modules`, and `.gitleaks.toml` itself. They do not
+unpack archives either. Check such a file yourself before you commit it.
 
 If the scan finds a real secret, take it out of the commit itself, not in a
 later one. If it was already pushed, treat it as public: replace it at the
@@ -123,9 +127,10 @@ targetRules = ["generic-api-key"]
 paths = ['''^path/to/file\.json$''']
 ```
 
-Do not use `.gitleaksignore`: its entries name a commit or a line number, so
-they stop matching once the pull request is merged or the line moves, and the
-scan of `master` then fails.
+Do not use `.gitleaksignore`: an entry names one line number, usually in one
+commit. The merge into `master` shows the line again, as part of the merge
+commit and perhaps at a new line number. The entry then no longer matches, and
+the scan of `master` fails although the pull request passed.
 
 The commit-time check finds nothing if git is set to always use color
 (`color.ui` or `color.diff` set to `always`); use `auto`, the default.

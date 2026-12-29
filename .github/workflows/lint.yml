@@ -88,8 +88,10 @@ jobs:
       # Every commit, not only the final files: a secret that a later commit
       # removes is still in the public history. The log says where each finding
       # is and never quotes the line: --redact hides the value a rule found,
-      # but not a second secret beside it. Runs when the hooks failed too, so
-      # one push shows both results. Testing/test_secret_scan.py tests this.
+      # but not a second secret beside it. Files that gitleaks leaves out by
+      # name (images, PDFs, lock files) are not read; .github/CONTRIBUTING.md
+      # lists them. Runs when the hooks failed too, so one push shows both
+      # results. Testing/test_secret_scan.py tests this.
       - name: Scan the commits for secrets
         if: ${{ !cancelled() && steps.hooks.outputs.commits != '' }}
         env:
@@ -111,22 +113,29 @@ jobs:
           echo "Scanning $count commit(s) in $RANGE"
           # -m: git log shows no diff for a merge commit without it, so a
           # secret added while resolving a conflict would go unseen.
-          # --text: also read files that git, or a .gitattributes line, calls
-          # binary.
+          # --text: git shows no content for a file that it, or a
+          # .gitattributes line, calls binary. gitleaks still leaves out the
+          # file names above.
           status=0
           "$RUNNER_TEMP/gitleaks" git --redact --no-color --no-banner \
             --report-format json --report-path "$RUNNER_TEMP/gitleaks.json" \
-            --log-opts="-m --text $RANGE" . 2> "$RUNNER_TEMP/gitleaks.log" || status=$?
-          cat "$RUNNER_TEMP/gitleaks.log"
-          python3 - "$RUNNER_TEMP/gitleaks.json" <<'EOF'
+            --log-opts="-m --text $RANGE" . > "$RUNNER_TEMP/gitleaks.log" 2>&1 || status=$?
+          # Not the whole log: an error, such as a broken rule in
+          # .gitleaks.toml, can quote the file it is about.
+          grep -Eo '[0-9]+ commits scanned' "$RUNNER_TEMP/gitleaks.log" || true
+          if [ -s "$RUNNER_TEMP/gitleaks.json" ]; then
+            python3 -I - "$RUNNER_TEMP/gitleaks.json" <<'EOF'
           import json, sys
           for f in json.load(open(sys.argv[1])):
               print(f"{f['File']}:{f['StartLine']}: {f['RuleID']}, commit {f['Commit']}")
           EOF
+          fi
           # When git warns about anything, gitleaks logs an error, stops
-          # reading and still passes.
-          if grep -Eq ' (ERR|FTL) |partial scan' "$RUNNER_TEMP/gitleaks.log"; then
-            echo "gitleaks stopped early; fix the error above"
+          # reading and still passes. When it crashes, it writes no report.
+          if [ ! -s "$RUNNER_TEMP/gitleaks.json" ] ||
+             grep -Eq ' (ERR|FTL) |partial scan' "$RUNNER_TEMP/gitleaks.log"; then
+            echo "gitleaks did not finish (exit code $status). To see why, run it in a clone:"
+            echo "  gitleaks git --redact --log-opts='-m --text $RANGE' ."
             exit 1
           fi
           exit "$status"

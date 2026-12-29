@@ -426,8 +426,10 @@ Shared with the other KVL repositories so every agent works the same way.
 * **No secrets** in git, docs, commit messages or chat; print key names or
   masked values only. gitleaks checks staged changes in the pre-commit hook
   and every commit of a pull request in the Lint job; it does not read commit
-  messages, pull request text or chat, so those stay on you. `gitleaks:allow`,
-  `.gitleaksignore` and `.gitleaks.toml` switch it off: check them in review.
+  messages, pull request text, chat, or files it skips by name (images, PDFs,
+  lock files; the list is in `.github/CONTRIBUTING.md`), so those stay on you.
+  `gitleaks:allow`, `.gitleaksignore` and `.gitleaks.toml` switch it off: check
+  them in review.
 
 ---
 
