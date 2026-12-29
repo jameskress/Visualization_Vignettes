@@ -463,6 +463,7 @@ def _set_aside(paths, moved):
         moved.append(path)
         if is_dir:
             os.mkdir(path)
+            shutil.copymode(path + ASIDE, path)  # a clone shared by a group
 
 
 def _put_back(moved):
@@ -3155,11 +3156,11 @@ def _snapshot(run_dir):
 
 
 def _copy_ignore(top):
-    """What not to copy: output/ (the run makes its own), bytecode, and the
-    movies of earlier runs at the vignette's top level."""
+    """What not to copy: output/ (the run makes its own), what a submission set
+    aside, bytecode, and the movies of earlier runs at the vignette's top level."""
 
     def ignore(directory, names):
-        skip = {n for n in names if n == "__pycache__"}
+        skip = {n for n in names if n == "__pycache__" or n.endswith(ASIDE)}
         if os.path.abspath(directory) == top:
             skip |= {n for n in names if n == "output" or n.endswith(".mp4")}
         return skip
@@ -3760,6 +3761,7 @@ def clean_test_files(test_directory):
         "output.log",
         "error.log",
         "*_results.json",
+        "*" + ASIDE,
         "execution_time_*.png",
         "cpu_usage_*.png",
         "memory_usage_*.png",
@@ -3889,8 +3891,10 @@ def run_test(test_dir, dir_name, args):
         moved = []
         try:
             _set_aside(_earlier_output(testing_dir), moved)
-        except OSError as exc:
+        except BaseException as exc:  # a stop too: no job, nothing changed
             _put_back(moved)
+            if not isinstance(exc, OSError):
+                raise
             print(
                 "  NOT SUBMITTED: an earlier run's output cannot be moved out of "
                 "the job's way: {0}".format(exc)
@@ -3923,19 +3927,22 @@ def run_test(test_dir, dir_name, args):
             write_run_result_file(testing_dir, dict(note, submitted_job=job_id))
             # They are about the output the job replaces.
             forget_comparisons(testing_dir)
-            for path in moved:
-                with contextlib.suppress(OSError):  # in nobody's way there
-                    _remove(path + ASIDE)
         if job_id == JOB_UNCLEAR:
             NOT_SUBMITTED.append(dir_name)
             print(
                 "  sbatch failed, but Slurm may have taken the job: look for it "
                 "with squeue. If it is there, collect it with --generate-metrics "
-                "as usual; if not, remove {0} and submit again.".format(
-                    os.path.join(testing_dir, RUN_RESULT_FILENAME)
+                "as usual; if not, remove {0} and submit again. An earlier run's "
+                "output stays in *{1} until then.".format(
+                    os.path.join(testing_dir, RUN_RESULT_FILENAME), ASIDE
                 )
             )
         elif job_id:
+            for path in moved:
+                try:
+                    _remove(path + ASIDE)
+                except OSError as exc:  # harmless to this job
+                    print("  could not remove {0}{1}: {2}".format(path, ASIDE, exc))
             print(
                 "Submitted job {0}. Comparison is skipped for submitted jobs; "
                 "re-run with --generate-metrics once the job completes.".format(job_id)

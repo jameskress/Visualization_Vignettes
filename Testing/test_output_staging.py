@@ -3973,6 +3973,40 @@ class FourthReview(StagingBase):
                 )
         self.assertEqual(self.aside(), [])
 
+    def test_the_earlier_output_is_kept_while_there_may_be_no_job(self):
+        # Independent review of 28b96936: with the controller down, sbatch's
+        # answer is unclear, and the old output of a whole suite was deleted.
+        old = self.earlier_output()
+        os.chmod(os.path.dirname(old[0]), 0o770)
+        self.submit(test_suite.JOB_UNCLEAR)
+        self.assertEqual(len(self.aside()), 4)  # output/, two results, one log
+        output = os.path.dirname(old[0])
+        self.assertEqual(os.stat(output).st_mode & 0o777, 0o770)
+        # Neither in the way of a staged run, nor of --clean.
+        names = os.listdir(self.vignette)
+        self.assertIn(
+            "output" + test_suite.ASIDE,
+            test_suite._copy_ignore(self.vignette)(self.vignette, names),
+        )
+        with mock.patch("sys.stdout"):
+            test_suite.clean_test_files(self.testing)
+        self.assertEqual(self.aside(), ["output" + test_suite.ASIDE])
+
+    def test_a_stop_while_the_earlier_output_is_moved_undoes_it(self):
+        old = self.earlier_output()
+        real = os.rename
+
+        def stopped(source, target):
+            if source.endswith("output.log"):
+                raise KeyboardInterrupt
+            return real(source, target)
+
+        with mock.patch.object(test_suite.os, "rename", stopped):
+            with self.assertRaises(KeyboardInterrupt):
+                self.submit()
+        self.assertEqual([path for path in old if not os.path.exists(path)], [])
+        self.assertEqual(self.aside(), [])
+
     def test_output_that_cannot_be_set_aside_stops_the_submission(self):
         old = self.earlier_output()
         result = {"succeeded": True, "vignette_status": "ok"}
