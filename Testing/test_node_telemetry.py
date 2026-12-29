@@ -245,7 +245,22 @@ class MissedStep(unittest.TestCase):
         self.assertIn(".chart-box .sub{", dashboard.CSS)  # the card's note is styled
         style = dashboard.VersionStyle({"6.2.1"})
         card = dashboard.render_vignette_card("ParaView", "ex07_x", rows, style, [])
-        self.assertIn("2 runs left out: an srun step was not sampled", card)
+        why = (
+            "2 runs left out: the memory sampler may not have seen every group "
+            "of MPI ranks that srun started, so the figure may lack some"
+        )
+        self.assertIn(why, card)
+        # Every run missed: there is no chart to carry the note, and the
+        # reader is still told (CodeRabbit on #284).
+        missed = [r for r in rows if dashboard.drift.step_missed(r[1])]
+        for metrics_kept in ({"memory_usage_mb": 450.0}, {}):
+            only = [
+                (ts, dict({"step_pss_missed": True}, **metrics_kept))
+                for ts, _ in missed
+            ]
+            card = dashboard.render_vignette_card("ParaView", "ex07_x", only, style, [])
+            self.assertIn("No chart of Peak memory, whole tool tree", card)
+            self.assertEqual(card.count(dashboard.esc(why)), 1)
 
     def test_a_run_whose_step_count_is_unknown_is_a_miss(self):
         # VisIt off a workstation that left no results JSON: nobody said how

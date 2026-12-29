@@ -690,9 +690,10 @@ def left_out(rows, metric):
     n = sum(1 for _, rec in rows if drift.step_missed(rec))
     if not n:
         return ""
-    return "{0} run{1} left out: an srun step was not sampled, so the figure lacks its processes".format(
-        n, "" if n == 1 else "s"
-    )
+    return (
+        "{0} run{1} left out: the memory sampler may not have seen every group "
+        "of MPI ranks that srun started, so the figure may lack some"
+    ).format(n, "" if n == 1 else "s")
 
 
 def comparable_rows(rows, metric):
@@ -3162,10 +3163,13 @@ def render_vignette_card(tool, vignette, rows, style, system):
         "<div class='scroll'><div class='strip'>{0}</div></div>".format("".join(cells))
     )
 
-    charts, versions_seen, hidden = [], set(), []
+    charts, versions_seen, hidden, emptied = [], set(), [], []
     for metric, title, unit, floor in CHARTS:
         series = comparable_rows(rows, metric)
+        omitted = left_out(rows, metric)
         if not series:
+            if omitted:
+                emptied.append("No chart of {0}: {1}.".format(title, omitted))
             continue
         if max(value for _, _, value, _ in series) < floor:
             hidden.append(title)
@@ -3184,7 +3188,6 @@ def render_vignette_card(tool, vignette, rows, style, system):
         svg, unit_shown = svg_run_chart(
             title, unit, points, style, drifted, system, [ts for ts, _ in rows]
         )
-        omitted = left_out(rows, metric)
         charts.append(
             "<div class='chart-box'><h4>{0} <span class='unit'>({1})</span></h4>"
             "{3}{2}</div>".format(
@@ -3208,6 +3211,8 @@ def render_vignette_card(tool, vignette, rows, style, system):
                 else ""
             )
         )
+    for text in emptied:
+        out.append("<div class='note'>{0}</div>".format(esc(text)))
 
     out.append(
         "<details><summary>All {0} runs</summary><div class='scroll tall'><table>"

@@ -362,8 +362,10 @@ def step_missed(fields):
     (#279). `fields` is a run_result, which says ranks_outside_tree, or a
     recorded record, which says step_pss_missed; records from before that
     field say it by their step counts. A run whose step count is unknown (a
-    VisIt run that left no results JSON) is a missed one; a run without the
-    telemetry (VV_NO_NODE_TELEMETRY=1) is not, since nothing looked.
+    VisIt run that left no results JSON) is a missed one, except in those
+    older records: they do not say whether srun was used, so such a run reads
+    the same as a local one and is not counted. A run without the telemetry
+    (VV_NO_NODE_TELEMETRY=1) is not a missed one, since nothing looked.
     """
     if fields.get("step_pss_missed"):
         return True
