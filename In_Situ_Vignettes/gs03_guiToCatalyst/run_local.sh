@@ -142,15 +142,17 @@ for ranks in $RANKS; do
     if [ -z "$MODS" ]; then
       "${launch[@]}"
     else
-      # A MODULES.sh may read variables that are not set.
+      # A MODULES.sh may read variables that are not set. Modules that fail,
+      # in whatever way, are a refused launch (78).
       # shellcheck disable=SC1090
-      (set +u; source "$MODS" && exec "${launch[@]}")
+      (trap 'exit 78' EXIT; set +u; source "$MODS" && exec "${launch[@]}")
     fi
     args+=(--run "$variant=$run" --sim-status "$variant=$?")
     [ -n "$first" ] && args+=(--reference-run "$variant=$OUT/runs/${variant}_np${first}")
   done
   "$PYTHON" "$HERE/gs03_validate.py" --ranks "$ranks" "${args[@]}" \
     --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1
-  [ -z "$first" ] && first="$ranks"
+  # Not one with a refused launch (78): its directory may hold an old run.
+  [ -z "$first" ] && [[ "${args[*]} " != *"=78 "* ]] && first="$ranks"
 done
 exit $failed

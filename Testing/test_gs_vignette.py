@@ -16,14 +16,19 @@
 #
 # Needs Pillow for the image tests, as the harness does.
 #
+import contextlib
+import hashlib
+import io
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest import mock
@@ -186,6 +191,179 @@ class Launch(Temp):
             gs_vignette.prepare_and_run(self.args(work))
         self.assertTrue(os.path.isfile(os.path.join(work, "data.bin")))
 
+    def test_a_refusal_leaves_the_last_run(self):
+        # Whatever stops a launch is found before the last run's results are
+        # deleted: correcting the command does not bring them back.
+        last = os.path.join(self.dir, "run")
+        self.assertEqual(gs_vignette.prepare_and_run(self.args(last)), 0)
+        open(os.path.join(last, "old.png"), "w").close()
+        for variant in ("catalyst", "pvti"):
+            with open(
+                os.path.join(self.vignette, "gs99_%s.json" % variant), "w"
+            ) as handle:
+                json.dump(
+                    {
+                        "perf_dir": "x",
+                        "catalyst_script_path": "",
+                        "catalyst_lib_path": "",
+                    },
+                    handle,
+                )
+        open(os.path.join(self.vignette, "gs99_posthoc.py"), "w").close()
+        actions = os.path.join(self.vignette, "gs99_actions.yaml")
+        outside = os.path.join(self.dir, "elsewhere")
+        none = os.path.join(self.dir, "none")
+        cases = (
+            ("perf_dir", dict(set=['perf_dir="%s"' % outside])),
+            ("perf_dir, relative", dict(set=['perf_dir="../elsewhere"'])),
+            ("not JSON", dict(set=["output_file_name=foo"])),
+            ("no such key", dict(set=["no_such_key=1"])),
+            ("no Catalyst", dict(variant="catalyst", catalyst_lib=none)),
+            ("no pvbatch", dict(variant="pvti", pvbatch=none)),
+            ("no template", dict(variant="adios")),
+            ("the launcher", dict(launcher="mpiexec -n {rank}")),
+            ("no launcher", dict(launcher="")),
+            ("launcher not found", dict(launcher="no-such-mpiexec -n {ranks}")),
+            ("a directory as binary", dict(gs_bin=self.vignette)),
+            ("no actions", dict()),
+        )
+        for name, extra in cases:
+            if name == "no actions":
+                os.remove(actions)
+            with self.subTest(refused=name):
+                work = os.path.join(self.dir, "run of " + name)
+                shutil.copytree(last, work)
+                with self.assertRaises((SystemExit, OSError, KeyError)):
+                    gs_vignette.prepare_and_run(self.args(work, **extra))
+                self.assertTrue(os.path.isfile(os.path.join(work, "old.png")))
+
+    def test_a_refused_launch_is_not_judged_by_the_last_run(self):
+        # The last run is still there, whole and good: run_local.sh hands
+        # the launcher's status to the verdict, which must not read it.
+        work = os.path.join(self.dir, "run")
+        command = ["--vignette-dir", self.vignette, "--variant", "ascent"]
+        command += ["--work", work, "--gs-bin", self.binary]
+        self.assertEqual(gs_vignette.main(command + ["--launcher", "true"]), 0)
+        for extra in (["--set", "a=b"], ["--launcher", "true {rank}"]):
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                status = gs_vignette.main(command + ["--launcher", "true"] + extra)
+            self.assertEqual(status, gs_vignette.LAUNCH_REFUSED)
+            self.assertIn("a=b" if "a=b" in extra else "KeyError", stderr.getvalue())
+        args = types.SimpleNamespace(
+            runs={"ascent": work}, sim_status={"ascent": status}, ranks=1
+        )
+        ctx = FakeContext()
+        with self.assertRaisesRegex(RuntimeError, "did not run"):
+            gs_vignette.judge_run(ctx, args, "ascent")
+        self.assertEqual([ok for _, ok, _ in ctx.assertions], [False], ctx.assertions)
+        self.assertNotIn("simulation.log", ctx.assertions[0][2])
+        # A simulation that ends with that very status did run.
+        with open(self.binary, "w") as handle:
+            handle.write("#!/bin/sh\nexit %d\n" % gs_vignette.LAUNCH_REFUSED)
+        with contextlib.redirect_stdout(io.StringIO()):
+            status = gs_vignette.main(command + ["--launcher", "env"])
+        self.assertEqual(status, 1)
+        # Nor is it a refusal in the launcher's own record of that run.
+        args.sim_status = {}
+        with self.assertRaisesRegex(RuntimeError, "performance record"):
+            gs_vignette.judge_run(FakeContext(), args, "ascent")
+
+    def test_a_launcher_on_a_relative_path_entry(self):
+        script = os.path.join(self.dir, "bin", "launch")
+        os.makedirs(os.path.dirname(script))
+        with open(script, "w") as handle:
+            handle.write('#!/bin/sh\nexec "$@"\n')
+        os.chmod(script, 0o755)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.dir)
+        args = self.args(os.path.join(self.dir, "run"), launcher="launch")
+        path = "bin" + os.pathsep + os.environ["PATH"]
+        with mock.patch.dict(os.environ, PATH=path):
+            self.assertEqual(gs_vignette.prepare_and_run(args), 0)
+
+    @unittest.skipIf(os.name == "nt", "a bash script")
+    def test_run_local_passes_a_refusal_on(self):
+        # A python that logs each call, and refuses every launch at 1 rank.
+        log = os.path.join(self.dir, "calls")
+        python = os.path.join(self.dir, "python")
+        with open(python, "w") as handle:
+            handle.write(
+                '#!/bin/sh\necho "$*" >> %s\ncase "$*" in\n'
+                '*gs_vignette.py*"--ranks 1 "*) exit %d;;\nesac\n'
+                % (log, gs_vignette.LAUNCH_REFUSED)
+            )
+        os.chmod(python, 0o755)
+        modules = os.path.join(self.dir, "MODULES.sh")
+        root = os.path.join(gs_vignette.REPO_ROOT, "In_Situ_Vignettes")
+        refused = "=%d" % gs_vignette.LAUNCH_REFUSED
+        for vignette in (
+            "gs01_firstInSituImage",
+            "gs02_postHocVsInSitu",
+            "gs03_guiToCatalyst",
+            "gs05_dataReduction",
+        ):
+            for wrong in ("launch", "return 1", "exit 1", ": $NO_SUCH_VARIABLE"):
+                if wrong != "launch" and vignette.startswith("gs02"):
+                    continue  # it has no modules per backend
+                with self.subTest(vignette=vignette, wrong=wrong):
+                    env = {
+                        k: v
+                        for k, v in os.environ.items()
+                        if not k.startswith("GS_") and k != "VARIANTS"
+                    }
+                    env.update(
+                        RANKS="1 2 4",
+                        GS_PYTHON=python,
+                        GS_OUTPUT=os.path.join(self.dir, vignette + wrong),
+                    )
+                    if wrong != "launch":
+                        with open(modules, "w") as handle:
+                            handle.write(wrong + "\n")
+                        env.update(
+                            GS_MODULES_ASCENT=modules, GS_MODULES_CATALYST=modules
+                        )
+                    open(log, "w").close()
+                    subprocess.call(
+                        ["bash", os.path.join(root, vignette, "run_local.sh")], env=env
+                    )
+                    with open(log) as handle:
+                        verdicts = [c for c in handle if "_validate.py" in c]
+                    self.assertEqual(len(verdicts), 3)
+                    # Every launch of the first was refused; what is there
+                    # in its place is no reference for the others.
+                    self.assertEqual(verdicts[0].count(refused), 2)
+                    self.assertNotIn("_np1", verdicts[1] + verdicts[2])
+                    if wrong == "launch":
+                        self.assertEqual(verdicts[2].count("--reference-run"), 2)
+                        self.assertEqual(verdicts[2].count("_np2"), 2)
+
+    def test_a_launcher_given_by_a_relative_path(self):
+        # The run starts in the run directory, not where it was given.
+        script = os.path.join(self.dir, "launch.sh")
+        with open(script, "w") as handle:
+            handle.write('#!/bin/sh\nexec "$@"\n')
+        os.chmod(script, 0o755)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.dir)
+        args = self.args(os.path.join(self.dir, "run"), launcher="./launch.sh")
+        self.assertEqual(gs_vignette.prepare_and_run(args), 0)
+
+    def test_a_last_run_with_a_moved_perf_is_replaced(self):
+        # Its records moved to other storage, a link in their place: the
+        # directory is made new, so what the old one held does not count.
+        work = os.path.join(self.dir, "run")
+        self.assertEqual(gs_vignette.prepare_and_run(self.args(work)), 0)
+        moved = os.path.join(self.dir, "archive")
+        os.makedirs(moved)
+        kept = os.path.join(moved, "metadata.json")
+        open(kept, "w").close()
+        link = os.path.join(work, "perf")
+        os.symlink(moved, link)
+        self.assertEqual(gs_vignette.prepare_and_run(self.args(work)), 0)
+        self.assertFalse(os.path.islink(link))
+        self.assertTrue(os.path.isfile(kept))
+
     def test_set_needs_json(self):
         work = os.path.join(self.dir, "run")
         with self.assertRaisesRegex(SystemExit, "quote a string"):
@@ -235,6 +413,13 @@ class RunOwnership(Temp):
         with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
             json.dump({"host": "elsewhere", "pid": os.getppid()}, handle)
         self.assertIsNone(gs_vignette.run_owner(work))
+        # A pid that is no process: 0 and -1 mean groups of processes, and
+        # text would end the launch with a TypeError.
+        for pid in (0, 1, -1, "12", 1.5, None):
+            with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
+                json.dump({"host": socket.gethostname(), "pid": pid}, handle)
+            with self.subTest(pid=pid):
+                self.assertIsNone(gs_vignette.run_owner(work))
         with open(os.path.join(work, gs_vignette.RUN_MARKER), "w") as handle:
             handle.write("made by an older launcher\n")
         self.assertIsNone(gs_vignette.run_owner(work))
@@ -361,6 +546,35 @@ class PostHoc(Temp):
             3,
         )
 
+    def test_pvbatch_of_the_binary_that_ran(self):
+        # GS_BIN is a symlink, repointed while the simulation runs (#182):
+        # the post hoc picture still comes from the ParaView of the build
+        # that ran, not of the one the link names afterwards.
+        other = os.path.join(self.dir, "other")
+        os.makedirs(os.path.join(other, "pv", "bin"))
+        with open(os.path.join(other, "CMakeCache.txt"), "w") as handle:
+            handle.write(
+                "VTK_DIR:UNINITIALIZED={0}/pv/lib/cmake/paraview-6.2/vtk\n".format(
+                    other
+                )
+            )
+        self.script(os.path.join(other, "pv", "bin", "pvbatch"), "exit 0")
+        self.script(os.path.join(other, "gray-scott"), "exit 0")
+        link = os.path.join(self.dir, "link", "gray-scott")
+        os.makedirs(os.path.dirname(link))
+        os.symlink(self.binary, link)
+        self.script(
+            self.binary,
+            "ln -sfn {0} {1}\nexit 0".format(
+                shlex.quote(os.path.join(other, "gray-scott")), shlex.quote(link)
+            ),
+        )
+        self.binary = link
+        status, work = self.run_variant()
+        self.assertEqual(status, 0)
+        launch = gs_vignette.read_json(os.path.join(work, "posthoc_launch.json"))
+        self.assertEqual(launch["pvbatch"], self.pvbatch)
+
     def test_no_post_hoc_after_a_failed_simulation(self):
         status, work = self.run_variant(sim_rc=5)
         self.assertEqual(status, 5)
@@ -392,6 +606,7 @@ class CatalystExport(Temp):
         self.catalyst_lib = os.path.join(self.dir, "pv", "lib", "catalyst")
         os.makedirs(self.catalyst_lib)
         self.calls = os.path.join(self.dir, "calls")
+        self.launcher = None
         # The fake programs log their ranks (from the launcher) and argv.
         self.binary = self.script(
             os.path.join(self.dir, "gray-scott"),
@@ -415,7 +630,7 @@ class CatalystExport(Temp):
 
     def run_export(self, ranks=4, **env):
         work = os.path.join(self.dir, "run")
-        launcher = "env RANKS={ranks} " + " ".join(
+        launcher = self.launcher or "env RANKS={ranks} " + " ".join(
             "{0}={1}".format(k, v) for k, v in sorted(env.items())
         )
         args = types.SimpleNamespace(
@@ -478,29 +693,56 @@ class CatalystExport(Temp):
         # No simulation, so no simulation exit status to record.
         self.assertFalse(os.path.exists(os.path.join(work, gs_vignette.LAUNCH_RECORD)))
 
-    def test_missing_export_files_stop_before_anything_runs(self):
-        os.remove(os.path.join(self.vignette, "gs99_pipeline.pvsm"))
-        with self.assertRaisesRegex(SystemExit, "gs99_pipeline.pvsm"):
+    def refused(self, message):
+        """A launch that must be refused with nothing run and the last run,
+        a whole one, still there."""
+        kept = os.path.join(self.dir, "run", "last_run.png")
+        if not os.path.exists(kept):
+            os.makedirs(os.path.dirname(kept))
+            for name in (gs_vignette.RUN_MARKER, "last_run.png"):
+                open(os.path.join(self.dir, "run", name), "w").close()
+        with self.assertRaisesRegex(SystemExit, message):
             self.run_export()
         self.assertEqual(self.calls_made(), [])
-        launch = gs_vignette.read_json(
-            os.path.join(self.dir, "run", gs_vignette.EXPORT_RECORD)
-        )
-        self.assertIsNone(launch["script"])
-        self.assertIn("gs99_pipeline.pvsm", launch["error"])
+        self.assertTrue(os.path.isfile(kept), "the last run was deleted")
 
-    def test_no_catalyst_library_stops_before_the_export(self):
-        # Found after a 3 s export, the missing library would leave a
-        # successful export record and a run that never started.
-        self.catalyst_lib = os.path.join(self.dir, "no-such-dir")
-        with self.assertRaisesRegex(SystemExit, "Catalyst"):
-            self.run_export()
-        self.assertEqual(self.calls_made(), [])
-        launch = gs_vignette.read_json(
-            os.path.join(self.dir, "run", gs_vignette.EXPORT_RECORD)
-        )
-        self.assertIsNone(launch["script"])
-        self.assertIn("Catalyst", launch["error"])
+    def test_what_the_export_needs_is_checked_before_the_last_run_goes(self):
+        # Each is put back, so each refusal is for its own reason.
+        for path, message in (
+            (os.path.join(self.vignette, "gs99_pipeline.pvsm"), "gs99_pipeline.pvsm"),
+            (os.path.join(self.vignette, "gs99_export.py"), "gs99_export.py"),
+            (self.catalyst_lib, "Catalyst"),
+            (self.pvbatch, "pvbatch"),
+        ):
+            with self.subTest(missing=message):
+                os.rename(path, path + ".away")
+                self.refused(message)
+                os.rename(path + ".away", path)
+        self.launcher = "no-such-launcher"
+        self.refused("no-such-launcher")
+        self.launcher = None
+        self.assertEqual(self.run_export()[0], 0)
+
+    def test_the_export_follows_the_binary_as_resolved_once(self):
+        # A symlinked GS_BIN repointed during the run must not change the
+        # ParaView: pvbatch comes from the resolved binary's build (#182).
+        build = os.path.dirname(self.binary)
+        with open(os.path.join(build, "CMakeCache.txt"), "w") as handle:
+            handle.write(
+                "VTK_DIR:PATH={0}/pv/lib/cmake/paraview-6.2/vtk\n".format(self.dir)
+            )
+        link = os.path.join(self.dir, "links", "gray-scott")
+        os.makedirs(os.path.dirname(link))
+        os.symlink(self.binary, link)
+        named, self.binary, self.pvbatch = self.pvbatch, link, None
+        with clean_env("GS_PVBATCH"), mock.patch.object(
+            gs_vignette, "paraview_tool", wraps=gs_vignette.paraview_tool
+        ) as tool:
+            status, work = self.run_export()
+        self.assertEqual(status, 0)
+        self.assertEqual(tool.call_args[0][0], os.path.realpath(link))
+        launch = gs_vignette.read_json(os.path.join(work, gs_vignette.EXPORT_RECORD))
+        self.assertEqual(launch["pvbatch"], named)
 
     def test_pvbatch_comes_from_the_catalyst_library_named(self):
         # An install without its build tree, given only --catalyst-lib: the
@@ -518,28 +760,30 @@ class CatalystExport(Temp):
                     )
                     self.assertEqual(launch["pvbatch"], found)
 
-    def test_no_pvbatch_is_recorded(self):
-        os.remove(self.pvbatch)
-        with self.assertRaises(SystemExit):
-            self.run_export()
-        launch = gs_vignette.read_json(
-            os.path.join(self.dir, "run", gs_vignette.EXPORT_RECORD)
-        )
-        self.assertIsNone(launch["script"])
-        self.assertIn("pvbatch", launch["error"])
+    def test_a_launcher_given_by_a_relative_path(self):
+        # The export starts in the run directory too, not where it was given.
+        self.script(os.path.join(self.dir, "launch.sh"), 'exec "$@"')
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.dir)
+        self.launcher = "./launch.sh"
+        self.assertEqual(self.run_export()[0], 0)
+        self.assertEqual(len(self.calls_made()), 2)
 
     def test_a_launcher_that_cannot_start_is_recorded(self):
-        # Without the record the verdict could only say it is missing.
-        missing = os.path.join(self.dir, "no-such-launcher")
-        with mock.patch.object(
-            gs_vignette, "launcher_command", return_value=[missing]
-        ), self.assertRaisesRegex(SystemExit, "no-such-launcher"):
-            self.run_export()
-        launch = gs_vignette.read_json(
-            os.path.join(self.dir, "run", gs_vignette.EXPORT_RECORD)
-        )
+        # Found, but its interpreter is not there. Without the record the
+        # verdict could only say it is missing.
+        self.launcher = self.script(os.path.join(self.dir, "broken"), "")
+        with open(self.launcher, "w") as handle:
+            handle.write("#!/no/such/interpreter\n")
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            status, work = self.run_export()
+        self.assertEqual(status, 1)
+        self.assertEqual(self.calls_made(), [])
+        self.assertIn("cannot run the export", stderr.getvalue())
+        launch = gs_vignette.read_json(os.path.join(work, gs_vignette.EXPORT_RECORD))
         self.assertIsNone(launch["script"])
-        self.assertIn("no-such-launcher", launch["error"])
+        self.assertIn(self.launcher, launch["error"])
 
     def test_export_that_writes_no_script_skips_the_simulation(self):
         # pvbatch can exit 0 after a Python error in some builds; the script
@@ -722,6 +966,22 @@ class Gs03Export(Temp):
         )
         self.assertIn("export: ParaView exported a Catalyst script", text)
         self.assertIn("catalyst: judged", text)
+
+    def test_a_refused_launch_is_not_judged_by_the_last_export(self):
+        # The last run's export is still there, and good.
+        self.record()
+        self.settings(os.path.join(self.run, "gs03_catalyst.py"))
+        args = types.SimpleNamespace(
+            runs={"export": self.run},
+            sim_status={"export": gs_vignette.LAUNCH_REFUSED},
+            ranks=1,
+        )
+        with self.assertRaisesRegex(RuntimeError, "did not run"):
+            self.gs03.judge_variant(self.ctx, None, args, "export")
+        self.assertEqual(
+            [(name, ok) for name, ok, _ in self.ctx.assertions],
+            [("export: simulation exited cleanly", False)],
+        )
 
     def test_an_export_record_and_its_script_must_both_be_good(self):
         good = os.path.join(self.run, "gs03_catalyst.py")
@@ -1032,12 +1292,10 @@ class Settings(Temp):
         template = os.path.join(self.dir, "t.json")
         with open(template, "w") as handle:
             json.dump({"L": 64, "perf_dir": "x"}, handle)
-        out = os.path.join(self.dir, "s.json")
-        gs_vignette.write_settings(template, out, {"perf_dir": "perf"})
-        with open(out) as handle:
-            self.assertEqual(json.load(handle), {"L": 64, "perf_dir": "perf"})
+        settings = gs_vignette.run_settings(template, {"perf_dir": "perf"})
+        self.assertEqual(settings, {"L": 64, "perf_dir": "perf"})
         with self.assertRaises(SystemExit):
-            gs_vignette.write_settings(template, out, {"no_such_key": 1})
+            gs_vignette.run_settings(template, {"no_such_key": 1})
 
     def test_launcher(self):
         self.assertEqual(
@@ -1063,6 +1321,17 @@ class CatalystLibrary(Temp):
         with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH"):
             found = gs_vignette.catalyst_library_dir(os.path.join(build, "gray-scott"))
         self.assertEqual(found, os.path.join(install, "catalyst"))
+        # GS_BIN may be a symlink to the build's binary: the cache beside
+        # the binary itself is read, as the launcher runs the binary (#182).
+        open(os.path.join(build, "gray-scott"), "w").close()
+        link = os.path.join(self.dir, "bin", "gray-scott")
+        os.makedirs(os.path.dirname(link))
+        os.symlink(os.path.join(build, "gray-scott"), link)
+        with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH"):
+            self.assertEqual(
+                gs_vignette.catalyst_library_dir(link),
+                os.path.join(install, "catalyst"),
+            )
 
     def test_no_library_stops(self):
         with clean_env("CATALYST_LIB", "GS_CATALYST_LIB_PATH"):
@@ -1171,9 +1440,14 @@ class FakeContext(object):
 
     def __init__(self):
         self.notes, self.metrics, self.assertions = [], {}, []
+        self.warnings = []
 
     def log(self, message):
         pass
+
+    def warn(self, message):
+        self.warnings.append(message)
+        self.notes.append(message)
 
     def add_metric(self, key, value):
         self.metrics[key] = value
@@ -1463,6 +1737,1302 @@ class ExitStatus(Temp):
         self.assertTrue(self.run_judge(0, None, numbers=(0, 1), check=check))
 
 
+def verdict_git_env():
+    """The environment the verdict runs git in: no variable that points git
+    at another repository, and English messages. A reference answer the
+    tests take from git must come from the same repository the verdict
+    reads, whatever the caller's shell has set."""
+    env = {k: v for k, v in os.environ.items() if k not in gs_vignette.GIT_LOCATING}
+    env.update(LC_ALL="C")
+    return env
+
+
+def git_in(path, *args):
+    """git in a test repository, with no user or system configuration."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, HOME=path)
+    env.pop("XDG_CONFIG_HOME", None)
+    config = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    return subprocess.run(
+        ["git", "-C", path] + config + list(args),
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        universal_newlines=True,
+        env=env,
+    ).stdout.strip()
+
+
+class BuildCheck(Temp):
+    """#182: the run's metadata.json names the commit the binary was built
+    from; the verdict fails a run whose gray-scott source is not the
+    checkout's, and notes uncommitted edits without failing on them."""
+
+    def setUp(self):
+        if shutil.which("git") is None:
+            self.skipTest("needs git")
+        super(BuildCheck, self).setUp()
+        self.addCleanup(self.restore, os.environ.pop("GS_SOURCE_COMMIT", None))
+        self.tree = os.path.join(self.dir, "checkout")
+        self.gs = os.path.join(self.tree, "Miniapps", "gray-scott")
+        os.makedirs(os.path.join(self.gs, "cmake"))
+        with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "w") as h:
+            h.write("$Format:%H$\n")  # a checkout keeps the placeholder
+        with open(os.path.join(self.gs, "main.cpp"), "w") as h:
+            h.write("int main() {}\n")
+        # Every gray-scott tree has its build script: git owns the tree
+        # when it tracks that file.
+        with open(os.path.join(self.gs, "cmake", "gs_build_info.cmake"), "w") as h:
+            h.write("# stand-in\n")
+        git_in(self.tree, "init", "-q")
+        git_in(self.tree, "add", "-A")
+        git_in(self.tree, "commit", "-q", "-m", "one")
+        self.head = git_in(self.tree, "rev-parse", "HEAD")
+        # The temporary directory may sit inside a git repository (a $HOME
+        # kept in git): git must not find it once a test removes .git. One
+        # is made here, so the tests prove they never see it.
+        git_in(self.dir, "init", "-q")
+        git_in(self.dir, "commit", "-q", "--allow-empty", "-m", "outer")
+        saved = os.environ.get("GIT_CEILING_DIRECTORIES")
+        os.environ["GIT_CEILING_DIRECTORIES"] = self.dir
+        self.addCleanup(self.restore_env, "GIT_CEILING_DIRECTORIES", saved)
+
+    @staticmethod
+    def restore_env(name, saved):
+        os.environ.pop(name, None)
+        if saved is not None:
+            os.environ[name] = saved
+
+    @staticmethod
+    def restore(saved):
+        os.environ.pop("GS_SOURCE_COMMIT", None)
+        if saved is not None:
+            os.environ["GS_SOURCE_COMMIT"] = saved
+
+    def meta(self, commit, dirty=False):
+        return {"git": {"commit": commit, "describe": "d", "dirty": dirty}}
+
+    def check(self, meta):
+        return gs_vignette.check_build(meta, self.tree)
+
+    def test_checkout_commit_from_git(self):
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+
+    def test_checkout_commit_of_this_repository(self):
+        def ask(*args):
+            return subprocess.run(
+                ["git", "-C", ROOT] + list(args),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                universal_newlines=True,
+                env=verdict_git_env(),
+            ).stdout.strip()
+
+        # git's HEAD is the reference only where git has these sources: an
+        # archive unpacked inside another checkout has that one's HEAD.
+        cmake = os.path.join("Miniapps", "gray-scott", "cmake")
+        with open(os.path.join(ROOT, cmake, "git_archive_commit.txt")) as handle:
+            exported = not handle.read().startswith("$Format")
+        own = os.path.join(cmake, "gs_build_info.cmake")
+        if exported or not ask("ls-tree", "--name-only", "HEAD", "--", own):
+            self.skipTest("not a git checkout of this repository")
+        self.assertEqual(gs_vignette.checkout_commit(), ask("rev-parse", "HEAD"))
+
+    def test_a_git_dir_in_the_shell_does_not_name_the_commit(self):
+        # The caller's shell points git at another repository.
+        other = os.path.join(self.dir, ".git")
+        self.assertNotEqual(git_in(self.dir, "rev-parse", "HEAD"), self.head)
+        self.addCleanup(self.restore_env, "GIT_DIR", os.environ.get("GIT_DIR"))
+        os.environ["GIT_DIR"] = other
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "named pipes")
+    def test_a_pipe_in_place_of_a_file_does_not_hang_the_run(self):
+        # Opening a pipe that nobody writes to waits for ever: the install
+        # can change while the simulation runs (CodeRabbit on #286). In a
+        # child, so that a hang is a failure and not a stuck test.
+        for name in ("gray-scott", "build-provenance.json", "CMakeCache.txt"):
+            os.mkfifo(os.path.join(self.dir, name))
+        code = (
+            "import sys; sys.path.insert(0, sys.argv[1]); import gs_vignette as g\n"
+            "d = sys.argv[2]\n"
+            "print(g._file_sha256(d + '/gray-scott'),\n"
+            "      g.install_records(d + '/gray-scott'),\n"
+            "      g._cmake_cache_value(d, 'catalyst_DIR'))\n"
+        )
+        common = os.path.dirname(os.path.abspath(gs_vignette.__file__))
+        out = subprocess.run(
+            [sys.executable, "-c", code, common, self.dir],
+            stdout=subprocess.PIPE,
+            universal_newlines=True,
+            timeout=8,
+            check=True,
+        ).stdout
+        self.assertEqual(out.strip(), "None [] None")
+
+    def test_an_export_names_its_commit_over_git(self):
+        # As cmake/gs_build_info.cmake does: an exported tree unpacked
+        # inside another checkout is the export's commit, not the checkout's.
+        exported = "ab" * 20
+        with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "w") as h:
+            h.write(exported + "\n")
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), exported)
+        # A value too short to be a commit is not an export's.
+        with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "w") as h:
+            h.write("abc\n")
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+        with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "w") as h:
+            h.write(exported + "\n")
+        # The enclosing checkout's git status is not the export's: no
+        # warning about edits (here the export's own commit file).
+        ok, detail, notes = self.check(self.meta(exported))
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
+
+    def test_source_commit_variable_only_without_git(self):
+        os.environ["GS_SOURCE_COMMIT"] = "cd" * 20
+        # A checkout's own commit wins, as in the build.
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+        shutil.rmtree(os.path.join(self.tree, ".git"))
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), "cd" * 20)
+        os.environ.pop("GS_SOURCE_COMMIT")
+        self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+
+    def copy_inside_another_checkout(self):
+        """The tree copied without its .git (the placeholder unexpanded)
+        into an unrelated checkout; returns (copy, that checkout's head)."""
+        outer = os.path.join(self.dir, "outer")
+        os.makedirs(outer)
+        git_in(outer, "init", "-q")
+        git_in(outer, "commit", "-q", "--allow-empty", "-m", "unrelated")
+        copy = os.path.join(outer, "vendor", "vv")
+        shutil.copytree(self.tree, copy, ignore=shutil.ignore_patterns(".git"))
+        return copy, git_in(outer, "rev-parse", "HEAD")
+
+    def test_a_copy_inside_another_checkout_is_not_its_commit(self):
+        # git would answer with the enclosing checkout's commit, which says
+        # nothing about the copy: the copy has no commit of its own, unless
+        # GS_SOURCE_COMMIT names one, as in the build.
+        copy, outer_head = self.copy_inside_another_checkout()
+        self.assertIsNone(gs_vignette.checkout_commit(copy))
+        ok, detail, _ = gs_vignette.check_build(self.meta(outer_head), copy)
+        self.assertFalse(ok)
+        self.assertIn(
+            "has no commit holding this tree's cmake/gs_build_info.cmake", detail
+        )
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        self.assertEqual(gs_vignette.checkout_commit(copy), self.head)
+        # Nor are the enclosing checkout's edits the copy's.
+        with open(os.path.join(copy, "Miniapps", "gray-scott", "main.cpp"), "a") as h:
+            h.write("// edit\n")
+        ok, detail, notes = gs_vignette.check_build(self.meta(self.head), copy)
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
+
+    def test_git_variables_of_another_repository_are_ignored(self):
+        # GIT_DIR (a git hook, a dotfiles wrapper) points git at another
+        # repository from anywhere; its answers are not the copy's.
+        copy, outer_head = self.copy_inside_another_checkout()
+        other = os.path.join(self.dir, "other")
+        os.makedirs(other)
+        git_in(other, "init", "-q")
+        git_in(other, "commit", "-q", "--allow-empty", "-m", "other")
+        saved = {k: os.environ.get(k) for k in ("GIT_DIR", "GIT_WORK_TREE")}
+        for name, value in saved.items():
+            self.addCleanup(self.restore_env, name, value)
+        os.environ["GIT_DIR"] = os.path.join(other, ".git")
+        os.environ["GIT_WORK_TREE"] = copy
+        self.assertIsNone(gs_vignette.checkout_commit(copy))
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+        if shutil.which("cmake"):
+            src = os.path.join(copy, "Miniapps", "gray-scott")
+            self.assertEqual(self.build_info(src)[0], "unknown")
+            self.assertEqual(self.build_info(self.gs)[0], self.head)
+
+    def test_one_tracked_file_does_not_make_a_copy_the_checkout_s(self):
+        # A copy inside another checkout with one of its files added there:
+        # git still knows nothing of the miniapp's sources.
+        copy, outer_head = self.copy_inside_another_checkout()
+        outer = os.path.join(self.dir, "outer")
+        git_in(outer, "add", "vendor/vv/Miniapps/gray-scott/main.cpp")
+        git_in(outer, "commit", "-q", "-m", "one file")
+        self.assertIsNone(gs_vignette.checkout_commit(copy))
+        if shutil.which("cmake"):
+            src = os.path.join(copy, "Miniapps", "gray-scott")
+            self.assertEqual(self.build_info(src)[0], "unknown")
+        # Nor are that checkout's edits to it the copy's.
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        with open(os.path.join(copy, "Miniapps", "gray-scott", "main.cpp"), "a") as h:
+            h.write("// edit\n")
+        ok, detail, notes = gs_vignette.check_build(self.meta(self.head), copy)
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
+
+    def test_an_unreadable_index_around_a_copy_is_a_refusal(self):
+        # A copy inside another checkout whose HEAD does not hold it, but
+        # whose index git cannot read: git cannot say whether the tree is
+        # staged there, so GS_SOURCE_COMMIT must not stand in (CodeRabbit
+        # on #286). ls-tree reads only HEAD, never the index.
+        copy, outer_head = self.copy_inside_another_checkout()
+        with open(os.path.join(self.dir, "outer", ".git", "index"), "wb") as h:
+            h.write(b"DIRC")
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        kind, said = gs_vignette._git_owns(os.path.join(copy, "Miniapps", "gray-scott"))
+        self.assertEqual(kind, "refused")
+        self.assertIn("index", said)
+        # git names the index relative to a repository the copy is not the
+        # top of: the reason says which one.
+        self.assertIn(os.path.realpath(os.path.join(self.dir, "outer")), said)
+        self.assertIsNone(gs_vignette.checkout_commit(copy))
+        ok, detail, _ = gs_vignette.check_build(self.meta(self.head), copy)
+        self.assertFalse(ok)
+        self.assertIn("fix what git reports", detail)
+
+    def test_a_staged_sentinel_does_not_make_a_copy_the_checkout_s(self):
+        # The miniapp's own file only staged (not committed) in another
+        # checkout: its HEAD does not hold the tree, so neither its commit
+        # nor its status is the copy's (CodeRabbit on #286).
+        copy, outer_head = self.copy_inside_another_checkout()
+        outer = os.path.join(self.dir, "outer")
+        git_in(outer, "add", "vendor/vv/Miniapps/gray-scott/cmake/gs_build_info.cmake")
+        self.assertIsNone(gs_vignette.checkout_commit(copy))
+        if shutil.which("cmake"):
+            src = os.path.join(copy, "Miniapps", "gray-scott")
+            self.assertEqual(self.build_info(src)[0], "unknown")
+        # GS_SOURCE_COMMIT names it, as for any copy git knows nothing of,
+        # and the outer checkout's edits are not the copy's.
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        with open(
+            os.path.join(
+                copy, "Miniapps", "gray-scott", "cmake", "gs_build_info.cmake"
+            ),
+            "a",
+        ) as h:
+            h.write("# edit\n")
+        ok, detail, notes = gs_vignette.check_build(self.meta(self.head), copy)
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
+
+    def test_a_copy_inside_a_checkout_with_no_commit_yet(self):
+        # The enclosing repository has no commit (a fresh git init) and
+        # does not track the copy: git knows nothing of the tree, so
+        # GS_SOURCE_COMMIT names it, as in the build.
+        outer = os.path.join(self.dir, "fresh")
+        os.makedirs(outer)
+        git_in(outer, "init", "-q")
+        copy = os.path.join(outer, "vendor", "vv")
+        shutil.copytree(self.tree, copy, ignore=shutil.ignore_patterns(".git"))
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        self.assertEqual(gs_vignette.checkout_commit(copy), self.head)
+        if shutil.which("cmake"):
+            src = os.path.join(copy, "Miniapps", "gray-scott")
+            self.assertEqual(self.build_info(src)[:2], [self.head, "GS_SOURCE_COMMIT"])
+
+    def test_an_unreadable_archive_file_is_not_an_export(self):
+        with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "wb") as h:
+            h.write(b"\xff\xfe not text\n")
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+
+    def build_info(self, src):
+        """What cmake/gs_build_info.cmake records for a source tree."""
+        out = os.path.join(self.dir, "gs_build_info.h")
+        template = os.path.join(self.dir, "gs_build_info.h.in")
+        with open(template, "w") as h:
+            h.write("@GS_GIT_COMMIT@ @GS_GIT_DESCRIBE@ @GS_GIT_DIRTY@\n")
+        subprocess.run(
+            ["cmake", "-DSRC_DIR=" + src, "-DOUT_FILE=" + out, "-DTEMPLATE=" + template]
+            + [
+                "-P",
+                os.path.join(
+                    ROOT, "Miniapps", "gray-scott", "cmake", "gs_build_info.cmake"
+                ),
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        with open(out) as h:
+            return h.read().split()
+
+    def test_the_build_records_the_same_commit(self):
+        # cmake/gs_build_info.cmake follows the same rule as the verdict.
+        if shutil.which("cmake") is None:
+            self.skipTest("needs cmake")
+        self.assertEqual(self.build_info(self.gs)[0], self.head)
+        copy, outer_head = self.copy_inside_another_checkout()
+        src = os.path.join(copy, "Miniapps", "gray-scott")
+        self.assertEqual(self.build_info(src), ["unknown", "unknown", "-1"])
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        self.assertEqual(self.build_info(src)[:2], [self.head, "GS_SOURCE_COMMIT"])
+        # A value too short to be a commit is no export's, as in the verdict
+        # (six digits: file(STRINGS) skips lines under four characters).
+        with open(os.path.join(src, "cmake", "git_archive_commit.txt"), "w") as h:
+            h.write("abcdef\n")
+        self.assertEqual(self.build_info(src)[:2], [self.head, "GS_SOURCE_COMMIT"])
+
+    def test_same_commit_passes(self):
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
+
+    def test_another_commit_fails_and_names_both(self):
+        other = "1" * 40
+        ok, detail, _ = self.check(self.meta(other))
+        self.assertFalse(ok)
+        self.assertIn(other[:12], detail)
+        self.assertIn(self.head[:12], detail)
+        self.assertIn("Rebuild", detail)
+        # Or run the checkout the build was made from (a site install).
+        self.assertIn("git checkout " + other[:12], detail)
+
+    def commit_change(self, *names):
+        """A new commit that changes these files of the checkout."""
+        for name in names:
+            path = os.path.join(self.tree, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a") as h:
+                h.write("changed\n")
+        git_in(self.tree, "add", "-A")
+        git_in(self.tree, "commit", "-q", "-m", "change")
+        return git_in(self.tree, "rev-parse", "HEAD")
+
+    def test_another_commit_with_the_same_source_passes(self):
+        # A new commit needs no new build when nothing that is built changed.
+        head = self.commit_change(
+            "README.md",
+            "In_Situ_Vignettes/gs01/gs01.py",
+            "Miniapps/gray-scott/README.md",
+            "Miniapps/gray-scott/analysis/notes.md",
+            "Miniapps/gray-scott/docs/guide.txt",
+            "Miniapps/gray-scott/tests/test_a.cpp",
+            "Miniapps/gray-scott/img/a.jpg",
+            "Miniapps/gray-scott/.gitignore",
+        )
+        # Either way round: the build may also be of the later commit.
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
+        self.assertIn(self.head[:12], detail)
+        self.assertIn(head[:12], detail)
+        self.assertTrue(self.check(self.meta(self.head[:8]))[0])
+        git_in(self.tree, "checkout", "-q", self.head)
+        self.assertTrue(self.check(self.meta(head))[0])
+
+    def test_another_commit_with_other_source_fails(self):
+        for name in (
+            "main.cpp",
+            "CMakeLists.txt",
+            "analysis/main.cpp",
+            "cmake/gs_build_info.cmake",
+            "simulation/sites/a.cpp",
+            "sites.cpp",
+            "configs/a.json",
+        ):
+            with self.subTest(name=name):
+                built = git_in(self.tree, "rev-parse", "HEAD")
+                head = self.commit_change("Miniapps/gray-scott/" + name)
+                ok, detail, _ = self.check(self.meta(built))
+                self.assertFalse(ok)
+                differs = "source differs ({0})".format(name)
+                for word in (built[:12], head[:12], differs, "Rebuild"):
+                    self.assertIn(word, detail)
+
+    def test_a_moved_or_removed_source_fails(self):
+        old = os.path.join(self.gs, "main.cpp")
+        os.makedirs(os.path.join(self.gs, "docs"))
+        # Into a directory that is not compared: the source is gone.
+        os.rename(old, os.path.join(self.gs, "docs", "main.cpp"))
+        git_in(self.tree, "add", "-A")
+        git_in(self.tree, "commit", "-q", "-m", "moved")
+        ok, detail, _ = self.check(self.meta(self.head))
+        self.assertFalse(ok)
+        self.assertIn("main.cpp", detail)
+
+    def test_other_site_scripts_pass_with_a_warning(self):
+        self.commit_change(
+            "Miniapps/gray-scott/sites/ibex/MODULES.sh",
+            "Miniapps/gray-scott/sites/ibex/build-a.sh",
+            "Miniapps/gray-scott/sites/shaheen/patches/ascent/a.patch",
+            "Miniapps/gray-scott/sites/kw61316/README.md",
+        )
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(len(notes), 1)
+        # Each site once, so a reader sees whether theirs is among them.
+        self.assertIn("(sites/ibex, sites/shaheen)", notes[0])
+
+    def test_site_files_that_build_nothing_give_no_warning(self):
+        self.commit_change(
+            "Miniapps/gray-scott/sites/README.md",
+            "Miniapps/gray-scott/sites/a.sh",
+            "Miniapps/gray-scott/sites/shaheen/README.md",
+            "Miniapps/gray-scott/sites/shaheen/tests/test_a.py",
+            "Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/a.py",
+            "Miniapps/gray-scott/sites/shaheen/large-runs/a.sh",
+        )
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
+
+    def test_the_builds_edits_are_noted_for_another_commit_too(self):
+        self.commit_change("README.md")
+        ok, detail, notes = self.check(self.meta(self.head, dirty=True))
+        self.assertTrue(ok, detail)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("uncommitted edits somewhere", notes[0])
+
+    def test_a_build_commit_git_does_not_have_fails(self):
+        # A shallow clone, or a commit never pushed.
+        ok, detail, _ = self.check(self.meta("1111111"))
+        self.assertFalse(ok)
+        self.assertIn("does not have commit 1111111", detail)
+        self.assertIn("git fetch", detail)
+        # A file's hash is no commit.
+        blob = git_in(self.tree, "rev-parse", "HEAD:Miniapps/gray-scott/main.cpp")
+        self.assertIn("does not have commit", self.check(self.meta(blob))[1])
+
+    def test_a_short_commit_is_not_taken_for_a_branch(self):
+        self.commit_change("README.md")
+        short = self.head[:7]
+        # git prefers a branch of that name, here a commit of other source.
+        git_in(self.tree, "checkout", "-q", "-b", "other")
+        self.commit_change("Miniapps/gray-scott/main.cpp")
+        git_in(self.tree, "branch", short)
+        git_in(self.tree, "checkout", "-q", "HEAD~1")
+        ok, detail, _ = self.check(self.meta(short))
+        self.assertTrue(ok, detail)
+
+    def test_a_short_commit_that_two_share_fails(self):
+        two = "1111111" + "a" * 33 + "\n" + "1111111" + "b" * 33 + "\n"
+        real = gs_vignette._git
+
+        def fake(directory, *args):
+            if args[0] == "rev-parse" and args[1].startswith("--disambiguate"):
+                return two
+            return "commit\n" if args[0] == "cat-file" else real(directory, *args)
+
+        with mock.patch.object(gs_vignette, "_git", fake):
+            ok, detail, _ = self.check(self.meta("1111111"))
+        self.assertFalse(ok)
+        self.assertIn("2 commits start with 1111111", detail)
+
+    def test_a_replaced_commit_is_compared_as_it_was_built(self):
+        built = self.commit_change("Miniapps/gray-scott/main.cpp")
+        head = self.commit_change("Miniapps/gray-scott/main.cpp")
+        git_in(self.tree, "replace", built, head)
+        self.assertFalse(self.check(self.meta(built))[0])
+
+    def test_pathspec_variables_change_nothing(self):
+        self.commit_change("README.md", "Miniapps/gray-scott/README.md")
+        for name in ("LITERAL", "GLOB", "NOGLOB", "ICASE"):
+            with mock.patch.dict(os.environ, {"GIT_%s_PATHSPECS" % name: "1"}):
+                ok, detail, _ = self.check(self.meta(self.head))
+                self.assertTrue(ok, name + ": " + detail)
+
+    def test_a_partial_clone_never_fetches(self):
+        # A compute node has no way out: git would wait on the network, or
+        # ask for a password.
+        built = self.commit_change("Miniapps/gray-scott/README.md")
+        self.commit_change("Miniapps/gray-scott/README.md")
+        git_in(self.tree, "config", "uploadpack.allowFilter", "true")
+        clone = os.path.join(self.dir, "partial")
+        try:
+            git_in(
+                *(self.dir, "clone", "-q", "--filter=tree:0"),
+                *("file://" + self.tree, clone)
+            )
+        except subprocess.CalledProcessError:
+            self.skipTest("this git makes no partial clones")
+        # The remote is a program that says when it is asked.
+        asked = os.path.join(self.dir, "asked")
+        git_in(clone, "config", "protocol.ext.allow", "always")
+        git_in(clone, "remote", "set-url", "origin", "ext::touch " + asked)
+        for commit in (built, "1" * 40):
+            ok, detail, _ = gs_vignette.check_build(self.meta(commit), clone)
+            self.assertFalse(ok)
+            self.assertFalse(os.path.exists(asked), commit)
+            self.assertIn("git ", detail)
+
+    def test_a_comparison_git_cannot_make_fails(self):
+        # git has the build's commit but not its files (a damaged clone).
+        built = self.commit_change("Miniapps/gray-scott/README.md")
+        self.commit_change("Miniapps/gray-scott/README.md")
+        folder = git_in(self.tree, "rev-parse", built + ":Miniapps/gray-scott")
+        os.remove(os.path.join(self.tree, ".git", "objects", folder[:2], folder[2:]))
+        ok, detail, _ = self.check(self.meta(built))
+        self.assertFalse(ok)
+        self.assertIn("git cannot compare", detail)
+        self.assertIn(folder, detail)  # git's own reason
+        # What a partial clone lacks, this command fetches.
+        self.assertIn("git diff --stat " + built[:12], detail)
+
+    def test_the_checkout_s_edits_are_noted_for_another_commit_too(self):
+        self.commit_change("README.md")
+        with open(os.path.join(self.gs, "main.cpp"), "a") as h:
+            h.write("// edit\n")
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("this checkout has uncommitted edits", notes[0])
+
+    def test_a_source_moved_away_is_an_edit(self):
+        # git would name only the new place, where nothing is built.
+        with open(os.path.join(self.gs, "main.cpp"), "a") as h:
+            h.write("int a;\nint b;\nint c;\n")
+        git_in(self.tree, "commit", "-q", "-a", "-m", "longer")
+        os.makedirs(os.path.join(self.gs, "docs"))
+        git_in(self.gs, "mv", "main.cpp", "docs/main.cpp")
+        head = git_in(self.tree, "rev-parse", "HEAD")
+        self.assertEqual(len(self.check(self.meta(head))[2]), 1)
+
+    def test_a_touched_file_is_no_edit_and_the_index_stays(self):
+        # Only its time changed. git would note that in the index, under a
+        # lock that makes a commit in the same clone fail.
+        self.commit_change("README.md")
+        os.utime(os.path.join(self.gs, "main.cpp"), (1, 1))
+        index = os.path.join(self.tree, ".git", "index")
+        before = os.stat(index)
+        self.assertEqual(self.check(self.meta(self.head))[2], [])
+        after = os.stat(index)
+        self.assertEqual(
+            (before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns)
+        )
+
+    def test_a_file_git_does_not_track_is_no_edit(self):
+        with open(os.path.join(self.gs, "new.cpp"), "w") as h:
+            h.write("int a;\n")
+        self.assertEqual(self.check(self.meta(self.head))[2], [])
+
+    def test_edits_git_cannot_tell_are_noted(self):
+        with open(os.path.join(self.tree, ".git", "index"), "w") as h:
+            h.write("not an index")
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("git cannot say whether", notes[0])
+
+    def test_a_commit_git_lists_twice_is_one(self):
+        # Old git may list a commit once per copy (loose and packed).
+        self.commit_change("README.md")
+        real = gs_vignette._git
+
+        def twice(directory, *args):
+            out = real(directory, *args)
+            return out * 2 if args[1].startswith("--disambiguate") else out
+
+        with mock.patch.object(gs_vignette, "_git", twice):
+            ok, detail, _ = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+
+    def test_without_git_history_the_commits_must_be_equal(self):
+        built = self.head
+        head = self.commit_change("README.md")
+        # An export's commit is its file's, though a .git is there too.
+        with open(os.path.join(self.gs, "cmake", "git_archive_commit.txt"), "w") as h:
+            h.write(head + "\n")
+        ok, detail, _ = self.check(self.meta(built))
+        self.assertFalse(ok)
+        self.assertIn("no git history", detail)
+        self.assertTrue(self.check(self.meta(head))[0])
+        # And a copy whose commit GS_SOURCE_COMMIT gives.
+        git_in(self.tree, "checkout", "-q", "--", ".")
+        shutil.rmtree(os.path.join(self.tree, ".git"))
+        os.environ["GS_SOURCE_COMMIT"] = head
+        ok, detail, _ = self.check(self.meta(built))
+        self.assertFalse(ok)
+        self.assertIn("no git history", detail)
+        self.assertTrue(self.check(self.meta(head))[0])
+
+    def test_unknown_commits_fail(self):
+        for meta in (self.meta("unknown"), self.meta(None), self.meta(""), {}):
+            ok, detail, _ = self.check(meta)
+            self.assertFalse(ok, meta)
+            self.assertIn("record", detail)
+        shutil.rmtree(os.path.join(self.tree, ".git"))
+        ok, detail, _ = self.check(self.meta(self.head))
+        self.assertFalse(ok)
+        self.assertIn("this checkout", detail)
+        # git's own words, which may be "dubious ownership" rather than
+        # "no repository".
+        self.assertIn("not a git repository", detail)
+        os.environ["GS_SOURCE_COMMIT"] = "v1.2"
+        ok, detail, _ = self.check(self.meta(self.head))
+        self.assertFalse(ok)
+        self.assertIn("GS_SOURCE_COMMIT='v1.2' is not a commit", detail)
+
+    def test_a_refusing_git_is_not_overruled_by_gs_source_commit(self):
+        # git refuses this checkout (a clone another account owns): a
+        # GS_SOURCE_COMMIT left over from an export build must not stand in
+        # for the checkout's commit, or a stale build could pass.
+        real = gs_vignette._git_run
+
+        def refusing(directory, *args):
+            return None, "fatal: detected dubious ownership in repository at '/x y'"
+
+        gs_vignette._git_run = refusing
+        try:
+            os.environ["GS_SOURCE_COMMIT"] = "e" * 40
+            self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+            ok, detail, _ = self.check(self.meta("e" * 40))
+        finally:
+            gs_vignette._git_run = real
+        self.assertFalse(ok)
+        self.assertIn("dubious ownership", detail)
+        # The path as git names it, quoted to paste into a shell.
+        self.assertIn("safe.directory '/x y')", detail)
+        # A warning git printed first, kept in the reason, does not leak
+        # into the path.
+
+        def warned(directory, *args):
+            return None, (
+                "fatal: detected dubious ownership in repository at '/x y' "
+                "[after warning: unable to access '/h/.gitconfig': Is a directory]"
+            )
+
+        gs_vignette._git_run = warned
+        try:
+            ok, detail, _ = self.check(self.meta("e" * 40))
+        finally:
+            gs_vignette._git_run = real
+        self.assertIn("safe.directory '/x y')", detail)
+        self.assertNotIn("set GS_SOURCE_COMMIT", detail)
+
+    def test_the_safe_directory_hint_is_the_one_git_honours(self):
+        # A real refusal (git's own test knob stands in for another owner):
+        # the hint names the repository's top, the only path safe.directory
+        # takes, and following it lets git answer again.
+        self.addCleanup(
+            self.restore_env,
+            "GIT_TEST_ASSUME_DIFFERENT_OWNER",
+            os.environ.get("GIT_TEST_ASSUME_DIFFERENT_OWNER"),
+        )
+        os.environ["GIT_TEST_ASSUME_DIFFERENT_OWNER"] = "1"
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        if "dubious ownership" not in gs_vignette._git_run(self.gs, "status")[1]:
+            self.skipTest("this git has no ownership check to test")
+        self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+        ok, detail, _ = self.check(self.meta(self.head))
+        self.assertFalse(ok)
+        hint = re.search(r"safe\.directory (.+)\) and run", detail)
+        self.assertIsNotNone(hint, detail)
+        path = shlex.split(hint.group(1))  # quoted for the shell
+        self.assertEqual(len(path), 1, hint.group(1))
+        self.assertEqual(os.path.realpath(path[0]), os.path.realpath(self.tree))
+        # Passed as configuration, as a CI container would: not dropped.
+        for name in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
+            self.addCleanup(self.restore_env, name, os.environ.get(name))
+        os.environ.update(
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0="safe.directory",
+            GIT_CONFIG_VALUE_0=path[0],
+        )
+        if "dubious ownership" in gs_vignette._git_run(self.gs, "status")[1]:
+            self.skipTest("this git takes safe.directory from config files only")
+        self.assertEqual(gs_vignette.checkout_commit(self.tree), self.head)
+
+    def test_an_old_git_s_no_repository_is_no_git(self):
+        # git 1.8 (RHEL 7) capitalises its message.
+        self.assertTrue(
+            gs_vignette._git_has_no_say(
+                "fatal: Not a git repository (or any of the parent directories): .git"
+            )
+        )
+        self.assertFalse(
+            gs_vignette._git_has_no_say("fatal: not a git repository: /gone/.git")
+        )
+        # The path in a message is the user's, not git's verdict: a refusal
+        # for a clone whose path says "did not match" or "(or any" is still
+        # a refusal.
+        for path in ("/odd did not match", "/x not a git repository (or any"):
+            self.assertFalse(
+                gs_vignette._git_has_no_say(
+                    "fatal: detected dubious ownership in repository at '{0}'".format(
+                        path
+                    )
+                )
+            )
+
+    def test_a_git_warning_first_does_not_hide_its_answer(self):
+        # git may warn before its answer (an unreadable ~/.gitconfig): the
+        # answer is the "fatal:" or "error:" line, not the warning.
+        copy = os.path.join(self.dir, "plain")
+        shutil.copytree(self.tree, copy, ignore=shutil.ignore_patterns(".git"))
+        home = os.path.join(self.dir, "home")
+        os.makedirs(os.path.join(home, ".gitconfig"))  # a directory: unreadable
+        for name in ("HOME", "XDG_CONFIG_HOME"):
+            self.addCleanup(self.restore_env, name, os.environ.get(name))
+        os.environ["HOME"] = home
+        os.environ.pop("XDG_CONFIG_HOME", None)
+        env = verdict_git_env()
+        first = subprocess.run(
+            ["git", "-C", copy, "status"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            universal_newlines=True,
+        ).stderr.splitlines()
+        if not first or not first[0].startswith("warning:"):
+            self.skipTest("this git does not warn first here: {0}".format(first))
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        self.assertEqual(gs_vignette._git_owns(copy)[0], "unknown")
+        self.assertEqual(gs_vignette.checkout_commit(copy), self.head)
+        # A real clone: a git that reads it despite the warning names its
+        # commit; one that refuses it (git 2.34 does) is a refusal, and the
+        # message keeps the warning that names the file.
+        found = gs_vignette.checkout_commit(self.tree)
+        if found is not None:
+            self.assertEqual(found, self.head)
+        else:
+            ok, detail, _ = self.check(self.meta(self.head))
+            self.assertFalse(ok)
+            self.assertIn(os.path.join(home, ".gitconfig"), detail)
+
+    def test_a_refusal_named_like_no_git_is_still_a_refusal(self):
+        # The same through checkout_commit: git refusing a clone whose path
+        # reads like git's own "no say" words must not let GS_SOURCE_COMMIT
+        # in (pre-review of #286).
+        real = gs_vignette._git_run
+
+        def refusing(directory, *args):
+            return None, (
+                "fatal: detected dubious ownership in repository at "
+                "'/odd did not match any file(s) known to git'"
+            )
+
+        gs_vignette._git_run = refusing
+        try:
+            os.environ["GS_SOURCE_COMMIT"] = "e" * 40
+            self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+        finally:
+            gs_vignette._git_run = real
+
+    def test_a_broken_git_link_is_not_no_git(self):
+        # A .git file naming a repository that is gone (a worktree whose
+        # main clone moved): git knows of a repository and cannot read it,
+        # which is not "no git", so GS_SOURCE_COMMIT does not stand in.
+        shutil.rmtree(os.path.join(self.tree, ".git"))
+        with open(os.path.join(self.tree, ".git"), "w") as h:
+            h.write("gitdir: {0}\n".format(os.path.join(self.dir, "gone", ".git")))
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+
+    def test_a_tree_git_tracks_without_a_commit(self):
+        # git has the sources staged but no commit yet: GS_SOURCE_COMMIT
+        # does not stand in (git knows the repository), and the advice is
+        # to commit.
+        shutil.rmtree(os.path.join(self.tree, ".git"))
+        git_in(self.tree, "init", "-q")
+        git_in(self.tree, "add", "-A")
+        os.environ["GS_SOURCE_COMMIT"] = self.head
+        self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+        ok, detail, _ = self.check(self.meta(self.head))
+        self.assertFalse(ok)
+        self.assertNotIn("set GS_SOURCE_COMMIT", detail)
+        self.assertIn("names no commit: commit it", detail)
+        # An index git cannot read is a refusal too, not "untracked", and
+        # the message gives git's own reason about the index.
+        with open(os.path.join(self.tree, ".git", "index"), "wb") as h:
+            h.write(b"DIRC")
+        self.assertIsNone(gs_vignette.checkout_commit(self.tree))
+        ok, detail, _ = self.check(self.meta(self.head))
+        self.assertFalse(ok)
+        self.assertIn("index", detail)
+        self.assertNotIn("Not a valid object name", detail)
+        self.assertNotIn("commit it", detail)
+
+    def test_git_takes_no_optional_locks(self):
+        # git status refreshes the index under .git/index.lock unless told
+        # not to; many verdicts in a clone someone is committing in would
+        # make their git commands fail.
+        seen = []
+        real = subprocess.run
+
+        def spy(cmd, **kwargs):
+            seen.append(kwargs.get("env") or {})
+            return real(cmd, **kwargs)
+
+        gs_vignette.subprocess.run = spy
+        try:
+            self.check(self.meta(self.head))
+        finally:
+            gs_vignette.subprocess.run = real
+        self.assertTrue(seen)
+        self.assertTrue(all(env.get("GIT_OPTIONAL_LOCKS") == "0" for env in seen))
+
+    def test_short_commit(self):
+        # GS_SOURCE_COMMIT may be a short hash: 7 or more characters match
+        # the commit they start; fewer stand for nothing.
+        self.assertTrue(self.check(self.meta(self.head[:7].upper()))[0])
+        self.assertFalse(self.check(self.meta(self.head[:6]))[0])
+        self.assertFalse(self.check(self.meta(self.head[:7] + "zz"))[0])
+
+    def test_uncommitted_edits_are_noted_not_failed(self):
+        ok, detail, notes = self.check(self.meta(self.head, dirty=True))
+        self.assertTrue(ok, detail)
+        self.assertEqual(len(notes), 1)
+        # The build's dirty state covers the whole repository (git status
+        # in gs_build_info.cmake has no path), so the note cannot say more.
+        self.assertIn("uncommitted edits somewhere in the repository", notes[0])
+        # The checkout's own miniapp edits: the build may not have them.
+        with open(os.path.join(self.gs, "main.cpp"), "a") as h:
+            h.write("// edit\n")
+        ok, detail, notes = self.check(self.meta(self.head))
+        self.assertTrue(ok, detail)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("Miniapps/gray-scott", notes[0])
+        # Edits elsewhere in the checkout are not the miniapp's, and nor
+        # are its site scripts and documents: none is compiled.
+        git_in(self.tree, "checkout", "-q", "--", ".")
+        os.makedirs(os.path.join(self.gs, "sites", "x"))
+        for name in ("sites/x/build.sh", "README.md"):
+            with open(os.path.join(self.gs, name), "w") as h:
+                h.write("x\n")
+        git_in(self.tree, "add", "-A")
+        git_in(self.tree, "commit", "-q", "-m", "two")
+        for name in ("sites/x/build.sh", "README.md"):
+            with open(os.path.join(self.gs, name), "a") as h:
+                h.write("edit\n")
+        self.assertEqual(
+            self.check(self.meta(git_in(self.tree, "rev-parse", "HEAD")))[2], []
+        )
+        # A staged edit outside the miniapp (the repository's own README).
+        with open(os.path.join(self.tree, "README"), "w") as h:
+            h.write("x\n")
+        git_in(self.tree, "add", "README")
+        ok, detail, notes = self.check(
+            self.meta(git_in(self.tree, "rev-parse", "HEAD"))
+        )
+        self.assertTrue(ok, detail)
+        self.assertEqual(notes, [])
+
+    def test_judge_run_asserts_the_check(self):
+        perf = os.path.join(self.dir, "run", "perf", "r")
+        os.makedirs(os.path.join(perf, "steps"))
+        with open(os.path.join(perf, "summary.json"), "w") as h:
+            json.dump({"loop_wall_s": 1.0}, h)
+        with open(os.path.join(perf, "steps", "node_00000.jsonl"), "w") as h:
+            h.write(json.dumps(step(0, 0, 0.001, 0.1, 10)) + "\n")
+        args = types.SimpleNamespace(
+            runs={"ascent": os.path.join(self.dir, "run")},
+            sim_status={"ascent": 0},
+            ranks=1,
+        )
+        name = "ascent: the build matches the checkout"
+        head = gs_vignette.checkout_commit()
+        if head is None:
+            # Not a git checkout (an unpacked tarball): name a commit the
+            # way such a tree is told one.
+            head = "9" * 40
+            os.environ["GS_SOURCE_COMMIT"] = head
+        for commit, expected in ((head, True), ("2" * 40, False)):
+            meta = {"mpi": {"ranks": 1}, "problem": {"steps": 1, "plotgap": 1}}
+            meta.update(self.meta(commit))
+            with open(os.path.join(perf, "metadata.json"), "w") as h:
+                json.dump(meta, h)
+            ctx = FakeContext()
+            gs_vignette.judge_run(ctx, args, "ascent")
+            found = {n: ok for n, ok, _ in ctx.assertions}
+            self.assertIs(found.get(name), expected)
+        # Edit notes are printed, not only stored.
+        meta.update(self.meta(head, dirty=True))
+        with open(os.path.join(perf, "metadata.json"), "w") as h:
+            json.dump(meta, h)
+        ctx = FakeContext()
+        gs_vignette.judge_run(ctx, args, "ascent")
+        self.assertTrue(any("uncommitted" in w for w in ctx.warnings))
+
+
+class Python36(unittest.TestCase):
+    """The verdict runs under the site's GS_PYTHON, which may be 3.6
+    (vignette_common.py targets 3.6+): no subprocess arguments from 3.7."""
+
+    def test_no_37_subprocess_arguments(self):
+        with open(gs_vignette.__file__) as handle:
+            source = handle.read()
+        for word in ("capture_output=", "text=True"):
+            self.assertNotIn(word, source)
+
+
+class BuildRecord(Temp):
+    """gs_build.json: written by the launcher after the simulation, from the
+    run's metadata.json and the nearest build-provenance.json of the same
+    build (#182). #184's suite record reads commit, modules and install."""
+
+    COMMIT = "3" * 40
+
+    def setUp(self):
+        super(BuildRecord, self).setUp()
+        self.vignette = os.path.join(self.dir, "gs99_demo")
+        os.makedirs(self.vignette)
+        with open(os.path.join(self.vignette, "gs99_ascent.json"), "w") as handle:
+            json.dump({"L": 8, "perf_dir": "x", "output_file_name": ""}, handle)
+        open(os.path.join(self.vignette, "gs99_actions.yaml"), "w").close()
+        self.install = os.path.join(self.dir, "prefix", "bin")
+        os.makedirs(self.install)
+        self.binary = os.path.join(self.install, "gray-scott")
+        self.write_binary(self.COMMIT)
+        self.work = os.path.join(self.dir, "run")
+
+    def write_binary(self, commit, path=None, then=""):
+        # A stand-in gray-scott: writes the metadata.json the real one does,
+        # under the perf_dir its settings name; then runs `then`.
+        meta = json.dumps({"git": {"commit": commit, "describe": "x", "dirty": True}})
+        path = path or self.binary
+        with open(path, "w") as handle:
+            handle.write(
+                "#!/bin/sh\n"
+                'd=$(sed -n \'s/.*"perf_dir": "\\([^"]*\\)".*/\\1/p\' settings.json)\n'
+                'mkdir -p "$d/r"\ncat > "$d/r/metadata.json" <<\'EOF\'\n'
+                + meta
+                + "\nEOF\n"
+                + then
+            )
+        os.chmod(path, 0o755)
+
+    def provenance(self, where, **fields):
+        with open(self.binary, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+        record = {
+            "component": "gray-scott",
+            "modules": ["PrgEnv-gnu", "paraview/6.2.1"],
+            "source": {"commit": self.COMMIT},
+            "programs": {"gray-scott": digest},
+        }
+        record.update(fields)
+        path = os.path.join(where, "build-provenance.json")
+        with open(path, "w") as handle:
+            json.dump(record, handle)
+        return path
+
+    def launch(self, *settings):
+        args = types.SimpleNamespace(
+            vignette_dir=self.vignette,
+            variant="ascent",
+            ranks=1,
+            work=self.work,
+            launcher="env",
+            gs_bin=self.binary,
+            catalyst_lib=None,
+            pvbatch=None,
+            set=list(settings) or None,
+        )
+        self.assertEqual(gs_vignette.prepare_and_run(args), 0)
+        return gs_vignette.read_json(os.path.join(self.work, gs_vignette.BUILD_RECORD))
+
+    def test_fields(self):
+        path = self.provenance(os.path.dirname(self.install))
+        facts = self.launch()
+        self.assertNotIn("spec_hash", facts)  # no build record has one
+        self.assertEqual(facts["commit"], self.COMMIT)
+        self.assertIs(facts["dirty"], True)
+        self.assertEqual(facts["install"], os.path.realpath(self.install))
+        self.assertEqual(facts["provenance"], os.path.realpath(path))
+        self.assertEqual(facts["modules"], ["PrgEnv-gnu", "paraview/6.2.1"])
+
+    def test_record_of_another_build_is_passed_over(self):
+        # Nearest first; one of another commit or component, one that is not
+        # a JSON object, and one older than the binary are not this build's.
+        # Only the binary's directory and its parent are looked in: a
+        # record further up is another build's.
+        self.provenance(self.dir, modules=["far"])
+        self.assertIsNone(self.launch()["provenance"])
+        far = os.path.realpath(
+            self.provenance(os.path.dirname(self.install), modules=["far"])
+        )
+        self.provenance(self.install, source={"commit": "4" * 40})
+        self.assertEqual(self.launch()["provenance"], far)
+        self.provenance(self.install, component="paraview")
+        self.assertEqual(self.launch()["provenance"], far)
+        with open(os.path.join(self.install, "build-provenance.json"), "w") as h:
+            h.write("[]")
+        self.assertEqual(self.launch()["provenance"], far)
+        self.provenance(
+            os.path.dirname(self.install), programs={"gray-scott": "0" * 64}
+        )
+        facts = self.launch()
+        self.assertIsNone(facts["provenance"])
+        self.assertIsNone(facts["modules"])
+
+    def test_record_with_the_binary_digest(self):
+        # A record that lists the installed programs' SHA-256 (the Shaheen
+        # build script's) is matched by the binary's digest, not by time:
+        # a copy (cp -a, rsync) or a chmod after the record keeps it.
+        os.chmod(self.binary, 0o750)
+        digest = hashlib.sha256(open(self.binary, "rb").read()).hexdigest()
+        path = self.provenance(
+            os.path.dirname(self.install), programs={"gray-scott": digest}
+        )
+        os.utime(path, (1000000000, 1000000000))
+        self.assertEqual(self.launch()["provenance"], os.path.realpath(path))
+        # A binary that cannot be read (an execute-only install) matches no
+        # list, not even one without its name.
+        empty = self.provenance(os.path.dirname(self.install), programs={})
+        real = gs_vignette._file_sha256
+        gs_vignette._file_sha256 = lambda path: None
+        try:
+            found = self.launch()["provenance"]
+        finally:
+            gs_vignette._file_sha256 = real
+        self.assertIsNone(found, empty)
+        # Another binary's digest: not this build's record, however new.
+        self.provenance(
+            os.path.dirname(self.install), programs={"gray-scott": "0" * 64}
+        )
+        self.assertIsNone(self.launch()["provenance"])
+
+    def test_a_record_without_programs_is_passed_over(self):
+        # A record that lists no programs (one written before the field)
+        # cannot show it is this binary's, however new: another install of
+        # the same commit could have written it.
+        record = self.provenance(os.path.dirname(self.install))
+        with open(record) as handle:
+            data = json.load(handle)
+        del data["programs"]
+        with open(record, "w") as handle:
+            json.dump(data, handle)
+        os.utime(record, (time.time() + 3600, time.time() + 3600))
+        self.assertIsNone(self.launch()["provenance"])
+
+    def test_a_programs_field_that_is_not_an_object_is_refused(self):
+        # "programs" that is not a JSON object lists nothing this binary
+        # could be found in.
+        self.provenance(os.path.dirname(self.install), programs=None)
+        self.assertIsNone(self.launch()["provenance"])
+        self.provenance(os.path.dirname(self.install), programs=["gray-scott"])
+        self.assertIsNone(self.launch()["provenance"])
+
+    def test_the_run_s_own_perf_dir(self):
+        # --set perf_dir moves the performance record: the build facts and
+        # the verdict read it there.
+        path = self.provenance(os.path.dirname(self.install))
+        facts = self.launch('perf_dir="other"')
+        self.assertEqual(facts["commit"], self.COMMIT)
+        self.assertEqual(facts["provenance"], os.path.realpath(path))
+        self.assertEqual(
+            gs_vignette.perf_record(self.work),
+            os.path.join(self.work, "other", "r"),
+        )
+
+    def test_a_perf_dir_outside_the_run_is_refused(self):
+        # The launcher clears the run directory, not what is outside it: a
+        # perf_dir there could hold an earlier run's record.
+        stale = os.path.join(self.dir, "elsewhere", "r")
+        os.makedirs(stale)
+        with open(os.path.join(stale, "metadata.json"), "w") as handle:
+            json.dump({"git": {"commit": "5" * 40}}, handle)
+        os.makedirs(self.work)
+        with open(os.path.join(self.work, "settings.json"), "w") as handle:
+            json.dump({"perf_dir": "../elsewhere"}, handle)
+        with self.assertRaises(RuntimeError) as caught:
+            gs_vignette.perf_record(self.work)
+        self.assertIn("outside the run directory", str(caught.exception))
+        with open(os.path.join(self.work, "settings.json"), "w") as handle:
+            json.dump({"perf_dir": os.path.join(self.dir, "elsewhere")}, handle)
+        with self.assertRaises(RuntimeError):
+            gs_vignette.perf_record(self.work)
+        # The run directory itself is inside it.
+        os.makedirs(os.path.join(self.work, "r"))
+        with open(os.path.join(self.work, "r", "metadata.json"), "w") as handle:
+            json.dump({}, handle)
+        with open(os.path.join(self.work, "settings.json"), "w") as handle:
+            json.dump({"perf_dir": "."}, handle)
+        self.assertEqual(
+            os.path.realpath(gs_vignette.perf_record(self.work)),
+            os.path.realpath(os.path.join(self.work, "r")),
+        )
+
+    def test_the_catalyst_lookup_gets_the_binary_that_runs(self):
+        # GS_BIN through a symlink: the Catalyst library is looked up for
+        # the file that is launched, resolved once (#182).
+        with open(os.path.join(self.vignette, "gs99_catalyst.json"), "w") as handle:
+            json.dump(
+                {
+                    "L": 8,
+                    "perf_dir": "x",
+                    "catalyst_lib_path": "",
+                    "catalyst_script_path": "",
+                },
+                handle,
+            )
+        link = os.path.join(self.dir, "gs")
+        os.symlink(self.binary, link)
+        seen = []
+        real = gs_vignette.catalyst_library_dir
+
+        def lookup(gs_bin, explicit=None):
+            seen.append(gs_bin)
+            return self.dir
+
+        gs_vignette.catalyst_library_dir = lookup
+        try:
+            args = types.SimpleNamespace(
+                vignette_dir=self.vignette,
+                variant="catalyst",
+                ranks=1,
+                work=self.work,
+                launcher="env",
+                gs_bin=link,
+                catalyst_lib=None,
+                pvbatch=None,
+                set=None,
+            )
+            self.assertEqual(gs_vignette.prepare_and_run(args), 0)
+        finally:
+            gs_vignette.catalyst_library_dir = real
+        self.assertEqual(seen, [os.path.realpath(self.binary)])
+
+    def test_a_perf_dir_outside_the_run_stops_before_the_launch(self):
+        # Hours of simulation must not be spent on a run whose record would
+        # be refused afterwards.
+        marker = os.path.join(self.dir, "ran")
+        self.write_binary(self.COMMIT, then='touch "{0}"\n'.format(marker))
+        with self.assertRaises(SystemExit) as caught:
+            self.launch('perf_dir="{0}"'.format(os.path.join(self.dir, "elsewhere")))
+        self.assertIn("outside the run directory", str(caught.exception))
+        self.assertFalse(os.path.exists(marker))
+
+    def test_a_binary_switched_during_the_run(self):
+        # GS_BIN through a symlink that is repointed to another install of
+        # the same commit while the run is on: the facts are of the binary
+        # that ran.
+        other = os.path.join(self.dir, "other", "bin")
+        os.makedirs(other)
+        self.write_binary(self.COMMIT, path=os.path.join(other, "gray-scott"))
+        with open(os.path.join(other, "gray-scott"), "rb") as handle:
+            theirs = hashlib.sha256(handle.read()).hexdigest()
+        self.provenance(
+            os.path.dirname(other), modules=["other"], programs={"gray-scott": theirs}
+        )
+        link = os.path.join(self.dir, "gs")
+        os.symlink(self.binary, link)
+        self.write_binary(
+            self.COMMIT,
+            then='ln -sfn "{0}" "{1}"\n'.format(
+                os.path.join(other, "gray-scott"), link
+            ),
+        )
+        mine = os.path.realpath(self.provenance(os.path.dirname(self.install)))
+        self.binary = link
+        facts = self.launch()
+        self.assertEqual(facts["install"], os.path.realpath(self.install))
+        self.assertEqual(facts["provenance"], mine)
+
+    def test_a_binary_changed_in_place_has_no_record(self):
+        # Rebuilt in place during the run, with a new record that matches
+        # the new binary: what ran is no longer there to match, so no
+        # record is claimed for it.
+        record = os.path.join(os.path.dirname(self.install), "build-provenance.json")
+        rebuild = (
+            'printf "\\n" >> "$0"\n'
+            'printf \'{"component": "gray-scott", "modules": ["rebuilt"], '
+            '"source": {"commit": "%s"}, "programs": {"gray-scott": "%s"}}\' '
+            '"'
+            + self.COMMIT
+            + '" "$(sha256sum "$0" | cut -d" " -f1)" > "'
+            + record
+            + '"\n'
+        )
+        self.write_binary(self.COMMIT, then=rebuild)
+        if shutil.which("sha256sum") is None:
+            self.skipTest("needs sha256sum")
+        facts = self.launch()
+        self.assertEqual(gs_vignette.read_json(record)["modules"], ["rebuilt"])
+        self.assertEqual(facts["commit"], self.COMMIT)
+        self.assertEqual(facts["install"], os.path.realpath(self.install))
+        self.assertIsNone(facts["provenance"])
+        self.assertIsNone(facts["modules"])
+
+    def test_a_reinstall_of_the_same_binary_during_the_run(self):
+        # The same bytes from the same commit, installed again with other
+        # modules while the run is on: the record is the one the launch saw.
+        record = os.path.join(os.path.dirname(self.install), "build-provenance.json")
+        again = "sed -i s/PrgEnv-gnu/PrgEnv-later/ '%s'\n" % record
+        self.write_binary(self.COMMIT, then=again)
+        self.provenance(os.path.dirname(self.install))
+        facts = self.launch()
+        self.assertEqual(gs_vignette.read_json(record)["modules"][0], "PrgEnv-later")
+        self.assertEqual(facts["modules"], ["PrgEnv-gnu", "paraview/6.2.1"])
+        # A record that only the later install wrote is not the launch's.
+        os.rename(record, record + ".later")
+        self.write_binary(self.COMMIT, then="mv '%s.later' '%s'\n" % (record, record))
+        self.provenance(self.dir)  # for the digest of the binary just written
+        os.rename(os.path.join(self.dir, "build-provenance.json"), record + ".later")
+        facts = self.launch()
+        self.assertTrue(os.path.isfile(record))
+        self.assertIsNone(facts["provenance"])
+        self.assertIsNone(facts["modules"])
+
+    def test_a_binary_changed_after_the_launch_claims_no_record(self):
+        # Its record was there at the launch, but the file is another now.
+        self.write_binary(self.COMMIT, then='printf "\\n" >> "$0"\n')
+        self.provenance(os.path.dirname(self.install))
+        self.assertIsNone(self.launch()["provenance"])
+
+    def test_a_binary_changed_in_place_with_its_time_set_back(self):
+        # The same, with the size kept and the modification time set back
+        # (cp -p, touch -r): the inode change time still tells.
+        record = os.path.join(os.path.dirname(self.install), "build-provenance.json")
+        rebuild = (
+            'touch -r "$0" "$0.t"\n'
+            'printf "Z" | dd of="$0" bs=1 seek=1 conv=notrunc 2>/dev/null\n'
+            'touch -r "$0.t" "$0"\n'
+            'printf \'{"component": "gray-scott", "modules": ["rebuilt"], '
+            '"source": {"commit": "%s"}, "programs": {"gray-scott": "%s"}}\' '
+            '"'
+            + self.COMMIT
+            + '" "$(sha256sum "$0" | cut -d" " -f1)" > "'
+            + record
+            + '"\n'
+        )
+        self.write_binary(self.COMMIT, then=rebuild)
+        if shutil.which("sha256sum") is None or shutil.which("dd") is None:
+            self.skipTest("needs sha256sum and dd")
+        size = os.path.getsize(self.binary)
+        facts = self.launch()
+        self.assertEqual(os.path.getsize(self.binary), size)
+        self.assertEqual(gs_vignette.read_json(record)["modules"], ["rebuilt"])
+        self.assertIsNone(facts["provenance"])
+
+    def test_a_chmod_or_a_link_during_the_run_keeps_the_record(self):
+        # A permission fix or a hard-link snapshot of the install while the
+        # run is on changes the inode, not what ran: the record still counts.
+        self.write_binary(self.COMMIT, then='chmod 750 "$0"\nln "$0" "$0.snapshot"\n')
+        path = os.path.realpath(self.provenance(os.path.dirname(self.install)))
+        self.assertEqual(self.launch()["provenance"], path)
+
+    def test_a_deeply_nested_record_is_passed_over(self):
+        # JSON nested past Python's recursion limit is unreadable, as
+        # invalid JSON is: passed over, and the run goes on.
+        far = os.path.realpath(self.provenance(os.path.dirname(self.install)))
+        with open(os.path.join(self.install, "build-provenance.json"), "w") as h:
+            h.write("[" * 100000)
+        self.assertEqual(self.launch()["provenance"], far)
+        with self.assertRaises(ValueError):
+            gs_vignette.read_json(os.path.join(self.install, "build-provenance.json"))
+
+    def test_unknown_commit_matches_no_record(self):
+        # A build that does not know its commit cannot be tied to a record,
+        # not even one that records no commit either.
+        self.write_binary("unknown")
+        self.provenance(os.path.dirname(self.install))
+        self.provenance(self.install, source={})
+        facts = self.launch()
+        self.assertEqual(facts["commit"], "unknown")
+        self.assertIsNone(facts["provenance"])
+        self.assertIsNone(facts["modules"])
+
+    def test_no_metadata(self):
+        # A simulation that wrote no metadata.json: the install is still
+        # known, its commit is not.
+        with open(self.binary, "w") as handle:
+            handle.write("#!/bin/sh\n")
+        self.provenance(os.path.dirname(self.install))
+        facts = self.launch()
+        self.assertIsNone(facts["commit"])
+        self.assertEqual(facts["install"], os.path.realpath(self.install))
+        self.assertIsNone(facts["provenance"])
+
+
 class TimingCsv(unittest.TestCase):
     def test_columns_and_missing_average(self):
         run = {
@@ -1684,13 +3254,50 @@ class StartupMarksTimeout(Temp):
             if self.alive(pid):
                 os.kill(pid, 9)
 
-    @staticmethod
-    def alive(pid):
+    def alive(self, pid):
+        """Whether pid is running and one of this test's processes. They
+        inherit its GS_TEST_PIDS; a process that took over the pid of one
+        that ended does not have it, and must never be signalled."""
         try:
             with open("/proc/{0}/stat".format(pid)) as handle:
-                return handle.read().split(")")[-1].split()[0] != "Z"
+                if handle.read().split(")")[-1].split()[0] == "Z":
+                    return False
+            with open("/proc/{0}/environ".format(pid), "rb") as handle:
+                return "GS_TEST_PIDS={0}".format(self.pids).encode() in (
+                    handle.read().split(b"\0")
+                )
         except OSError:
             return False
+
+    def test_a_reused_pid_is_not_signalled(self):
+        # The file a rank left names a pid that is now another program's.
+        other = subprocess.Popen(
+            ["sleep", "30"],
+            env={k: v for k, v in os.environ.items() if k != "GS_TEST_PIDS"},
+        )
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        open(os.path.join(self.pids, "rank.{0}".format(other.pid)), "w").close()
+        self.kill_listed()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            other.wait(timeout=0.5)  # a signal takes a moment to end it
+        self.assertEqual(self.left_running(), [])
+
+    def test_the_clean_up_never_signals_every_process(self):
+        # killpg(1) is kill(-1), every process the user owns, and killpg(0)
+        # is the caller's own group. Both calls are replaced here, so
+        # nothing is signalled whatever the code does.
+        import signal
+        from unittest import mock
+
+        # A session id of its own: in a PID namespace the real one can be 0.
+        with mock.patch.object(self.module.os, "killpg") as killpg, mock.patch.object(
+            self.module.os, "kill"
+        ) as kill, mock.patch.object(self.module.os, "getsid", return_value=4242):
+            for sid in (1, 0, -1, None, 4242):
+                self.module.signal_session(sid, signal.SIGTERM)
+            killpg.assert_not_called()
+            kill.assert_not_called()
 
     def left_running(self):
         """The ranks still running 5 s after the launch was stopped."""

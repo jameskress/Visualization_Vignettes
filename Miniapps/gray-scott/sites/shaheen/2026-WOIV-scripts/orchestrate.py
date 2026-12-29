@@ -341,6 +341,7 @@ def main():
                     + glob.glob(os.path.join(result_path, "slurm-*.err"))
                     + glob.glob(os.path.join(result_path, "reduce-*.out"))
                     + glob.glob(os.path.join(result_path, "reduce-*.err"))
+                    + glob.glob(os.path.join(result_path, "ascent_images_*.txt"))
                     + glob.glob(os.path.join(result_path, "*.tar.gz"))
                     + glob.glob(os.path.join(result_path, "*.tar.gz.tmp"))
                     + glob.glob(os.path.join(args.results_dir, f"{basename}_*.csv"))

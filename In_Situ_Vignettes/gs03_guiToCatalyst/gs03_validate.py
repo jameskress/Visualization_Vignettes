@@ -166,7 +166,10 @@ def judge_variant(ctx, verify, args, variant):
     """Judge one variant's run. Returns (final picture, timing row), or None
     when the export wrote no script, so there is no simulation to judge."""
     run_dir = args.runs[variant]
-    if variant == "export":
+    # After a refused launch the directory may hold an earlier run's export:
+    # judge_run() says so and stops.
+    refused = args.sim_status.get(variant) == gs_vignette.LAUNCH_REFUSED
+    if variant == "export" and not refused:
         if not judge_export(ctx, run_dir):
             return None
         judge_script_used(ctx, run_dir)
