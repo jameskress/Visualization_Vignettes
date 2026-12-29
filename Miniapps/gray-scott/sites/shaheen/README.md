@@ -422,8 +422,20 @@ Every build script for the stack sources `build-provenance.sh` and
 | `build-ascent.sh` | Ascent 0.9.6 with the mesh-index patch, and Conduit 0.9.9, Viskores 1.2, RAJA, Umpire, MFEM, HDF5 and the rest when not reused | `build-provenance.json` in `ascent-checkout/` and in each dependency directory it built |
 | `build-adios2.sh` | ADIOS2 from a checkout at the pinned commit, minimal transport options | `build-provenance.json` |
 | `build-paraview.sh` | the ParaView 6.2.1 superbuild, Viskores off | `install/build-provenance.json` |
-| `build-gray-scott.sh` | `gray-scott` and `analysis-reader` with `config.bash` (extra CMake arguments override it) | `build-provenance.json`, `build-libraries.json` |
+| `build-gray-scott.sh` | `gray-scott` and `analysis-reader` with `config.bash` (extra CMake arguments override it, except the install prefix: that is its second argument only, and the build stops if CMake records another) | `build-provenance.json`, `build-libraries.json` |
 | `build-darshan.sh` | Darshan 3.4.7 | `build-provenance.json` |
+
+The provenance checks assume a plain configure: `build-gray-scott.sh`'s
+prefix check guards against honest mistakes, and custom cache (`-C`) or
+project-include scripts that change the install location are not
+supported.
+
+A build stops before it configures if `DESTDIR` or `CMAKE_INSTALL_MODE` is
+set, by the caller or by a module (`bp_check_environment`). `DESTDIR`
+installs somewhere other than the prefix, so the record would describe an
+older build's files; `CMAKE_INSTALL_MODE` can install links into the build
+directory instead of the files. `build-gray-scott.sh` also refuses a set
+`GS_SOURCE_DIR`, because its record describes the checkout it is in.
 
 Each one, before it configures, loads the environment with `module swap`
 and then **checks it rather than trusting the load** (`bp_check_compiler`):
@@ -438,9 +450,38 @@ build downloads are listed instead (the superbuild's ISPC and uv, built
 with GCC 7 and 10). `build-provenance.json` then records the component,
 the compiler (`cc`/`CC --version`, `PE_ENV`, craype and cray-mpich
 versions), the loaded modules, the source commit and `describe` with any
-local diff (the patch), the configure arguments, the script and its
+local diff (the patch; for a `git archive` export, as gray-scott is built,
+the commit that `git archive` wrote into `cmake/git_archive_commit.txt` and
+`describe` "archive", which is how the gs vignettes tie a run's
+`gs_build.json` to the record; git is asked only when the commit it checks
+out holds the source's files (for gray-scott, its own
+`cmake/gs_build_info.cmake`), so a copy inside another checkout does not
+take that checkout's commit; for a gray-scott source copied another way, or
+one git gives no commit for, `GS_SOURCE_COMMIT`, `describe`
+"GS_SOURCE_COMMIT", which the gs verdicts do not take for a checkout git
+refuses or has staged without a commit), the configure
+arguments, the compiler flags and those of CMake's own variables that shape
+a build, as set in the environment (`environment`; of any other `CMAKE_`
+variable only that it was set), for gray-scott also the flags and
+package paths CMake ended up with (`cmake_cache`), the SHA-256 of
+each program installed at the top of the install directory (`programs`,
+which a run's `gs_build.json` is matched by; for gray-scott only the
+programs in this install's `install_manifest.txt`, not an older one left
+there), the script and its
 checksum, the log, the host, the user, the date and the install check's
-result. `build-gray-scott.sh` also runs the library check below on the
+result. Every job copies the record into its libraries report, so a value
+that looks like a token, a password or a key, or whose name does, or that is
+a URL with a user in it, is recorded as `<...>`. A pattern can miss one: keep
+secrets out of a build's flags. `build-gray-scott.sh` holds its install
+prefix and its build directory (`.build-lock` in each) from before it
+configures until the record is written, and stops if another build holds
+one. It removes an older build's records from the prefix before it installs. A
+build that you stop with `kill` frees both directories when its step has
+ended; after `kill -9`, check that no `cmake` or `make` of it still runs,
+then remove the `.build-lock` that the next build's message names. (Its
+`python3` needs no check: only the script itself puts a record in the prefix.)
+The script
+also runs the library check below on the
 installed programs and stops if they mix builds, so the CCE-built Ascent
 would have been refused when the sweep's `install-meshindex` was linked.
 
