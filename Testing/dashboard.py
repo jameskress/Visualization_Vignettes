@@ -3386,12 +3386,17 @@ def render_vignette_card(tool, vignette, rows, style, system):
     for metric, title, unit, floor in CHARTS:
         series = comparable_rows(rows, metric)
         omitted = left_out(rows, metric)
-        if not series:
-            if omitted:
-                emptied.append("No chart of {0}: {1}.".format(title, omitted))
-            continue
-        if max(value for _, _, value, _ in series) < floor:
+        small = series and max(value for _, _, value, _ in series) < floor
+        if omitted and (small or not series):
+            others = " (every other value is under {0})".format(floors_text([metric]))
+            emptied.append(
+                "No chart of {0}{1}: {2}.".format(
+                    title, others if small else "", omitted
+                )
+            )
+        elif small:
             hidden.append("{0} (under {1})".format(title, floors_text([metric])))
+        if small or not series:
             continue
         drifted = {
             ts: drift.describe(r)

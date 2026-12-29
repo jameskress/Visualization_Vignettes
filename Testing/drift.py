@@ -466,7 +466,8 @@ def step_missed(fields):
     unknown (a VisIt run that left no results JSON): that is a missed one
     too. A run without the telemetry (VV_NO_NODE_TELEMETRY=1) is not, since
     nothing looked. On several nodes it is always one: the poller reads the
-    processes of its own node only.
+    processes of its own node only. A record from before that field does not
+    say how many nodes it had, so there such a run is not found.
     """
     if fields.get("step_pss_missed"):
         return True

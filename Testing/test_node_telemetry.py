@@ -78,6 +78,7 @@ class LateStartingRanks(unittest.TestCase):
     cached it as not ours for good, and the step was never found (the
     gh200 ex07 run of 10 Dec 2026)."""
 
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "reads the real /proc")
     def test_a_process_seen_before_it_execs_is_found_after(self):
         import subprocess
 
@@ -261,6 +262,13 @@ class MissedStep(unittest.TestCase):
             card = dashboard.render_vignette_card("ParaView", "ex07_x", only, style, [])
             self.assertIn("No chart of Peak memory, whole tool tree", card)
             self.assertEqual(card.count(dashboard.esc(why)), 1)
+        # The others are too small for a chart: the same (CodeRabbit).
+        small = dict(memory_usage_mb=450.0, tool_tree_pss_peak_mb=0.4)
+        for kept in (small, dict(tool_tree_pss_peak_mb=0.4)):
+            some = missed + [("2026-12-16T10:00:00", dict(kept, metrics_schema=9))]
+            card = dashboard.render_vignette_card("ParaView", "ex07_x", some, style, [])
+            self.assertIn("(every other value is under 1 MB): 2 runs left out", card)
+            self.assertEqual(card.count("whole tool tree"), 1)
 
     def test_a_run_whose_step_count_is_unknown_is_a_miss(self):
         # VisIt off a workstation that left no results JSON: nobody said how
@@ -448,7 +456,9 @@ class BeforeTheLaunch(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as out, mock.patch.object(
             run_tests, "process_ids", pids
-        ), mock.patch.object(run_tests.subprocess, "Popen", launch):
+        ), mock.patch.object(run_tests.subprocess, "Popen", launch), mock.patch.object(
+            run_tests, "site_energy_interval", return_value=None
+        ):  # inside a Slurm job it asks scontrol first
             run_tests._execute(["no-such-program"], out, dict(os.environ), 5)
         self.assertEqual(order[0], "list")
         self.assertEqual(order.count("list"), 1)
