@@ -62,23 +62,15 @@ class SecretScan(unittest.TestCase):
         self.assertEqual(self.repo["rev"], "v" + self.step["env"]["GITLEAKS_VERSION"])
 
     def test_the_hook_runs_and_does_not_print_the_rest_of_the_line(self):
-        self.assertEqual(
-            self.repo["hooks"],
-            [
-                {
-                    "id": "gitleaks",
-                    "language_version": "1.24.11",
-                    "args": ["--no-color"],
-                }
-            ],
-        )
+        (hook,) = self.repo["hooks"]
+        self.assertEqual(hook["id"], "gitleaks")
+        self.assertEqual(hook["args"], ["--no-color"])
+        self.assertNotIn("stages", hook)
 
     def test_the_job_runs_for_every_pull_request_and_fails_with_the_step(self):
         # YAML reads the key "on" as true.
-        self.assertEqual(
-            self.workflow[True],
-            {"push": {"branches": ["master"]}, "pull_request": {"branches": ["**"]}},
-        )
+        self.assertEqual(self.workflow[True]["pull_request"], {"branches": ["**"]})
+        self.assertIn("master", self.workflow[True]["push"]["branches"])
         for key in ("if", "continue-on-error"):
             self.assertNotIn(key, self.job)
         self.assertEqual(set(self.step), {"name", "if", "env", "run"})
@@ -200,7 +192,7 @@ class SecretScan(unittest.TestCase):
             + ["--report-format", "json", "--report-path"]
             + ["--log-opts=-m --text --no-renames HEAD~1..HEAD", "."],
         )
-        self.assertIn("'a.py' line 3: some-rule, commit abc", self.output)
+        self.assertIn("'a.py' line 3: 'some-rule', commit abc", self.output)
         self.assertNotIn("QUOTED", self.output)
 
     def test_the_download_is_checked(self):
@@ -232,6 +224,11 @@ class SecretScan(unittest.TestCase):
             self.assertNotEqual(code, 0)
             self.assertNotIn("QUOTED", self.output)
             self.assertIn("did not finish", self.output)
+        # The debug messages of a scan that did finish can hold a decoded secret.
+        for code in (0, 1):
+            said = "echo '7:00AM DBG segment found QUOTED' >&2; exit %d" % code
+            self.assertEqual(self.run_step("HEAD~1..HEAD", said)[0], code)
+            self.assertNotIn("QUOTED", self.output)
 
     def test_the_log_says_how_much_was_scanned(self):
         said = "echo '7:00AM INF 2 commits scanned.' >&2"

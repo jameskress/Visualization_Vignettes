@@ -3,8 +3,9 @@ name: Lint
 # Runs the repository's pre-commit hooks (.pre-commit-config.yaml) on the files
 # a pull request changes, or a push to master changes (#88). Only changed
 # files are checked, so lint already in older files does not block unrelated
-# work. Then scans every commit in the range for secrets (#291). Runs on a
-# GitHub-hosted runner: no load on the shared self-hosted one.
+# work. Then scans commits for secrets (#291): those of the pull request, or all
+# of master's history after a push. Runs on a GitHub-hosted runner: no load on the
+# shared self-hosted one.
 #
 # The same hooks run locally at commit time after `pre-commit install`
 # (.github/CONTRIBUTING.md). To make this job required for merging, add the
@@ -123,13 +124,14 @@ jobs:
             --log-level debug --report-format json --report-path "$RUNNER_TEMP/gitleaks.json" \
             --log-opts="-m --text --no-renames $RANGE" . > "$RUNNER_TEMP/gitleaks.log" 2>&1 || status=$?
           # Not the whole log: an error, such as a broken rule in
-          # .gitleaks.toml, can quote the file it is about.
+          # .gitleaks.toml, can quote the file it is about, and the debug
+          # messages can hold a decoded secret.
           grep -Eo '[0-9]+ commits scanned' "$RUNNER_TEMP/gitleaks.log" || true
           if [ -s "$RUNNER_TEMP/gitleaks.json" ]; then
             python3 -I - "$RUNNER_TEMP/gitleaks.json" <<'EOF'
           import json, sys
           for f in json.load(open(sys.argv[1])):
-              print(f"{f['File']!r} line {f['StartLine']}: {f['RuleID']}, commit {f['Commit']}")
+              print(f"{f['File']!r} line {f['StartLine']}: {f['RuleID']!r}, commit {f['Commit']}")
           EOF
           fi
           # When git warns about anything, gitleaks logs an error, stops
@@ -140,6 +142,7 @@ jobs:
              grep -Eq '^[^ ]+ ((ERR|FTL) |WRN partial scan|DBG command aborted)' "$RUNNER_TEMP/gitleaks.log"; then
             echo "gitleaks did not finish (exit code $status). To see why, run it in a clone:"
             echo "  gitleaks git --redact --log-level debug --log-opts='-m --text --no-renames $RANGE' ."
+            echo "Its output can show secrets: do not paste it into the pull request."
             exit 1
           fi
           exit "$status"

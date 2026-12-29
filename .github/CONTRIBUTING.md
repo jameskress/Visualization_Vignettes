@@ -116,7 +116,7 @@ patterns in the lines each commit adds. It does not see:
 - text saved as UTF-16, which Windows PowerShell's `>` writes;
 - a secret that only shows as one together with lines that did not change, such
   as a new key between old `BEGIN` and `END` lines;
-- commit messages and pull request text.
+- file names, commit messages and pull request text.
 
 The commit-time check also misses files that git calls binary, and files renamed
 from a skipped name; the pull request scan reads those.
@@ -141,7 +141,7 @@ paths = ['''^path/to/file\.json$''']
 ```
 
 Keep the `[extend]` lines: without them the file replaces every rule, and the
-scan finds nothing.
+scan finds nothing or fails.
 
 Do not use `.gitleaksignore`: an entry names one line number, usually in one
 commit. The merge into `master` shows the line again, as part of the merge
@@ -149,7 +149,9 @@ commit and perhaps at a new line number. The entry may then no longer match,
 and the scan of `master` fails although the pull request passed.
 
 The commit-time check finds nothing if git is set to always use color
-(`color.ui` or `color.diff` set to `always`); use `auto`, the default.
+(`color.ui` or `color.diff` set to `always`); use `auto`, the default. It also
+finds nothing when git prints a warning, for example about a line in
+`.gitattributes`; the pull request scan fails then.
 
 ### 5. Commit and Push Your Changes
 
