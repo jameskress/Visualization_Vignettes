@@ -295,17 +295,20 @@ class EndToEnd(unittest.TestCase):
                 self.assertFalse(left, "the run's rank was left running")
                 self.assertFalse(os.path.exists(lock))
 
-    def stop_at_line(self, test_type, stops, line, stdout=None):
+    def stop_at_line(self, test_type, stops, line, stdout=None, run="sleep 60"):
         """Stop run_local_test with the first of `stops`, then with the others
         at the given line (counted from the first stop) of the code that
-        handles it and the lines after it. Returns whether that line was
-        reached and whether the run is left."""
+        handles it and the lines after it. `run` is a shell command. Returns
+        whether that line was reached and whether the run is left; what the
+        run left to keep the stage for is in self.kept."""
         first, later = stops[0], stops[1:]
         started, seen = [], []
         real = subprocess.Popen
 
         def popen(*args, **kwargs):
-            started.append(real(*args, **kwargs))
+            started.append(real(*args, stdout=subprocess.PIPE, **kwargs))
+            self.addCleanup(started[0].stdout.close)
+            started[0].stdout.readline()  # it runs
             return started[0]
 
         def wait(timeout=None):
@@ -334,7 +337,7 @@ class EndToEnd(unittest.TestCase):
             for n in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
         }
         tracing = sys.gettrace()
-        args = mock.Mock(test_type=test_type, launcher="none", ranks=1)
+        args = mock.Mock(test_type=test_type, launcher="none", ranks=1, machine="local")
         try:
             for n in before:
                 signal.signal(n, signal.SIG_DFL)
@@ -345,7 +348,7 @@ class EndToEnd(unittest.TestCase):
             ), mock.patch.object(
                 test_suite,
                 "build_run_command",
-                lambda *a: (["sleep", "60"], __file__),
+                lambda *a: (["bash", "-c", "echo; " + run], __file__),
             ), mock.patch(
                 "sys.stdout", io.StringIO()
             ), mock.patch(
@@ -357,7 +360,8 @@ class EndToEnd(unittest.TestCase):
                     sys.stdout = stdout()
                 sys.settrace(trace)
                 try:
-                    test_suite.run_local_test(self.vignette, args)
+                    self.kept = []
+                    test_suite.run_local_test(self.vignette, args, keep=self.kept)
                 finally:
                     sys.settrace(tracing)
         finally:
@@ -391,6 +395,27 @@ class EndToEnd(unittest.TestCase):
                         reached += there
                         self.assertFalse(left, "the run was left running")
                 self.assertGreater(reached, 5)
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_only_a_second_ctrl_c_cuts_the_grace_short(self):
+        # A closed terminal and Slurm can each stop the suite twice, through
+        # the job's shell as well. That is no impatient user: the run still
+        # gets its time to end, and its output comes back from the stage.
+        hup, term, ctrl_c = signal.SIGHUP, signal.SIGTERM, signal.SIGINT
+        slow = "trap 'sleep 0.3; exit' TERM; while :; do sleep 0.05; done"
+        for stops, killed in (
+            ((hup, hup), False),
+            ((hup, term), False),
+            ((term, term), False),
+            ((ctrl_c, term), False),
+            ((ctrl_c, ctrl_c), True),
+            ((term, ctrl_c), True),
+        ):
+            for line in range(3, 8):  # at 2 the first is not counted yet
+                with self.subTest(stops=stops, line=line):
+                    _, left = self.stop_at_line("ParaView", stops, line, run=slow)
+                    self.assertFalse(left)
+                    self.assertEqual(bool(self.kept), killed, self.kept)
 
     @unittest.skipUnless(hasattr(signal, "SIGHUP"), "POSIX signals")
     def test_a_stop_while_the_lost_terminal_is_let_go(self):

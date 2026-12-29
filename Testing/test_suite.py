@@ -399,17 +399,20 @@ UNSETTLED = "the suite was stopped before the run's processes were known to have
 def run_local_test(test_dir, args, run_dir=None, keep=None):
     """Run one vignette locally and return run_tests.py's recorded result.
     The arguments are _run_and_wait's."""
+    import signal
+
     # An in situ run is not in run_tests.py's group: only run_tests.py can
     # stop it, and a second Ctrl-C would kill run_tests.py first and leave the
     # ranks running. The suite waits for it instead.
-    # For the others a second stop ends the wait: SIGKILL at once.
+    # For the others a second Ctrl-C ends the wait: SIGKILL at once. Not a
+    # second SIGTERM or SIGHUP: Slurm and the job's shell can each send one.
     with _one_stop_raises() as stops:
         return _run_and_wait(
             test_dir,
             args,
             run_dir,
             keep,
-            lambda: len(stops) > 1 and not is_insitu(args.test_type),
+            lambda: signal.SIGINT in stops[1:] and not is_insitu(args.test_type),
         )
 
 
@@ -2918,7 +2921,7 @@ def _one_stop_raises():
     finally:
         over.append(True)  # a stop that cuts this short leaves no deaf handler
         for n, handler in before.items():
-            if signal.getsignal(n) is stop:  # else ignored since the stop
+            if signal.getsignal(n) != signal.SIG_IGN:  # as _raise_on_stop left it
                 signal.signal(n, handler)
 
 
