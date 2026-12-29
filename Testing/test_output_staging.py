@@ -3750,6 +3750,8 @@ class FourthReview(StagingBase):
                     self.assertEqual(bool(judged.get("job_pending")), state == "")
                     if state == "TIMEOUT":
                         self.assertIn("job 41 ended as TIMEOUT", judged["error"])
+                        failure = self.report(selected=True)["failed_runs"][0]
+                        self.assertIn("TIMEOUT", failure["ex99_demo"]["detail"])
                     shutil.copy(self.results, visit)
                     shutil.copy(os.path.join(self.testing, "run_result.json"), visit)
                     with self.in_queue(False), mock.patch("sys.stdout"):
@@ -3767,8 +3769,11 @@ class FourthReview(StagingBase):
             # Written a moment after the job has left the queue.
             ([done([], 0, "RUNNING\n", ""), done([], 0, "FAILED\n", "")], "FAILED"),
             ([done([], 0, "COMPLETING\n", "")] * 3, ""),
-            ([silent, late, silent], ""),
-            ([done([], 0, "", "")], None),  # it has no record of the job
+            ([silent, done([], 0, "FAILED\n", "")], "FAILED"),
+            ([silent] * 3, ""),
+            ([late], ""),  # no second wait of a minute
+            # Shaheen, 29 Dec 2026: for 15 to 51 s after the end of a job.
+            ([done([], 0, "", "")] * 3, ""),
             ([off], None),
             ([FileNotFoundError("sacct")], None),
         ):

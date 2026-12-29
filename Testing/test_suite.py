@@ -368,7 +368,7 @@ JOB_NUMBER_UNKNOWN = "(number not recorded)"
 JOB_UNCLEAR = "(sbatch gave no clear answer)"
 SQUEUE_TRIES = 3
 SQUEUE_PAUSE = 5  # seconds between them
-# What sacct may still say of a job for a moment after it has left the queue.
+# What sacct may still say of a job that has left the queue.
 SACCT_NOT_ENDED = ("RUNNING", "COMPLETING", "PENDING", "REQUEUED", "SUSPENDED")
 SBATCH_TIMEOUT = 300  # seconds; past it, Slurm may still have the job
 
@@ -414,8 +414,8 @@ def _still_at_work(job_id):
 
 def _how_it_ended(job_id):
     """The state Slurm's accounting gives a job that has left the queue, such
-    as COMPLETED, FAILED or TIMEOUT; "" when it gives no clear answer; None
-    where it keeps no record of the job, or there is nobody to ask."""
+    as COMPLETED, FAILED or TIMEOUT; "" when it does not say (yet); None where
+    there is no accounting, or no number to ask for."""
     if not str(job_id).isdigit():
         return None
     # As for squeue: the user's own settings could change the answer.
@@ -431,16 +431,16 @@ def _how_it_ended(job_id):
             )
         except FileNotFoundError:
             return None
-        except (OSError, subprocess.SubprocessError):
+        except subprocess.TimeoutExpired:
+            break  # the next vignette would wait for it again
+        except OSError:
             continue
         if "accounting storage is disabled" in done.stderr.lower():
             return None
-        if done.returncode == 0:
-            words = done.stdout.split()  # "CANCELLED by 1234"
-            if not words:
-                return None
-            if words[0] not in SACCT_NOT_ENDED:
-                return words[0]
+        # None on Shaheen for up to a minute after the end of a job.
+        words = done.stdout.split()  # "CANCELLED by 1234"
+        if done.returncode == 0 and words and words[0] not in SACCT_NOT_ENDED:
+            return words[0]
     return ""
 
 
@@ -452,11 +452,14 @@ def _checked_end(testing_dir, result):
     state = _how_it_ended(job)
     if state is None:
         print(
-            "  Slurm's accounting has no record of job {0}: how it ended is not "
-            "checked, only what it wrote".format(job)
+            "  no Slurm accounting to ask: how job {0} ended is not checked, only "
+            "what it wrote".format(job)
         )
     elif not state:
-        why = "sacct does not say how Slurm job {0} ended; try again".format(job)
+        why = (
+            "sacct does not say yet how Slurm job {0} ended; try again in a "
+            "minute".format(job)
+        )
         return dict(result, succeeded=False, job_pending=True, suite_error=why)
     elif state != "COMPLETED":
         suite = os.path.basename(os.path.dirname(os.path.dirname(testing_dir)))
@@ -513,9 +516,10 @@ def _remove(path):
 
 def _set_aside(paths, moved):
     """Move an earlier run's output out of a job's way, noting each path in
-    `moved` first, so that a stop at any point can be undone. The job would count the old files as there already (ParaView's
-    ex12, pre-review of #304), and what it does not write again would be
-    judged as its own. Not deleted yet: Slurm may refuse the job."""
+    `moved` first, so that a stop at any point can be undone. The job would
+    count the old files as there already (ParaView's ex12, pre-review of #304),
+    and what it does not write again would be judged as its own. Not deleted
+    yet: Slurm may refuse the job."""
     for path in paths:
         _remove(path + ASIDE)  # left by a submission that was stopped
         is_dir = os.path.isdir(path)
@@ -2877,8 +2881,9 @@ def create_summary_report(
             else:
                 test_status["run_succeeded"] = False
                 failure = {"returncode": run_result.get("returncode")}
-                if suite_failure(run_result):
-                    failure["detail"] = suite_failure(run_result)
+                detail = suite_failure(run_result) or run_result.get("error")
+                if detail:
+                    failure["detail"] = detail
                 summary_report["failed_runs"].append({subdir: failure})
                 summary_report["any_tests_failed"] = True
 
