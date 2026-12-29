@@ -64,6 +64,7 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
     psutil = None
 
 from node_telemetry import NodeTelemetry  # noqa: E402 - beside this file
+from private_path import PRIVATE_PATH  # noqa: E402 - beside this file
 import storage_probe  # noqa: E402 - beside this file
 
 # Where the storage probe reads (storage_probe.py): the suites' data
@@ -2255,30 +2256,25 @@ def _public_modules(modules):
     named by it, and a path can hold a user's name."""
     if not isinstance(modules, list):
         return modules
-    return [
-        "<...>" if re.match(r"[/~$\\]|\.\.?/|[A-Za-z]:", str(module)) else module
-        for module in modules
-    ]
+    return [LEFT_OUT if PRIVATE_PATH.search(str(m)) else m for m in modules]
 
 
 def _why_it_failed(document, stderr_log):
     """What the validator's results say went wrong, for the suite's report: the
-    checks that failed, or why it could not judge the run."""
+    checks that failed, and what stopped it from judging the rest."""
     failed = [
         "{0} ({1})".format(a.get("name"), a.get("detail") or "no detail")
         for a in document.get("assertions") or []
-        if not a.get("passed")
+        # What vignette_common's abort adds: the message again.
+        if not a.get("passed") and a.get("name") != "vignette completed"
     ]
-    if document.get("status") == "failed" and failed:
-        shown = [
-            text if len(text) <= 300 else text[:300] + "..." for text in failed[:2]
-        ]
-        if len(failed) > 2:
-            shown.append("and {0} more".format(len(failed) - 2))
-        return "; ".join(shown)
-    return "{0}. See {1}".format(
-        document.get("message") or "no reason given", stderr_log
-    )
+    shown = [text if len(text) <= 300 else text[:300] + "..." for text in failed[:2]]
+    if len(failed) > 2:
+        shown.append("and {0} more".format(len(failed) - 2))
+    if document.get("status") != "failed" or not failed:
+        message = document.get("message") or "no reason given"
+        shown.append("{0}. See {1}".format(message, stderr_log))
+    return "; ".join(shown)
 
 
 def _apply_insitu_verdict(payload, output_root, ranks, started_at):

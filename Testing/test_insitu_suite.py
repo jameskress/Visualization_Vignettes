@@ -11,6 +11,7 @@
 #
 # Author: James Kress, <james@jameskress.com>
 
+import glob
 import io
 import json
 import os
@@ -122,15 +123,12 @@ class EndToEnd(unittest.TestCase):
         self.report = os.path.join(
             HERE, "insitu_{0}_summary_report.json".format(self.MACHINE)
         )
-        # One per spelling of the test type.
-        for spelling in ("insitu", "In_Situ", "in_situ"):
-            self.addCleanup(
-                lambda path: os.path.exists(path) and os.remove(path),
-                os.path.join(
-                    HERE,
-                    "{0}_{1}_summary_report.json".format(spelling, self.MACHINE),
-                ),
-            )
+        self.addCleanup(self.remove_reports)
+        # The shell's run is not these tests'.
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(test_suite.SUMMARY_RUN_ENV, None)
         # test_suite.main fills module-level run state; leave none behind
         # for the summary tests that run after this one.
         for name in (
@@ -155,6 +153,12 @@ class EndToEnd(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+    def remove_reports(self):
+        for path in glob.glob(
+            os.path.join(HERE, "*_{0}_summary_report*.json".format(self.MACHINE))
+        ):
+            os.remove(path)
+
     def main(self, test_type="insitu", *extra):
         with mock.patch("sys.stdout"):
             return test_suite.main(
@@ -177,6 +181,11 @@ class EndToEnd(unittest.TestCase):
         for spelling in ("In_Situ", "in_situ"):
             with self.subTest(spelling=spelling):
                 self.assertEqual(self.main(spelling), 0)
+
+    def test_a_call_with_another_spelling_merges_into_the_same_report(self):
+        os.environ[test_suite.SUMMARY_RUN_ENV] = "one-run"
+        self.assertEqual(self.main("insitu"), 0)
+        self.assertEqual(self.main("In_Situ", "--merge-summary"), 0)
 
     def test_test_number_is_the_gs_number(self):
         # gs01, gs02, gs05: an index would make 1 run gs02 (a real run, 14 Dec).

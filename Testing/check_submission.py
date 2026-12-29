@@ -70,6 +70,7 @@ from dashboard import (  # noqa: E402
     public_name,
 )
 from metrics import MIN_COMPARABLE_SCHEMA  # noqa: E402
+from private_path import PRIVATE_PATH  # noqa: E402
 import machines  # noqa: E402
 
 PREFIX = "performance_metrics_"
@@ -142,29 +143,6 @@ def base_document(repo, base, path):
     except ValueError:
         return {}
     return document if isinstance(document, dict) else {}
-
-
-# An absolute or home path anywhere in a string: /home/me/x, --file=~/x,
-# -L/home/me/lib, --prefix/home/me, file:///home/me, //home/me, ~me/x,
-# $HOME/x, C:\Users\me, \\server\share. "MB/s", "and/or" and "https://..."
-# are not. After a character that ends a word, as in "(Blackwell)/PCIe/SSE2",
-# or an option's name, only under a directory that such paths start with.
-_HOME = r"\$\{?[A-Za-z_]\w*\}?|~(?:[A-Za-z][\w.-]*)?"
-_ROOT = (
-    r"/(?:home|[Uu]sers?|root|private|p?scratch\w*|projects?|work|data|lustre|gpfs|"
-    r"nfs|beegfs|afs|cvmfs|vast|nobackup|storage|export|cluster|global|Volumes|"
-    r"ibex|apps?|sw|software|opt|usr|var|tmp|mnt|media|srv|etc)\d*"
-)
-_WINDOWS = r"[A-Za-z]:[\\/]|\\\\\w"
-_OPENS = r"(?:^|[\s=:,;|@`'\"(\[{<>])"
-PRIVATE_PATH = re.compile(
-    r"(?:{opens}(?:--?[A-Za-z])?|file://|(?:^|[\s='\"(,;])/)"
-    r"(?:(?:{home}|/[^\s/:,'\"=]+)/|{windows})[^\s]"
-    r"|(?:[)\]}}%!?#*+&-]|{opens}--?[A-Za-z][A-Za-z0-9-]{{0,40}})"
-    r"(?:(?:{home}|{root})/|{windows})[^\s]".format(
-        opens=_OPENS, home=_HOME, root=_ROOT, windows=_WINDOWS
-    )
-)
 
 
 def private_paths(value, where=""):

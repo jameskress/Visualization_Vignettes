@@ -187,7 +187,13 @@ class Runner(unittest.TestCase):
         self.assertNotIn("/sw/gs", json.dumps(result["insitu"]))
 
     def test_a_module_loaded_by_its_path_is_recorded_without_it(self):
-        for path in ("/home/someone/modules/mpi/5", "~/modules/mpi", "C:/modules/mpi"):
+        for path in (
+            "/home/someone/modules/mpi/5",
+            "~/modules/mpi",
+            "C:/modules/mpi",
+            "file:///home/someone/mpi",
+            "mpi@/home/someone/mpi",
+        ):
             with self.subTest(path=path):
                 os.environ["FAKE_MODULE"] = path
                 _, result = self.run_it("--tool", "insitu")
@@ -219,6 +225,35 @@ class Runner(unittest.TestCase):
         self.assertIn("run_local.sh exited 1", result["error"])
         self.assertIn("catalyst: final image is right (built from abc", result["error"])
         self.assertLess(len(result["error"]), 1000)
+
+    def test_a_simulation_that_crashed_is_named_before_what_was_missing(self):
+        # The verdict then stops at the missing performance record, whose
+        # message alone hid the exit status.
+        os.environ.update(
+            FAKE_STATUS="error",
+            FAKE_EXIT="1",
+            FAKE_MESSAGE="RuntimeError: found 0 records",
+            FAKE_CATALYST_NAME="simulation exited cleanly",
+            FAKE_CATALYST="false",
+            FAKE_DETAIL="exit status 139; see simulation.log",
+        )
+        _, result = self.run_it("--tool", "insitu")
+        self.assertRegex(
+            result["error"], r"exit status 139; see simulation\.log.*found 0 records"
+        )
+
+    def test_what_stopped_the_verdict_is_said_once(self):
+        # vignette_common's abort records it as a failed check as well.
+        message = "RuntimeError: found 0 records"
+        document = {
+            "status": "error",
+            "message": message,
+            "assertions": [
+                {"name": "vignette completed", "passed": False, "detail": message}
+            ],
+        }
+        why = run_tests._why_it_failed(document, "error.log")
+        self.assertEqual(why, message + ". See error.log")
 
     def test_a_refused_launch_says_so_and_where_the_reason_is(self):
         os.environ.update(

@@ -2227,6 +2227,8 @@ def summary_run_token():
 
 
 def shared_report_path(test_type, machine_name):
+    if is_insitu(test_type):
+        test_type = "insitu"  # one report, however the call spells it
     name = "{0}_{1}_summary_report.json".format(
         test_type, machine_name or platform.uname().node
     )
