@@ -1175,7 +1175,8 @@ Run phase 1 with `--no-metrics` until it is clean. If phase 1 is messy, the
 problem is setup and phase 2 would only bury it.
 
 **Version differences are reported, not failed.** Two runs at the same tool
-version with a metric more than 10% apart is a regression and fails. Two runs
+version with a metric more than 10% apart is a regression: it is flagged in
+the summary report and leaves the exit code alone. Two runs
 at different versions get printed with both version numbers and recorded
 under `version_comparisons`, without failing, because the newest record is
 often deliberately the older build.
@@ -1399,7 +1400,8 @@ GS_MODULES_ASCENT=Miniapps/gray-scott/sites/<site>/MODULES-ascent.sh \
 RANKS=2 In_Situ_Vignettes/gs01_firstInSituImage/run_local.sh
 ```
 
-Running them through the suite (`test_suite.py`) is still to come (#184).
+The regression suite runs them with `--test_type insitu`: see "The in situ
+suite" in `Testing/README.md`.
 
 | Site | Dependencies | Catalyst binary | Ascent binary |
 |---|---|---|---|

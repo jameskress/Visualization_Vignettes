@@ -75,6 +75,7 @@ import verify
 from metrics import child_rusage_snapshot, detect_significant_changes, gather_metrics
 from plot_metrics import generate_individual_graphs
 from run_tests import RUN_RESULT_FILENAME, SUITE_RESULTS_FILES  # noqa: E402
+from run_tests import insitu_threads  # noqa: E402
 from run_tests import LAUNCHER_NOTE_ENV, LAUNCHER_OVER, LAUNCHER_RUNNING  # noqa: E402
 from run_tests import read_run_result as _read_run_result_file  # noqa: E402
 import storage_probe  # noqa: E402
@@ -113,7 +114,8 @@ def build_run_command(test_dir, args):
         run_tests_path,
         test_dir,
         "--tool",
-        args.test_type,
+        # run_tests.py knows the in situ suite as "insitu" only.
+        "insitu" if is_insitu(args.test_type) else args.test_type,
         "--ranks",
         str(args.ranks),
         "--nodes",
@@ -148,6 +150,12 @@ def build_run_command(test_dir, args):
         cmd.append("--no-metrics")
     if args.verbose:
         cmd.append("--verbose")
+    if is_insitu(args.test_type):
+        # The validator judges each final image against this configuration's
+        # per-machine baseline first, then the shared one, like the suite.
+        cmd.append(
+            "--vignette-arg=--baseline-machine=" + resolve_baseline_machine(args)
+        )
     for extra in args.vignette_arg:
         # Attached with "=": a value that starts with "--" (--hw-accel) would
         # otherwise be read by run_tests.py's parser as an option of its own.
@@ -523,7 +531,9 @@ def job_in_the_way(testing_dir):
     return None
 
 
-STOP_GRACE = 10  # seconds a stopped vignette's processes get to exit
+# Seconds a stopped vignette's processes get to exit. An in situ run's
+# run_tests.py needs run_tests.GROUP_STOP_GRACE of them to stop its ranks.
+STOP_GRACE = 10
 KILL_WAIT = 5  # seconds SIGKILLed processes get to be gone
 # Set on the exception that stopped a run when it had to be SIGKILLed: its
 # processes (or srun's ranks, outside its group) may still change its files,
@@ -574,8 +584,9 @@ def _only_zombies(pgid):
     return True
 
 
-def _group_gone(pgid, seconds, process):
-    """True once no process of the group is left, polling for `seconds`."""
+def _group_gone(pgid, seconds, process, hurry=None):
+    """True once no process of the group is left, polling for `seconds`, or
+    until hurry() says not to wait longer."""
     deadline = time.time() + seconds
     while True:
         with contextlib.suppress(subprocess.TimeoutExpired):
@@ -586,14 +597,15 @@ def _group_gone(pgid, seconds, process):
             return True
         if _only_zombies(pgid):
             return True
-        if time.time() >= deadline:
+        if time.time() >= deadline or (hurry is not None and hurry()):
             return False
         if process.returncode is not None:
             time.sleep(0.05)  # the leader is reaped, so its wait returns at once
 
 
-def stop_process_group(process, grace=None):
-    """SIGTERM a child's whole process group, then SIGKILL what is left.
+def stop_process_group(process, grace=None, hurry=None):
+    """SIGTERM a child's whole process group, then SIGKILL what is left; at
+    once when hurry(), a second Ctrl-C, says so.
 
     True only when the group ended on SIGTERM. False when it needed SIGKILL,
     after which something may still be there: a process stuck in kernel I/O,
@@ -611,7 +623,8 @@ def stop_process_group(process, grace=None):
     with contextlib.suppress(OSError):
         _signal_group(process.pid, signal.SIGTERM)
     try:
-        if _group_gone(process.pid, STOP_GRACE if grace is None else grace, process):
+        seconds = STOP_GRACE if grace is None else grace
+        if _group_gone(process.pid, seconds, process, hurry):
             return True
     except BaseException:
         # A second Ctrl-C: do not wait longer, but leave nothing running.
@@ -621,7 +634,7 @@ def stop_process_group(process, grace=None):
     with contextlib.suppress(OSError):
         _signal_group(process.pid, signal.SIGKILL)
     # The leader's wait reaps only the leader: poll the group itself.
-    _group_gone(process.pid, KILL_WAIT, process)
+    _group_gone(process.pid, KILL_WAIT, process, hurry)
     return False
 
 
@@ -630,6 +643,26 @@ UNSETTLED = "the suite was stopped before the run's processes were known to have
 
 def run_local_test(test_dir, args, run_dir=None, keep=None):
     """Run one vignette locally and return run_tests.py's recorded result.
+    The arguments are _run_and_wait's."""
+    import signal
+
+    # An in situ run is not in run_tests.py's group: only run_tests.py can
+    # stop it, and a second Ctrl-C would kill run_tests.py first and leave the
+    # ranks running. The suite waits for it instead.
+    # For the others a second Ctrl-C ends the wait: SIGKILL at once. Not a
+    # second SIGTERM or SIGHUP: Slurm and the job's shell can each send one.
+    with _one_stop_raises() as stops:
+        return _run_and_wait(
+            test_dir,
+            args,
+            run_dir,
+            keep,
+            lambda: signal.SIGINT in stops[1:] and not is_insitu(args.test_type),
+        )
+
+
+def _run_and_wait(test_dir, args, run_dir, keep, hurry):
+    """run_local_test, inside its signal handling.
 
     run_dir: where to run it from, a copy of test_dir on the stage
     (--stage-dir); test_dir itself by default. Baselines are always read
@@ -640,6 +673,8 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
     is known to have ended, it holds UNSETTLED, so a stop at any point in
     between keeps the stage; it is taken out only once nothing can still
     write, and what may still write is left in it (CodeRabbit on #267).
+
+    hurry: stop_process_group's.
     """
     keep = [] if keep is None else keep
     run_dir = run_dir or test_dir
@@ -724,7 +759,7 @@ def run_local_test(test_dir, args, run_dir=None, keep=None):
     except BaseException as exc:
         if process is not None:  # else nothing was started
             try:
-                stopped = stop_process_group(process)
+                stopped = stop_process_group(process, hurry=hurry)
                 if ranks is None:  # not asked, or cut short while asking
                     ranks = _ranks_may_still_write(
                         args, note, RANKS_STOP_WAIT if staged else None
@@ -973,16 +1008,38 @@ def submit_cluster_test(test_dir, cluster_script):
 VIGNETTE_DIR_RE = re.compile(r"^ex(\d+)_")
 
 
-def is_vignette_dir(name, parent):
-    """True when `name` is a vignette directory rather than a stray folder."""
-    return bool(VIGNETTE_DIR_RE.match(name)) and os.path.isdir(
-        os.path.join(parent, name)
-    )
+# The in situ suite (#184): gray-scott vignettes are gsNN_<name>. The C++
+# adapter tests beside them (is00_, is01_) run under ctest, not this suite.
+INSITU_DIR_RE = re.compile(r"^gs(\d+)_")
+INSITU_TEST_TYPES = ("insitu", "in_situ")
+
+
+def is_insitu(test_type):
+    """True for the in situ suite, however --test_type spells it."""
+    return str(test_type or "").lower() in INSITU_TEST_TYPES
+
+
+def suite_directory_name(test_type):
+    """The directory a suite's vignettes live in."""
+    if is_insitu(test_type):
+        return "In_Situ_Vignettes"
+    return test_type + "_Vignettes"
+
+
+def discover_vignettes(suite_dir, test_type):
+    """The suite's vignette directories, in number order."""
+    pattern = INSITU_DIR_RE if is_insitu(test_type) else VIGNETTE_DIR_RE
+    names = [
+        name
+        for name in os.listdir(suite_dir)
+        if pattern.match(name) and os.path.isdir(os.path.join(suite_dir, name))
+    ]
+    return sorted(names, key=extract_example_number)
 
 
 def extract_example_number(dir_name):
     """Numeric part of a vignette directory name, for correct ordering."""
-    match = VIGNETTE_DIR_RE.match(dir_name)
+    match = VIGNETTE_DIR_RE.match(dir_name) or INSITU_DIR_RE.match(dir_name)
     if match:
         return int(match.group(1))
     return float("inf")
@@ -1086,6 +1143,14 @@ def log_performance(
 
     metrics = dict(metrics)
     metrics["machine_info"] = machine_details
+    host = machine_info.node.lower()
+    if (metrics.get("build") or {}).get("tool") == "insitu" and (
+        args_machine_name or host
+    ).lower() not in (host, host.split(".", 1)[0]):
+        # The record is published and the host name is not needed: the
+        # configuration names the machine. (When the configuration is the host
+        # name, check_submission.py needs it to refuse the record.)
+        machine_details["node"] = None
     if run_id:
         metrics["run_id"] = run_id
 
@@ -1514,22 +1579,43 @@ def build_identity(run_result, args):
         None,
     )
     # The suite being run names the tool; a version flag is optional.
-    tool = (
-        "visit"
-        if str(getattr(args, "test_type", "")).lower() == "visit"
-        else "paraview"
-    )
+    test_type = str(getattr(args, "test_type", "")).lower()
+    if is_insitu(test_type):
+        tool = "insitu"
+    else:
+        tool = "visit" if test_type == "visit" else "paraview"
+    if tool == "insitu":
+        # Each variant's backend and its version are in the record's insitu
+        # list; the run as a whole has no one tool version. Its launcher is
+        # the one run_local.sh gave the simulation, not the bash running it.
+        version = None
+        launcher = (run_result or {}).get("launcher")
+    else:
+        version = args.visit_version if tool == "visit" else args.paraview_version
+        launcher = os.path.basename(str(command[0])) if command else None
     build = {
         "tool": tool,
-        "version": args.visit_version if tool == "visit" else args.paraview_version,
-        "launcher": os.path.basename(str(command[0])) if command else None,
+        "version": version,
+        "launcher": launcher,
         "ranks": getattr(args, "ranks", None),
     }
+    if tool == "insitu":
+        # One history holds several rank counts; runs are compared with those
+        # on the same ranks, nodes and threads (drift.setup).
+        build["nodes"] = getattr(args, "nodes", None)
+        # What run_tests.py used, or would have: a result need not say.
+        build["threads"] = (run_result or {}).get("threads") or insitu_threads(
+            getattr(args, "threads", None)
+        )
     if executable:
         resolved = resolve_wrapper(str(executable))
         build["id"] = hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:12]
     if (run_result or {}).get("opengl_window"):
         build["opengl_window"] = run_result["opengl_window"]
+    if (run_result or {}).get("launcher_spec"):
+        # The in situ suite's whole GS_LAUNCHER (the site's binding and
+        # srun options); "launcher" is its name, as for the other suites.
+        build["launcher_spec"] = run_result["launcher_spec"]
     return build
 
 
@@ -2459,6 +2545,8 @@ def summary_run_token():
 
 
 def shared_report_path(test_type, machine_name):
+    if is_insitu(test_type):
+        test_type = "insitu"  # one report, however the call spells it
     name = "{0}_{1}_summary_report.json".format(
         test_type, machine_name or platform.uname().node
     )
@@ -2594,10 +2682,7 @@ def create_summary_report(
     machine_name = args_machine_name if args_machine_name else platform.uname().node
     print("\nCreating test summary report for: {0}".format(machine_name))
 
-    subdirectories = sorted(
-        [d for d in os.listdir(test_directory) if is_vignette_dir(d, test_directory)],
-        key=extract_example_number,
-    )
+    subdirectories = discover_vignettes(test_directory, test_type)
 
     for subdir in subdirectories:
         subdir_path = os.path.join(test_directory, subdir)
@@ -2851,6 +2936,13 @@ def create_summary_report(
                 "performance gate is skipped rather than comparing two "
                 "earlier runs."
             )
+        elif LOCAL_RUN and not APPENDED_HISTORIES.get(
+            os.path.realpath(performance_file)
+        ):
+            print(
+                "\n\tThis run appended no record, so the performance gate is "
+                "skipped rather than comparing two earlier runs."
+            )
         elif os.path.exists(performance_file):
             print("\tPerformance file found: {0}".format(performance_file))
             try:
@@ -2858,6 +2950,15 @@ def create_summary_report(
                     performance_data = json.load(handle)
             except ValueError:
                 performance_data = {}
+            # The run judged is the one this invocation appended. Another may
+            # have appended to the same file since, on other ranks.
+            appended = APPENDED_HISTORIES.get(os.path.realpath(performance_file))
+            if appended:
+                performance_data = {
+                    timestamp: record
+                    for timestamp, record in performance_data.items()
+                    if timestamp <= appended
+                }
             # A --repeat run is judged as one run, by its median: otherwise
             # the gate compares the last repeat with the one before it and
             # drift counts this run's own repeats as its history.
@@ -2890,9 +2991,6 @@ def create_summary_report(
                 # Only a record this invocation appended is judged: a vignette
                 # outside --test_number, or a --generate-metrics pass, would
                 # otherwise report an earlier run's drift as this run's.
-                # The record itself, by its timestamp: another invocation may
-                # have appended to the same file since.
-                appended = APPENDED_HISTORIES.get(os.path.realpath(performance_file))
                 warnings = (
                     drift.check_latest(performance_data, appended) if appended else []
                 )
@@ -3318,6 +3416,47 @@ def _stops_held():
             signal.raise_signal(held[0])
 
 
+@contextlib.contextmanager
+def _one_stop_raises():
+    """Within this block only the first SIGINT, SIGTERM or SIGHUP raises, as
+    its handler does; later ones are only counted, so none can cut short the
+    stop that the first began. Yields the list of those that came. In place
+    before the first arrives: handlers set when it is caught come too late for
+    a second one right behind it (review of #269: within 0.2 ms)."""
+    import signal
+    import threading
+
+    stops, over = [], []
+    if threading.current_thread() is not threading.main_thread():
+        yield stops  # only the main thread may set handlers
+        return
+    before = {
+        n: signal.getsignal(n)
+        for n in _stop_signals() + (signal.SIGINT,)
+        if callable(signal.getsignal(n))
+    }
+
+    def stop(signum, frame):
+        # Counted before anything else: a stop that arrives in here then does
+        # not raise. Raised in a finalizer that _drop_lost_output sets off, it
+        # was discarded, and this one was not raised either.
+        first = not stops
+        stops.append(signum)
+        _drop_lost_output(signum)
+        if first or over:
+            before[signum](signum, frame)
+
+    try:
+        for n in before:
+            signal.signal(n, stop)
+        yield stops
+    finally:
+        over.append(True)  # a stop that cuts this short leaves no deaf handler
+        for n, handler in before.items():
+            if signal.getsignal(n) != signal.SIG_IGN:  # as _raise_on_stop left it
+                signal.signal(n, handler)
+
+
 NOT_ALL_BACK = "the files the run wrote did not all come back from the stage"
 
 
@@ -3429,7 +3568,10 @@ def ranks_outside_group(args):
     """Whether a launcher starts the vignette's ranks outside the runner's
     process group: srun's are slurmstepd's children, and Open MPI gives each
     of its own a group (pre-review of #267: two ranks were still writing
-    after a timed-out mpirun run's stage had been removed)."""
+    after a timed-out mpirun run's stage had been removed). An in situ run is
+    in a session of its own whatever starts its ranks (run_tests._stop_group)."""
+    if is_insitu(getattr(args, "test_type", None)):
+        return True
     return _launcher(args) in ("slurm", "srun", "mpirun", "mpiexec")
 
 
@@ -3845,13 +3987,20 @@ def run_test(test_dir, dir_name, args):
         # exists precisely to work from outputs already on disk, and --submit
         # has not produced any yet. Staged, only once the stage is set up, so
         # a failed setup leaves the last run's output (CodeRabbit on #267).
+        #
+        # Not an in situ vignette's: output/ is run_local.sh's, whose lock says
+        # when another sweep is writing there. It replaces each run directory
+        # itself, and run_tests.py reads nothing an earlier run left.
         print("Running {0} locally.".format(dir_name))
         repo_before = repo_state()
         staging_problems, keep = [], []
         run_dir, finished = None, False
 
         def clear_old_run():
-            return cannot_forget_result(testing_dir) or clear_output_directory(test_dir)
+            cannot = cannot_forget_result(testing_dir)
+            if cannot or is_insitu(args.test_type):
+                return cannot
+            return clear_output_directory(test_dir)
 
         try:
             with staged_run(
@@ -3956,6 +4105,9 @@ def run_test(test_dir, dir_name, args):
         metrics = gather_metrics(
             dir_name, start_time, end_time, run_result=run_result, before=rusage_before
         )
+        if isinstance(run_result, dict) and run_result.get("insitu") is not None:
+            # One entry per variant (run_tests.insitu_entries, #184).
+            metrics["insitu"] = run_result["insitu"]
         if getattr(args, "stage_dir", None):
             # Output and logs went to node-local storage during this run.
             metrics["output_staged"] = True
@@ -4030,7 +4182,13 @@ def run_test(test_dir, dir_name, args):
         )
     machine_name = resolve_baseline_machine(args)
     machine_dir = machine_baseline_dir(test_dir, machine_name)
-    if os.path.isdir(machine_dir) or getattr(args, "machine_baselines", False):
+    if is_insitu(args.test_type):
+        # The validator has already judged every variant's final image against
+        # Testing/Baseline/ (this machine's first, --baseline-machine), and
+        # run_tests.py fails the run when a variant had no baseline; the
+        # images live per rank count under output/np<R>/, not in output/.
+        comparison_results = []
+    elif os.path.isdir(machine_dir) or getattr(args, "machine_baselines", False):
         print("  image baselines: {0} first, shared for the rest".format(machine_dir))
         comparison_results = compare_images_per_machine(
             baseline_dir, machine_dir, machine_name, test_dir, tolerance
@@ -4043,13 +4201,18 @@ def run_test(test_dir, dir_name, args):
         json.dump({"baseline_ref": BASELINE_REF_NAME}, handle, indent=4)
 
     # -- numeric comparison ------------------------------------------------
-    numeric = compare_numeric_results(test_dir, args)
+    # An in situ vignette's validator writes its results JSON and extracts per
+    # rank count under output/np<R>/ and has judged them already; reading
+    # Testing/ here would take the suite's own *_comparison_results.json
+    # lists for the vignette's results.
+    insitu = is_insitu(args.test_type)
+    numeric = None if insitu else compare_numeric_results(test_dir, args)
     if numeric is not None:
         with open(os.path.join(testing_dir, NUMERIC_RESULTS_FILENAME), "w") as handle:
             json.dump(numeric, handle, indent=4)
 
     # -- declared CSV extracts ---------------------------------------------
-    csv_results = compare_csv_extracts(test_dir, args)
+    csv_results = None if insitu else compare_csv_extracts(test_dir, args)
     if csv_results:
         with open(os.path.join(testing_dir, CSV_RESULTS_FILENAME), "w") as handle:
             json.dump(csv_results, handle, indent=4)
@@ -4065,7 +4228,7 @@ def run_test(test_dir, dir_name, args):
             )
             with open(os.path.join(testing_dir, TEXT_RESULTS_FILENAME), "w") as handle:
                 json.dump([{"logs_match": text_comparison_result}], handle, indent=4)
-        else:
+        elif not insitu:
             # ex00 through ex06 carry one; ex07 onward deliberately do not.
             # The text gate is a subset match with paths and timestamps
             # stripped, so on a vignette that already declares numeric
@@ -4118,7 +4281,9 @@ def build_parser():
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("root_directory", type=str, help="Root dir of repo.")
-    parser.add_argument("--test_type", required=True, type=str, help="VisIt/ParaView")
+    parser.add_argument(
+        "--test_type", required=True, type=str, help="ParaView, VisIt or insitu"
+    )
     parser.add_argument(
         "--submit",
         action="store_true",
@@ -4151,7 +4316,8 @@ def build_parser():
         "--test_number",
         type=int,
         nargs="+",
-        help="Specify one or more test numbers to run (e.g. 0 for ex00).",
+        help="Specify one or more test numbers to run (e.g. 0 for ex00; for "
+        "the in situ suite the gs number, 1 for gs01).",
     )
     parser.add_argument(
         "--machine_name",
@@ -4392,6 +4558,11 @@ def preflight(args, example_dirs=None):
     --skip-preflight exists for the case where the probe cannot find the tool
     but the run is fine anyway; it is an escape hatch, not a default.
     """
+    if is_insitu(args.test_type):
+        # The gray-scott vignettes read no generated fixtures. That each run's
+        # build is of this checkout, its verdict checks (gs_vignette).
+        print("Preflight: not needed for the in situ suite.")
+        return True
     try:
         import prepare_machine
     except ImportError as exc:  # pragma: no cover - only if the file is gone
@@ -4461,6 +4632,10 @@ def main(argv=None):
             "--submit cannot be combined with --bless: run the suite with --bless inside the job"
         )
     if args.stage_dir:
+        if is_insitu(args.test_type):
+            # Its vignettes use files beside their own directory (common/, the
+            # gray-scott build), and output/ is locked where it is.
+            parser.error("--stage-dir is not supported for the in situ suite")
         if os.name == "nt":
             # The stage links the checkout's data and Testing/ beside the
             # copy, and Windows makes links only with a privilege.
@@ -4488,15 +4663,14 @@ def main(argv=None):
     # of #267).
     install_stop_handlers()
 
-    test_directory = os.path.join(args.root_directory, args.test_type + "_Vignettes")
+    test_directory = os.path.join(
+        args.root_directory, suite_directory_name(args.test_type)
+    )
     if not os.path.isdir(test_directory):
         print("Error: {0} does not exist.".format(test_directory))
         return 2
 
-    example_dirs = [
-        d for d in os.listdir(test_directory) if is_vignette_dir(d, test_directory)
-    ]
-    example_dirs.sort(key=extract_example_number)
+    example_dirs = discover_vignettes(test_directory, args.test_type)
 
     if args.clean:
         return 13 if clean_tests(test_directory, example_dirs, args) else 0
@@ -4537,6 +4711,25 @@ def main(argv=None):
             "output images before committing them. ***\n"
         )
 
+    if (
+        is_insitu(args.test_type)
+        and args.image_tolerance != verify.DEFAULT_IMAGE_TOLERANCE
+    ):
+        print(
+            "Note: --image-tolerance does not reach the in situ validator, which "
+            "judges its images with its own tolerance."
+        )
+    if is_insitu(args.test_type) and (args.bless or args.submit):
+        # Neither is built yet for the in situ suite: --bless would copy
+        # nothing (its images are under output/np<R>/), and --submit would
+        # look for an sbat name these vignettes do not use.
+        print(
+            "Error: the in situ suite has no --{0} yet. Run it here, check the "
+            "final images under output/np<R>/, and copy them to "
+            "Testing/Baseline/ by hand.".format("bless" if args.bless else "submit")
+        )
+        return 2
+
     if args.repeat < 1:
         print("Error: --repeat takes 1 or more.")
         return 2
@@ -4569,7 +4762,23 @@ def main(argv=None):
     LOCAL_RUN = not args.submit and not args.generate_metrics
     selected = example_dirs
 
-    if args.test_number is not None:
+    if args.test_number is not None and is_insitu(args.test_type):
+        # The gs numbers start at 01 and have gaps (gs01, gs02, gs05), so an
+        # index would run the wrong vignette: --test_number 1 ran gs02
+        # (14 Dec 2026). The in situ suite selects by gs number.
+        by_number = {extract_example_number(d): d for d in example_dirs}
+        selected = []
+        for test_number in args.test_number:
+            if test_number in by_number:
+                selected.append(by_number[test_number])
+            else:
+                print(
+                    "Error: no gs{0:02d} vignette. Available: {1}".format(
+                        test_number, ", ".join(example_dirs)
+                    )
+                )
+                test_failed = True
+    elif args.test_number is not None:
         selected = []
         for test_number in args.test_number:
             if test_number < len(example_dirs):

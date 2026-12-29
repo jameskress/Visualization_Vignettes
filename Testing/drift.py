@@ -6,21 +6,21 @@
 # WHY THIS EXISTS NEXT TO THE PERFORMANCE GATE
 #
 # detect_significant_changes() in metrics.py compares the two most recent
-# runs and fails at 10%. That catches a step change on the very run that
-# makes it, and nothing else: a run that is twice as slow as the twenty
+# runs and flags a change over 10%. That catches a step change on the very
+# run that makes it, and nothing else: a run that is twice as slow as the twenty
 # before it passes if the run before it was also slow, and one noisy run
-# fails the next one too. This module asks a different question, "is this
+# flags the next one too. This module asks a different question, "is this
 # run unusual for this vignette on this configuration and build?", against a
 # robust summary of many earlier runs. It warns; it never fails the suite
-# (that is James's call, and the gate already exists for hard failures).
+# (that is James's call).
 #
 # THE TEST
 #
 # For each metric, the history is the earlier runs of the same vignette on
 # the same configuration (`--machine_name`, which names the machine and its
 # rendering backend), the same tool version, a comparable metrics schema, and
-# the same measurement scope. The build id that schema-6 records carry is not
-# part of the key: one configuration runs one install of each version, and a
+# the same measurement scope (and, in situ, the same ranks, nodes and threads).
+# The build id that schema-6 records carry is not part of the key: one configuration runs one install of each version, and a
 # key that changed with an install path would reset the history whenever a
 # module moved. The dashboard shows the build id beside each run instead. Of those, the most recent WINDOW are summarised by
 # their median and their median absolute deviation (MAD). The run is flagged
@@ -78,7 +78,36 @@ METRICS = {
 SCHEMA_FREE = ("execution_time",)
 
 
+def _backend_versions(record):
+    """An in situ record's version: each variant's backend and its version
+    ("ascent 0.9.6, catalyst 6.2.1"), or None when any of them is unknown: a
+    list one short would read as another version. The run has no one tool.
+    Catalyst's is what gray-scott records, the Catalyst API and VTK versions:
+    two ParaViews that share both read as one version."""
+    entries = record.get("insitu")
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        return None
+    named = [(entry.get("backend"), entry.get("backend_version")) for entry in entries]
+    if not all(backend and version for backend, version in named):
+        return None
+    return ", ".join(sorted({"{0} {1}".format(*pair) for pair in named})) or None
+
+
+def setup(record):
+    """What else two runs must share to be compared: for an in situ record
+    its (ranks, nodes, threads per rank), since that suite records several
+    rank counts in one history. Every other suite runs a configuration one way; None."""
+    build = record.get("build")
+    if not isinstance(build, dict) or build.get("tool") != "insitu":
+        return None
+    return build.get("ranks"), build.get("nodes"), build.get("threads")
+
+
 def tool_version(record):
+    build = record.get("build")
+    if isinstance(build, dict) and build.get("tool") == "insitu":
+        # Its backends' or none: --paraview_version is what somebody typed.
+        return _backend_versions(record)
     info = record.get("machine_info") or {}
     if not isinstance(info, dict):
         return None
@@ -115,6 +144,7 @@ def history_key(metric, record):
     return (
         record.get("test_name"),
         tool_version(record),
+        setup(record),
         record.get(scope_field) if scope_field else None,
         staged(record),
     )
@@ -179,6 +209,8 @@ def check_record(record, earlier):
             _value(other, metric)
             for other in earlier
             if comparable(metric, other)
+            # An in situ run that failed is timed to its crash or timeout.
+            and not (setup(other) and other.get("run_succeeded") is False)
             and history_key(metric, other) == key
             and _value(other, metric) is not None
         ]
@@ -220,8 +252,8 @@ def check_history(records):
 
 
 def _repeat_key(record):
-    """The (run_id, test, version, staged) a repeat folds under, or None for
-    a single run.
+    """The (run_id, test, version, setup, staged) a repeat folds under, or
+    None for a single run.
 
     The test name too: one run id covers every vignette of an invocation,
     and a history passed in may hold more than one vignette. Staged or not
@@ -231,10 +263,13 @@ def _repeat_key(record):
     #267).
     """
     if isinstance(record, dict) and record.get("repeat") and record.get("run_id"):
+        # Without the in situ backends' versions: a repeat that failed early
+        # has none, and is still one of its run's.
         return (
             record["run_id"],
             record.get("test_name"),
-            tool_version(record),
+            tool_version(dict(record, insitu=None)),
+            setup(record),
             staged(record),
         )
     return None
