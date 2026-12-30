@@ -35,6 +35,7 @@ ARGS=(-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_INSTALL_PREFIX="$P
   -DCMAKE_BUILD_TYPE=Release -DENABLE_TIMERS=ON -DENABLE_ASCENT=OFF -DENABLE_CATALYST=ON
   -DENABLE_ADIOS2=ON -DENABLE_KOMBYNELITE=OFF -DBUILD_ANALYSIS_READER=OFF
   -Dcatalyst_DIR="$VIS2/catalyst-2.1.0/install/lib/cmake/catalyst-2.1"
+  -DGS_CATALYST_IMPLEMENTATION_DIR="$PARAVIEW_DIR/lib/catalyst"
   -DVTK_DIR="$PARAVIEW_DIR/lib/cmake/paraview-6.2/vtk"
   -DADIOS2_DIR="$VIS2/adios2-2.13.0/install/lib/cmake/adios2")
 # --fresh: keep nothing an earlier build found, perhaps in another ParaView.

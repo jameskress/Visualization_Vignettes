@@ -410,7 +410,8 @@ cp sites/shaheen/MODULES-ascent.sh <prefix>/MODULES.sh
 another one it finishes and then aborts at exit, for the reason below. So
 `MODULES-catalyst.sh` names one build and loads that one, whatever the default
 is, and `build-gs-catalyst.sh` links the same one. To move to a newer build,
-change `_vis2` in `MODULES-catalyst.sh` and build again into a new prefix.
+change `_vis2` in `MODULES-catalyst.sh` and build into the prefix that the file
+then names, `catalyst-pv<build>` in `/scratch/kressjm/vv-gs-builds/`.
 2026.11 also has no NumPy, which a Catalyst script may want.
 
 The current builds are `catalyst-pv2026.12.3` and `ascent-0.9.6` in

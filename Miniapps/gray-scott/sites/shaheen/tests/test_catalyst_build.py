@@ -104,6 +104,26 @@ class CatalystBuild(unittest.TestCase):
                     named.endswith("/catalyst-pv%s/gray-scott" % version), named
                 )
 
+    def test_the_install_named_follows_the_paraview_named(self):
+        # Moving to a newer ParaView changes one line. The install was named on
+        # another: left as it was, the old program ran with the new ParaView.
+        for site in ("shaheen", "ibex"):
+            with self.subTest(site=site):
+                (vis2,) = self.pinned(site)
+                newer = vis2.split(".", 1)[0] + ".2027.1.2"
+                with open(os.path.join(SITES, site, "MODULES-catalyst.sh")) as f:
+                    text = f.read().replace("_vis2=" + vis2, "_vis2=" + newer)
+                os.makedirs(os.path.join(self.t, site))
+                modules = os.path.join(self.t, site, "MODULES-catalyst.sh")
+                with open(modules, "w") as f:
+                    f.write(text)
+                r = self.bash("source %s && echo $PARAVIEW_DIR $GS_BIN" % modules)
+                paraview, named = r.stdout.split()
+                self.assertTrue(paraview.startswith(newer + "/"), paraview)
+                self.assertTrue(
+                    named.endswith("/catalyst-pv2027.1.2/gray-scott"), named
+                )
+
     def test_another_paraview_is_refused(self):
         for site in ("shaheen", "ibex"):
             with self.subTest(site=site):
@@ -258,6 +278,14 @@ class CatalystBuild(unittest.TestCase):
                         a.split("=", 1)[1] for a in asked if a.startswith("-D" + name)
                     ]
                     self.assertTrue(value.startswith(vis2 + "/"), value)
+                # Catalyst has a prefix of its own here, and the CTest checks
+                # look beside it for the library that is ParaView's.
+                self.assertIn(
+                    "-DGS_CATALYST_IMPLEMENTATION_DIR="
+                    + vis2
+                    + "/paraview-build-6.2.1/install/lib/catalyst",
+                    asked,
+                )
                 # Nothing found for another ParaView is kept in the cache.
                 self.assertIn("--fresh", asked)
                 for option in ("CATALYST=ON", "ADIOS2=ON", "ASCENT=OFF"):

@@ -24,6 +24,7 @@ bash "$HERE/build-gray-scott.sh" "build-gs-catalyst-$(basename "$P")" "$P" --fre
   -DCMAKE_BUILD_TYPE=Release -DENABLE_ASCENT=OFF -DENABLE_CATALYST=ON -DENABLE_ADIOS2=ON \
   -DBUILD_ANALYSIS_READER=OFF \
   -Dcatalyst_DIR="$VIS2/catalyst-2.1.0/install/lib/cmake/catalyst-2.1" \
+  -DGS_CATALYST_IMPLEMENTATION_DIR="$PV/lib/catalyst" \
   -DVTK_DIR="$PV/lib/cmake/paraview-6.2/vtk" \
   -DADIOS2_DIR="$VIS2/adios2-2.13.0/install/lib/cmake/adios2" \
   -DTBB_DIR="$VIS2/tbb-2021.13.1/install/lib/cmake/TBB" \
