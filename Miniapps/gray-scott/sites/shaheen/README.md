@@ -747,6 +747,37 @@ Large runs (since 21 Nov 2026):
   count that is not a power of two splits L unevenly by at most one cell
   per rank (at 3072 nodes, 85 or 86 cells in z at 4096^3).
 
+### Outputs per run and steps between them
+
+A Paper 2 run has 3 outputs, 20 steps apart (41 steps), unless the generator
+is told otherwise:
+
+* `--outputs N`: N outputs for every Paper 2 run that writes no full data.
+  Baselines get the same number of steps.
+* `--data-outputs N`: the same for the runs that write full data. They have a
+  setting of their own because each output stays on disk until the run is
+  reduced: at 3072 nodes one Catalyst or Ascent output is about 197,000
+  files. Overwriting the last output instead would change what is measured
+  (see Reader overwrite below).
+* `--transit-gaps STEPS ...`: also generates the in transit rendering runs
+  with that many steps between outputs, as
+  `paper2_transit_<name>_g<STEPS>_N...`. A gap must divide 1000, so that the
+  first output is at the restart step.
+
+The first output of a run costs more than the later ones, so 3 outputs leave
+two to measure a later one with. In 64-node runs with 26 outputs (2048^3,
+Nov 2026), the median of 2 consecutive later outputs was up to 14% from the
+median of all 25 for inline rendering and up to 86% for inline full data;
+with 10 it was up to 2% and 20%.
+
+The gap decides whether an in transit simulation waits for its reader. At 512
+nodes (4096^3) 20 steps take about 1.1 s and the reader needs 3 to 4 s for a
+slice, so the simulation always waits; from about 55 to 65 steps on it should
+not.
+
+Runs of another length are refused in a results directory that already holds
+the same run or a repeat of it.
+
 ## Disk sizing (#198)
 
 The generator computes every run's disk need, before any file is written,

@@ -2446,6 +2446,7 @@ def check_repeats_launched_alike(results_dir, exp):
                 "checked against it. Repair or move that run's directory."
             )
         stage = settings.get("catalyst_stage") or {}
+        steps = exp["total_steps"]
         for key, then, now in (
             (
                 "catalyst_stage",
@@ -2457,6 +2458,7 @@ def check_repeats_launched_alike(results_dir, exp):
                 settings.get("fixed_addresses", False),
                 fixed_addresses(exp),
             ),
+            ("steps", settings.get("steps", steps), steps),
         ):
             if then != now:
                 raise SystemExit(
@@ -2511,7 +2513,10 @@ def check_settings_unchanged(output_dir, exp):
         # A --counters repeat holds perf and DXT measurements: regenerating
         # its directory as a timed repeat (or the reverse) would put those
         # measurements in the timed medians (#254, CodeRabbit on #262).
+        # Nor do runs of another length belong beside it (--outputs).
         if name == "settings.json":
+            steps = exp["total_steps"]
+            file_checks.append(("steps", steps, steps))
             file_checks.append(("counters", False, bool(exp.get("counters"))))
         if name == tiled_file and ascent_renders(exp):
             file_checks.append(
@@ -3087,7 +3092,9 @@ def run_settings(exp, output_dir, copied_files, args, stage_preflight=True):
         "noise": init_noise_level if is_init else run_noise_level,
         "steps": steps,
         "burn_in_steps": GLOBAL_SETTINGS["init_burn_in"] if is_init else 0,
-        "plotgap": steps + 1 if is_init else GLOBAL_SETTINGS["plotgap"],
+        "plotgap": steps + 1
+        if is_init
+        else exp.get("plotgap", GLOBAL_SETTINGS["plotgap"]),
         "output_file_name": f"{output_dir}/data/grayScott",
         "output_type": "adhoc",
         "mesh_type": "image",
@@ -3473,6 +3480,43 @@ def write_paper1_pipeline(
                 f.write(PAPER1_KOMBYNE_DATA_TEMPLATE)
         files_to_copy["pipeline"] = dst_action
     return files_to_copy
+
+
+def set_outputs(experiments, args):
+    """The runs with --outputs, --data-outputs and --transit-gaps applied.
+
+    A Paper 2 run of n outputs, `plotgap` steps apart, ends with the step of
+    its last output. A run with another gap is a run of its own, with the gap
+    in its ID, beside the usual one.
+    """
+    # getattr: sites/kw61316/run_generator_locally.py builds its own args.
+    outputs = getattr(args, "outputs", None)
+    data_outputs = getattr(args, "data_outputs", None)
+    usual_gap = GLOBAL_SETTINGS["plotgap"]
+    start = {e["id"]: e["total_steps"] for e in experiments}
+    out = []
+    for exp in experiments:
+        out.append(exp)
+        if exp.get("paper") != "paper2":
+            continue
+        n = data_outputs if exp["workload"] == "data_save" else outputs
+        first = start[exp["parent_id"]]
+        steps = exp["total_steps"] - first
+        if n:
+            steps = (n - 1) * usual_gap + 1
+            exp["total_steps"] = first + steps
+        # Only the 16:1 runs, not the staging sweep (_S<nodes>).
+        if (
+            exp["type"] == "intransit"
+            and exp["workload"] == "rendering"
+            and not re.search(r"_S\d+_", exp["id"])
+        ):
+            for gap in getattr(args, "transit_gaps", None) or []:
+                run = dict(exp, plotgap=gap)
+                run["id"] = re.sub(r"_(N\d+_)", rf"_g{gap}_\1", exp["id"], count=1)
+                run["total_steps"] = first + (steps - 1) // usual_gap * gap + 1
+                out.append(run)
+    return out
 
 
 def generate_scripts(args):
@@ -3904,6 +3948,8 @@ def generate_scripts(args):
                         "time_limit": PIPE_TIME_LIMIT,
                     }
                 )
+
+    EXPERIMENTS = set_outputs(EXPERIMENTS, args)
 
     # Repeats (REPEATS): every measured run except Paper 1's becomes
     # <id>_r01 ... <id>_rNN, each its own results directory and job; the
@@ -4350,6 +4396,27 @@ if __name__ == "__main__":
         "simulation are unchanged (default off)",
     )
     parser.add_argument(
+        "--outputs",
+        type=int,
+        help="Outputs of every Paper 2 run that writes no full data, and with them its steps, "
+        f"{GLOBAL_SETTINGS['plotgap']} per output (default: {GLOBAL_SETTINGS['run_steps']} steps, 3 outputs). "
+        "A baseline gets the same steps",
+    )
+    parser.add_argument(
+        "--data-outputs",
+        type=int,
+        help="As --outputs, for the Paper 2 runs that write full data: each output stays on disk "
+        "until the run is reduced (default: 3 outputs)",
+    )
+    parser.add_argument(
+        "--transit-gaps",
+        type=int,
+        nargs="+",
+        metavar="STEPS",
+        help="Also generate the in transit rendering runs with this many steps between outputs, "
+        "as paper2_transit_<name>_g<STEPS>_N..., with as many outputs as the usual ones",
+    )
+    parser.add_argument(
         "--repeats",
         type=int,
         default=REPEATS,
@@ -4454,6 +4521,19 @@ if __name__ == "__main__":
         )
     STAGED_BIN_PATH = args.bin_path
     check_bin_path_builds(args.bin_path, args.allow_mixed_builds)
+    for option in ("outputs", "data_outputs"):
+        if getattr(args, option) is not None and getattr(args, option) < 1:
+            parser.error(f"--{option.replace('_', '-')} must be at least 1")
+    for gap in args.transit_gaps or []:
+        # The checkpoints are at multiples of 1000: the first output must be
+        # at the restart step, as in the usual runs.
+        if gap < 1 or 1000 % gap or gap == GLOBAL_SETTINGS["plotgap"]:
+            parser.error(
+                f"--transit-gaps {gap}: must divide 1000 and differ from the usual "
+                f"{GLOBAL_SETTINGS['plotgap']}"
+            )
+    if len(set(args.transit_gaps or [])) != len(args.transit_gaps or []):
+        parser.error("--transit-gaps: a gap is given twice")
     if args.repeats < 1 or args.repeats > 99:
         parser.error("--repeats must be between 1 and 99")
     if args.idle_baseline_s is not None and args.idle_baseline_s < 0:
