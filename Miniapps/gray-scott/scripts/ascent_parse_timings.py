@@ -14,7 +14,8 @@ def read_rank(filename):
     """{step: {operation: seconds}} of one rank's file.
 
     A line is "<step> <filter> <seconds>": the step is flow's count of
-    executions, which starts at 0 in each run.
+    executions, which starts at 0 in each run. "[total]" ends each step, so a
+    step that goes on after it is another run's.
     """
     steps = {}
     last = -1
@@ -27,9 +28,9 @@ def read_rank(filename):
                 step, seconds = int(step), float(seconds)
             except ValueError:
                 sys.exit(f"{filename}:{n}: not '<step> <filter> <seconds>': {line!r}")
-            if step < last:
+            if step < last or "[total]" in steps.get(step, {}):
                 sys.exit(
-                    f"{filename}:{n}: step {step} after step {last}: the file holds "
+                    f"{filename}:{n}: step {step} starts again: the file holds "
                     "more than one run (Ascent appends). Remove the old files and run again."
                 )
             last = step

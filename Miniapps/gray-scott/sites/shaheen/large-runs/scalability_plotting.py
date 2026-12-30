@@ -63,6 +63,19 @@ def load(run):
     return [pd.read_csv(name) for name in sorted(names)]
 
 
+def median_repeat(repeats):
+    """The repeat with the (lower) median loop time."""
+    in_order = sorted(repeats, key=lambda df: df["total_step_mean"].sum())
+    return in_order[(len(in_order) - 1) // 2]
+
+
+def split(df):
+    """The seconds in each of COLUMNS, and in the rest of the loop."""
+    t = {c: float(df[c + "_mean"].sum()) for c in COLUMNS}
+    t["other"] = max(0.0, t["total_step"] - t["compute_step"] - t["write_step"])
+    return t
+
+
 def seconds(run, *columns):
     """Seconds in these timers, the median over the repeats, or None."""
     repeats = load(run)
@@ -113,20 +126,16 @@ def breakdown():
             repeats = load(run + workload)
             if not repeats:
                 continue
-            # All parts from one repeat, the one with the (lower) median loop
-            # time, so that they add up.
-            df = sorted(repeats, key=lambda d: d["total_step_mean"].sum())[
-                (len(repeats) - 1) // 2
-            ]
-            t = {c: float(df[c + "_mean"].sum()) for c in COLUMNS}
-            other = max(0.0, t["total_step"] - t["compute_step"] - t["write_step"])
+            # All parts from one repeat, so that they add up.
+            t = split(median_repeat(repeats))
+            other = t["other"]
             bar = dict.fromkeys((key for key, _, _ in PARTS), 0.0)
-            base = seconds(run + "baseline", "total_step")
-            if base is None:
+            baseline = load(run + "baseline")
+            if not baseline:
                 bar["unsplit_other"] = other
             else:
-                base -= seconds(run + "baseline", "compute_step", "write_step")
-                bar["baseline_other"] = min(other, max(0.0, base))
+                base = split(median_repeat(baseline))["other"]
+                bar["baseline_other"] = min(other, base)
                 bar["extra_other"] = other - bar["baseline_other"]
             bar["compute"], bar["write"] = t["compute_step"], t["write_step"]
             bar["setup"] = t["init_writer"] + t["writer_open"]
@@ -221,9 +230,7 @@ def draw_heartbeat():
     fig, axes = plt.subplots(rows, 2, figsize=(14, 3 * rows), squeeze=False)
     axes = axes.flatten()
     for ax, (w, repeats) in zip(axes, runs):
-        df = sorted(repeats, key=lambda d: d["total_step_mean"].sum())[
-            (len(repeats) - 1) // 2
-        ]
+        df = median_repeat(repeats)
         since = df["step"] - df["step"].min()
         if (since >= SKIP_STEPS).any():
             df, since = df[since >= SKIP_STEPS], since[since >= SKIP_STEPS]
@@ -334,7 +341,7 @@ def main():
     for w in TRANSIT_WORKLOADS:
         times = {n: seconds(f"{run}_{w}", "total_step") for n, run in SWEEP}
         times = {n: t for n, t in times.items() if t is not None}
-        if len(times) > 1:
+        if times:
             sweep[w] = times
     if not (strong or weak or pairs or sweep):
         sys.exit("No summary_*.csv of a Paper 2 run here; run reduce.sh first.")

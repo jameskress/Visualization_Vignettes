@@ -9,7 +9,9 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(HERE)
@@ -76,6 +78,23 @@ class AscentTimings(InTempDir):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("more than one run", r.stderr)
 
+    def test_a_first_run_of_one_step_is_not_added_to_the_second(self):
+        run = "0 a 1\n0 [total] 1\n"
+        self.write("ascent_filter_times_0.csv", run + run + "1 a 1\n1 [total] 1\n")
+        r, _ = self.parse()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("more than one run", r.stderr)
+
+    def test_a_plot_without_totals_is_an_error(self):
+        self.write("s.json", '{"a": {"0": [1.0]}}')
+        script = os.path.join(SCRIPTS, "ascent_timings_plotter.py")
+        r = subprocess.run(
+            [sys.executable, script, "s.json"], capture_output=True, text=True
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("[total]", r.stderr)
+        self.assertEqual(os.listdir("."), ["s.json"])
+
     def test_a_cut_line_or_no_files_is_an_error(self):
         self.assertNotEqual(self.parse()[0].returncode, 0)
         self.write("ascent_filter_times_0.csv", "0 a 1\n0 [to")
@@ -128,6 +147,24 @@ class KombyneTimings(InTempDir):
             nodes["KOMBYNE/execute/render, slice"], ("KOMBYNE/execute", 8.0)
         )
         self.assertEqual(len(nodes), 4)
+
+    def test_a_plot_that_cannot_be_saved_is_an_error(self):
+        class Figure:
+            def __getattr__(self, name):
+                return lambda *args, **kwargs: None
+
+            def write_image(self, *args, **kwargs):
+                raise ValueError("no kaleido")
+
+        express = types.ModuleType("plotly.express")
+        express.sunburst = lambda *args, **kwargs: Figure()
+        plotly = types.ModuleType("plotly")
+        plotly.express = express
+        modules = {"plotly": plotly, "plotly.express": express}
+        plotter = load("kombyne_timings_plotter")
+        with unittest.mock.patch.dict(sys.modules, modules):
+            with self.assertRaisesRegex(SystemExit, "kaleido"):
+                plotter.plot_sunburst_to_pdf({})
 
     def test_a_cut_file_is_an_error(self):
         """A run that was killed can leave half a line."""

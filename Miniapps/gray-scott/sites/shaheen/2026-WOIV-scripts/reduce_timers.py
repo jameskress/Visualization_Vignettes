@@ -105,7 +105,7 @@ def load_jsonl(file_path):
     return pd.DataFrame(rows)
 
 
-def reduce_run_data(run_dir, output_csv):
+def reduce_run_data(run_dir, output_csv, complete=False):
     print(f"Processing directory: {run_dir}...")
 
     # New-format step files first; fall back to the old per-rank CSVs.
@@ -138,6 +138,18 @@ def reduce_run_data(run_dir, output_csv):
     # 2. Concatenate into one master dataframe
     full_df = pd.concat(dfs, ignore_index=True)
 
+    # A step that some ranks did not log is a statistic over the others only.
+    ranks = full_df.groupby("step").size()
+    short = ranks[ranks < ranks.max()]
+    if not short.empty:
+        message = (
+            f"{run_dir}: not every rank logged every step: step {short.index[0]} "
+            f"has {short.iloc[0]} of {ranks.max()} ranks ({len(short)} such steps)"
+        )
+        if complete:
+            raise RuntimeError(message)
+        print("WARNING: " + message, file=sys.stderr)
+
     # Define the exhaustive statistical metrics we want for every column
     metrics = ["mean", "min", "max", p25, p75]
 
@@ -167,6 +179,11 @@ if __name__ == "__main__":
         "output_file",
         help="Name of the output summary CSV (e.g., summary_catalyst.csv)",
     )
+    parser.add_argument(
+        "--complete",
+        action="store_true",
+        help="fail, rather than warn, when a rank did not log every step",
+    )
     args = parser.parse_args()
 
-    reduce_run_data(args.input_dir, args.output_file)
+    reduce_run_data(args.input_dir, args.output_file, args.complete)

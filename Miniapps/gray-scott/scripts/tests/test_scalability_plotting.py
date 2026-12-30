@@ -77,6 +77,17 @@ class Plotting(InTempDir):
         self.assertEqual(sum(bar.values()), 20.0)
         self.assertEqual((bar["baseline_other"], bar["extra_other"]), (5.0, 0.0))
 
+    def test_the_baseline_s_other_time_is_of_one_repeat(self):
+        for i, (total, compute) in enumerate(((20, 19), (21, 10), (30, 11)), 1):
+            self.summary(f"strong_N0256_baseline_r{i:02d}", total, compute)
+        self.summary("strong_N0256_ascent_render", 40.0, 10.0)
+        bar = self.plot()["breakdown"]["ascent_render N=256"]
+        self.assertEqual((bar["baseline_other"], bar["extra_other"]), (11.0, 19.0))
+
+    def test_one_point_of_the_staging_sweep_is_drawn(self):
+        self.summary("transit_sweep_64_N4096_S064_ascent_render", 20.0)
+        self.assertEqual(self.plot()["sweep"], {"ascent_render": {"64": 20.0}})
+
     def test_without_a_baseline_nothing_is_called_extra(self):
         self.summary("strong_N0256_ascent_render", 20.0, 10.0, 5.0)
         bar = self.plot()["breakdown"]["ascent_render N=256"]
@@ -161,6 +172,31 @@ class Reduce(InTempDir):
         self.assertEqual(
             self.total("summary_transit_hero3072_N3072_ascent_render.csv"), 3.0
         )
+
+    def test_the_run_with_counters_is_not_a_timed_repeat(self):
+        """--counters adds _r04 under perf and Darshan's tracing."""
+        for run, counters in (("r03", False), ("r04", True)):
+            run = "paper2_strong_N0256_baseline_" + run
+            self.attempt(run, "a", 1.0, 1000)
+            settings = {"counters": True} if counters else {}
+            with open(os.path.join(self.dir, run, "settings.json"), "w") as f:
+                json.dump(settings, f, indent=4)
+        old = os.path.join(self.dir, "summary_strong_N0256_baseline_r04.csv")
+        open(old, "w").close()
+        r = self.reduce()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.total("summary_strong_N0256_baseline_r03.csv"), 1.0)
+        self.assertFalse(os.path.exists(old))
+
+    def test_a_failed_reduction_leaves_no_old_summary(self):
+        self.attempt("paper2_weak_N0008_baseline", "a", 1.0, 1000)
+        self.assertEqual(self.reduce().returncode, 0)
+        steps = os.path.join(self.dir, "paper2_weak_N0008_baseline/perf/a/steps")
+        with open(os.path.join(steps, "node_0.jsonl"), "a") as f:
+            f.write('{"step": 2, "rss')
+        self.assertNotEqual(self.reduce().returncode, 0)
+        left = [f for f in os.listdir(self.dir) if f.startswith("summary_")]
+        self.assertEqual(left, [])
 
     def test_a_run_without_timers_or_no_run_at_all_fails(self):
         self.assertNotEqual(self.reduce().returncode, 0)

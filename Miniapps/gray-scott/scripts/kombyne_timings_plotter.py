@@ -83,10 +83,10 @@ def plot_sunburst_to_pdf(
         fig.write_image(output_filename, width=1200, height=1200)
         print(f"Plot saved successfully to '{output_filename}'.")
     except ValueError as e:
-        print("\n--- ERROR SAVING PDF ---")
-        print(f"{e}")
-        print("\nPlease ensure you have the 'kaleido' package installed.")
-        print("Install it by running: pip install kaleido\n")
+        sys.exit(
+            f"Could not save the PDF: {e}\nIt needs the 'kaleido' package: "
+            "pip install kaleido"
+        )
 
     if show_plot:
         fig.show()

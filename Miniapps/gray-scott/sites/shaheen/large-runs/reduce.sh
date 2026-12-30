@@ -14,6 +14,8 @@ run_reduction() {
     local DIR="$1"
     local OUT="$2"
 
+    # Never leave an earlier summary where this reduction fails.
+    rm -f "$OUT"
     if [ ! -d "$DIR" ]; then
         echo "Skipping: Directory not found -> $DIR"
         FAILED_RUNS+=("$DIR (Directory not found)")
@@ -32,7 +34,7 @@ run_reduction() {
     fi
 
     # Run the script. If it fails (returns non-zero), the 'else' block triggers.
-    if python "$REDUCE" "$RUN" "$OUT"; then
+    if python "$REDUCE" --complete "$RUN" "$OUT"; then
         echo "Success: $DIR"
     else
         echo "FAILED: Error processing -> $DIR"
@@ -46,7 +48,15 @@ FOUND=0
 for RUN_DIR in paper2_strong_* paper2_weak_* paper2_transit_*; do
     [ -d "$RUN_DIR" ] || continue
     FOUND=$((FOUND + 1))
-    run_reduction "$RUN_DIR/perf" "summary_${RUN_DIR#paper2_}.csv"
+    OUT="summary_${RUN_DIR#paper2_}.csv"
+    # The extra run of --counters is slowed by perf and Darshan's tracing: it
+    # is not one of the timed repeats, whose median the plots show.
+    if grep -Eq '"counters": *true' "$RUN_DIR/settings.json" 2>/dev/null; then
+        echo "Not a timed repeat (counters): $RUN_DIR"
+        rm -f "$OUT"
+        continue
+    fi
+    run_reduction "$RUN_DIR/perf" "$OUT"
 done
 if [ "$FOUND" -eq 0 ]; then
     echo "No paper2_* run directories here; run this from the results directory."

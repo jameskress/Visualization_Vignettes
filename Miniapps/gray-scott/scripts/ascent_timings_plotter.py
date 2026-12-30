@@ -31,10 +31,7 @@ def process_data_timestep_major(data):
     operations = list(data.keys())
 
     if not operations or not total_data:
-        print(
-            "Warning: Data is missing operations or '[total]' entry. Cannot generate full plot."
-        )
-        return processed
+        sys.exit("Nothing to plot: the data has no operations or no '[total]' entry.")
 
     # --- Determine timesteps and ranks ---
     try:
@@ -42,10 +39,7 @@ def process_data_timestep_major(data):
         # Get number of ranks from the length of the array at the first timestep
         num_ranks = len(total_data[str(timesteps[0])])
     except (ValueError, IndexError, KeyError):
-        print(
-            "Warning: Could not determine timesteps or ranks from data. Cannot process."
-        )
-        return processed
+        sys.exit("Nothing to plot: could not find the steps or ranks in the data.")
 
     # --- Create Flattened Data Structures ---
     x_pos = 0

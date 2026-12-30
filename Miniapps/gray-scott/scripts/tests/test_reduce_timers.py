@@ -31,9 +31,9 @@ class ReduceTimers(unittest.TestCase):
         with open(os.path.join(self.run_dir, name), "w") as f:
             f.write(text)
 
-    def reduce(self):
+    def reduce(self, *options):
         r = subprocess.run(
-            [sys.executable, REDUCE, self.run_dir, self.out],
+            [sys.executable, REDUCE, *options, self.run_dir, self.out],
             capture_output=True,
             text=True,
             timeout=120,
@@ -95,6 +95,19 @@ class ReduceTimers(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0)
                 self.assertIn("rank_1.csv", r.stderr)
                 self.assertEqual(rows, {})
+
+    def test_ranks_with_fewer_steps_are_named(self):
+        """Step 2 is a mean over one rank of two: a warning in the job's own
+        reduction (a killed run still gets its summary), an error on request."""
+        self.write("node_0.jsonl", self.record(1, 1.0) + "\n" + self.record(2, 1.0))
+        self.write("node_1.jsonl", self.record(1, 3.0))
+        r, rows = self.reduce("--complete")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(rows, {})
+        r, rows = self.reduce()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("step 2 has 1 of 2", r.stderr)
+        self.assertEqual(len(rows), 2)
 
     def test_a_cut_json_line_stops_it(self):
         self.write("node_0.jsonl", self.record(1, 1.0) + '\n{"step": 2, "rss')
