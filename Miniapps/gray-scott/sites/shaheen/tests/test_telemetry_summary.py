@@ -168,15 +168,16 @@ class SamplerWait(unittest.TestCase):
 
     def test_a_wake_only_adds_a_sample(self):
         # The wait stays `interval` long when the helper does not end it, and
-        # its line ends one wait, not the ones after it.
-        self.start(0.5, 1.7)
-        time.sleep(5)
+        # its line ends one wait, not the ones after it. The interval is much
+        # longer than a busy machine delays a tick.
+        self.start(2, 3)
+        time.sleep(8)
         times = self.times()
         gaps = [b - a for a, b in zip(times, times[1:])]
         self.assertEqual(times, sorted(times))
-        short = [g for g in gaps if g < 0.45]
+        short = [g for g in gaps if g < 1.8]
         self.assertGreaterEqual(len(short), 1, gaps)
-        self.assertLessEqual(len(short), 3, gaps)
+        self.assertLessEqual(len(short), 2, gaps)
 
     def test_helper_ends_with_the_sampler(self):
         p = self.start(0.2, 30)
@@ -243,6 +244,15 @@ class SamplesEndEarly(unittest.TestCase):
     def test_a_killed_job_compares_with_the_median_node(self):
         s, _ = self.summarize([60, 57, 20, 61])
         self.assertEqual(s["nodes_ended_early"], {"n3": 38.5})
+
+    def test_a_gap_in_the_middle_is_recorded(self):
+        # A lost timer costs up to a minute of samples in the middle of a
+        # run; the last sample alone would not show it.
+        s, text = self.summarize([20, 20], tail="1065.5,300,13000,65,65\n")
+        gaps = {n["node"]: n["sample_gap_max_s"] for n in s["nodes"]}
+        self.assertEqual(gaps, {"n1": 45.5, "n2": 1.0})
+        self.assertEqual(s["totals"]["sample_gap_max_s"], 45.5)
+        self.assertIn("longest gap between samples 45.5 s", text)
 
     def test_a_cut_last_line_is_dropped(self):
         # 32 nodes of the November 2026 sweep: the sampler was killed while

@@ -406,6 +406,7 @@ def index_run(results_dir, run_id, fallback_topology=None, run_dir=None):
     row["nodes_sampled"] = totals.get("nodes_sampled")
     row["nodes_expected"] = totals.get("nodes_expected")
     row["nodes_ended_early"] = totals.get("nodes_ended_early")
+    row["sample_gap_max_s"] = totals.get("sample_gap_max_s")
     row["nic_tx_bytes"] = totals.get("nic_hni_sts_tx_ok_octets")
     row["nic_rx_bytes"] = totals.get("nic_hni_sts_rx_ok_octets")
     darshan_dir = artifact("_darshan")

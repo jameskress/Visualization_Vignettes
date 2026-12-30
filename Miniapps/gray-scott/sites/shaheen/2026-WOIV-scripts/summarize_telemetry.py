@@ -22,6 +22,10 @@ sacct.txt), and writes per-run totals:
   with the seconds missing. They still count as sampled, and the run totals
   hold only what they recorded; a node that failed or a sampler that stopped
   shows up here.
+* sample_gap_max_s: the longest time between two samples, per node and over
+  all nodes. A gap in the middle leaves the energy right (it is the last
+  minus the first counter value), but the mean and peak power and the peak
+  memory miss what happened in it.
 * Steps whose node list is not fully covered by samples get no sampled
   figures (nodes_expected and nodes_sampled say why).
 * Slurm: each numbered step's elapsed time, CPU seconds, peak task memory
@@ -120,6 +124,11 @@ def summarize_node(path, keep=None):
     node["interval_s"] = (
         round(t1 - t0, 3) if t0 is not None and t1 is not None else None
     )
+    times = [t for t in (_num(r["time_s"]) for r in rows) if t is not None]
+    if len(times) >= 2:
+        node["sample_gap_max_s"] = round(
+            max(b - a for a, b in zip(times, times[1:])), 1
+        )
     for key in ENERGY_KEYS:
         node[key.replace("pm_", "") + "_j"] = _increase(rows, key)
     powers = [_num(r.get("pm_power")) for r in rows]
@@ -506,6 +515,8 @@ def main(argv):
     phases = read_phases(os.path.join(tel_dir, "phases.txt"))
     early = ended_early(node_rows, phases)
     totals["nodes_ended_early"] = len(early)
+    gaps = [n["sample_gap_max_s"] for n in nodes if "sample_gap_max_s" in n]
+    totals["sample_gap_max_s"] = max(gaps) if gaps else None
     summary = {
         "job_id": open(job_file).read().strip() if os.path.exists(job_file) else None,
         "totals": totals,
@@ -518,8 +529,12 @@ def main(argv):
     with open(out_path, "w") as handle:
         json.dump(summary, handle, indent=1, allow_nan=False)
     print(
-        "telemetry: {0} nodes, {1} J, mean node power {2} W".format(
-            totals["nodes_sampled"], totals["energy_j"], totals["node_power_mean_w"]
+        "telemetry: {0} nodes, {1} J, mean node power {2} W, "
+        "longest gap between samples {3} s".format(
+            totals["nodes_sampled"],
+            totals["energy_j"],
+            totals["node_power_mean_w"],
+            totals["sample_gap_max_s"],
         )
     )
     if early:

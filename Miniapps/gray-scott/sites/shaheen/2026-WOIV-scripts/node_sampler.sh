@@ -61,8 +61,8 @@ trap 'exit 0' TERM INT
 exec 9<> <(:)
 # Bash loses the timer of read -t when it fires just before the read starts,
 # and the read then never ends (AGENTS.md). A line from this helper ends it:
-# a node misses at most this many seconds of samples, not the rest of the
-# run. It is one sleep a minute, outside the loop, and only adds a sample.
+# each lost timer costs a node at most this many seconds of samples, not the
+# rest of the run. It is one sleep a minute, outside the loop, and only adds a sample.
 # The helper goes with the sampler; if that was killed outright, after its
 # current sleep.
 {
