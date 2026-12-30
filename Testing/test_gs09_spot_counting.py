@@ -788,5 +788,16 @@ class Scripts(Temp):
         self.assertEqual(proc.returncode, 1, proc.stdout)
 
 
+class Workflow(unittest.TestCase):
+    def test_an_edit_of_any_gs_file_runs_these_tests(self):
+        # The filter named the verdicts and run_local.sh only: a change to the
+        # recount or a site script alone started none of the tests above.
+        path = os.path.join(ROOT, ".github", "workflows", "harness-tests.yml")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        # For a push to master and for a pull request.
+        self.assertEqual(text.count("- 'In_Situ_Vignettes/gs*/**'\n"), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

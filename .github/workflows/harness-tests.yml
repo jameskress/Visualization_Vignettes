@@ -33,8 +33,7 @@ on:
       - '.pre-commit-config.yaml'
       - '*_Vignettes/ex*/*.py'
       - 'In_Situ_Vignettes/common/*.py'
-      - 'In_Situ_Vignettes/gs*/gs*_validate.py'
-      - 'In_Situ_Vignettes/gs*/run_local.sh'
+      - 'In_Situ_Vignettes/gs*/**'
   pull_request:
     branches: [ '**' ]
     paths:
@@ -61,8 +60,7 @@ on:
       - '.pre-commit-config.yaml'
       - '*_Vignettes/ex*/*.py'
       - 'In_Situ_Vignettes/common/*.py'
-      - 'In_Situ_Vignettes/gs*/gs*_validate.py'
-      - 'In_Situ_Vignettes/gs*/run_local.sh'
+      - 'In_Situ_Vignettes/gs*/**'
   workflow_dispatch:
 
 concurrency:
