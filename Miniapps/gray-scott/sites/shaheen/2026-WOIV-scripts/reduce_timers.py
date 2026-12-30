@@ -106,14 +106,21 @@ def load_jsonl(file_path):
 
 
 def rank_count(run_dir):
-    """The number of ranks in the run's own record, or 0 without one."""
+    """The number of ranks in the run's own record, or 0 for an old run, which
+    has none. A record that cannot be read is an error, not an old run."""
     run = Path(run_dir).resolve()
     run = run.parent if run.name == "steps" else run
+    path = run / "metadata.json"
     try:
-        with open(run / "metadata.json", encoding="utf-8") as f:
-            return int(json.load(f)["mpi"]["ranks"])
-    except (OSError, ValueError, KeyError, TypeError):
+        with open(path, encoding="utf-8") as f:
+            ranks = int(json.load(f)["mpi"]["ranks"])
+        if ranks < 1:
+            raise ValueError(f"{ranks} ranks")
+    except FileNotFoundError:
         return 0
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise RuntimeError(f"{path}: cannot read the rank count ({e!r})") from e
+    return ranks
 
 
 def reduce_run_data(run_dir, output_csv, complete=False):
@@ -151,7 +158,14 @@ def reduce_run_data(run_dir, output_csv, complete=False):
 
     # A step that some ranks did not log is a statistic over the others only.
     ranks = full_df.groupby("step").size()
-    expected = max(ranks.max(), rank_count(run_dir))
+    try:
+        recorded = rank_count(run_dir)
+    except RuntimeError as e:
+        if complete:
+            raise
+        print(f"WARNING: {e}; a missing rank would not be seen", file=sys.stderr)
+        recorded = 0
+    expected = max(ranks.max(), recorded)
     short = ranks[ranks < expected]
     if not short.empty:
         message = (
@@ -194,7 +208,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--complete",
         action="store_true",
-        help="fail, rather than warn, when a rank did not log every step",
+        help="fail, rather than warn, when a rank did not log every step or the run's rank count cannot be read",
     )
     args = parser.parse_args()
 

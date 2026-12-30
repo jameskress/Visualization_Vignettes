@@ -69,6 +69,35 @@ class ReduceTimers(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("1 of 2 ranks", r.stderr)
 
+    def test_a_rank_count_that_cannot_be_read_is_not_a_missing_one(self):
+        """A rank without any file shows only in the run's own rank count."""
+        self.write("node_0.jsonl", self.record(7, 1.0) + "\n")
+        for name, text in (
+            ("cut", '{"mpi": {"ranks": 2'),
+            ("empty", ""),
+            ("no count", '{"mpi": {}}'),
+            ("null", '{"mpi": {"ranks": null}}'),
+            ("zero", '{"mpi": {"ranks": 0}}'),
+            ("a list", "[]"),
+        ):
+            with self.subTest(name):
+                self.write("metadata.json", text)
+                r, rows = self.reduce("--complete")
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("metadata.json", r.stderr)
+                self.assertEqual(rows, {})
+                r, rows = self.reduce()
+                self.assertEqual((r.returncode, len(rows)), (0, 1), r.stderr)
+                self.assertIn("WARNING", r.stderr)
+                self.assertIn("metadata.json", r.stderr)
+                os.remove(self.out)
+
+    def test_an_old_run_without_metadata_is_reduced(self):
+        self.write("node_0.jsonl", self.record(7, 1.0) + "\n")
+        r, rows = self.reduce("--complete")
+        self.assertEqual((r.returncode, len(rows)), (0, 1), r.stderr)
+        self.assertEqual(r.stderr, "")
+
     def test_statistics_over_the_ranks_of_each_step(self):
         for node, (a, b) in enumerate(((1.0, 2.0), (3.0, 6.0))):
             self.write(

@@ -164,8 +164,9 @@ class Plotting(InTempDir):
         with unittest.mock.patch.dict(os.environ, PYTHONPATH=LARGE):
             r = self.run_script(sys.executable, "-c", code)
         self.assertEqual(r.returncode, 0, r.stderr)
-        for count in r.stdout.split():
-            self.assertGreaterEqual(int(count), 2)
+        counts = [int(count) for count in r.stdout.split()]
+        self.assertEqual(len(counts), 2, "one for the times, one for the ratio")
+        self.assertGreaterEqual(min(counts), 2)
 
     def test_powers_of_two_keep_their_exact_labels(self):
         for n, t in ((256, 4300.0), (512, 2100.0), (1024, 1000.0)):
