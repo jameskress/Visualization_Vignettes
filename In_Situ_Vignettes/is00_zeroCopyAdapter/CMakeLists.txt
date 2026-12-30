@@ -31,7 +31,9 @@ foreach(FAULT IN LISTS IS00_FAULTS)
                    ${MPIEXEC_POSTFLAGS} --size=32 --cycles=100 --fault=${FAULT})
   set_tests_properties(is00_zeroCopyAdapter.catches_${FAULT} PROPERTIES
     TIMEOUT 600 PROCESSORS 2
-    PASS_REGULAR_EXPRESSION "${IS00_CATCHES_${FAULT}}")
+    PASS_REGULAR_EXPRESSION "${IS00_CATCHES_${FAULT}}"
+    # Without the exact memory figure there is no check to catch the fault.
+    SKIP_REGULAR_EXPRESSION "RSS unavailable on this platform")
 endforeach()
 
 # Where the exact memory figure cannot be read, the reading says so.
