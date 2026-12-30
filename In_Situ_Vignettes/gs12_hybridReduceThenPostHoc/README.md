@@ -60,7 +60,8 @@ GS_BIN=/path/to/gray-scott python3 -E ../common/gs_vignette.py --vignette-dir . 
     --variant catalyst --ranks 2 --work output/runs/catalyst_np2 --posthoc-look cutaway
 ```
 
-`--ranks` may be smaller than the run's. On a cluster, draw inside a job, after
+The next `./run_local.sh` uses your edit too, and its baseline check fails
+until you undo it. `--ranks` may be smaller than the run's. On a cluster, draw inside a job, after
 loading the build's `MODULES.sh` and setting `GS_LAUNCHER` as the `.sbat` file
 does. `-E` lets your Python start after a ParaView module has pointed
 `PYTHONPATH` at ParaView's own.
@@ -125,8 +126,9 @@ still a matter of seconds, against a day.
   `RemoveGhostInformation` drops the copies before saving. Without it, cells at
   rank boundaries are saved twice, and no picture shows that.
 - **`options` is a fixed name.** Catalyst looks for a variable called `options`
-  in its script. Under another name its settings are ignored without a message,
-  and the files go to a directory called `datasets/`.
+  in its script. Under another name its settings are ignored, with only a
+  warning in `simulation.log`, and the files go to a directory called
+  `datasets/`.
 
 ## How it is checked
 
@@ -140,7 +142,7 @@ JSON, as every other vignette does. It fails when:
 - a step has no saved surface or slice, or the final one is empty;
 - a slice does not hold as many squares as the plane has grid cells
   (128 × 128), or the surface or slice has a different number of cells than on
-  the first rank count (the first one where neither launch was refused), at
+  the first rank count (the first one where no launch was refused), at
   any step;
 - `pvbatch` failed, a picture is missing, or two steps have the same picture;
 - at any step, the picture drawn from the saved surface differs from the one

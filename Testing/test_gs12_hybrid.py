@@ -17,11 +17,13 @@ import importlib.util
 import io
 import json
 import os
+import runpy
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
@@ -60,6 +62,7 @@ class Verdict(Temp):
 
     def setUp(self):
         super(Verdict, self).setUp()
+        self.baselines = os.path.join(self.dir, "none")
         self.gs12 = load()
         # The build check (#182) compares a run's commit with the checkout's:
         # the same made-up one here, wherever these tests run.
@@ -163,7 +166,7 @@ class Verdict(Temp):
         shutil.rmtree(out, ignore_errors=True)
         argv = ["--ranks", "1", "--run", "catalyst=" + catalyst]
         argv += ["--insitu-run", insitu, "--output-dir", out, "--testing-dir", out]
-        env = {"VV_BASELINE_DIR": os.path.join(self.dir, "none")}
+        env = {"VV_BASELINE_DIR": self.baselines}
         with mock.patch.dict(os.environ, env):
             with redirect_stdout(io.StringIO()) as said, redirect_stderr(said):
                 status = self.gs12.main(argv + list(more))
@@ -343,6 +346,36 @@ class Verdict(Temp):
             ["cutaway: pvbatch drew from the saved data and exited cleanly"],
         )
         self.assertEqual(self.row(text, "then another look"), ["-", "9.00"])
+        self.assertIn("catalyst/posthoc_cutaway.log", text)
+
+    def test_a_refused_look_says_so(self):
+        run = self.catalyst()
+        os.remove(os.path.join(run, "posthoc_cutaway_launch.json"))
+        more = ["--look-status", "same=0", "--look-status", "cutaway=78"]
+        _, failed, _, text = self.judge(run, self.insitu(), *more)
+        self.assertEqual(
+            failed, ["cutaway: pvbatch drew from the saved data and exited cleanly"]
+        )
+        self.assertIn("the launch was refused", text)
+
+    def test_the_final_pictures_are_compared_with_the_vignette_s_baselines(self):
+        # Without VV_BASELINE_DIR, those beside the vignette's scripts.
+        self.baselines = ""
+        self.gs12.HERE = os.path.join(self.dir, "gs12")
+        blessed = os.path.join(self.gs12.HERE, "Testing", "Baseline")
+        os.makedirs(blessed)
+        name = os.path.join(blessed, "gs12_hybridReduceThenPostHoc_{0}.png")
+        self.picture(name.format("same"), 20)
+        self.picture(name.format("cutaway"), 120)
+        run = self.catalyst()
+        _, failed, results, _ = self.judge(run, self.insitu())
+        self.assertEqual(failed, [])
+        done = [a["name"] for a in results["assertions"]]
+        for look in ("same", "cutaway"):
+            self.assertIn(look + ": final image matches the baseline", done)
+            self.picture(name.format(look), 200)
+            _, failed, _, _ = self.judge(run, self.fresh_insitu())
+            self.assertIn(look + ": final image matches the baseline", failed)
 
     def test_a_look_never_drawn_fails(self):
         run = self.catalyst()
@@ -388,7 +421,10 @@ class PosthocLook(Temp):
         os.chmod(path, 0o755)
         return path
 
-    def finished(self, status=0, pid=0, vignette=os.path.basename(VIGNETTE)):
+    # The pid of the launch that finished: above every one Linux gives out.
+    GONE = 2**22 + 1
+
+    def finished(self, status=0, pid=GONE, vignette=os.path.basename(VIGNETTE)):
         spec = importlib.util.spec_from_file_location("gs_vignette_marker", COMMON)
         common = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(common)
@@ -427,6 +463,8 @@ class PosthocLook(Temp):
         with open(os.path.join(self.work, "posthoc_cutaway_launch.json")) as handle:
             record = json.load(handle)
         self.assertEqual((record["status"], record["ranks"]), (0, 3))
+        # Where the verdict sends a reader when pvbatch failed.
+        self.assertTrue(os.path.isfile(os.path.join(self.work, "posthoc_cutaway.log")))
 
     def test_a_killed_redraw_leaves_no_record_of_the_one_before(self):
         self.finished()
@@ -438,6 +476,40 @@ class PosthocLook(Temp):
         self.run_look("same")
         with open(self.log) as handle:
             self.assertNotIn("posthoc_same_launch.json", handle.read().split())
+
+    def test_a_refused_redraw_keeps_the_record_of_the_one_before(self):
+        self.finished()
+        self.assertEqual(self.run_look("same").returncode, 0)
+        record = os.path.join(self.work, "posthoc_same_launch.json")
+        for more in (["--pvbatch", "/none/pvbatch"], ["--launcher", "/none/srun"]):
+            with self.subTest(refused=more[0]):
+                self.assertEqual(self.run_look("same", *more).returncode, 78)
+                self.assertTrue(os.path.isfile(record))
+
+    def test_a_run_to_be_drawn_from_is_not_started_without_pvbatch(self):
+        # The last run is still there, and so is the time of a simulation.
+        self.finished()
+        command = [sys.executable, COMMON, "--vignette-dir", VIGNETTE]
+        command += ["--variant", "catalyst", "--ranks", "1", "--work", self.work]
+        command += ["--gs-bin", self.script("gray-scott", "touch '%s'" % self.log)]
+        command += ["--catalyst-lib", self.dir, "--launcher", "env"]
+        kept = os.path.join(self.work, "saved.vtpd")
+        for more, status in (
+            (["--needs-pvbatch", "--pvbatch", "/none/pvbatch"], 78),
+            (["--needs-pvbatch", "--pvbatch", self.pvbatch], 0),
+        ):
+            with self.subTest(status=status):
+                proc = subprocess.run(
+                    command + more,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    universal_newlines=True,
+                    timeout=60,
+                )
+                self.assertEqual(proc.returncode, status, proc.stdout)
+                self.assertEqual(os.path.exists(kept), status == 78)
+                self.assertEqual(os.path.exists(self.log), status == 0)
 
     def test_the_run_is_marked_as_in_use_while_it_is_drawn(self):
         self.finished()
@@ -512,16 +584,140 @@ class PosthocLook(Temp):
         self.assertFalse(os.path.exists(self.log))
 
 
+class Scripts(Temp):
+    """What the ParaView scripts ask for. The filters themselves run only with
+    ParaView, on every site: the verdict's cell counts check them there."""
+
+    def setUp(self):
+        super(Scripts, self).setUp()
+        self.simple, self.look = mock.MagicMock(), mock.MagicMock()
+        self.look.LOOKS = {"same": mock.Mock(), "cutaway": mock.Mock()}
+        self.simple.CreateExtractor.side_effect = self.extractor
+        self.extractors = {}
+
+    def extractor(self, kind, data, registrationName):
+        made = types.SimpleNamespace(
+            kind=kind, data=data, Trigger=None, Writer=types.SimpleNamespace()
+        )
+        self.extractors[registrationName] = made
+        return made
+
+    def run_script(self, name, *argv):
+        """Run a script of the vignette with stand-ins for ParaView (and for
+        gs12_look, unless it is the script). Returns its variables."""
+        stubs = {"paraview": mock.MagicMock(), "paraview.simple": self.simple}
+        stubs["gs12_look"] = self.look
+        with mock.patch.dict(sys.modules, stubs), mock.patch.object(
+            sys, "argv", [name] + list(argv)
+        ), mock.patch.object(sys, "path", list(sys.path)):
+            return runpy.run_path(os.path.join(VIGNETTE, name))
+
+    def in_situ(self, name):
+        """{name: extractor} of a Catalyst script, whose files go to the run
+        directory at every step."""
+        variables = self.run_script(name)
+        # Catalyst looks for this name, and only warns when it is not there.
+        self.assertIn("options", variables)
+        self.assertEqual(variables["options"].ExtractsOutputDirectory, ".")
+        for made in self.extractors.values():
+            self.assertEqual(made.Trigger, "TimeStep")
+        return self.extractors
+
+    def touch(self, name):
+        open(os.path.join(self.dir, name), "w").close()
+
+    def test_the_settings_are_the_ones_the_readme_describes(self):
+        with open(os.path.join(VIGNETTE, "gs12_catalyst.json")) as handle:
+            settings = json.load(handle)
+        self.assertEqual(
+            [settings[key] for key in ("L", "steps", "plotgap", "output_type")],
+            [128, 1000, 100, "catalyst_insitu"],
+        )
+
+    def test_what_is_saved_in_situ_is_drawn_and_judged(self):
+        made = self.in_situ("gs12_catalyst.py")
+        self.assertEqual(sorted(made), ["slice", "surface"])
+        # Without the ghost cells, which would be saved twice.
+        self.assertEqual(
+            self.look.owned.call_args_list,
+            [
+                mock.call(self.look.surface.return_value),
+                mock.call(self.look.cut.return_value),
+            ],
+        )
+        files = {}
+        for name, saved in made.items():
+            self.assertEqual(saved.kind, "VTPD")
+            self.assertIs(saved.data, self.look.owned.return_value)
+            files[name] = [
+                os.path.join(self.dir, saved.Writer.FileName.format(timestep=step))
+                for step in (900, 1000)
+            ]
+            for path in files[name]:
+                self.touch(path)
+            self.assertEqual(load().saved_files(self.dir, name), files[name])
+        self.simple.OpenDataFile.side_effect = lambda paths: types.SimpleNamespace(
+            files=paths, TimestepValues=range(len(paths))
+        )
+        self.simple.SaveScreenshot.side_effect = lambda path, *_, **__: self.touch(path)
+        self.run_script("gs12_posthoc.py", "--run-dir", self.dir, "--look", "cutaway")
+        (surface, plane), _ = self.look.LOOKS["cutaway"].call_args
+        self.assertEqual(
+            (surface.files, plane.files), (files["surface"], files["slice"])
+        )
+        self.look.LOOKS["same"].assert_not_called()
+        drawn = load().gs_vignette.sorted_images(self.dir, "gs12_cutaway_*.png")
+        self.assertEqual(
+            [os.path.basename(path) for path in drawn],
+            ["gs12_cutaway_000900.png", "gs12_cutaway_001000.png"],
+        )
+
+    def test_the_picture_to_compare_with_is_the_same_look(self):
+        made = self.in_situ("gs12_insitu.py")
+        self.look.draw_same.assert_called_once_with(self.look.surface.return_value)
+        self.assertEqual([m.kind for m in made.values()], ["PNG"])
+        self.assertIs(made["png"].data, self.look.draw_same.return_value)
+        self.touch(made["png"].Writer.FileName.format(timestep=900))
+        found = load().gs_vignette.sorted_images(self.dir, "gs12_insitu_*.png")
+        self.assertEqual(len(found), 1)
+
+    def test_the_filters_and_their_values(self):
+        look = self.run_script("gs12_look.py")
+        contour = look["surface"]("grid")
+        # Ghost cells on every side first, or the surface has gaps.
+        self.simple.GhostCells.assert_called_once_with(Input="grid")
+        self.assertIs(
+            self.simple.Contour.call_args[1]["Input"],
+            self.simple.GhostCells.return_value,
+        )
+        self.assertEqual(
+            (contour.ContourBy, contour.Isosurfaces), (["POINTS", "v"], [0.2])
+        )
+        # Giving SliceType a name makes ParaView set up that kind of plane.
+        kind = types.SimpleNamespace()
+        of_a_kind = property(lambda _: kind, lambda _, name: setattr(kind, "is_", name))
+        self.simple.Slice.return_value = type("Slice", (), {"SliceType": of_a_kind})()
+        plane = look["cut"]("grid")
+        self.assertEqual(kind.is_, "Plane")
+        self.assertEqual(plane.SliceType.Origin, [6.35, 6.35, 6.35])
+        self.assertEqual(plane.SliceType.Normal, [0.0, 0.0, 1.0])
+        self.assertIs(
+            look["owned"]("part"), self.simple.RemoveGhostInformation.return_value
+        )
+        self.simple.RemoveGhostInformation.assert_called_once_with(Input="part")
+
+
 class RunLocal(Temp):
     """run_local.sh with a launcher and a verdict that log what they got."""
 
     locked = False
+    tree = "tree"
 
     def sweep(self, ranks, *more, script="./run_local.sh", **env):
         """The outcome of run_local.sh, or of a site script that calls it, and
         the arguments of every launch and verdict; self.modules has what each
         saw of FROM_MODULES."""
-        root = os.path.join(self.dir, "tree")
+        root = os.path.join(self.dir, self.tree)
         shutil.rmtree(root, ignore_errors=True)
         vignette = os.path.join(root, "gs12")
         os.makedirs(os.path.join(root, "common"))
@@ -539,8 +735,9 @@ class RunLocal(Temp):
                     "open({0!r}, 'a').write(json.dumps(say) + '\\n')\n"
                     "simulates = '--work' in a and '--posthoc-look' not in a\n"
                     "judges = '--insitu-run' in a\n"
-                    "if simulates and a[a.index('--ranks') + 1] == "
-                    "e.get('SIM_REFUSES'):\n"
+                    "refuses = 'SIM_REFUSES' if simulates else 'LOOK_REFUSES'\n"
+                    "if not judges and a[a.index('--ranks') + 1] == "
+                    "e.get(refuses):\n"
                     "    sys.exit(78)\n"
                     "sys.exit(int(e.get('SIM_RC' if simulates else\n"
                     "    'JUDGE_RC' if judges else 'NONE', 0)))\n".format(log)
@@ -605,6 +802,14 @@ class RunLocal(Temp):
             self.assertEqual(self.after(verdict, "--insitu-run"), drawn)
             self.assertEqual(self.after(verdict, "--sim-status"), "catalyst=0")
             self.assertEqual(self.after(verdict, "--insitu-status"), "0")
+            # Refused before anything is deleted when there is no pvbatch.
+            self.assertEqual(
+                ["--needs-pvbatch" in c for c in five], [True] + [False] * 4
+            )
+            self.assertEqual(
+                [verdict[i + 1] for i, w in enumerate(verdict) if w == "--look-status"],
+                ["same=0", "cutaway=0"],
+            )
         self.assertIsNone(self.after(calls[4], "--reference-run"))
         self.assertEqual(
             self.after(calls[9], "--reference-run"),
@@ -644,6 +849,29 @@ class RunLocal(Temp):
             self.after(verdicts[2], "--reference-run"),
             "catalyst=" + os.path.join(vignette, "output", "runs", "catalyst_np2"),
         )
+
+    def test_a_refused_run_keeps_the_picture_to_compare_with_too(self):
+        # Its launch would delete the last sweep's, for nothing to compare.
+        _, calls, _ = self.sweep("1", SIM_REFUSES="1")
+        self.assertEqual(["--insitu-run" in c for c in calls], [False, True])
+        self.assertEqual(self.after(calls[1], "--insitu-status"), "78")
+
+    def test_a_rank_count_with_a_refused_look_is_not_the_reference(self):
+        _, calls, vignette = self.sweep("1 2 4", LOOK_REFUSES="1")
+        verdicts = [c for c in calls if "--insitu-run" in c]
+        self.assertIn("cutaway=78", verdicts[0])
+        self.assertIsNone(self.after(verdicts[1], "--reference-run"))
+        self.assertEqual(
+            self.after(verdicts[2], "--reference-run"),
+            "catalyst=" + os.path.join(vignette, "output", "runs", "catalyst_np2"),
+        )
+
+    def test_a_path_that_json_escapes(self):
+        self.tree = 'a "tree" \\ here'
+        proc, calls, vignette = self.sweep("1")
+        self.assertEqual((proc.returncode, len(calls)), (0, 5), proc.stdout)
+        _, _, value = self.after(calls[3], "--set").partition("=")
+        self.assertEqual(json.loads(value), os.path.join(vignette, "gs12_insitu.py"))
 
     def test_a_job_runs_the_build_asked_for_and_stops_when_it_refuses(self):
         build = os.path.join(self.dir, "build")

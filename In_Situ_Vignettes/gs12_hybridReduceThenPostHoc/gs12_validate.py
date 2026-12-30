@@ -139,12 +139,16 @@ def judge_look(ctx, verify, args, run, look):
     run_dir = run["run_dir"]
     path = os.path.join(run_dir, "posthoc_{0}_launch.json".format(look))
     launch = gs_vignette.read_json(path) if os.path.isfile(path) else None
+    if args.look_statuses.get(look) == gs_vignette.LAUNCH_REFUSED:
+        why = "the launch was refused; the launcher's output says why"
+    elif launch:
+        why = "see {0}/posthoc_{1}.log".format(run_dir, look)
+    else:
+        why = "pvbatch did not run (the simulation failed?), or was stopped"
     drawn = ctx.assert_true(
         "{0}: pvbatch drew from the saved data and exited cleanly".format(look),
         launch is not None and launch["status"] == 0,
-        "see {0}/posthoc_{1}.log".format(run_dir, look)
-        if launch
-        else "pvbatch did not run (the simulation failed?), or was stopped",
+        why,
     )
     pattern = "gs12_{0}_*.png".format(look)
     images, last = gs_vignette.judge_images(
@@ -257,6 +261,13 @@ def options(group):
     group.add_argument(
         "--insitu-status", type=int, help="that run's simulation exit status"
     )
+    group.add_argument(
+        "--look-status",
+        action="append",
+        default=[],
+        metavar="LOOK=STATUS",
+        help="the exit status of a look's launch, as run_local.sh saw it",
+    )
 
 
 def main(argv=None):
@@ -269,6 +280,10 @@ def main(argv=None):
                 "gs12 judges one catalyst run and its --insitu-run; got --run "
                 "{0}".format(", ".join(sorted(args.runs)))
             )
+        args.look_statuses = {
+            look: int(status)
+            for look, _, status in (item.partition("=") for item in args.look_status)
+        }
         # The shared checks look a run up by its name.
         args.runs[INSITU] = os.path.abspath(args.insitu_run)
         if args.insitu_status is not None:

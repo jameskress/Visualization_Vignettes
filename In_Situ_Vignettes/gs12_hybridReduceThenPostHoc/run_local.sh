@@ -154,19 +154,25 @@ failed=0
 first=""
 for ranks in $RANKS; do
   run="$OUT/runs/catalyst_np${ranks}"
-  launch "$ranks" "$run"
+  launch "$ranks" "$run" --needs-pvbatch
   status=$?
+  insitu="$OUT/runs/insitu_np${ranks}"
+  args=(--run "catalyst=$run" --sim-status "catalyst=$status" --insitu-run "$insitu")
   # Two pictures from the one run. This is all that another look costs.
   if [ "$status" -eq 0 ]; then
     for look in same cutaway; do
       launch "$ranks" "$run" --posthoc-look "$look"
+      args+=(--look-status "$look=$?")
     done
   fi
   # The same simulation again, drawing in situ: the picture to compare with.
-  insitu="$OUT/runs/insitu_np${ranks}"
-  launch "$ranks" "$insitu" --set "catalyst_script_path=$insitu_script"
-  args=(--run "catalyst=$run" --sim-status "catalyst=$status"
-    --insitu-run "$insitu" "--insitu-status=$?")
+  # Not after a refused launch: there is nothing to compare, and the last
+  # sweep's run is kept, as the first one's is.
+  if [ "$status" -ne 78 ]; then
+    launch "$ranks" "$insitu" --set "catalyst_script_path=$insitu_script"
+    status=$?
+  fi
+  args+=("--insitu-status=$status")
   [ -n "$first" ] && args+=(--reference-run "catalyst=$OUT/runs/catalyst_np${first}")
   "${CHECK[@]}" "$HERE/gs12_validate.py" --ranks "$ranks" "${args[@]}" \
     --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1

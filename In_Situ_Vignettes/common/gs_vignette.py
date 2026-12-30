@@ -1176,6 +1176,12 @@ def main(argv=None):
     parser.add_argument("--catalyst-lib", default=None)
     parser.add_argument("--pvbatch", default=None, help="for a post hoc or export step")
     parser.add_argument(
+        "--needs-pvbatch",
+        action="store_true",
+        help="a --posthoc-look follows this run: refuse to start it, and keep "
+        "the last one, when there is no pvbatch for that",
+    )
+    parser.add_argument(
         "--posthoc-look",
         metavar="LOOK",
         help="run no simulation: draw from the finished run in --work, with "
@@ -1192,6 +1198,9 @@ def main(argv=None):
         if args.posthoc_look is not None:
             status = posthoc_only(args)
         else:
+            if args.needs_pvbatch:
+                ran = os.path.realpath(gs_binary(args.gs_bin, args.variant))
+                paraview_tool(ran, "pvbatch", args.pvbatch, args.catalyst_lib)
             status = prepare_and_run(args)
     except SystemExit as exc:
         print(exc, file=sys.stderr)
