@@ -12,10 +12,9 @@
 #     GS_BIN=/path/to/gray-scott sbatch gs02_shaheen_runScript.sbat
 #
 # EDIT
-#     The RUN CONFIGURATION block. GS_BIN is the Gray-Scott you built with the
-#     Shaheen stack (Miniapps/gray-scott/sites/shaheen/build-gray-scott.sh):
-#     Ascent and Catalyst on, ENABLE_TIMERS=ON. sbatch passes your
-#     environment to the job, so GS_BIN can be set on the command line.
+#     The RUN CONFIGURATION block. GS_BIN is the Catalyst build made by
+#     Miniapps/gray-scott/sites/shaheen/build-gs-catalyst.sh. sbatch passes
+#     your environment to the job, so GS_BIN can be set on the command line.
 #
 # Author: James Kress, <james@jameskress.com>
 #

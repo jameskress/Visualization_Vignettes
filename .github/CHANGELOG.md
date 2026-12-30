@@ -95,6 +95,15 @@ after this one keep the detailed notes from the local validation work.
   programs its own install put there. Two gray-scott builds cannot use one
   prefix or build directory at the same time, and a record withholds values
   that look like a token, a password or a key, or whose names do (#182).
+- Shaheen and Ibex: `build-gs-catalyst.sh` builds Gray-Scott for these
+  vignettes against the site's ParaView 6.2.1 of December 2026, and
+  `MODULES-catalyst.sh` loads that build whatever the module's default is.
+  The Ibex files named the build before, and no longer loaded. On Ibex's
+  CPU nodes, `MODULES-ascent.sh` now finds its Open MPI and GCC, and
+  `build-gs-ascent.sh` builds the checkout it is in, not a fixed one; Shaheen
+  has a `MODULES-ascent.sh` too (#170).
+  On any machine, Gray-Scott's CMake now also refuses an ADIOS2 other than
+  ParaView's when ParaView's is installed apart from it (#182).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on
