@@ -82,8 +82,8 @@ python3 sites/kw61316/run_generator_locally.py \
   a private PID namespace: Open MPI's session directories are named by PID.
 
 It exits 1 if a job fails or an image comparison is over budget. A full
-run at 2 and 4 ranks with `--adios-matrix` is 68 jobs and takes about
-5 minutes on KW61316.
+run at 2 and 4 ranks with `--adios-matrix` is 104 jobs with `--akc` and 100
+without it.
 
 ## Settings file
 
