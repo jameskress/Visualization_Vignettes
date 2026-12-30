@@ -259,7 +259,7 @@ export LD_LIBRARY_PATH=/directory/with/libkombyne.so${LD_LIBRARY_PATH:+:$LD_LIBR
 * `libkombyne.so` must be built with the same MPI as `gray-scott`. The stub does not remove that requirement.
 * Ascent stays off with the stub too: a Kombyne with its own Conduit beside Ascent's is not tested.
 * `metadata.json` records the stub's commit as the backend version and the path of the `libkombyne.so` that was loaded as `implementation_library`.
-* Tested on the workstation only, with Kombyne-lite 1.5 repackaged as a `libkombyne.so`: the images were identical to those of the Kombyne-lite build. Not yet tested with a full Kombyne or with Cray MPICH.
+* Tested on the workstation with Kombyne-lite 1.5 repackaged as a `libkombyne.so`: the images were identical to those of the Kombyne-lite build. With Cray MPICH (Shaheen, two nodes), only the build and the stops on errors are tested, as no Kombyne there works with that MPI. Not yet tested with a full Kombyne.
 
 ### Building Gray-Scott with CMake presets (recommended)
 
