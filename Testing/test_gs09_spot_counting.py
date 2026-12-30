@@ -678,7 +678,8 @@ class Scripts(Temp):
         with open(os.path.join(library, "json.py"), "w") as handle:
             handle.write('raise AssertionError("SRE module mismatch")\n')
         with open(os.path.join(self.dir, "catalyst", "MODULES.sh"), "a") as handle:
-            handle.write("export CATALYST_LIB={0}\n".format(self.without))
+            # declare: a local variable, if the file were loaded in a function.
+            handle.write("declare -x CATALYST_LIB={0}\n".format(self.without))
             handle.write("export PYTHONPATH={0}\n".format(library))
             handle.write("export PYTHON=/none COMMON=/none MODS=/none\n")
             handle.write("set -- /none /none\n")
