@@ -80,7 +80,9 @@ after this one keep the detailed notes from the local validation work.
   100 steps and pvbatch draws two different pictures from them afterwards;
   the verdict checks that the first is the picture drawn in situ, at every
   step, and that every rank count saves the same number of cells.
-  `gs_vignette.py --posthoc-look` draws again from a finished run (#277).
+  `gs_vignette.py --posthoc-look` draws again from a finished run. The in
+  situ suite now fails for any final image without a baseline, not only for
+  one named after a backend (#277).
 - The gsNN verdicts check the build: a run fails when its gray-scott was
   built from other source than the checkout's. Another commit passes when
   git shows the same gray-scott source in both; without git history (an
