@@ -14,13 +14,13 @@
 #
 # EDIT
 #     The RUN CONFIGURATION block. gs03 runs only Catalyst: GS_BIN_CATALYST,
-#     or GS_BIN when that is not set, is the Gray-Scott you built with the
-#     Ibex stack (Miniapps/gray-scott/sites/ibex/) with Catalyst on and
-#     ENABLE_TIMERS=ON. Here Ascent and Catalyst are two builds, so
-#     what you set for gs01 (GS_BIN_CATALYST, GS_MODULES_CATALYST) works
-#     unchanged. sbatch passes your environment to the job, so they can be
-#     set on the command line. The verdict needs a Python 3 with Pillow: set
-#     GS_PYTHON to one if the site modules leave a bare python3.
+#     or GS_BIN when that is not set, is the Catalyst build made by
+#     Miniapps/gray-scott/sites/ibex/build-gs-catalyst.sh. Here Ascent and
+#     Catalyst are two builds, so what you set for gs01 (GS_BIN_CATALYST,
+#     GS_MODULES_CATALYST) works unchanged. sbatch passes your environment to
+#     the job, so they can be set on the command line. The verdict needs a
+#     Python 3 with Pillow: set GS_PYTHON to one if the site modules leave a
+#     bare python3.
 #
 # Author: James Kress, <james@jameskress.com>
 #

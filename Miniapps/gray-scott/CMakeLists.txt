@@ -182,7 +182,7 @@ if(ENABLE_ADIOS2)
   message(STATUS "ADIOS2 features enabled.")
 
   # One ADIOS2 per process (#182, cmake/gs_single_adios2.cmake): Catalyst
-  # loads the ADIOS2 its ParaView ships, so gray-scott must link that one.
+  # loads the ADIOS2 its ParaView uses, so gray-scott must link that one.
   if(ENABLE_CATALYST)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/gs_single_adios2.cmake)
     # find_package in config mode sets ADIOS2_DIR however it found ADIOS2;
@@ -191,10 +191,10 @@ if(ENABLE_ADIOS2)
       message(WARNING "ADIOS2_DIR is empty, so the one-ADIOS2-per-process check (#182) did not run.")
     endif()
     gs_find_second_adios2(_gs_pv_adios2 "${ADIOS2_DIR}" "${VTK_DIR}" "${catalyst_DIR}")
-    option(GS_ALLOW_SECOND_ADIOS2 "Build even though Catalyst's ParaView ships a different ADIOS2" OFF)
+    option(GS_ALLOW_SECOND_ADIOS2 "Build even though Catalyst's ParaView uses a different ADIOS2" OFF)
     if(_gs_pv_adios2 AND NOT GS_ALLOW_SECOND_ADIOS2)
       message(FATAL_ERROR
-        "The ParaView that Catalyst loads ships its own ADIOS2 (${_gs_pv_adios2}), "
+        "The ParaView that Catalyst loads uses the ADIOS2 in ${_gs_pv_adios2}, "
         "but gray-scott is linked against ${ADIOS2_DIR}. Both would load in one "
         "process and the run aborts at exit with heap corruption. Set "
         "-DADIOS2_DIR=${_gs_pv_adios2}, or build Catalyst and ADIOS2 into separate "
@@ -383,6 +383,15 @@ if(GS_COUNT_ALLOCATIONS)
 endif()
 
 add_executable(gray-scott ${SRC_FILES})
+
+# As GS_READER_RUNPATH does for the reader (analysis/CMakeLists.txt): with a
+# DT_RUNPATH, LD_LIBRARY_PATH is searched first, so an inline Catalyst job can
+# load ParaView from a node-local copy (generate_experiments.py
+# --catalyst-stage-inline). Off leaves the linker's default.
+option(GS_SIM_RUNPATH "Link gray-scott with DT_RUNPATH, so LD_LIBRARY_PATH wins" OFF)
+if(GS_SIM_RUNPATH)
+  target_link_options(gray-scott PRIVATE "-Wl,--enable-new-dtags")
+endif()
 
 #------------------------------------------------------------------------------#
 # Linking
