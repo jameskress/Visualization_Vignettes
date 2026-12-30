@@ -174,8 +174,10 @@ void WriterKombyne::write(int step, const GrayScott &sim, int rank, int numRanks
     const kb_return status = kb_simulation_execute(m_pipeline_collection, pipeline_data, KB_HANDLE_NULL);
     if (status != KB_RETURN_OKAY)
     {
-        std::cerr << "[gray-scott rank " << rank << "] Kombyne execute failed at step " << step
-                  << "; see Kombyne's message above. Stopping the run." << std::endl;
+        // One string, so ranks that fail together do not split each other's message.
+        std::cerr << "[gray-scott rank " + std::to_string(rank) + "] Kombyne execute failed at step " +
+                         std::to_string(step) + "; see Kombyne's message above. Stopping the run.\n"
+                  << std::flush;
         MPI_Abort(MPI_COMM_WORLD, 1);
     }
     const auto t2 = clock::now();

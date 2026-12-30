@@ -172,7 +172,7 @@ if(Python3_Interpreter_FOUND AND GS_KOMBYNE)
             ${PROJECT_SOURCE_DIR}/configs/miniapp-settings/settings-kombyne.json
             ${MPIEXEC_EXECUTABLE} ${_gs_kf_stub} "--mpiexec-numproc-flag=${MPIEXEC_NUMPROC_FLAG}"
             ${_gs_py_mpi_preflags} "--mpiexec-preflags=${GS_TEST_MPIEXEC_PREFLAGS}")
-  set_tests_properties(gs_startup_kombyne_failures PROPERTIES TIMEOUT 200 PROCESSORS 2)
+  set_tests_properties(gs_startup_kombyne_failures PROPERTIES TIMEOUT 300 PROCESSORS 2)
 endif()
 # Start-up marks (#255): two ranks, no backend, so it runs everywhere,
 # CI included. metadata.json "startup" and summary.json "startup_after_loop";

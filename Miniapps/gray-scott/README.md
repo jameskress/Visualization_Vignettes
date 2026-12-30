@@ -396,7 +396,7 @@ The in transit reader writes the same record (build, host, platform, libraries) 
 * **MPI:** library version, rank count, 3D decomposition, rank 0's local block size.
 * **Problem:** `L`, steps, plotgap, F, k, Du, Dv, dt, noise, seed, the restart step, and `restart_read_s` (slowest rank's checkpoint read, seconds).
 * **Inputs:** the settings file path and its full contents, the command line.
-* **Backend:** output type, backend version, its script or configuration file, for Catalyst the implementation and the path of the implementation library it loaded, and `overwrite_last_step` as in effect (a backend can turn the requested setting off: ADIOS2 does for SST, and `catalyst_insitu` scripts name their own files).
+* **Backend:** output type, backend version, its script or configuration file, for Catalyst the implementation and the path of the implementation library it loaded (for Kombyne through the API stub, the path of `libkombyne.so`), and `overwrite_last_step` as in effect (a backend can turn the requested setting off: ADIOS2 does for SST, and `catalyst_insitu` scripts name their own files).
 * **Start-up** (`startup`, version 5): when each rank reached each point before the first step, as a Unix time in seconds (`clock` is `"unix_s"`, from the system clock, so it compares with the job script's own timestamps), reduced to `min` and `max` over the ranks in one `MPI_Allreduce` before this file is written. In order:
 
   | Mark | Taken |

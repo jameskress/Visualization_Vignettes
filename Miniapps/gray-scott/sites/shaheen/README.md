@@ -192,7 +192,8 @@ Kombyne jobs on 32 nodes (1,024 ranks, the footnote in
 64 ranks. Running Kombyne at scale here needs a build of the full Kombyne
 from source against Cray MPICH. `ENABLE_KOMBYNE_STUB` (build and run guide,
 Kombyne) is the option meant for such a library; it is not tested here yet,
-and `generate_experiments.py` does not count a stub build as having Kombyne.
+and `generate_experiments.py` does not count a stub build, recorded as
+`kombynestub`, as having Kombyne.
 
 So Paper 1 on Shaheen has no Kombyne points. `generate_experiments.py`
 reads the backend list that `gray-scott` records at build time

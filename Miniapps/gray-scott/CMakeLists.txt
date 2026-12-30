@@ -248,7 +248,16 @@ if(ENABLE_KOMBYNE_STUB)
   set(GS_KOMBYNE_STUB_COMMIT "unknown")
   find_package(Git QUIET)
   if(GIT_FOUND AND EXISTS "${KOMBYNE_STUB_DIR}/.git")
-    execute_process(COMMAND ${GIT_EXECUTABLE} describe --always --dirty --exclude=* WORKING_DIRECTORY "${KOMBYNE_STUB_DIR}"
+    # Drop GIT_DIR and the like (a git hook sets them): they would name another
+    # repository's commit. The two kept carry settings such as safe.directory,
+    # as in cmake/gs_build_info.cmake.
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --local-env-vars
+      OUTPUT_VARIABLE _kb_env OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    string(REPLACE "\n" ";" _kb_env "${_kb_env}")
+    list(REMOVE_ITEM _kb_env GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS)
+    list(TRANSFORM _kb_env PREPEND "--unset=")
+    set(_kb_git ${CMAKE_COMMAND} -E env ${_kb_env} ${GIT_EXECUTABLE})
+    execute_process(COMMAND ${_kb_git} describe --always --dirty --exclude=* WORKING_DIRECTORY "${KOMBYNE_STUB_DIR}"
       OUTPUT_VARIABLE _kb_commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _kb_rc)
     if(_kb_rc EQUAL 0)
       set(GS_KOMBYNE_STUB_COMMIT "${_kb_commit}")
@@ -257,7 +266,7 @@ if(ENABLE_KOMBYNE_STUB)
     file(GLOB _kb_sources "${KOMBYNE_STUB_DIR}/kombyne_stub/*" "${KOMBYNE_STUB_DIR}/include/kombyne/*")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_kb_sources})
     foreach(_kb_ref HEAD logs/HEAD)
-      execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --git-path ${_kb_ref} WORKING_DIRECTORY "${KOMBYNE_STUB_DIR}"
+      execute_process(COMMAND ${_kb_git} rev-parse --git-path ${_kb_ref} WORKING_DIRECTORY "${KOMBYNE_STUB_DIR}"
         OUTPUT_VARIABLE _kb_file OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
       get_filename_component(_kb_file "${_kb_file}" ABSOLUTE BASE_DIR "${KOMBYNE_STUB_DIR}")
       if(EXISTS "${_kb_file}")

@@ -221,7 +221,8 @@ wait
   `libcatalyst-<implementation>.so` that was loaded. `backend.version` is
   only the Catalyst API and VTK, the same for every AdiosCatalyst build, and
   AdiosCatalyst v0.1 has no version of its own, so the install path is what
-  names the build.
+  names the build. (A Kombyne API stub build records its `libkombyne.so` in
+  `implementation_library`.)
 
 Checked on the workstation (ParaView 6.2.1, ADIOS2 2.13 `release_213`
 8d7270164, AdiosCatalyst v0.1): at 64^3, the ghost-aware counts and the
