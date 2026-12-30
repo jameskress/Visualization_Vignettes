@@ -859,6 +859,12 @@ class RunLocal(Temp):
         self.assertEqual(["--insitu-run" in c for c in calls], [False, True])
         self.assertEqual(self.after(calls[1], "--insitu-status"), "78")
 
+    def test_a_blank_list_of_rank_counts_is_refused(self):
+        proc, calls, _ = self.sweep(" ")
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("RANKS", proc.stdout)
+        self.assertEqual(calls, [])
+
     def test_the_in_situ_run_has_a_status_of_its_own(self):
         for status, reference in ((3, "catalyst_np1"), (78, None)):
             with self.subTest(status=status):

@@ -41,6 +41,10 @@ export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 COMMON="$HERE/../common/gs_vignette.py"
 RANKS="${RANKS:-1 2 4}"
+if [ -z "${RANKS//[[:space:]]/}" ]; then
+  echo "ERROR: RANKS holds no rank count" >&2
+  exit 2
+fi
 OUT="${GS_OUTPUT:-$HERE/output}"
 PYTHON="${GS_PYTHON:-python3}"
 # A ParaView module can point PYTHONPATH at the library of ParaView's own
