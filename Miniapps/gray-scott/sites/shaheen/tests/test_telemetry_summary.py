@@ -311,6 +311,29 @@ class CountersRepeatNotPooled(unittest.TestCase):
         out = corpus_index.summarize_repeats(rows)
         self.assertEqual([(o["config"], o["runs"]) for o in out], [("c", 2)])
 
+    def test_runs_launched_differently_are_summarised_apart(self):
+        # From two results directories, read by the keys the generator writes.
+        rows = []
+        for settings in (
+            {},
+            {"fixed_addresses": True},
+            {"catalyst_stage": {"enabled": True}},
+        ):
+            tmp = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+            os.makedirs(os.path.join(tmp, "c_r01"))
+            with open(os.path.join(tmp, "c_r01", "settings.json"), "w") as f:
+                json.dump(settings, f)
+            rows.append(corpus_index.index_run(tmp, "c_r01"))
+        out = corpus_index.summarize_repeats(rows)
+        self.assertEqual(
+            [
+                (o["config"], o["fixed_addresses"], o["catalyst_staged"], o["runs"])
+                for o in out
+            ],
+            [("c", False, False, 1), ("c", False, True, 1), ("c", True, False, 1)],
+        )
+
 
 # ---- CodeRabbit on #262 (each failed before its fix)
 

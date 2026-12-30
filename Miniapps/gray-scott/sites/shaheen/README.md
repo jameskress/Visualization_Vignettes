@@ -717,7 +717,8 @@ back. It appends one line per submission (time, seed, run, nodes, Slurm job)
 to `<results-dir>/submissions.tsv`.
 
 `corpus_index.py` writes `<prefix>_repeats.csv` next to the index: per
-configuration, the number of runs and, for the reader and writer step,
+configuration (one row for each way it was launched: `fixed_addresses`,
+`catalyst_staged`), the number of runs and, for the reader and writer step,
 `Vis_Time`, `ADIOS_Wait` and io times, the median, minimum, maximum, spread
 and the outlier runs (further from the median than 3 scaled median absolute
 deviations, at least 10% of the median and at least 50 ms). With only two
@@ -1472,6 +1473,9 @@ python3 run_catalog.py --db <sweep>/catalog.sqlite \
   each library directory to a named build, with a timeline by start time for
   a path swapped in place; a directory it does not know is kept as found and
   listed by `--query unregistered`.
+* **Layout**: how the job was launched (CPUs per task, thread settings,
+  sampler, fixed addresses, a staged Catalyst, `--counters`). Compare timings
+  only between runs with the same `stack_id` and `layout_id`.
 * **Issues**: registry conditions on components, layout, settings, nodes or
   run id, each with an effect: `invalid` (the numbers cannot be used),
   `biased` (usable with a caveat) or `note`. `valid` = completed and no
@@ -2064,7 +2068,8 @@ modules pages hundreds of shared libraries in from Lustre. At 64 + 4 nodes
 the slices' step 0 took 21.4 s, of which 11 s were imports (13.2k major page
 faults on one reader rank); `strace` shows only 1.5 s in file system calls,
 because the page-ins of `mmap`ed libraries are not system calls. Node page
-cache left by an earlier job did not predict a fast or slow run.
+cache left by an earlier job did not predict a fast or slow run; within one
+job, a second run on the same nodes does start fast ("Staging inline runs").
 
 `generate_experiments.py --catalyst-stage` copies ParaView's `lib/` to
 `/tmp/gs-catalyst-<job ID>` (local disk on Shaheen compute nodes, not tmpfs)
@@ -2082,9 +2087,11 @@ telemetry's `ldd.txt` shows the job-wide environment). The reader then loads Cat
 `LD_LIBRARY_PATH`. `catalyst_lib_path` in the run's settings stays the
 Lustre install, which names the build; `catalyst_stage` beside it records
 the method, the directory, the tarball and its sha256, and the generator
-refuses to mix staged and unstaged runs in one results directory. Only in
-transit Catalyst readers launched as one MPMD `srun` are staged: the
-two-step launch does not fix which nodes the reader gets.
+refuses to put staged and unstaged runs of one configuration in one results
+directory (`corpus_index.py` summarises them apart). In
+transit, only Catalyst readers launched as one MPMD `srun` are staged: the
+two-step launch does not fix which nodes the reader gets. Inline Catalyst
+runs are staged with `--catalyst-stage-inline` ("Staging inline runs" below).
 
 A staged job names each program's nodes: the job's first nodes for the
 simulation and its last for the readers, given as `--nodelist` to both parts
@@ -2133,7 +2140,8 @@ The methods: `tar` has each reader node read the tarball from Lustre,
 nodes get nothing) and each node unpacks it, `auto` picks `sbcast` from
 `CATALYST_STAGE_SBCAST_MIN_NODES` (128) reader nodes. That threshold is an
 estimate: at 32 reader nodes `tar` took 1.2 to 3.9 s and `sbcast` 8.3 to
-8.8 s, and neither has been timed above 32. Those times are from before each
+8.8 s, and `sbcast` has not been timed above 32 (`tar` has, for inline runs,
+below). Those times are from before each
 node checked the tarball's sha256 and the job recorded `ldd`; with both, at
 4 reader nodes, `tar` took 4.5 s and `sbcast` 10.1 s, and the frames stayed
 identical.
@@ -2157,6 +2165,104 @@ state is unchanged, and the isosurface's first step still costs 6 to 7 s
 more than its later ones. At 64 + 4 nodes the slices' step 0 went from 21.4 s
 to 6.5 to 7.8 s with an earlier, partial stage (46 libraries still from
 Lustre); the fully staged isosurface's step 0 was 20.3 to 20.5 s.
+
+### Staging inline runs
+
+`--catalyst-stage-inline`, given with `--catalyst-stage`, also stages the
+inline Catalyst runs: the copy goes to all of the run's nodes, and the
+simulation loads ParaView from it. Build `gray-scott` with
+`-DGS_SIM_RUNPATH=ON` (the generator checks); `GS_READER_RUNPATH` does the
+same for the reader. Both are off by default.
+
+An inline run pays the start-up on every rank: ParaView is loaded in
+`create_writer` and in the first output. Measured on 28 Dec 2026 with jobs
+this generator wrote (`--catalyst-stage tar --catalyst-stage-inline
+--fixed-addresses` against neither; set-up plus first output, one run each):
+
+| Run | ParaView on Lustre (s) | Staged (s) | Copy (s) |
+| :--- | ---: | ---: | ---: |
+| 8 nodes, 1024^3, slices | 43.7 | 3.0 | 4.4 |
+| 8 nodes, 1024^3, isosurface | 43.9 | 3.3 | 4.4 |
+| 256 nodes, 4096^3, slices | 62.0 | 3.7 | 7.0 |
+
+* The copy time includes the sha256 check of the tarball on every node.
+* The images of each pair were byte-identical.
+* Hand-written test jobs on nodes that had not loaded ParaView before gave
+  49.3 to 64.7 s from Lustre (5 runs) and 2.7 to 2.9 s staged (2 runs) at 8
+  nodes, and 61.8 s and 3.1 s at 256 nodes.
+* `tar` is the method measured here. `sbcast`, which `auto` picks from 128
+  nodes, has run inline once, at 8 nodes: the copy took 10.4 s and the images
+  were identical. Give `--catalyst-stage tar` for large inline runs until
+  `sbcast` has been timed at that size.
+* A start-up time is comparable only between runs on nodes in the same state:
+  a second run on the same nodes found the files in memory and started in 3.5
+  to 4.6 s from Lustre too at 8 nodes. At 256 nodes it still took 27 to 30 s
+  (3 runs).
+* With `DT_RPATH` instead of `DT_RUNPATH`, 92 ParaView files still came from
+  Lustre and the start-up was 10.6 to 13.9 s.
+* The first few outputs after the start are slower in a staged run: at 256
+  nodes the second and third took 0.72 to 0.73 s against 0.68 to 0.69 s with
+  the same program loading ParaView from Lustre. From the seventh on there is
+  no clear difference: 0.648 to 0.663 s against 0.647 to 0.651 s (21 outputs
+  a run, 3 staged runs and 4 from Lustre). Runs with 2 or 3 outputs measure
+  the slower ones.
+* The `RUNPATH` build itself costs about 2% per later output (0.613 s against
+  0.602 s at 8 nodes, 3 runs or more each), staged or not. The one library
+  that differs is `libz`, which compresses the PNG and then comes from
+  ParaView's build instead of Ascent's: the likely cause, not a proven one.
+  Compare runs of one build.
+* Not measured above 256 nodes.
+
+## One slow rank
+
+In 49 of the 253 valid Paper 2 runs checked on 28 Dec 2026, a normal step
+took over 1.4 times the fastest at that size. In the 27 of them traced (up to
+1024 nodes) one or two ranks computed the stencil 2 to 2.6 times slower than
+the rest (4.2 times in one run), usually for the whole run, and every other
+rank waited for them. It was a different node nearly every time, and more
+ranks mean more chances: none at 64 nodes or fewer, 17 of 36 at 2048.
+
+The cause found on one node is the address space randomization of Linux.
+It puts each process's stack at a random address, and the stencil reads a few
+values on the stack, in the `GrayScott` object and in the program's constants
+for every cell. At some addresses two of them collide in the L1 cache's way
+predictor, which on AMD's Zen cores uses a hash of the address, and they keep
+evicting each other:
+
+* The stencil with its stack at 9 million random addresses was slow at some
+  of them every time (up to 5 times), and normal again with the stack one
+  4 KB page away. One group of slow addresses fits the published hash
+  (bits 12^27, 13^26, 14^25, 16^21, 17^22, 18^23).
+* In 1.5 million starts without randomization, the only lasting slow ones
+  were 12 on a single core, which looks like a disturbance on that core.
+* A slow rank caught in a 256-node run had a normal clock and the
+  instruction count of its other launches, but more than twice their L1
+  misses, and its core was fine in the seven other launches. The addresses
+  of a slow rank in a full run have not been recorded, so for the sweep's
+  runs the cause is inferred from these signs.
+
+`generate_experiments.py --fixed-addresses` starts both programs with
+`setarch x86_64 -R`, which turns the randomization off for them alone. The
+run's settings record `fixed_addresses`, and the generator refuses to put
+repeats of one configuration with and without it in one results directory.
+Off by default; Paper 1 jobs and the initialisations never get it.
+
+It removes the lottery between ranks, not every unlucky layout. The stack
+still moves with the size of the environment and the arguments, which differ
+between configurations, and the 1.5 million starts had practically one
+layout. All ranks of a run then share nearly one layout, so an unlucky one
+would slow every rank, in every repeat of that configuration, and look like
+a cost of its backend. The risk is small: of the 9 million stack addresses,
+1 in 1,200 slowed the stencil by a quarter or more and 1 in 21,000 by 60% or
+more. These rates are from a test program and do not predict how many slow
+ranks a full run has: 1 in 21,000 would be about six among the 131,072 ranks
+of a 2048-node run, and the 16 such runs scanned on 29 Dec 2026 had none to
+two that slow. Check for an unlucky layout by comparing the median stencil time of a
+configuration with the baseline at the same size.
+
+To find a slow rank in a run, compare the ranks' `t.stencil` in
+`perf/*/steps/*.jsonl` (packed into `perf.tar.gz` once the run is reduced):
+halo and total step times are high on every rank, because all of them wait.
 
 ## Inline Catalyst hang
 
