@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Tests for sites/kw61316/run_generator_locally.py, which runs this
+generator's jobs at 64^3 on a workstation before they go to Shaheen III.
+
+It is here, not under sites/kw61316, because a change to the generator breaks
+it: on 30 Dec 2026 it stopped on options the generator had gained, and behind
+that it started the 2048^3 and 4096^3 initialisations of studies it did not
+know. mpirun is a stub that records its command line and draws an empty image.
+No signals are sent.
+"""
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GS = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+RUNNER = os.path.join("sites", "kw61316", "run_generator_locally.py")
+GENERATOR = os.path.join("sites", "shaheen", "2026-WOIV-scripts")
+
+
+class LocalRunner(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="vv-local-runner-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.calls = os.path.join(self.tmp, "calls.txt")
+        os.makedirs(os.path.join(self.tmp, "bin"))
+        os.makedirs(os.path.join(self.tmp, "aac"))
+        self.stub(
+            "bin/mpirun",
+            f'echo "$@" lib_dir=$CATALYST_LIB_DIR >> {self.calls}\n: > data/image.png',
+        )
+        self.stub("aac/gray-scott", "exit 0")
+
+    def stub(self, name, body):
+        path = os.path.join(self.tmp, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/bash\n" + body + "\n")
+        os.chmod(path, 0o755)
+
+    def run_it(self, *flags, gs=GS):
+        env = dict(os.environ)
+        env["PATH"] = os.path.join(self.tmp, "bin") + os.pathsep + env["PATH"]
+        self.work = os.path.join(self.tmp, "work")
+        cmd = [sys.executable, os.path.join(gs, RUNNER), "--ranks", "2"]
+        cmd += ["--aac", os.path.join(self.tmp, "aac"), "--work", self.work]
+        cmd += ["--catalyst-lib", "/nonexistent", *flags]
+        return subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
+
+    def started(self):
+        """The run directories whose settings an mpirun was given."""
+        if not os.path.exists(self.calls):
+            return []
+        with open(self.calls) as f:
+            words = f.read().split()
+        key = "--settings-file="
+        return [os.path.dirname(w[len(key) :]) for w in words if w.startswith(key)]
+
+    def test_every_job_it_runs_is_small(self):
+        r = self.run_it()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        names = [os.path.basename(d) for d in self.started()]
+        self.assertEqual(
+            [n for n in names if n.startswith("init_")], ["init_N0001_L64"]
+        )
+        # Everything it generates, in its own order; none silently left out.
+        made = os.listdir(os.path.join(self.work, "np2", "results"))
+        self.assertEqual(sorted(names), sorted(made))
+        for part in ("paper1_", "paper2_strong_", "paper2_weak_", "xport_"):
+            self.assertTrue(any(n.startswith(part) for n in names), part)
+        self.assertEqual([n for n in names if n.endswith("_r01")], [])
+        for d in self.started():
+            with open(os.path.join(d, "settings.json")) as f:
+                self.assertEqual(json.load(f)["L"], 64, d)
+
+    def test_only_selects_jobs_by_name(self):
+        r = self.run_it("--only", "strong_N0001_catalyst_render")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(
+            [os.path.basename(d) for d in self.started()],
+            ["init_N0001_L64", "paper2_strong_N0001_catalyst_render"],
+        )
+
+    def test_the_scripts_can_find_paraviews_plugins(self):
+        """The Shaheen jobs export CATALYST_LIB_DIR; without it the isosurface
+        script does not find the AcceleratedAlgorithms plugin."""
+        r = self.run_it("--only", "strong_N0001_catalyst_isosurface")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(self.calls) as f:
+            for call in f:
+                self.assertIn("lib_dir=/nonexistent", call.split())
+                self.assertIn("-x CATALYST_LIB_DIR ", call)
+
+    def test_a_study_it_does_not_know_stops_it_before_any_job(self):
+        gs = os.path.join(self.tmp, "repo", "Miniapps", "gray-scott")
+        os.makedirs(os.path.join(gs, "sites", "kw61316"))
+        for name in os.listdir(GS):
+            if name != "sites":
+                os.symlink(os.path.join(GS, name), os.path.join(gs, name))
+        shutil.copy(os.path.join(GS, RUNNER), os.path.join(gs, RUNNER))
+        shutil.copytree(os.path.join(GS, GENERATOR), os.path.join(gs, GENERATOR))
+        path = os.path.join(gs, GENERATOR, "generate_experiments.py")
+        with open(path) as f:
+            text = f.read()
+        known = "in PIPE_CONFIGS:"
+        self.assertEqual(text.count(known), 1)
+        with open(path, "w") as f:
+            f.write(text.replace(known, 'in [("new", 64, 2048, 4)]:'))
+        r = self.run_it(gs=gs)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("init_N0064_L2048 (2048^3)", r.stderr)
+        self.assertEqual(self.started(), [])
+        self.assertTrue(glob.glob(os.path.join(self.work, "np2", "results", "init_*")))
+
+
+if __name__ == "__main__":
+    unittest.main()

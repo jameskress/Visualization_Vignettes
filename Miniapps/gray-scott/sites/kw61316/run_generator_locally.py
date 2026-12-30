@@ -34,6 +34,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 GSDIR = HERE.parent.parent
 GENERATOR = GSDIR / "sites/shaheen/2026-WOIV-scripts/generate_experiments.py"
+GRID = 64  # cells per side: every job here, the initialisation included
 PIXEL_TOL = 24  # out of 255
 PIXEL_BUDGET = 0.001  # fraction of pixels allowed above PIXEL_TOL
 # Over budget for a known reason: reported, not failed. Paper 1's Catalyst
@@ -99,6 +100,7 @@ env.update(
     VTK_DEFAULT_OPENGL_WINDOW="vtkEGLRenderWindow",
     OMP_NUM_THREADS="2",
     CATALYST_IMPLEMENTATION_PATHS=args.catalyst_lib,
+    CATALYST_LIB_DIR=args.catalyst_lib,  # as the Shaheen jobs: ParaView's plugins
     CATALYST_IMPLEMENTATION_NAME="paraview",
     SST_VERBOSE="0",
     ADIOS2_LOG_LEVEL="1",
@@ -113,6 +115,8 @@ MPI = [
     "-x",
     "CATALYST_IMPLEMENTATION_PATHS",
     "-x",
+    "CATALYST_LIB_DIR",
+    "-x",
     "CATALYST_IMPLEMENTATION_NAME",
 ]
 
@@ -123,37 +127,58 @@ def generate(results, ranks):
     sizing = "p1_nodes, p1_grid, p1_stage = 64, 2048, 4"
     if sizing not in src:
         sys.exit(f"Paper 1 sizing line not found in {GENERATOR}")
-    src = src.replace(sizing, "p1_nodes, p1_grid, p1_stage = 1, 64, 1")
+    src = src.replace(sizing, f"p1_nodes, p1_grid, p1_stage = 1, {GRID}, 1")
     ns = {"__name__": "generate_experiments"}
     exec(compile(src, str(GENERATOR), "exec"), ns)
     ns["SYSTEM_CONFIG"]["mpi_per_node"] = ranks
     ns["GLOBAL_SETTINGS"].update(
         init_steps=300, run_steps=61, paper1_run_steps=61, plotgap=20
     )
-    ns["INIT_NODE_MAP"][64] = 1
-    ns["STRONG_SCALING_NODES"], ns["STRONG_GRID"] = [1], 64
-    ns["WEAK_SCALING_CONFIGS"] = [(1, 64)]
-    ns["TRANSIT_CONFIGS"] = [("small", 1, 64, 1)]
-    ns["TRANSIT_SWEEP_CONFIGS"] = []
-    ns["XPORT_CONFIGS"] = [("f016", 1, 64, 1)]  # #72 step 1 matrix, one small size
+    ns["INIT_NODE_MAP"][GRID] = 1
+    ns["STRONG_SCALING_NODES"], ns["STRONG_GRID"] = [1], GRID
+    ns["WEAK_SCALING_CONFIGS"] = [(1, GRID)]
+    ns["TRANSIT_CONFIGS"] = [("small", 1, GRID, 1)]
+    ns["XPORT_CONFIGS"] = [("f016", 1, GRID, 1)]  # #72 step 1 matrix, one small size
     ns["XPORT_RUN_STEPS"] = 61
+    # Studies that repeat the jobs above at scale: none here. Two of them make
+    # their initialisation even with no runs, hence the grids.
+    ns["SCALE_GRID"] = ns["ADIOS_SWEEP_GRID"] = GRID
+    for study in ("TRANSIT_SWEEP", "SCALE", "ADIOS_SWEEP", "PIPE"):
+        ns[study + "_CONFIGS"] = []
     ns["CATALYST_LIB_PATH"] = args.catalyst_lib
-    gargs = argparse.Namespace(
-        repo_path=str(GSDIR.parent.parent),
-        bin_path=args.aac,
-        results_dir=str(results),
-        output_dir=str(results.parent / "scripts"),
-        account="local",
-        perf_env="/nonexistent",
-        # Paper 1's Kombyne jobs only when there is a Kombyne build to run them.
-        with_kombyne=bool(args.akc),
+    # The generator's own command line, so that every option it reads exists.
+    gargs = ns["build_parser"]().parse_args(
+        [
+            f"--repo-path={GSDIR.parent.parent}",
+            f"--bin-path={args.aac}",
+            f"--results-dir={results}",
+            f"--output-dir={results.parent / 'scripts'}",
+            "--account=local",
+            "--perf-env=/nonexistent",
+            "--repeats=1",
+        ]
     )
+    # Paper 1's Kombyne jobs only when there is a Kombyne build to run them.
+    gargs.with_kombyne = bool(args.akc)
     cwd = os.getcwd()
     os.chdir(results.parent)
     try:
         ns["generate_scripts"](gargs)
     finally:
         os.chdir(cwd)
+    # A study added to the generator and not above would start its full-size
+    # runs, and their checkpoints, on this machine.
+    big = {}
+    for f in sorted(results.glob("*/settings.json")):
+        grid = json.loads(f.read_text())["L"]
+        if grid != GRID:
+            big[f.parent.name] = grid
+    if big:
+        sys.exit(
+            f"The generator made jobs that are not {GRID}^3; nothing was run. "
+            "Shrink or empty their configuration in generate(): "
+            + ", ".join(f"{name} ({grid}^3)" for name, grid in big.items())
+        )
 
 
 def add_adios_matrix(results):
@@ -263,12 +288,7 @@ def run_all(ranks):
         add_adios_matrix(results)
     ids = sorted(p.name for p in results.iterdir() if p.is_dir())
     jobs = [i for i in ids if i.startswith("init_")]
-    jobs += [
-        i
-        for i in ids
-        if i.startswith(("paper1_", "paper2_strong", "paper2_transit", "xport_"))
-        and args.only in i
-    ]
+    jobs += [i for i in ids if i not in jobs and args.only in i]
     ok = True
     print(f"== {ranks} ranks", flush=True)
     for i in jobs:
