@@ -146,6 +146,10 @@ class Scripts(unittest.TestCase):
             with self.subTest(signal=sig.name):
                 for p in pids:
                     p.unlink(missing_ok=True)
+                # Bash cannot trap a signal ignored at its start, as nohup or
+                # & leave it: one handled here is back to its default there.
+                old = signal.signal(sig, lambda *_: None)
+                self.addCleanup(signal.signal, sig, old)
                 script = subprocess.Popen(
                     ["bash", str(RUN), str(self.d / f"run-{sig.name}")],
                     env=self.env,
