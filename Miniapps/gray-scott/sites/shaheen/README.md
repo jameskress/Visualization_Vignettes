@@ -1448,8 +1448,8 @@ even number, the faster of the middle two, so a bar without its set-up part
 can be lower than the median in the scaling plots. The plots stop if the runs
 differ in their number of steps. The extra run of `--counters` is left out,
 and a run where a rank did not log every step is reported as failed. A run
-whose `perf/` was archived is reported as failed, so restore that first: `tar
--xzf <run>/perf.tar.gz -C <run>`.
+whose `perf/` was archived is reported as failed, so restore that first:
+`tar -xzf <run>/perf.tar.gz -C <run>`.
 
 ## Run catalog (#253)
 
