@@ -541,8 +541,9 @@ phase makes it true; update the line when that changes)
 * **Look at the slowest rank before comparing step times.** One rank of a
   large run can compute about 2.5 times slower for its whole life, probably
   because of an unlucky stack address, and every rank waits for it, so a
-  single run's step time can double by chance. Compare the ranks' stencil times first, and launch timing runs with
-  `--fixed-addresses` (`sites/shaheen/README.md`, "One slow rank";
+  single run's step time can double by chance. Compare the ranks' stencil
+  times first, and launch timing runs with `--fixed-addresses`
+  (`sites/shaheen/README.md`, "One slow rank";
   `StagedInlineAndFixedAddresses`).
 * **A job's node-local `/tmp` directory is made private and checked.**
   Another job on the node may have made the path first: create it with

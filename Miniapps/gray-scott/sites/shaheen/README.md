@@ -1435,6 +1435,9 @@ python3 run_catalog.py --db <sweep>/catalog.sqlite \
   each library directory to a named build, with a timeline by start time for
   a path swapped in place; a directory it does not know is kept as found and
   listed by `--query unregistered`.
+* **Layout**: how the job was launched (CPUs per task, thread settings,
+  sampler, fixed addresses, a staged Catalyst). Compare timings only between
+  runs with the same `stack_id` and `layout_id`.
 * **Issues**: registry conditions on components, layout, settings, nodes or
   run id, each with an effect: `invalid` (the numbers cannot be used),
   `biased` (usable with a caveat) or `note`. `valid` = completed and no
@@ -2217,8 +2220,8 @@ more. Check it by comparing the median stencil time of a configuration with
 the baseline at the same size.
 
 To find a slow rank in a run, compare the ranks' `t.stencil` in
-`perf/*/steps/*.jsonl` (packed into `perf.tar.gz` once the run is reduced): halo and total step times are high on every rank,
-because all of them wait.
+`perf/*/steps/*.jsonl` (packed into `perf.tar.gz` once the run is reduced):
+halo and total step times are high on every rank, because all of them wait.
 
 ## Inline Catalyst hang
 

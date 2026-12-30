@@ -423,6 +423,24 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(rows[RUN]["stack_source"], "metadata")
         self.assertIsNone(rows[RUN]["c_openmp"])
 
+    def test_launch_options_are_part_of_the_layout(self):
+        # --fixed-addresses and --catalyst-stage change timings, and the
+        # job-wide ldd capture (the stack) shows neither (/code-review of #300).
+        script = "srun -n 4 \\\n    $EXE_SIM \\\n"
+        plain = rc._layout(script, {"catalyst_stage": {"enabled": False}})
+        self.assertEqual(plain, rc._layout(script, {}))
+        # Unset options add no key, so earlier catalogs' layout_ids still hold.
+        self.assertNotIn("fixed_addresses", plain)
+        self.assertNotIn("catalyst_staged", plain)
+        ids = {rc._short_hash(plain)}
+        for settings in (
+            {"fixed_addresses": True},
+            {"catalyst_stage": {"enabled": True, "method": "tar"}},
+            {"fixed_addresses": True, "catalyst_stage": {"enabled": True}},
+        ):
+            ids.add(rc._short_hash(rc._layout(script, settings)))
+        self.assertEqual(len(ids), 4)
+
 
 if __name__ == "__main__":
     unittest.main()
