@@ -49,7 +49,13 @@ OUT="${GS_OUTPUT:-$HERE/output}"
 # module set can leave a bare system python3 on PATH; set GS_PYTHON to one
 # that has Pillow.
 PYTHON="${GS_PYTHON:-python3}"
-if ! "$PYTHON" -c "import PIL" 2>/dev/null; then
+# A ParaView module can point PYTHONPATH at the library of ParaView's own
+# Python, with which a Python of another version stops ("SRE module mismatch").
+# Then -E, which ignores the PYTHON* variables, starts this one. The launcher
+# always gets -E: it needs no package, and hands the variables on to the run.
+CHECK=("$PYTHON")
+"$PYTHON" -c "import json, PIL" 2>/dev/null || CHECK+=(-E)
+if ! "${CHECK[@]}" -c "import json, PIL" 2>/dev/null; then
   echo "ERROR: $PYTHON has no Pillow; set GS_PYTHON to a Python 3 that does" >&2
   exit 2
 fi
@@ -109,7 +115,7 @@ for ranks in $RANKS; do
   args=()
   for variant in $VARIANTS; do
     run="$OUT/runs/${variant}_np${ranks}"
-    launch=("$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant "$variant"
+    launch=("$PYTHON" -E "$COMMON" --vignette-dir "$HERE" --variant "$variant"
       --ranks "$ranks" --work "$run")
     # A build of this backend alone brings its own environment, which only
     # this launch runs in (a subshell), so one backend's modules never reach
@@ -133,7 +139,7 @@ for ranks in $RANKS; do
     args+=(--run "$variant=$run" --sim-status "$variant=$?")
     [ -n "$first" ] && args+=(--reference-run "$variant=$OUT/runs/${variant}_np${first}")
   done
-  "$PYTHON" "$HERE/gs01_validate.py" --ranks "$ranks" "${args[@]}" \
+  "${CHECK[@]}" "$HERE/gs01_validate.py" --ranks "$ranks" "${args[@]}" \
     --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1
   # Not one with a refused launch (78): its directory may hold an old run.
   [ -z "$first" ] && [[ "${args[*]} " != *"=78 "* ]] && first="$ranks"

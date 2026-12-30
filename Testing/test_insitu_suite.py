@@ -750,6 +750,42 @@ class EndToEnd(unittest.TestCase):
                     record["machine_info"]["node"], uname.node if kept else None
                 )
 
+    def test_python_e_reaches_the_child(self):
+        # `python -E test_suite.py` is for a shell whose PYTHONPATH belongs to
+        # ParaView's Python; run_tests.py starts in the same shell (#311).
+        library = os.path.join(self.root, "library")
+        os.makedirs(library)
+        with open(os.path.join(library, "json.py"), "w") as handle:
+            handle.write('raise AssertionError("SRE module mismatch")\n')
+        code = (
+            "import subprocess, sys\n"
+            "sys.path.insert(0, sys.argv.pop(1))\n"
+            "import test_suite\n"
+            "args = test_suite.build_parser().parse_args("
+            "['.', '--test_type', 'insitu', '--machine_name', 'site-a'])\n"
+            "cmd, script = test_suite.build_run_command('gs99_demo', args)\n"
+            "at = cmd.index(script)\n"
+            "sys.exit(subprocess.call(cmd[:at + 1] + ['--help']))\n"
+        )
+        env = dict(os.environ, PYTHONPATH=library)
+        proc = subprocess.run(
+            [sys.executable, "-E", "-c", code, HERE],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        # Without -E, PYTHONPATH is the caller's choice and stays in force.
+        cmd, script = test_suite.build_run_command(
+            self.vignette,
+            test_suite.build_parser().parse_args(
+                [self.root, "--test_type", "insitu", "--machine_name", "site-a"]
+            ),
+        )
+        self.assertEqual("-E" in cmd, bool(sys.flags.ignore_environment))
+        self.assertIn(cmd.index(script), (1, 2))
+
     def test_the_machine_baseline_is_offered_to_the_validator(self):
         args = test_suite.build_parser().parse_args(
             [self.root, "--test_type", "insitu", "--machine_name", "site-a"]
