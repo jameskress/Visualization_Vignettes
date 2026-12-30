@@ -227,6 +227,12 @@ carries the measurement behind each item below.
   and colour tables.
 
 ### Fixed
+- Gray-Scott and in situ vignette programs run from the build tree no longer
+  look for libraries in the current directory: CMake padded their library path
+  with empty entries. `cmake --install` now copies the built programs as they
+  are, so the installed in situ vignettes find their libraries. The site module
+  scripts and READMEs no longer leave an empty entry when `LD_LIBRARY_PATH`
+  was not set.
 - `is00_zeroCopyAdapter` failed on small fields with no defect: its memory check
   counted Conduit's own code, loaded by the first publish, as growth, and read
   a memory figure the kernel updates late. It now warms up first, reads the
