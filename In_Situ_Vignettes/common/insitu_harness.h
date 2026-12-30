@@ -34,12 +34,20 @@ namespace insitu
 
 // ---------------------------------------------------------------------------
 // Resident set size in KiB, or 0 if it cannot be determined on this platform.
-// Linux reports VmRSS in /proc/self/status; macOS has no equivalent cheap
-// read, so vignettes must treat 0 as "unavailable" and skip RSS assertions.
+//
+// smaps_rollup (Linux 4.14 and newer) counts the pages when it is read. VmRSS
+// in /proc/self/status is a running counter the kernel updates in batches: on
+// 29 Dec 2026 it was up to 1.2 MiB behind here, more than a small field, so it
+// is no substitute: a check on it fails with no defect. Where smaps_rollup is
+// missing (an older kernel, some sandboxes, macOS) this returns 0, and
+// vignettes must treat 0 as "unavailable" and skip RSS assertions.
+//
+// The first use of a library brings its code into memory and counts too: call
+// it once before the first reading (is00_zeroCopyAdapter's warm-up).
 // ---------------------------------------------------------------------------
-inline long rss_kb()
+inline long read_kb(const char *path, const char *format)
 {
-    std::FILE *f = std::fopen("/proc/self/status", "r");
+    std::FILE *f = std::fopen(path, "r");
     if (!f)
         return 0;
 
@@ -47,11 +55,21 @@ inline long rss_kb()
     long kb = 0;
     while (std::fgets(line, sizeof(line), f))
     {
-        if (std::sscanf(line, "VmRSS: %ld kB", &kb) == 1)
+        if (std::sscanf(line, format, &kb) == 1)
             break;
     }
     std::fclose(f);
     return kb;
+}
+
+// A test names a missing file here (is00_zeroCopyAdapter/rss_unavailable.cpp).
+#ifndef INSITU_SMAPS_ROLLUP
+#define INSITU_SMAPS_ROLLUP "/proc/self/smaps_rollup"
+#endif
+
+inline long rss_kb()
+{
+    return read_kb(INSITU_SMAPS_ROLLUP, "Rss: %ld kB");
 }
 
 // ---------------------------------------------------------------------------
