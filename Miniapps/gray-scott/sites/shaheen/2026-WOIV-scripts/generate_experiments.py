@@ -41,9 +41,8 @@ GLOBAL_SETTINGS = {
     "output_type": "adhoc",
     # At INFO every rank writes a line to stderr each step. At 512 nodes srun
     # cannot drain them: a 501-step run took two more minutes to end, and a
-    # 2501-step run stalled (30 Dec 2026). Paper 1 keeps INFO, as it ran.
+    # 2501-step run stalled (30 Dec 2026).
     "logging_level": "WARNING",
-    "paper1_logging_level": "INFO",
 }
 
 INIT_NODE_MAP = {1024: 8, 2048: 64, 4096: 1024, 8192: 2048}
@@ -4148,9 +4147,7 @@ def generate_scripts(args):
             if exp["type"] == "intransit"
             else sim_ranks,
             grid_size=exp["grid_size"],
-            logging_level=GLOBAL_SETTINGS[
-                "paper1_logging_level" if paper1 else "logging_level"
-            ],
+            logging_level=GLOBAL_SETTINGS["logging_level"],
             reader_env=reader_env(exp),
             # --reader-smt: both hardware threads of the reader's 24 cores.
             reader_cpus="--cpus-per-task=48 --threads-per-core=2"

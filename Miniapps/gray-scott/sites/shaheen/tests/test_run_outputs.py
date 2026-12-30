@@ -109,13 +109,13 @@ class RunOutputs(unittest.TestCase):
         """At INFO every rank prints a line each step; srun could not drain
         them at 512 nodes, and a 2501-step run stalled (30 Dec 2026)."""
         paper1 = "paper1_func_N0064_inline_ascent_render"
-        level = {RENDER: "WARNING", BASELINE: "WARNING", paper1: "INFO"}
-        r = self.generate(only=level)
+        runs = (RENDER, BASELINE, paper1)
+        r = self.generate(only=runs)
         self.assertEqual(r.returncode, 0, r.stderr)
-        for run, expected in level.items():
+        for run in runs:
             with open(os.path.join(self.tmp, "output", run + ".sbat")) as f:
                 found = re.findall(r"--logging-level=(\w+)", f.read())
-            self.assertEqual(found, [expected], run)
+            self.assertEqual(found, ["WARNING"], run)
 
     def test_values_that_make_no_sense_are_refused(self):
         for flags in (
