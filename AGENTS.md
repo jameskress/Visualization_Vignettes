@@ -101,11 +101,25 @@ Rules that are not negotiable:
   as another uses that one's directory with `--baseline-machine` rather than a
   copy (`ibex-gpu` VisIt uses `ibex-cpu`'s): one baseline per site per renderer.
 * **`metrics_schema` gets bumped whenever a recorded field changes meaning.**
-  It is 7. The performance gate, the drift check, the plots and the
-  dashboard all refuse to compare below `MIN_COMPARABLE_SCHEMA` (5), which is
-  the only thing stopping a definition change from reading as a regression.
-  A schema that only adds fields (6 and 7 did) bumps `METRICS_SCHEMA` and leaves
-  `MIN_COMPARABLE_SCHEMA` alone.
+  The number and its history are in `Testing/metrics.py`. The performance gate,
+  the drift check, the plots and the dashboard all refuse to compare below
+  `MIN_COMPARABLE_SCHEMA` (5), which is the only thing stopping a definition
+  change from reading as a regression. A schema that only adds fields bumps
+  `METRICS_SCHEMA` and leaves `MIN_COMPARABLE_SCHEMA` alone.
+* **Code that signals a process group refuses any id of 1 or less, and its own
+  group.** `killpg(1)` is `kill(-1)`: every process of the user. A test's fake
+  child with `pid = 1` logged the workstation's owner out three times (15 and
+  28 Dec 2026). Signal through `test_suite._signal_group` or
+  `run_tests._stop_group`, give fakes a pid that cannot exist, and run a test
+  that sends signals in its own PID namespace
+  (`bwrap --dev-bind / / --unshare-pid --proc /proc --die-with-parent ...`). A
+  test killed by a signal is diagnosed by reading the code, never by rerunning it.
+* **Deleting, blessing and "succeeded" need evidence that it is safe, never the
+  absence of a known problem.** Start from "not safe" and let the step that
+  finished clear it: a run's stage goes only when its launcher is known to have
+  ended by itself and no process of the run is left, output is blessed only when the vignette reported its end, a
+  result stands only when every file came back. Lists of what can go wrong missed
+  a case in three reviews in a row (#267).
 
 ---
 
@@ -291,11 +305,12 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   `machines.json` (a per-machine baseline only where a renderer really
   differs; the numeric gates pass unchanged everywhere) with that table in
   the PR, and at least two CodeRabbit reviews with every thread fixed or
-  answered (James, 6 Dec 2026). `test_suite.py` runs only the `ex`
-  vignettes, so the baseline and `--no-metrics` items apply to them. An in
-  situ vignette (`is`, `gs`) instead needs its own check passing on every
-  site it names a run command for (its CTest test or validate script), with
-  that table in the PR, plus the catalogue entry and the two reviews.
+  answered (James, 6 Dec 2026). The baseline and `--no-metrics` items are for
+  the `ex` vignettes. An in situ vignette (`is`, `gs`) instead needs its own
+  check passing on every site it names a run command for, with that table in
+  the PR, plus the catalogue entry and the two reviews. For `gs` the check is
+  `run_local.sh`, or `test_suite.py --test_type insitu`, which runs it; for
+  `is` it is the CTest test, which the suite does not run.
 * **Every vignette header opens with `WHAT YOU WILL LEARN`** straight after
   its title: a short list of what a reader takes away, in plain words. Why it
   is tested comes after (`WHY IT IS TESTED`). Teaching comes first; a new
@@ -411,7 +426,13 @@ Shared with the other KVL repositories so every agent works the same way.
   with an `if: always()` step that removes it. `Testing/test_ci_workspace.py`
   checks all three; edit the script and the env copy together.
 * **No secrets** in git, docs, commit messages or chat; print key names or
-  masked values only.
+  masked values only. gitleaks looks for known patterns in staged changes
+  (the pre-commit hook) and in every commit of a pull request (the Lint job).
+  It is a safety net: what it does not see, such as images, PDFs, UTF-16 text,
+  commit messages and pull request text, is listed in
+  `.github/CONTRIBUTING.md`, and stays on you, as does chat.
+  `gitleaks:allow`, `.gitleaksignore` and `.gitleaks.toml` switch it off: check
+  them in review.
 
 ---
 
@@ -528,7 +549,9 @@ phase makes it true; update the line when that changes)
   `mkdir -m 700` and use or archive an existing one only if it is a
   directory, not a symlink, owned by the job user (`[ -d ] && [ ! -L ] &&
   [ -O ]`); otherwise skip that output (#262 review,
-  `test_counters_dir_must_be_ours_and_not_a_link`).
+  `test_counters_dir_must_be_ours_and_not_a_link`). A directory that code is
+  run from must also have no parent that others can write to, unless that one
+  is sticky (`test_suite._others_can_change`, #267).
 * **A timeout on one side of a coupled run must not count time spent
   waiting for the other side.** In an MPMD job the simulation and the
   reader share one MPI job: when one side exits early, the other dies in
@@ -550,7 +573,7 @@ phase makes it true; update the line when that changes)
 | `Testing/manage_metrics.py` | inspect and prune the committed history |
 | `Testing/plot_metrics.py` | trend and comparison plots from that history |
 | `Testing/dashboard.py` | the published results dashboard (GitHub Pages) |
-| `Testing/retired_configurations.json` | configurations whose hardware left the suite: add one when a node or GPU type is dropped, never delete its history |
+| `Testing/retired_configurations.json` | configurations whose hardware left the suite: add one when a node or GPU type is dropped (and "Retired" in its `machines.json` notes), never delete its history |
 | `Testing/drift.py` | drift warnings: a run far outside its own history |
 | `data/make_topology_datasets.py` | ex09's four mesh topologies |
 | `data/make_time_series.py` | the XML time series with real times |

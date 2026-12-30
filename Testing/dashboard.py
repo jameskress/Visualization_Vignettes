@@ -154,7 +154,7 @@ VIGNETTE_GROUPS = (
     (
         "Storage I/O",
         "How much the vignette read from and wrote to storage per run (each "
-        "panel names its unit: MB, or GB past 2 GB). "
+        "row of panels shares one unit: MB, or GB past 2 GB). "
         "Process tree: summed from <code>/proc/&lt;pid&gt;/io</code> over the "
         "vignette's processes (a lower bound). Slurm: the job steps' disk "
         "figures, for runs launched with srun. Two ways of counting, so they "
@@ -163,8 +163,8 @@ VIGNETTE_GROUPS = (
     ),
     (
         "Power and energy",
-        "Energy is per run, in J (kJ past 10 kJ); power is watts averaged over "
-        "the run. "
+        "Energy is per run (each row of panels shares one unit: J, or kJ past "
+        "10 kJ); power is watts averaged over the run. "
         "Each figure covers a different part of the machine, so they are "
         "never added: Energy and Mean node power are the whole node "
         "(whole-node jobs only; Mean node power on Cray nodes); Node energy "
@@ -182,11 +182,27 @@ VIGNETTE_GROUPS = (
         "GPU",
         "From <code>nvidia-smi</code> once a second during the vignette. "
         "Peak memory (MiB) and peak power (W) are the busiest GPU's; GPU energy "
-        "(J) is every GPU the job can see, idle ones included, and is part of "
+        "(each row of panels shares one unit: J, or kJ past 10 kJ) is every "
+        "GPU the job can see, idle ones included, and is part of "
         "the node's energy where both are recorded, not extra to it.",
         ("gpu_memory_peak_mib", "gpu_energy_joules", "gpu_power_peak_w"),
     ),
 )
+
+
+def floors_text(metrics):
+    """The floors below which a figure is not charted, in the recorded units
+    ("1 MB", "1 W or 1 J"). A row may be shown in GB or kJ, so "1 unit" beside
+    it read as 1 GB (pre-review of #271, 28 Dec 2026)."""
+    floors = []
+    for metric in metrics:
+        _, unit, floor = chart_info(metric)
+        text = "{0:g} {1}".format(floor, unit)
+        if text not in floors:
+            floors.append(text)
+    if len(floors) < 2:
+        return "".join(floors)
+    return ", ".join(floors[:-1]) + " or " + floors[-1]
 
 
 def chart_info(metric):
@@ -304,7 +320,7 @@ def _machine_sites():
     if not _MACHINE_SITES:
         try:
             entries = machines.load(REPO_ROOT)
-        except ValueError:
+        except (OSError, ValueError):
             entries = {}
         for config, entry in entries.items():
             site = entry.get("site") if isinstance(entry, dict) else None
@@ -387,6 +403,22 @@ def load_histories(repo_root=REPO_ROOT):
             if rows:
                 histories.setdefault((config, tool), {})[vignette] = rows
     return histories
+
+
+def vignettes_in_repo(repo_root=REPO_ROOT):
+    """{tool: {number: directory name}} of the vignettes in the repository,
+    with or without a recorded run or a baseline: the ex* directories that hold
+    a script (a leftover without one is no vignette). The one rule behind every
+    count on the site: the front page, the landing page and the gallery."""
+    found = {tool: {} for tool, _ in SUITES}
+    for tool, suite_dir in SUITES:
+        for path in sorted(
+            glob.glob(os.path.join(repo_root, suite_dir, "ex*", "*.py"))
+        ):
+            name = os.path.basename(os.path.dirname(path))
+            if VIGNETTE_RE.match(name):
+                found[tool][vignette_number(name)] = name
+    return found
 
 
 def load_retired(repo_root=REPO_ROOT):
@@ -648,29 +680,82 @@ STATUS = {
 STATUS_ORDER = ("pass", "fail", "ran_ok", "run_failed", "unknown")
 
 
+# Why a failed gate does not fail ParaView's ex00 and ex08 and VisIt's ex08 on
+# a --non_gpu_machine. It repeats what the record holds, the flag: not that the
+# vignette cannot run without a GPU (each does), nor that the run used none
+# (pre-review of #271).
+EXEMPT_REASON = (
+    "this run was started with --non_gpu_machine, the test suite's option for "
+    "a machine without a GPU, and there a failed check does not fail this "
+    "vignette: its saved result is from a machine with one"
+)
+
+
+def failed_gates(verdicts):
+    """The gates a record's verdicts say failed, whether or not they count."""
+    failed = [
+        name
+        for name in ("image", "numeric", "csv")
+        if verdicts.get(name) not in (None, "PASS")
+    ]
+    if not verdicts.get("run"):
+        failed.insert(0, "run")
+    if verdicts.get("text") is False:
+        failed.append("text")
+    return failed
+
+
+def exempt_gates(record):
+    """The failed gates that a record's GPU exemption excused, or []."""
+    verdicts = record.get("verdicts")
+    if not isinstance(verdicts, dict):
+        return []
+    excused = verdicts.get("passed") and verdicts.get("gpu_exempt")
+    return failed_gates(verdicts) if excused else []
+
+
 def status_of(record):
     """(status key, explanation) for one record."""
     verdicts = record.get("verdicts")
     if isinstance(verdicts, dict):
         if verdicts.get("passed"):
-            if verdicts.get("gpu_exempt"):
-                return "pass", "exempt: needs a GPU, run on a non-GPU machine"
+            excused = exempt_gates(record)
+            if excused:
+                return "pass", "exempt, although these failed: {0} ({1})".format(
+                    ", ".join(excused), EXEMPT_REASON
+                )
             return "pass", "all gates passed"
-        failed = [
-            name
-            for name in ("image", "numeric", "csv")
-            if verdicts.get(name) not in (None, "PASS")
-        ]
-        if not verdicts.get("run"):
-            failed.insert(0, "run")
-        if verdicts.get("text") is False:
-            failed.append("text")
+        failed = failed_gates(verdicts)
         return "fail", "failed: " + (", ".join(failed) or "unknown gate")
     if record.get("run_succeeded") is True:
         return "ran_ok", "the run succeeded (gate verdicts are recorded from schema 6)"
     if record.get("run_succeeded") is False:
         return "run_failed", "the run failed (gate verdicts are recorded from schema 6)"
     return "unknown", "this record predates outcome recording"
+
+
+# Figures that cover a run's ranks only when node_telemetry.py sampled every
+# srun step: where one was missed, the "whole tool tree" lacked ranks, and is
+# not charted (#279, drift.step_missed).
+STEP_SAMPLED_ONLY = {"tool_tree_pss_peak_mb"}
+
+
+def left_out(rows, metric):
+    """How many runs comparable_rows leaves out of `metric`'s chart because
+    their srun step was missed, as text for the chart or for the note in
+    its place, or "". The machine page charts these figures; the vignette
+    page does not."""
+    if metric not in STEP_SAMPLED_ONLY:
+        return ""
+    # Counted whether or not the record has the figure: since #279 a missed
+    # run records none, and before that it recorded the wrong one.
+    n = sum(1 for _, rec in rows if drift.step_missed(rec))
+    if not n:
+        return ""
+    return (
+        "{0} run{1} left out, because the memory sampler may not have seen every "
+        "MPI rank that srun (Slurm's launcher) started"
+    ).format(n, "" if n == 1 else "s")
 
 
 def comparable_rows(rows, metric):
@@ -690,14 +775,27 @@ def comparable_rows(rows, metric):
         # The latest run sets the scope even when it has no value.
         latest_scope = current[-1][1].get(scope_field)
     latest_rev = rows[-1][1].get("_rev", 0) if rows else 0
+    latest_staged = drift.staged(rows[-1][1]) if rows else False
     out = []
     for ts, rec in rows:
         value = rec.get(metric)
         if not is_number(value):
             continue
+        if metric in STEP_SAMPLED_ONLY and drift.step_missed(rec):
+            # Not a measurement of the run: the srun step was missed (#279).
+            continue
         if rec.get("_rev", 0) != latest_rev:
             why = "an older revision of the vignette, {0}".format(
                 rec.get("_rev_label") or "?"
+            )
+        elif drift.staged(rec) != latest_staged:
+            # Staging changes the whole run, every figure (drift.staged).
+            why = (
+                "staged (written to node-local storage, not the shared file "
+                "system), unlike the latest run"
+                if drift.staged(rec)
+                else "not staged, unlike the latest run (which wrote to "
+                "node-local storage, not the shared file system)"
             )
         elif not drift.comparable(metric, rec) or (
             scope_field and rec.get(scope_field) != latest_scope
@@ -718,12 +816,18 @@ def run_ok(record):
 
 
 def version_times(rows):
-    """{(version, revision): [seconds]} over one vignette's successful, timed runs."""
+    """{(version, revision, staged): [seconds]} over one vignette's successful,
+    timed runs. Staged (--stage-dir) times leave out writing to the shared file
+    system, so they are kept apart from unstaged ones."""
     out = {}
     for _, rec in rows:
         seconds = rec.get("execution_time")
         if run_ok(rec) and is_number(seconds) and seconds > 0:
-            key = (drift.tool_version(rec) or "unknown", rec.get("_rev", 0))
+            key = (
+                drift.tool_version(rec) or "unknown",
+                rec.get("_rev", 0),
+                drift.staged(rec),
+            )
             out.setdefault(key, []).append(float(seconds))
     return out
 
@@ -734,25 +838,30 @@ def versions_timed(rows):
     A record with no tool version is left out: "unknown" would sort after
     every release and be read as the newest.
     """
-    return {version for version, _ in version_times(rows) if version != "unknown"}
+    return {version for version, _, _ in version_times(rows) if version != "unknown"}
 
 
 def like_for_like(rows, new, old):
     """(old times, new times, revision label) of one vignette at two versions.
 
-    Only runs of the same vignette revision are compared, the latest
-    revision both versions ran. None when they share none: the test changed
-    in between, so the two times measure different work.
+    Only runs of the same vignette revision, staged or not alike, are
+    compared: the latest revision both versions ran, in the latest run's
+    staging where both have it. None when they share none: the test changed
+    in between, or one version was only timed staged and the other only
+    unstaged, so the two times measure different work (CodeRabbit on #267).
     """
     times = version_times(rows)
-    common = {r for v, r in times if v == new} & {r for v, r in times if v == old}
+    common = {(r, st) for v, r, st in times if v == new} & {
+        (r, st) for v, r, st in times if v == old
+    }
     if not common:
         return None
-    rev = max(common)
+    latest_staged = drift.staged(rows[-1][1]) if rows else False
+    rev, staged = max(common, key=lambda k: (k[0], k[1] == latest_staged))
     label = next(
         (rec.get("_rev_label") for _, rec in rows if rec.get("_rev", 0) == rev), ""
     )
-    return times[(old, rev)], times[(new, rev)], label or ""
+    return times[(old, rev, staged)], times[(new, rev, staged)], label or ""
 
 
 def drift_by_record(rows):
@@ -893,6 +1002,21 @@ def status_chip(status, detail=""):
     glyph, label = STATUS[status]
     return '<span class="st st-{0}" title="{1}">{2} {3}</span>'.format(
         status_class(status), esc(detail), glyph, label
+    )
+
+
+def status_cell(record):
+    """The status chip, and beside it the failed gates that an exemption
+    excused: ex00's text gate has no column of its own, and a title does not
+    show on a phone (pre-review of #271)."""
+    status, detail = status_of(record)
+    excused = exempt_gates(record)
+    return status_chip(status, detail) + (
+        " <span class='exempt' title='{0}'>exempt: {1} failed</span>".format(
+            esc(EXEMPT_REASON), esc(", ".join(excused))
+        )
+        if excused
+        else ""
     )
 
 
@@ -1037,7 +1161,7 @@ def svg_dot_plot(tool, rows):
 
     rows: [(vignette, [(config, seconds)])].
     """
-    values = [s for _, dots in rows for _, s in dots if s > 0]
+    values = [d[1] for _, dots in rows for d in dots if d[1] > 0]
     if not values:
         return ""
     row_h = 22
@@ -1081,9 +1205,15 @@ def svg_dot_plot(tool, rows):
                 left, width - right, y, left - 8, y + 4, esc(vignette)
             )
         )
-        for config, seconds in dots:
+        for dot in dots:
+            config, seconds = dot[0], dot[1]
             if seconds > 0:
                 tip = "{0} | {1} | {2:,.3g} s".format(vignette, config, seconds)
+                if len(dot) > 2 and dot[2]:
+                    # Each dot says whether its own run was staged: one
+                    # machine can have staged and unstaged vignettes here
+                    # (CodeRabbit on #267).
+                    tip += " | staged"
                 out.append(
                     svg_dot(SITE_SLOT[site_of(config)], sx(seconds), y, tip, r=5)
                 )
@@ -1137,6 +1267,7 @@ gap:6px 24px;margin:8px 0 0;font-size:13px}
 gap:10px;margin-top:6px}
 .panel h4{margin:0;font-size:13px;font-weight:600}.panel h4 a{text-decoration:none}
 .muted{color:var(--muted)}
+.exempt{color:var(--ink2)}
 a{color:var(--ink)}
 .card{background:var(--surface);border:1px solid var(--ring);border-radius:10px;
 padding:12px 14px;margin:10px 0}
@@ -1168,11 +1299,14 @@ padding:10px 12px}
 .grid-charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));
 gap:12px;margin-top:8px}
 .chart-box h4{margin:0;font-size:13px;font-weight:600}
+.chart-box .sub{font-size:12px;color:var(--muted)}
 svg.chart{width:100%%;height:auto;display:block}
 svg.chart.rows{max-width:860px}
 svg .grid{stroke:var(--grid);stroke-width:1}
 svg .axis{stroke:var(--axis);stroke-width:1}
 svg .rowline{stroke:var(--grid);stroke-width:1;stroke-dasharray:2 3}
+svg text{fill:var(--ink2);font-size:11px}
+svg .atitle{font-size:12px}
 svg .tick{fill:var(--muted);font-size:10px}
 svg .rowlabel{fill:var(--ink2);font-size:11px}
 svg .ref{stroke:var(--ink2);stroke-width:1;stroke-dasharray:4 3}
@@ -1597,6 +1731,9 @@ PLATFORM_FIELDS = (
     ("thp", "transparent huge pages"),
     ("hugepages_2m", "2 MB huge pages"),
 )
+# What those fields are, for the pages. "OS, kernel, GPU driver" was untrue of
+# the Ibex lines that mark only a boot option or the NUMA layout.
+PLATFORM_WHAT = "the OS, the GPU driver, or a kernel, CPU or memory setting"
 
 
 def platform_of(record):
@@ -1720,11 +1857,45 @@ def svg_marker(shape, x, y, r, cls, tip=""):
     )
 
 
-def version_legend(style, extra=True, versions=None):
+# The classes svg_run_chart gives a mark that is not comparable and a system
+# change line; the legend keys each only where one is drawn (#281).
+# The system line carries a class of its own beside "sys", so the legend's
+# own "system changed" key (also a line.sys) never counts as a drawn mark.
+HOLLOW_CLASS = "hollow vh"
+HOLLOW_MARK = 'class="' + HOLLOW_CLASS
+SYSTEM_LINE = '<line class="sys chg"'
+
+
+def drawn_marks(svg):
+    """(any hollow mark, any system-change line) in the charts' SVG."""
+    return HOLLOW_MARK in svg, SYSTEM_LINE in svg
+
+
+def marks_note(hollow, system):
+    """The note's sentences for the marks the charts draw, each only when
+    drawn, like the legend's keys (#281)."""
+    text = ""
+    if hollow:
+        text += (
+            " Hollow: not comparable with the latest run (older vignette code, "
+            "or measured differently)."
+        )
+    if system:
+        text += (
+            " A dashed amber line is a system change (" + PLATFORM_WHAT + "); "
+            "hover it for what changed."
+        )
+    return text
+
+
+def version_legend(style, versions=None, hollow=True, system=True):
     """The legend of a chart drawn with `style`; versions: the ones it shows.
 
     The encodings always come from the tool's whole style, so a chart that
-    shows only some versions draws them exactly as its legend does.
+    shows only some versions draws them exactly as its legend does. The
+    hollow and system-change keys appear only when the charts the legend
+    covers draw that mark (drawn_marks): every key names something on the
+    page, and none names nothing (#281).
     """
     shown = [v for v in style.versions if versions is None or v in versions]
     keys = []
@@ -1738,11 +1909,14 @@ def version_legend(style, extra=True, versions=None):
                 esc(version),
             )
         )
-    if extra:
+    if hollow:
         keys.append(
             '<span class="key"><svg class="mk" viewBox="0 0 14 14" aria-hidden="true">'
             '<circle class="hollow" cx="7" cy="7" r="4.5"/></svg>not comparable '
             "(older vignette code or measured differently)</span>"
+        )
+    if system:
+        keys.append(
             '<span class="key"><svg class="mk" viewBox="0 0 14 14" aria-hidden="true">'
             '<line class="sys" x1="7" x2="7" y1="0" y2="14"/></svg>system changed</span>'
         )
@@ -1774,7 +1948,9 @@ def range_ticks(lo, hi, target=3):
     return out
 
 
-def svg_run_chart(title, unit, points, style, drifted, system, runs=None, width=340):
+def svg_run_chart(
+    title, unit, points, style, drifted, system, runs=None, width=340, unit_values=None
+):
     """One metric over a machine's runs, x the run number (no date gaps).
 
     points: [(ts, version, value, why)] in run order, why as comparable_rows
@@ -1789,7 +1965,10 @@ def svg_run_chart(title, unit, points, style, drifted, system, runs=None, width=
     left, right, top, bottom = 46, 10, 14, 24
     runs = list(runs) if runs else [p[0] for p in points]
     number = {ts: i + 1 for i, ts in enumerate(runs)}
-    unit_shown, factor = display_unit(unit, [p[2] for p in points])
+    # unit_values: every value of a row of panels, so the row shares one unit.
+    unit_shown, factor = display_unit(
+        unit, unit_values if unit_values else [p[2] for p in points]
+    )
     values = [p[2] * factor for p in points]
     lo, hi = axis_range(values)
     n = len(runs)
@@ -1817,9 +1996,14 @@ def svg_run_chart(title, unit, points, style, drifted, system, runs=None, width=
     )
     for run in range_ticks(1, max(2, n), 4):
         if float(run).is_integer() and 1 <= run <= n:
+            # Centred under its run, except where half the label would pass the
+            # chart's right edge and be cut off.
+            x, anchor = sx(run), "middle"
+            if x + 3 * len("run {0}".format(int(run))) > width:
+                x, anchor = width - 1, "end"
             out.append(
-                '<text class="tick" x="{0:.1f}" y="{1}" text-anchor="middle">run {2}'
-                "</text>".format(sx(run), height - 7, int(run))
+                '<text class="tick" x="{0:.1f}" y="{1}" text-anchor="{2}">run {3}'
+                "</text>".format(x, height - 7, anchor, int(run))
             )
     marks = {}
     for when, changes in system:
@@ -1833,11 +2017,11 @@ def svg_run_chart(title, unit, points, style, drifted, system, runs=None, width=
             run, short_date(runs[run - 1]), change_text(changes)
         )
         out.append(
-            '<g data-tip="{3}"><title>{3}</title><line class="sys" x1="{0:.1f}" '
-            'x2="{0:.1f}" y1="{1}" y2="{2}"/><rect class="hit" x="{4:.1f}" y="{1}" '
-            'width="10" height="{5}"/></g>'.format(
-                x, top - 6, bottom_y, esc(tip), x - 5, bottom_y - top + 6
-            )
+            (
+                '<g data-tip="{3}"><title>{3}</title>' + SYSTEM_LINE + ' x1="{0:.1f}" '
+                'x2="{0:.1f}" y1="{1}" y2="{2}"/><rect class="hit" x="{4:.1f}" y="{1}" '
+                'width="10" height="{5}"/></g>'
+            ).format(x, top - 6, bottom_y, esc(tip), x - 5, bottom_y - top + 6)
         )
     for ts, version, value, why in points:
         run = number.get(ts)
@@ -1853,7 +2037,7 @@ def svg_run_chart(title, unit, points, style, drifted, system, runs=None, width=
             " | not comparable: " + why if why else "",
             " | DRIFT: " + note if note else "",
         )
-        cls = ("hollow vh{0}" if why else "vs{0}").format(style.step(version)) + (
+        cls = (HOLLOW_CLASS + "{0}" if why else "vs{0}").format(style.step(version)) + (
             " drift" if note else ""
         )
         out.append(
@@ -1933,15 +2117,15 @@ def cell_tip(cell, old, new):
     if cls == "one":
         why = "one run at a version: no way to tell a change from noise yet"
     elif cls == "noise" and not cell.get("agree", True):
-        why = "not confirmed: the mean moved the other way (p = {0:.3f})".format(
-            cell["p"]
+        why = "not confirmed: the mean moved the other way ({0})".format(
+            p_phrase(cell["p"])
         )
     elif cls == "noise" and cell["p"] < SIG_P:
-        why = "below the 10% threshold (p = {0:.3f})".format(cell["p"])
+        why = "below the 10% threshold ({0})".format(p_phrase(cell["p"]))
     elif cls == "noise":
-        why = "within the noise (p = {0:.3f})".format(cell["p"])
+        why = "within the noise ({0})".format(p_phrase(cell["p"]))
     else:
-        why = "beyond the noise (p = {0:.3f})".format(cell["p"])
+        why = "beyond the noise ({0})".format(p_phrase(cell["p"]))
     return "{0} | {1} | v{2}: {3:,.3g} s ({4} run{5}) | v{6}: {7:,.3g} s ({8} run{9}) | {10}, {11}".format(
         cell["config"],
         vignette_title(cell["vignette"]),
@@ -1997,7 +2181,8 @@ def render_upgrade_table(tool, old, cells, states, configs):
                     "&middot;</span></td>".format(
                         esc(
                             "{0}: no runs of the same vignette code at both "
-                            "versions".format(c)
+                            "versions timed the same way (both or neither staged, i.e. "
+                            "writing to node-local storage while timed)".format(c)
                         )
                     )
                 )
@@ -2045,7 +2230,7 @@ def render_biggest(tool, old, cells, limit=12):
             "style='{2}:50%;width:{3:.1f}%'></b></span> <span class='num'>{4}</span>"
             "</td><td><a href='{5}'>{6}</a></td><td>{7}</td><td class='num'>{8:,.3g} s"
             "</td><td class='num'>{9:,.3g} s</td><td class='num'>{10} / {11}</td>"
-            "<td class='num'>{12:.3f}</td></tr>".format(
+            "<td class='num'>{12}</td></tr>".format(
                 esc(cell_tip(c, old, new)),
                 c["cls"],
                 side,
@@ -2058,7 +2243,7 @@ def render_biggest(tool, old, cells, limit=12):
                 c["new_s"],
                 c["n_old"],
                 c["n_new"],
-                c["p"],
+                esc(p_text(c["p"])),
             )
         )
     out.append("</tbody></table></div>")
@@ -2222,14 +2407,14 @@ def svg_latest_bars(runs, unit="s"):
     row_h, left, right, top = 26, 190, 190, 8
     width = 1000
     height = top + row_h * len(runs) + 44
-    top_value = max(t for _, t, _ in runs)
+    top_value = max(run[1] for run in runs)
     scale = (width - left - right) / top_value if top_value > 0 else 1.0
     out = [
         "<svg class='chart wide' viewBox='0 0 {0} {1}' role='img' "
         "aria-label='Latest time on each machine, fastest first'>".format(width, height)
     ]
-    # Five gridlines at round values, labelled, from zero.
-    step = nice_step(top_value / 4.0)
+    # Three to seven gridlines at round values, labelled, from zero.
+    step = nice_step(top_value / 6.0)
     tick = 0.0
     while tick <= top_value * 1.001:
         x = left + tick * scale
@@ -2250,15 +2435,21 @@ def svg_latest_bars(runs, unit="s"):
             left + (width - left - right) / 2.0, height - 4
         )
     )
-    for i, (config, seconds, ts) in enumerate(runs):
+    for i, run in enumerate(runs):
+        config, seconds, ts = run[:3]
+        staged = len(run) > 3 and run[3]
         y = top + i * row_h
         slot = SITE_SLOT[site_of(config)]
-        tip = "{0}: {1} {2}, run {3}".format(
-            config, fmt(seconds, 2), unit, long_date(ts)
+        tip = "{0}: {1} {2}, run {3}{4}".format(
+            config,
+            fmt(seconds, 2),
+            unit,
+            long_date(ts),
+            STAGED_TIP if staged else "",
         )
         out.append(
             "<text x='{0}' y='{1}' text-anchor='end' class='dlabel'>{2}</text>"
-            "<rect class='s{3}' x='{0}' y='{4}' width='{5:.1f}' height='{6}' rx='3'>"
+            "<rect class='s{3}' x='{12}' y='{4}' width='{5:.1f}' height='{6}' rx='3'>"
             "<title>{7}</title></rect>"
             "<text x='{8:.1f}' y='{1}' class='dlabel'>{9} {10} &middot; {11}</text>".format(
                 left - 8,
@@ -2273,6 +2464,7 @@ def svg_latest_bars(runs, unit="s"):
                 fmt(seconds, 2),
                 esc(unit),
                 esc(long_date(ts)),
+                left,
             )
         )
     out.append("</svg>")
@@ -2299,18 +2491,19 @@ def render_latest_bars(tool, vignette, histories, states):
     runs = fastest_runs(tool, vignette, histories, fastest_configs(tool, states))
     if not runs:
         return ""
-    sites = sorted({site_of(c) for c, _, _ in runs}, key=SITES.index)
+    sites = sorted({site_of(r[0]) for r in runs}, key=SITES.index)
     return (
         "<h2>Which machine is fastest at this vignette?</h2><p class='note'>Each "
         "active machine's latest run at {0} {1} (the version the suite tests by "
         "default): the median of that run's repeats, from runs of the same "
         "vignette code, fastest at the top. Bars "
-        "start at zero; colour is the site.</p><div class='card'>{2}"
+        "start at zero; colour is the site.{4}</p><div class='card'>{2}"
         "<div class='scroll'>{3}</div></div>".format(
             esc(tool),
             esc(CURRENT_PINS[tool]),
             legend([(SITE_SLOT[s], s) for s in sites]),
             svg_latest_bars(runs),
+            staged_note([r[0] for r in runs if r[3]]),
         )
     )
 
@@ -2368,11 +2561,18 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
     def metric_panels(metric, title, unit, floor=0.0):
         """One run-history panel per machine with values of `metric`."""
         panels = []
+        kept = {}
         for c in configs:
-            rows = histories[(c, tool)][vignette]
-            series = comparable_rows(rows, metric)
-            if not series or max(value for _, _, value, _ in series) < floor:
+            series = comparable_rows(histories[(c, tool)][vignette], metric)
+            if series and max(value for _, _, value, _ in series) >= floor:
+                kept[c] = series
+        # One unit for the whole row: MB beside GB cannot be read across.
+        row_values = [value for series in kept.values() for _, _, value, _ in series]
+        for c in configs:
+            if c not in kept:
                 continue
+            rows = histories[(c, tool)][vignette]
+            series = kept[c]
             drifted = {
                 ts: drift.describe(r)
                 for ts, (results, _) in drifts[c].items()
@@ -2385,7 +2585,14 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                 for ts, rec, value, why in series
             ]
             svg, unit_shown = svg_run_chart(
-                title, unit, points, style, drifted, system, [ts for ts, _ in rows]
+                title,
+                unit,
+                points,
+                style,
+                drifted,
+                system,
+                [ts for ts, _ in rows],
+                unit_values=row_values,
             )
             panels.append(
                 "<div class='panel'><h4><span class='swatch s{0}'></span>"
@@ -2435,7 +2642,7 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                 "<details class='group'><summary><h2>{0}</h2> <span class='muted'>"
                 "{1} figure{2}</span></summary><p class='note'>{3} "
                 "Only machines that recorded the figure are shown; one whose every "
-                "value is under 1 unit (noise, such as the few bytes Slurm reports "
+                "value is under {5} (noise, such as the few bytes Slurm reports "
                 "for a vignette that writes nothing) is left out.</p>{4}"
                 "</details>".format(
                     esc(group),
@@ -2443,8 +2650,10 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                     "" if len(parts) == 1 else "s",
                     note,
                     "".join(parts),
+                    esc(floors_text(metrics)),
                 )
             )
+    hollow, system_line = drawn_marks("".join(sections))
     body = (
         "<p class='crumbs'><a href='index.html'>Results</a> &rsaquo; {0}</p>"
         "<h1>{0} {1}</h1><p class='lede'>{2}</p>{10}"
@@ -2453,14 +2662,13 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
         "<h2>Latest result on each machine</h2><div class='chips'>{3}</div>{11}"
         "<h2>Every run on each machine</h2>"
         "<p class='note'>One panel per machine, x its own run number, so months "
-        "without runs leave no gaps. Colour and shape are the tool version. Hollow: "
-        "not comparable with the latest run. A dashed amber line is a system change "
-        "(OS, kernel, GPU driver); hover it for what changed.</p>{4}{5}".format(
+        "without runs leave no gaps. Colour and shape are the tool version.{12}"
+        "</p>{4}{5}".format(
             esc(tool),
             esc(vignette_title(vignette)),
             esc(about),
             "".join(latest),
-            version_legend(style, versions=shown),
+            version_legend(style, versions=shown, hollow=hollow, system=system_line),
             "".join(sections),
             "{0}-ex{1:02d}".format(tool.lower(), n if n is not None else 0),
             "https://github.com/jameskress/Visualization_Vignettes",
@@ -2468,6 +2676,7 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
             esc(vignette),
             pipeline_html(tool, n),
             render_latest_bars(tool, vignette, histories, states),
+            marks_note(hollow, system_line),
         )
     )
     return page("{0} {1}".format(tool, vignette_title(vignette)), body, generated)
@@ -2503,15 +2712,23 @@ HOW_TO_READ = (
         "Run history",
         "on vignette and machine pages, x is the machine's own run number, colour "
         "and shape the tool version. Hollow: not comparable with the latest run "
-        "(older vignette code, or measured differently). A dashed amber line: the "
-        "OS, kernel or GPU driver changed.",
+        "(older vignette code, or measured differently). A dashed amber line: a "
+        "system change (" + PLATFORM_WHAT + ").",
     ),
     (
         "\u2713 \u2717",
-        "pass / fail over every comparison gate (image, numbers, CSV); \u25cf \u25cb "
+        "pass / fail over every comparison gate (image, numbers, CSV, text); \u25cf \u25cb "
         "for older runs that only say whether the vignette finished. Stale: no run "
         "in {0} days, or the last run used an older version than the one the suite "
         "tests by default.",
+    ),
+    (
+        "Exempt",
+        "a check failed, and that does not fail the vignette. It applies to "
+        "ParaView's ex00 and ex08 and VisIt's ex08, whose saved results "
+        "(baselines) are from a machine with a GPU, on a machine that the suite "
+        "is told has none (--non_gpu_machine). The checks that failed are named "
+        "beside the word.",
     ),
 )
 
@@ -2685,7 +2902,10 @@ def render_freshness(states, configs, now):
     )
 
 
-def render_index(histories, states, generated, now=None):
+def render_index(histories, states, generated, now=None, in_repo=None):
+    """The dashboard's front page. in_repo: vignettes_in_repo's result; a new
+    vignette is in the suite before its first recorded run (28 Dec 2026: the
+    page said 15 VisIt vignettes while the repository had 16)."""
     speed_section, speed_script = render_speed_index(histories, states)
     now = now or datetime.datetime.now()
     configs = sorted({config for config, _ in histories}, key=site_order)
@@ -2704,10 +2924,8 @@ def render_index(histories, states, generated, now=None):
         for c in active
         if any((c, t) in states and states[(c, t)]["stale"] for t in TOOLS)
     ]
-    vignette_count = {
-        tool: len({v for (c, t), vs in histories.items() if t == tool for v in vs})
-        for tool in TOOLS
-    }
+    if in_repo is None:
+        in_repo = vignettes_in_repo()
     pins = "ParaView {0}, VisIt {1}".format(
         CURRENT_PINS["ParaView"], CURRENT_PINS["VisIt"]
     )
@@ -2718,10 +2936,12 @@ def render_index(histories, states, generated, now=None):
         "<p class='lede'>{0} ParaView and {1} VisIt vignettes on {2} active "
         "configurations at {3} sites, each shown at its own latest run. "
         "<a href='machines.html'>What each machine is</a>.</p>".format(
-            vignette_count["ParaView"],
-            vignette_count["VisIt"],
+            len(in_repo["ParaView"]),
+            len(in_repo["VisIt"]),
             len(active),
-            len({site_of(c) for c in active}),
+            # "Other" is no site, only a name nothing describes; the landing
+            # page leaves it out too.
+            len({site_of(c) for c in active} - {"Other"}),
         ),
         render_freshness(states, active, now),
         "<div class='summary'>{0}{1}{2}<span class='pill'>Tested by default: "
@@ -2764,10 +2984,11 @@ def render_index(histories, states, generated, now=None):
         )
     body.append("</section>")
     body.append(
-        "<section><h2>System changes</h2><p class='note'>OS, kernel, GPU driver "
-        "and CPU governor changes read from the records, newest first. They are "
-        "marked on every run history, so a step there can be told from a tool "
-        "change.</p>{0}</section>".format(render_system_changes(histories, states))
+        "<section><h2>System changes</h2><p class='note'>Changes to {1}, read "
+        "from the records, newest first. They are marked on every run history, "
+        "so a step there can be told from a tool change.</p>{0}</section>".format(
+            render_system_changes(histories, states), PLATFORM_WHAT
+        )
     )
     body.append(
         "<section><h2>Which machine is fastest?</h2><p class='note'>Each "
@@ -2934,13 +3155,40 @@ def fastest_configs(tool, states):
     )
 
 
+STAGED_TIP = (
+    " · staged: it wrote to node-local storage while timed, not the shared "
+    "file system (reading data is still timed)"
+)
+
+
+def staged_note(configs, tag=None):
+    """' Staged: …' naming the machines whose runs here were staged, or ''."""
+    configs = sorted(set(configs))
+    if not configs:
+        return ""
+    text = (
+        " Staged ({0}): these runs wrote to node-local storage while timed and "
+        "copied it to the shared file system afterwards, so writing to a slow "
+        "shared file system is not in their time; reading data is.".format(
+            "; ".join(configs)
+        )
+    )
+    return (
+        "<{0} class='note'>{1}</{0}>".format(tag, esc(text.strip()))
+        if tag
+        else esc(text)
+    )
+
+
 def fastest_runs(tool, vignette, histories, configs):
-    """[(config, seconds, timestamp)]: each configuration's latest run of
+    """[(config, seconds, timestamp, staged)]: each configuration's latest run of
     `vignette` at the version the suite tests by default, from one revision
     of the vignette's code (the newest known; uncertain ones never take
     part), so machines that ran different code are not set side by side.
     seconds is the median over that run's repeats (records sharing its
-    run_id), so one disturbed repeat does not stand for the run."""
+    run_id, staged alike), so one disturbed repeat does not stand for the run.
+    staged: the run wrote to node-local storage (--stage-dir), so it is
+    labelled where machines are set side by side."""
     pin = CURRENT_PINS[tool]
     runs = []
     for c in configs:
@@ -2962,13 +3210,16 @@ def fastest_runs(tool, vignette, histories, configs):
             and r.get("run_id") == run_id
             and drift.tool_version(r) == pin
             and r.get("_rev", 0) == rec.get("_rev", 0)
+            and drift.staged(r) == drift.staged(rec)
             and run_ok(r)
             and is_number(r.get("execution_time"))
         ] or [float(rec["execution_time"])]
-        runs.append((c, statistics.median(repeats), ts, rec.get("_rev", 0)))
-    known = [r for _, _, _, r in runs if r >= 0]
+        runs.append(
+            (c, statistics.median(repeats), ts, rec.get("_rev", 0), drift.staged(rec))
+        )
+    known = [r for _, _, _, r, _ in runs if r >= 0]
     rev = max(known) if known else None
-    return [(c, t, ts) for c, t, ts, r in runs if r == rev]
+    return [(c, t, ts, st) for c, t, ts, r, st in runs if r == rev]
 
 
 def render_dot_plot(tool, histories, states):
@@ -2979,15 +3230,25 @@ def render_dot_plot(tool, histories, states):
     )
     rows, table = [], []
     for v in vignettes:
-        dots = [(c, t) for c, t, _ in fastest_runs(tool, v, histories, configs)]
-        table.extend((v, c, t) for c, t in dots)
+        runs = fastest_runs(tool, v, histories, configs)
+        dots = [(c, t, st) for c, t, _, st in runs]
+        table.extend((v, c, t, st) for c, t, _, st in runs)
         rows.append((v, dots))
     svg = svg_dot_plot(tool, rows)
     if not svg:
         return ""
-    sites = sorted({site_of(c) for _, c, _ in table}, key=SITES.index)
+    sites = sorted({site_of(c) for _, c, _, _ in table}, key=SITES.index)
+    # A machine whose runs here were all staged is named alone; one with
+    # staged and unstaged runs names its staged vignettes (CodeRabbit on #267).
+    staged = []
+    for c in sorted({c for _, c, _, st in table if st}):
+        mine = [(v, st) for v, cc, _, st in table if cc == c]
+        if all(st for _, st in mine):
+            staged.append(c)
+        else:
+            staged.append("{0}: {1}".format(c, ", ".join(v for v, st in mine if st)))
     return (
-        "<div class='card'><h3>{0} v{1}</h3>{2}<div class='scroll'>{3}</div>"
+        "<div class='card'><h3>{0} v{1}</h3>{2}{5}<div class='scroll'>{3}</div>"
         "<details><summary>table</summary><div class='scroll tall'><table><thead><tr>"
         "<th>Vignette</th><th>Configuration</th><th class='num'>Seconds</th></tr>"
         "</thead><tbody>{4}</tbody></table></div></details></div>".format(
@@ -2996,11 +3257,12 @@ def render_dot_plot(tool, histories, states):
             legend([(SITE_SLOT[s], s) for s in sites]),
             svg,
             "".join(
-                "<tr><td>{0}</td><td>{1}</td><td class='num'>{2}</td></tr>".format(
-                    esc(v), esc(c), fmt(s)
+                "<tr><td>{0}</td><td>{1}{3}</td><td class='num'>{2}</td></tr>".format(
+                    esc(v), esc(c), fmt(s), " (staged)" if st else ""
                 )
-                for v, c, s in table
+                for v, c, s, st in table
             ),
+            staged_note(staged, tag="p"),
         )
     )
 
@@ -3095,7 +3357,33 @@ def build_text(record):
 def verdict_text(verdicts, key):
     if not verdicts:
         return NOT_RECORDED
-    return esc(verdicts.get(key) or "")
+    value = verdicts.get(key) or ""
+    # An exempt vignette passes on a --non_gpu_machine; a failed gate is
+    # expected there, and a bare FAIL beside "pass" read as a contradiction.
+    # Any verdict other than PASS gets the label (ERROR, MISSING OUTPUT and NO
+    # BASELINE contradict "pass" the same way) and stays visible after it
+    # (CodeRabbit on #271).
+    if (
+        value not in ("", "PASS")
+        and verdicts.get("passed")
+        and verdicts.get("gpu_exempt")
+    ):
+        return "<span class='exempt' title='{0}'>exempt</span>: {1}".format(
+            esc(EXEMPT_REASON), esc(value)
+        )
+    return esc(value)
+
+
+def p_text(p):
+    """A p-value as plain text: three decimals, never a bare 0.000. Escape it
+    where it goes into HTML."""
+    return "< 0.001" if p < 0.001 else "{0:.3f}".format(p)
+
+
+def p_phrase(p):
+    """ "p < 0.001" or "p = 0.043", for a sentence."""
+    text = p_text(p)
+    return "p " + text if text.startswith("<") else "p = " + text
 
 
 def render_vignette_card(tool, vignette, rows, style, system):
@@ -3136,13 +3424,21 @@ def render_vignette_card(tool, vignette, rows, style, system):
         "<div class='scroll'><div class='strip'>{0}</div></div>".format("".join(cells))
     )
 
-    charts, versions_seen, hidden = [], set(), []
+    charts, versions_seen, hidden, emptied = [], set(), [], []
     for metric, title, unit, floor in CHARTS:
         series = comparable_rows(rows, metric)
-        if not series:
-            continue
-        if max(value for _, _, value, _ in series) < floor:
-            hidden.append(title)
+        omitted = left_out(rows, metric)
+        small = series and max(value for _, _, value, _ in series) < floor
+        if omitted and (small or not series):
+            others = " (every other value is under {0})".format(floors_text([metric]))
+            emptied.append(
+                "No chart of {0}{1}: {2}.".format(
+                    title, others if small else "", omitted
+                )
+            )
+        elif small:
+            hidden.append("{0} (under {1})".format(title, floors_text([metric])))
+        if small or not series:
             continue
         drifted = {
             ts: drift.describe(r)
@@ -3160,22 +3456,34 @@ def render_vignette_card(tool, vignette, rows, style, system):
         )
         charts.append(
             "<div class='chart-box'><h4>{0} <span class='unit'>({1})</span></h4>"
-            "{2}</div>".format(esc(title), esc(unit_shown), svg)
+            "{3}{2}</div>".format(
+                esc(title),
+                esc(unit_shown),
+                svg,
+                "<div class='sub'>{0}</div>".format(esc(omitted)) if omitted else "",
+            )
         )
     if charts:
-        out.append(version_legend(style, versions=versions_seen))
+        hollow, system_line = drawn_marks("".join(charts))
+        out.append(
+            version_legend(
+                style, versions=versions_seen, hollow=hollow, system=system_line
+            )
+        )
         out.append("<div class='grid-charts'>{0}</div>".format("".join(charts)))
         out.append(
             "<div class='note'>x is this machine's run number, colour and shape the "
-            "tool version. Hollow: not comparable with the latest run (older vignette "
-            "code, or measured differently).{0}</div>".format(
-                " Not charted, every value under 1 unit: {0}.".format(
+            "tool version.{1}{0}</div>".format(
+                " Not charted, every value too small to matter: {0}.".format(
                     esc(", ".join(hidden))
                 )
                 if hidden
-                else ""
+                else "",
+                marks_note(hollow, system_line),
             )
         )
+    for text in emptied:
+        out.append("<div class='note'>{0}</div>".format(esc(text)))
 
     out.append(
         "<details><summary>All {0} runs</summary><div class='scroll tall'><table>"
@@ -3190,7 +3498,6 @@ def render_vignette_card(tool, vignette, rows, style, system):
         )
     )
     for ts, record in reversed(rows):
-        status, detail = status_of(record)
         read = record.get("io_read_mb", record.get("disk_read_mb"))
         write = record.get("io_write_mb", record.get("disk_write_mb"))
         scope = (
@@ -3210,7 +3517,7 @@ def render_vignette_card(tool, vignette, rows, style, system):
                 esc(str(ts)[:19].replace("T", " ")),
                 esc(record.get("run_id") or ""),
                 esc(drift.tool_version(record)),
-                status_chip(status, detail),
+                status_cell(record),
                 fmt(record.get("execution_time")),
                 fmt(record.get("cpu_seconds")),
                 fmt(record.get("memory_usage_mb"), 0),
@@ -3245,7 +3552,6 @@ def render_tool_section(tool, vignettes, state, style, system):
         "<th>Build</th><th>Baseline</th><th>Drift</th></tr></thead><tbody>",
     ]
     for vignette, ts, record, drifted, judged in state["latest"]:
-        status, detail = status_of(record)
         verdicts = record.get("verdicts")
         if drifted:
             drift_cell = " ".join(
@@ -3269,7 +3575,7 @@ def render_tool_section(tool, vignettes, state, style, system):
                 esc(vignette),
                 esc(short_date(ts)),
                 esc(drift.tool_version(record)),
-                status_chip(status, detail),
+                status_cell(record),
                 verdict_text(verdicts, "image"),
                 verdict_text(verdicts, "numeric"),
                 fmt(record.get("execution_time")),
@@ -3317,11 +3623,35 @@ MACHINE_LABELS = (
 
 
 def public_machines(repo_root=REPO_ROOT):
-    """{public configuration name: entry with host names scrubbed}."""
-    return {
-        public_text(config): scrub(entry)
-        for config, entry in machines.load(repo_root).items()
-    }
+    """{public configuration name: entry with host names scrubbed}.
+
+    A file or an entry that cannot be read is left out with a warning, as
+    dashboard.yml promises for a push to master: the results must still be
+    published. A pull request is stopped by check_submission.py."""
+    try:
+        entries = machines.load(repo_root)
+    except (OSError, ValueError) as exc:
+        print(
+            "WARNING: {0} cannot be read, so no machine is described: "
+            "{1}".format(machines.MACHINES_FILE, exc),
+            file=sys.stderr,
+        )
+        return {}
+    out = {}
+    for config, entry in entries.items():
+        # Null numbers are fine here: check_submission.py knows which
+        # configurations are retired, and the page says "not recorded".
+        problems = machines.entry_problems(config, entry, retired=True)
+        if problems:
+            print(
+                "WARNING: {0}: not described: {1}".format(
+                    machines.MACHINES_FILE, "; ".join(problems)
+                ),
+                file=sys.stderr,
+            )
+            continue
+        out[public_text(config)] = scrub(entry)
+    return out
 
 
 def machine_value(key, value):
@@ -3393,7 +3723,7 @@ def render_machines_page(described, configs, states, generated):
     missing = [c for c in configs if c not in described]
     if missing:
         body.append(
-            "<p class='banner'>No description yet: {0}.</p>".format(
+            "<p class='banner'>No description available: {0}.</p>".format(
                 esc(", ".join(missing))
             )
         )
@@ -3427,8 +3757,8 @@ def render_config(config, tools, states, styles, generated, machine=None):
         ),
         render_machine(config, machine, heading=False, folded=True)
         if machine
-        else "<p class='banner'>This machine has no description in "
-        "Testing/machines.json yet.</p>",
+        else "<p class='banner'>No description of this machine is available "
+        "from Testing/machines.json.</p>",
         "<p class='banner'>Retired {0}{1}. Kept for its history; no runs are "
         "expected.</p>".format(
             esc(retired.get("since")),
@@ -3507,7 +3837,11 @@ def build_site(out_dir, repo_root=REPO_ROOT, generated=None, now=None):
     PAGE_NAMES.clear()
     PAGE_NAMES.update(page_names({config for config, _ in histories}))
     with open(os.path.join(out_dir, "index.html"), "w") as handle:
-        handle.write(render_index(histories, states, generated, now))
+        handle.write(
+            render_index(
+                histories, states, generated, now, vignettes_in_repo(repo_root)
+            )
+        )
     described = public_machines(repo_root)
     all_configs = sorted({config for config, _ in histories}, key=site_order)
     with open(os.path.join(out_dir, "machines.html"), "w") as handle:

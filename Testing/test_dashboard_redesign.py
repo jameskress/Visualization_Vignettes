@@ -12,6 +12,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard  # noqa: E402
@@ -111,7 +112,7 @@ class SystemChanges(unittest.TestCase):
         system = [("2026-11-01T10:00:00", [("kernel", "5.14", "6.4")])]
         svg, unit = dashboard.svg_run_chart("Time", "s", points, style, {}, system)
         self.assertEqual(unit, "s")
-        self.assertEqual(svg.count('class="sys"'), 1)
+        self.assertEqual(svg.count(dashboard.SYSTEM_LINE), 1)
         self.assertIn("System changed before run 2", svg)
         self.assertIn("kernel 5.14 → 6.4", svg)
 
@@ -167,6 +168,40 @@ class UpgradeTable(unittest.TestCase):
         self.assertEqual(cells["ex03_pvIsosurfaceAnimation"]["cls"], "noise")
         self.assertEqual(cells["ex04_pvStreamlineAnimation"]["cls"], "one")
         self.assertAlmostEqual(cells["ex02_pvAnimation"]["change"], 40.0 / 60.0 - 1)
+
+
+class UpgradeStaging(unittest.TestCase):
+    """CodeRabbit on #267: an upgrade compares staged with staged and
+    unstaged with unstaged, never one with the other."""
+
+    def rows(self, old, new):
+        out = []
+        for i, (s, staged) in enumerate(old):
+            rec = record("o", "k", "6.0.1", s)
+            if staged:
+                rec["output_staged"] = True
+            out.append(("2026-10-0{0}T10:00:00".format(i + 1), rec))
+        for i, (s, staged) in enumerate(new):
+            rec = record("n", "k", "6.2.1", s)
+            if staged:
+                rec["output_staged"] = True
+            out.append(("2026-11-0{0}T10:00:00".format(i + 1), rec))
+        return out
+
+    def test_no_pair_across_staging(self):
+        rows = self.rows([(20.0, False)], [(10.0, True)])
+        self.assertIsNone(dashboard.like_for_like(rows, "6.2.1", "6.0.1"))
+
+    def test_the_latest_runs_staging_is_preferred(self):
+        rows = self.rows([(20.0, False), (12.0, True)], [(18.0, False), (10.0, True)])
+        old, new, _ = dashboard.like_for_like(rows, "6.2.1", "6.0.1")
+        self.assertEqual((old, new), ([12.0], [10.0]))
+
+    def test_an_unstaged_latest_run_is_preferred_too(self):
+        # Pre-review of #267: not "staged whenever both exist".
+        rows = self.rows([(12.0, True), (20.0, False)], [(10.0, True), (18.0, False)])
+        old, new, _ = dashboard.like_for_like(rows, "6.2.1", "6.0.1")
+        self.assertEqual((old, new), ([20.0], [18.0]))
 
 
 class Boundaries(unittest.TestCase):
@@ -243,7 +278,61 @@ class FastestRuns(unittest.TestCase):
             ("b", "ParaView"): {"ex01_x": [("2026-11-23T02:00:00", rec("x", 5.0, 2))]},
         }
         runs = dashboard.fastest_runs("ParaView", "ex01_x", histories, ["a", "b"])
-        self.assertEqual([(c, t) for c, t, _ in runs], [("a", 11.0)])
+        self.assertEqual([(c, t) for c, t, _, _ in runs], [("a", 11.0)])
+
+    def test_repeats_fold_only_staged_alike_and_staged_runs_are_marked(self):
+        # Pre-review of #267: a --run-id reused for a staged and an unstaged
+        # invocation is two runs here too.
+        pin = dashboard.CURRENT_PINS["ParaView"]
+
+        def rec(seconds, staged):
+            r = record("same", "6.4", version=pin, seconds=seconds)
+            r["_rev"] = 1
+            if staged:
+                r["output_staged"] = True
+            return r
+
+        histories = {
+            ("a", "ParaView"): {
+                "ex01_x": [
+                    ("2026-11-23T01:00:00", rec(50.0, False)),
+                    ("2026-11-23T01:01:00", rec(52.0, False)),
+                    ("2026-11-23T02:00:00", rec(10.0, True)),
+                ]
+            }
+        }
+        runs = dashboard.fastest_runs("ParaView", "ex01_x", histories, ["a"])
+        self.assertEqual([(c, t, st) for c, t, _, st in runs], [("a", 10.0, True)])
+        svg = dashboard.svg_latest_bars(runs)
+        self.assertIn("staged: it wrote to node-local storage", svg)
+        self.assertIn("Staged (a)", dashboard.staged_note(["a"]))
+
+    def test_each_dot_says_whether_its_run_was_staged(self):
+        """CodeRabbit on #267: one machine can have staged and unstaged
+        vignettes in the dot plot."""
+        svg = dashboard.svg_dot_plot(
+            "ParaView",
+            [("ex01_x", [("a", 2.0, True)]), ("ex02_y", [("a", 3.0, False)])],
+        )
+        self.assertIn("ex01_x | a | 2 s | staged", svg)
+        self.assertNotIn("ex02_y | a | 3 s | staged", svg)
+
+    def test_the_dot_plot_note_names_staged_vignettes_of_a_mixed_machine(self):
+        runs = {
+            "ex01_x": [("a", 2.0, "t", True)],
+            "ex02_y": [("a", 3.0, "t", False)],
+        }
+        with mock.patch.object(
+            dashboard, "fastest_configs", lambda tool, states: ["a"]
+        ), mock.patch.object(
+            dashboard, "fastest_runs", lambda tool, v, h, c: runs[v]
+        ), mock.patch.object(
+            dashboard, "site_of", lambda c: dashboard.SITES[0]
+        ):
+            html_out = dashboard.render_dot_plot(
+                "ParaView", {("a", "ParaView"): {"ex01_x": [], "ex02_y": []}}, {}
+            )
+        self.assertIn("Staged (a: ex01_x)", html_out)
 
     def test_the_bars_start_at_zero_and_sort_fastest_first(self):
         svg = dashboard.svg_latest_bars(
@@ -338,6 +427,106 @@ class VignettePanelScopes(unittest.TestCase):
                 scope = dashboard.drift.scope_of(metric)
                 if scope:
                     self.assertEqual(dashboard.SCOPE_FIELD.get(metric), scope, metric)
+
+
+class LegendKeys(unittest.TestCase):
+    """A key only for marks the charts draw (#281): the gh200 page listed
+    "not comparable" and "system changed" on every chart, and drew about
+    one hollow mark in 400 and no system-change lines."""
+
+    def page(self, kernels, schemas):
+        import datetime
+
+        rows = []
+        for i, (kernel, schema) in enumerate(zip(kernels, schemas)):
+            rec = record("r{0}".format(i), kernel, seconds=10.0 + i)
+            rec["metrics_schema"] = schema
+            # Memory depends on the schema (execution time does not), so an
+            # old schema draws a hollow memory mark.
+            rec["memory_usage_mb"] = 100.0 + i
+            rows.append(("2026-11-2{0}T00:00:00".format(i), rec))
+        histories = {("shaheen3-cpu", "ParaView"): {"ex01_x": rows}}
+        now = datetime.datetime(2026, 11, 29)
+        states = {
+            key: dashboard.config_state(key[1], vs, now)
+            for key, vs in histories.items()
+        }
+        return dashboard.render_vignette_page(
+            "ParaView", "ex01_x", histories, states, "now"
+        )
+
+    @staticmethod
+    def legend(html):
+        start = html.index('<div class="legend">')
+        return html[start : html.index("</div>", start)]
+
+    def test_no_hollow_and_no_system_change_means_no_keys(self):
+        legend = self.legend(self.page(["5.14"] * 3, [9] * 3))
+        self.assertNotIn("not comparable", legend)
+        self.assertNotIn("system changed", legend)
+        self.assertIn("v6.2.1", legend)
+
+    def test_each_key_appears_with_its_mark(self):
+        legend = self.legend(self.page(["5.14"] * 3, [4, 9, 9]))
+        self.assertIn("not comparable", legend)
+        self.assertNotIn("system changed", legend)
+        legend = self.legend(self.page(["5.14", "5.14", "6.4"], [9] * 3))
+        self.assertIn("system changed", legend)
+        self.assertNotIn("not comparable", legend)
+
+    def test_the_machine_page_card_too(self):
+        rows = []
+        for i in range(3):
+            rec = record("r{0}".format(i), "5.14", seconds=10.0 + i)
+            rec["metrics_schema"] = 9
+            rec["memory_usage_mb"] = 100.0 + i
+            rec["test_name"] = "ex01_x"
+            rows.append(("2026-11-2{0}T00:00:00".format(i), rec))
+        style = dashboard.VersionStyle({"6.2.1"})
+        html = dashboard.render_vignette_card("ParaView", "ex01_x", rows, style, [])
+        legend = self.legend(html)
+        self.assertNotIn("not comparable", legend)
+        self.assertNotIn("system changed", legend)
+        self.assertNotIn("Hollow", html)
+        self.assertNotIn("dashed amber", html)
+        # The worse error: a hollow mark drawn without its key or its note.
+        rows[0][1]["metrics_schema"] = 4
+        html = dashboard.render_vignette_card("ParaView", "ex01_x", rows, style, [])
+        self.assertIn(dashboard.HOLLOW_MARK, html)
+        self.assertIn("not comparable", self.legend(html))
+        self.assertIn("Hollow: not comparable", html)
+        # And the system line, drawn from the changes the card is given.
+        system = [("2026-11-21T00:00:00", [("NUMA nodes", "4", "2")])]
+        html = dashboard.render_vignette_card("ParaView", "ex01_x", rows, style, system)
+        self.assertIn(dashboard.SYSTEM_LINE, html)
+        self.assertIn("system changed", self.legend(html))
+        # The note covers a change that is no OS, kernel or driver version.
+        self.assertIn("kernel, CPU or memory setting); hover it", html)
+
+    def test_the_vignette_page_note_names_only_drawn_marks(self):
+        html = self.page(["5.14"] * 3, [9] * 3)
+        self.assertNotIn("Hollow", html)
+        self.assertNotIn("dashed amber", html)
+        html = self.page(["5.14", "5.14", "6.4"], [4, 9, 9])
+        self.assertIn("Hollow: not comparable", html)
+        self.assertIn("dashed amber line is a system change", html)
+        # The line's tooltip is filled in, not left as a format field.
+        self.assertIn('data-tip="System changed before run 3', html)
+        self.assertNotIn("{3}", html)
+
+    def test_the_legends_own_system_key_is_not_a_drawn_line(self):
+        style = dashboard.VersionStyle({"6.2.1"})
+        key = dashboard.version_legend(style, hollow=True, system=True)
+        self.assertEqual(dashboard.drawn_marks(key), (False, False))
+
+    def test_drawn_marks_reads_the_chart_classes(self):
+        self.assertEqual(dashboard.drawn_marks(""), (False, False))
+        self.assertEqual(
+            dashboard.drawn_marks(
+                '<circle class="hollow vh2"/><line class="sys chg" x1="1"/>'
+            ),
+            (True, True),
+        )
 
 
 if __name__ == "__main__":
