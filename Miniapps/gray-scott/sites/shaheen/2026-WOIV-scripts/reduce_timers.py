@@ -50,12 +50,18 @@ def p75(x):
 
 
 def load_csv(file_path):
-    """Loads only the necessary columns from a single rank's CSV to save memory."""
+    """Loads only the necessary columns from a single rank's CSV to save memory.
+
+    As for the JSONL logs, a file that cannot be read, or that lacks a value,
+    stops the reduction rather than leave that rank out.
+    """
     try:
-        return pd.read_csv(file_path, usecols=COLS)
-    except Exception as e:
-        print(f"Error reading {file_path}: {e}")
-        return pd.DataFrame()
+        df = pd.read_csv(file_path, usecols=COLS)
+    except (OSError, ValueError) as e:  # pandas' parser errors are ValueErrors
+        raise RuntimeError(f"{file_path}: cannot read it ({e})") from e
+    if df.empty or df.isna().any(axis=None):
+        raise RuntimeError(f"{file_path}: no step records, or one is cut")
+    return df
 
 
 def load_jsonl(file_path):
@@ -128,9 +134,6 @@ def reduce_run_data(run_dir, output_csv):
     chunk = max(1, len(files) // (workers * 8))
     with multiprocessing.Pool(workers) as pool:
         dfs = list(pool.imap(loader, files, chunksize=chunk))
-
-    # Filter out any empty dataframes caused by read errors
-    dfs = [df for df in dfs if not df.empty]
 
     # 2. Concatenate into one master dataframe
     full_df = pd.concat(dfs, ignore_index=True)
