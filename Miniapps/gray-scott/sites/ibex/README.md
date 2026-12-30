@@ -20,7 +20,7 @@ is from `build-vtk-noviskores.sh` (an sbatch job, run once).
 
 The installs that the two `MODULES-*.sh` files here name are
 `/ibex/user/kressjm/vv-gs-builds/catalyst-pv2026.12.4` and
-`/ibex/user/kressjm/vv-gs-builds/ascent-0.9.6` (both 29 Dec 2026). A vignette
+`/ibex/user/kressjm/vv-gs-builds/ascent-0.9.6` (both 30 Dec 2026). A vignette
 fails when its gray-scott was built from other source than the checkout's
 ([the build check](../../../../In_Situ_Vignettes/README.md#the-gray-scott-in-situ-vignettes-gsnn)),
 so once that source has changed, build your own.

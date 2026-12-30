@@ -414,10 +414,12 @@ change `_vis2` in `MODULES-catalyst.sh` and build again into a new prefix.
 2026.11 also has no NumPy, which a Catalyst script may want.
 
 The current builds are `catalyst-pv2026.12.3` and `ascent-0.9.6` in
-`/scratch/kressjm/vv-gs-builds/` (both 29 Dec 2026). A vignette fails when its
+`/scratch/kressjm/vv-gs-builds/` (both 30 Dec 2026). A vignette fails when its
 gray-scott was built from other source than the checkout's
 ([the build check](../../../../In_Situ_Vignettes/README.md#the-gray-scott-in-situ-vignettes-gsnn)),
-so once that source has changed, build your own.
+so once that source has changed, build your own. Do not use the older
+`b33ee2b9/install-catalyst-siteadios` there: it was built with 2026.11, but its
+`MODULES.sh` loads the default ParaView, now a newer build.
 
 **Why the Catalyst build uses ParaView's ADIOS2.** Catalyst's Python
 modules load `vtkIOADIOS2`, and with it the site ParaView's ADIOS2. That was
