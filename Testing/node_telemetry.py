@@ -121,30 +121,63 @@ def parse_nvidia_line(line):
     return (int(parts[0]),) + tuple(_number(part) for part in parts[1:])
 
 
-def step_hwm_kb(step_name, proc="/proc", uid=None, cache=None, groups=None):
+# How long a process that is not (yet) the step's is looked at again. slurmstepd
+# forks each rank as root, sets its user, then execs it with the step's
+# environment; a scan in between saw root's process or slurmstepd's
+# environment. Cached as not ours for good, the rank was never found and a
+# single-rank step was missed (#279). The gap is the time slurmstepd takes
+# to set the task up (not measured here; a task prolog would lengthen it).
+# Processes that were there before the run was launched (process_ids, taken
+# by run_tests.py then) cannot be its ranks and are read once. The first scan
+# is no such line: the launcher is already running by then, and on a busy
+# node its ranks may be too.
+RECHECK_S = 2.0
+
+
+def process_ids(proc="/proc"):
+    """The pids of every process on this node now (empty without /proc)."""
+    try:
+        return {int(name) for name in os.listdir(proc) if name.isdigit()}
+    except OSError:
+        return set()
+
+
+def step_hwm_kb(
+    step_name, proc="/proc", uid=None, cache=None, groups=None, before=None
+):
     """{pid: VmHWM kB} for this user's processes whose environment names the step.
 
-    `cache` maps pid -> False (not ours) or its Slurm step id ("" outside
-    Slurm), so a process's owner and environment are read once, when its
-    pid first appears; after that a matching process costs one read of its
-    status and any other process nothing. `groups`, when given, is filled
-    with pid -> step id for the processes found. A pid reused between two
-    scans 0.1 s apart is not worth guarding against.
+    `cache` maps pid -> its Slurm step id ("" outside Slurm) when it is the
+    step's, or (False, first seen) when it is not. A process's owner and
+    environment are read when its pid appears and again on each scan for
+    RECHECK_S after that (it may not have exec'd yet); then a matching
+    process costs one read of its status and any other process nothing.
+    The pids in the set `before`, there before the run was launched, are read
+    once; one whose process has gone is taken out of the set, since the kernel
+    may give its number to a rank.
+    `groups`, when given, is filled with pid -> step id for the processes
+    found. A pid reused between two scans 0.1 s apart is not worth guarding
+    against.
     """
     uid = os.getuid() if uid is None else uid
     cache = {} if cache is None else cache
     marker = ("VV_SLURM_STEP_NAME=" + step_name).encode("utf-8")
+    now = time.monotonic()
     found = {}
-    try:
-        pids = {int(name) for name in os.listdir(proc) if name.isdigit()}
-    except OSError:
-        return found
+    pids = process_ids(proc)
+    before = set() if before is None else before
+    before.intersection_update(pids)
     for pid in list(cache):
         if pid not in pids:
             del cache[pid]
     for pid in pids:
         base = os.path.join(proc, str(pid))
         matches = cache.get(pid)
+        if isinstance(matches, tuple):  # not the step's when last read
+            first_seen = matches[1]
+            matches = None if now - first_seen < RECHECK_S else False
+        else:
+            first_seen = now - RECHECK_S if pid in before else now
         if matches is None:
             try:
                 if os.stat(base).st_uid != uid:
@@ -155,7 +188,7 @@ def step_hwm_kb(step_name, proc="/proc", uid=None, cache=None, groups=None):
                     matches = marker in entries and _step_id(entries)
             except OSError:
                 continue
-            cache[pid] = matches
+            cache[pid] = (False, first_seen) if matches is False else matches
         if matches is False:
             continue
         try:
@@ -555,8 +588,11 @@ class NodeTelemetry(object):
         rapl=False,
         powercap_dir=POWERCAP_DIR,
         hwmon_dir=HWMON_DIR,
+        before=(),
     ):
         self.step_name = step_name
+        # process_ids() from before the launch; step_hwm_kb prunes this copy.
+        self._before = set(before)
         self.power = power and os.path.isdir(pm_dir)
         # RAPL only when this run has the machine to itself (the workstation,
         # or a whole-node job): the counters cover the whole package.
@@ -595,7 +631,9 @@ class NodeTelemetry(object):
         while not self._stop.is_set():
             began = time.time()
             groups = {}
-            found = step_hwm_kb(self.step_name, cache=cache, groups=groups)
+            found = step_hwm_kb(
+                self.step_name, cache=cache, groups=groups, before=self._before
+            )
             for pid, kb in found.items():
                 key = (pid, groups.get(pid, ""))
                 if kb > self._hwm.get(key, 0):

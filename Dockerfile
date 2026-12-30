@@ -2,7 +2,15 @@
 # Stage 1: The "Builder"
 # This stage has all the tools needed to compile ParaView, ADIOS2, etc.
 # =========================================================================
-FROM ubuntu:22.04 AS builder
+# Base image pinned by digest (the multi-platform index for ubuntu:22.04 as
+# of 28 Dec 2026). The tag alone moves whenever Ubuntu refreshes it, which
+# invalidates every cached layer: the weekly arm64 build then reused nothing
+# and rebuilt ParaView for 3 h. Move the digest on purpose (this one ARG
+# feeds both stages), e.g. for security updates. Until then the cached apt and
+# pip layers above it stay as they are too:
+#   docker buildx imagetools inspect ubuntu:22.04   (the top "Digest:" line)
+ARG UBUNTU_BASE=ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+FROM ${UBUNTU_BASE} AS builder
 
 LABEL org.opencontainers.image.source=https://github.com/jameskress/Visualization_Vignettes
 LABEL org.opencontainers.image.description="Scientific Visualization Examples and Best Practices"
@@ -140,7 +148,7 @@ WORKDIR /builds
 # This is the clean, small image you will distribute. It only contains
 # the runtime dependencies and the installed software from the builder stage.
 # =========================================================================
-FROM ubuntu:22.04
+FROM ${UBUNTU_BASE}
 
 # --- Install RUNTIME dependencies AND build tools for the user code ---
 # The -dev packages are needed to compile the user code against these libraries.
@@ -229,7 +237,13 @@ COPY . .
 
 # Change ownership of the copied files to the new user.
 # This must be done *before* switching to the non-root user.
-RUN chown -R vizuser:viz /app
+#
+# Also let every user write under /app. The entrypoint gives vizuser the UID of
+# the person on the host, so at run time vizuser no longer owns these files, and
+# a vignette run in place could not write its results. The permissions are set
+# here because a chown of /app at container start copies every file into the
+# container's own layer, which took about a minute.
+RUN chown -R vizuser:viz /app && chmod -R a+rwX /app
 
 # --- Automatically update Catalyst settings files ---
 # This finds all catalyst-related JSON settings files and replaces any existing
@@ -249,6 +263,9 @@ USER vizuser
 WORKDIR /app/Miniapps/gray-scott
 RUN rm -rf build
 # We now install the application to /app/install, which serves as a template for the user.
+# The chmod lets the run-time user replace these files. To rebuild in place,
+# delete build/ first, and /app/install too before `cmake --install`: CMake sets
+# permissions on files that are already there, which only their owner may do.
 RUN cmake -S . -B build \
     -DENABLE_TIMERS=1 \
     -DBUILD_ANALYSIS_READER=ON \
@@ -259,7 +276,8 @@ RUN cmake -S . -B build \
     -DENABLE_KOMBYNELITE=OFF \
     -DCMAKE_INSTALL_PREFIX=/app/install && \
     cmake --build build -j$(nproc) && \
-    cmake --install build
+    cmake --install build && \
+    chmod -R a+rwX build /app/install
 
 # Switch back to the root user before setting the entrypoint.
 # This ensures the entrypoint script will be run as root.

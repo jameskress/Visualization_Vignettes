@@ -26,6 +26,7 @@
 #
 # Author: James Kress, <james@jameskress.com>
 #
+import math
 import os
 import sys
 
@@ -74,7 +75,27 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
 # (storage_probe_*). The probe's own
 # few milliseconds are taken off execution_time, so execution_time means
 # what it did at 8 (the vignette and its harness, without the probe).
-METRICS_SCHEMA = 9
+#
+# 10 adds output_staged (test_suite.py --stage-dir, #267): the vignette ran
+# from a copy of its directory on node-local storage and what it wrote was
+# copied back afterwards, so a staged execution_time leaves out writing to
+# the shared file system; its data reads are still in it. Staging changes
+# the whole run (drift.staged): the gate, drift, the run charts and the
+# upgrade table compare a machine's staged runs only with its staged runs,
+# for every figure. Across machines (the speed index, the latest-run bars)
+# staged and unstaged runs are compared on purpose, and staged ones are
+# marked. storage_probe_write_staged says the write probe
+# measured a write to the stage. Every other figure means what it did at 9.
+#
+# 11 adds tool "insitu" (the gray-scott vignettes, #184): build.tool insitu
+# with build.version null (each variant's backend version is in the record's
+# insitu list, one entry per variant) and build.launcher the simulation's MPI
+# launcher. Every ParaView and VisIt figure means what it did at 10.
+#
+# 12 (#279): a run whose srun step node_telemetry.py missed records
+# step_pss_missed and no tool_tree_pss_peak_mb, which then lacked ranks.
+# Every figure means what it did at 11.
+METRICS_SCHEMA = 12
 MIN_COMPARABLE_SCHEMA = 5
 
 
@@ -111,7 +132,7 @@ def child_rusage_snapshot():
 # (psutil's rss there). Windows has no PSS and no getrusage.
 WINDOWS_WS_SCOPE = "child-tree-working-set"
 
-SRUN_SCOPE = "unavailable-ranks-launched-by-srun"
+SRUN_SCOPE = drift.SRUN_SCOPE
 
 # CPU and memory taken from Slurm's accounting of the run's job steps, plus
 # the process tree the harness launched itself (the srun client, or VisIt's
@@ -233,6 +254,12 @@ def node_telemetry_fields(run_result):
     Not memory_*: that prefix would tie these to the run's memory scope.
     """
     out = {key: run_result[key] for key in TELEMETRY_KEYS if key in run_result}
+    # A run whose ranks srun launched, with a step the poller missed: the
+    # "whole tool tree" then held only the harness's own processes (18.9 MB
+    # of a 500 MB run on gh200, #279). Say so, and record no tree figure.
+    missed = drift.step_missed(run_result)
+    if missed:
+        out["step_pss_missed"] = True
     for key, field in (
         # The ranks' peak summed PSS at one poll: the memory figure.
         ("step_pss_peak_bytes", "step_pss_peak_mb"),
@@ -241,7 +268,7 @@ def node_telemetry_fields(run_result):
         # Every process of the run, VisIt's CLI and viewer included.
         ("tool_tree_pss_peak_bytes", "tool_tree_pss_peak_mb"),
     ):
-        if run_result.get(key):
+        if run_result.get(key) and not (missed and key == "tool_tree_pss_peak_bytes"):
             out[field] = run_result[key] / MB
     gpus = run_result.get("gpu_telemetry") or []
     for key, field in (
@@ -417,12 +444,7 @@ def prefer_exact_peak(figures, run_result):
         # only the steps that were sampled.
         # How many steps the run started must be known: a step that started
         # and ended between two scans is in neither count below.
-        and (run_result.get("srun_steps_expected") or 0) > 0
-        and run_result.get("step_pss_steps", 0)
-        >= max(
-            run_result.get("step_hwm_steps") or 1,
-            run_result["srun_steps_expected"],
-        )
+        and drift.steps_all_sampled(run_result)
     ):
         return
     if figures.get("memory_mb") is not None:
@@ -524,6 +546,7 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
             "storage_probe_meta_ms",
             "storage_probe_read_ms",
             "storage_probe_write_ms",
+            "storage_probe_write_staged",
             "storage_probe_scope",
             "storage_probe_slow",
             "storage_probe_error",
@@ -546,20 +569,14 @@ def gather_metrics(test_name, start_time, end_time, run_result=None, before=None
 
 
 def _tool_versions(frame):
-    """Per-row tool version, read from the machine_info each record carries.
+    """Per-row tool version (drift.tool_version, so the gate and drift agree).
 
-    Returns None when the column is absent, which is the case for the oldest
-    records in some histories.
+    Returns None when the machine_info column is absent, which is the case
+    for the oldest records in some histories.
     """
     if "machine_info" not in frame.columns:
         return None
-
-    def one(info):
-        if not isinstance(info, dict):
-            return None
-        return info.get("paraview_version") or info.get("visit_version")
-
-    return frame["machine_info"].map(one)
+    return frame.apply(lambda row: drift.tool_version(row.to_dict()), axis=1)
 
 
 # The field that says how each schema-sensitive metric was measured. Rows
@@ -572,13 +589,22 @@ MEASUREMENT_SCOPE = {
 }
 
 
+def same_scope(column, latest):
+    """Rows measured as the latest row was. A missing value is a scope of its
+    own (an unstaged run has no output_staged)."""
+    if latest is None or (isinstance(latest, float) and math.isnan(latest)):
+        return column.isna()
+    return column == latest
+
+
 def detect_significant_changes(df, threshold=10, require_same_schema=True):
     """Flag a metric that moved by more than `threshold` percent.
 
     Compares the two most recent runs. Two kinds of difference are reported,
     and they are not the same thing:
 
-    * **Same tool version, metric moved.** A regression. Fails the run.
+    * **Same tool version, metric moved.** A regression: flagged in the
+      summary report, which sets its any_tests_failed.
     * **Different tool version.** Not a regression: the software itself
       changed. Reported in both directions and at any size, because comparing
       versions is a large part of what this suite is for (a new build that
@@ -613,12 +639,38 @@ def detect_significant_changes(df, threshold=10, require_same_schema=True):
             )
             return None
 
+    # An in situ history holds several rank counts: only runs set up as the
+    # latest one are compared with it.
+    setups = [drift.setup(row) for row in frame.to_dict("records")]
+    frame = frame[[setup == setups[-1] for setup in setups]]
+    if setups[-1] is not None:
+        # Nor with one that failed: its time is a crash's, and without its
+        # backends' versions the next run would look like a new version,
+        # which never fails.
+        ran = [
+            row.get("run_succeeded") not in (False,)
+            and drift.tool_version(row) is not None
+            for row in frame.to_dict("records")
+        ]
+        if not ran[-1] or sum(ran) < 2:
+            print("\t\tNo two complete runs on this setup to compare.")
+            return None
+        frame = frame[ran]
+
     metrics = [
         "execution_time",
         "memory_usage_mb",
         "cpu_usage_percent",
         "disk_usage_percent",
     ]
+
+    # Staging changes the whole run (drift.staged): every metric is compared
+    # only between runs staged as the latest was, in either order (re-review
+    # of #267: a first staged run's CPU percentage rose 25% against the
+    # unstaged one before it and failed the gate).
+    if drift.STAGING_FIELD in frame.columns:
+        column = frame[drift.STAGING_FIELD].eq(True)  # absent is unstaged
+        frame = frame[column == column.iloc[-1]]
 
     versions = _tool_versions(frame)
     version_changes = []
@@ -635,9 +687,7 @@ def detect_significant_changes(df, threshold=10, require_same_schema=True):
         # all, there is nothing current to compare.
         scope = MEASUREMENT_SCOPE.get(metric)
         if scope in rows.columns:
-            latest_scope = rows[scope].iloc[-1]
-            if isinstance(latest_scope, str):
-                rows = rows[rows[scope] == latest_scope]
+            rows = rows[same_scope(rows[scope], rows[scope].iloc[-1])]
         rows = rows[rows[metric].notna()].tail(2)
         if len(rows) != 2:
             continue
