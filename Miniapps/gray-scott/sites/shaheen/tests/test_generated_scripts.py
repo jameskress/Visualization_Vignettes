@@ -35,6 +35,8 @@ REPO = os.path.abspath(os.path.join(SHAHEEN, "..", "..", "..", ".."))
 GENERATOR = os.path.join(SHAHEEN, "2026-WOIV-scripts", "generate_experiments.py")
 SLEEP = shutil.which("sleep")  # the real one: a stub logs the scripts' own
 AUDIT_DIR = os.path.join(SHAHEEN, "large-runs")
+sys.path.insert(0, HERE)
+import late_read  # noqa: E402
 
 # Runs whose output is recorded and deleted by their reduction (DATA_CLEANUP):
 # every data run and every baseline. Renders keep their images, and the
@@ -287,7 +289,7 @@ class GeneratedScripts(unittest.TestCase):
                 env[m.group(1)] = m.group(2)
         return env
 
-    def run_two_steps(self, sim, reader):
+    def run_two_steps(self, sim, reader, preload=None):
         """Run a two-step job's launch lines with stand-ins for the steps.
 
         Both steps get a second to end before the script looks at them.
@@ -297,7 +299,9 @@ class GeneratedScripts(unittest.TestCase):
         job = next(j for j in self.jobs if "_steps_" in os.path.basename(j))
         script = self.read(job)
         end = "( exit $(( SIM_RC != 0 ? SIM_RC : STAGE_RC )) )\n"
-        start = script.index("srun --network=job_vni")
+        start = min(
+            script.index(x) for x in ("exec 9<> <(:)\n", "srun --network=job_vni")
+        )
         launch = script[start : script.index(end) + len(end)]
         self.assertEqual(launch.count("STAGE_PID=$!\n"), 1)
         # Whatever this machine's Bash does with it.
@@ -312,6 +316,8 @@ class GeneratedScripts(unittest.TestCase):
         write_stub(os.path.join(bin_dir, "sleep"), f'touch {slept}; exec {SLEEP} "$@"')
         env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"])
         env.update(EXE_SIM="sim-exe", EXE_STAGE="reader-exe", OUTPUT_DIR=bin_dir)
+        if preload:
+            env["LD_PRELOAD"] = preload
         path = os.path.join(bin_dir, "launch.sh")
         with open(path, "w") as f:
             f.write(launch)
@@ -357,6 +363,20 @@ class GeneratedScripts(unittest.TestCase):
                 self.assertIn("stopping the other step", out)
                 self.assertGreater(seconds, 2.5)
                 self.assertLess(seconds, 5.5)  # noticed at once, at 3 s
+
+    @unittest.skipUnless(late_read.GCC, "needs gcc")
+    def test_two_step_launch_does_not_hang_on_a_lost_read_timer(self):
+        # It polled with `read -t 0.2`; with the timer lost it waited until
+        # the job's time limit, also after both steps had ended.
+        lib = late_read.build(tempfile.mkdtemp(dir=self.tmp))
+        for name, sim, reader, status in (
+            ("both succeed", f"{SLEEP} 2", f"{SLEEP} 3", 0),
+            ("reader fails", f"exec {SLEEP} 20", f"{SLEEP} 2; exit 3", 143),
+        ):
+            with self.subTest(name):
+                rc, out, seconds = self.run_two_steps(sim, reader, preload=lib)
+                self.assertEqual(rc, status, out)
+                self.assertLess(seconds, 10)
 
     def test_two_step_launch_waits_for_both_steps(self):
         for sim, reader, status in (
