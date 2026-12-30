@@ -74,6 +74,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
+import drift  # noqa: E402  - the one staging rule (drift.staged)
+
 try:
     from metrics import METRICS_SCHEMA, MIN_COMPARABLE_SCHEMA
 except ImportError:  # pragma: no cover - plotting standalone
@@ -156,6 +158,13 @@ def load_history(testing_dir):
             )
             rows.append(record)
         if rows:
+            # Staging changes the whole run (drift.staged): a run staged
+            # otherwise than the latest is history for every figure.
+            latest_staged = drift.staged(rows[-1])
+            for record in rows:
+                record.setdefault("other_scope", set())
+                if drift.staged(record) != latest_staged:
+                    record["other_scope"].update(metric for metric, _ in METRICS)
             for metric, field in MEASUREMENT_SCOPE.items():
                 # The latest run sets the scope even when it has no value: a
                 # run that could not measure this makes the older figures
@@ -256,9 +265,15 @@ def _not_comparable(record, metric):
     before the schema change or under another measurement scope."""
     if record.get("old_code"):
         return True
+    if metric in record.get("other_scope", ()):
+        # Every scoped metric, execution time (staging) included: it is not
+        # schema-sensitive, and returning before this check drew a machine's
+        # unstaged times as current beside its staged ones (CodeRabbit on
+        # #267).
+        return True
     if metric not in SCHEMA_SENSITIVE:
         return False
-    return record["legacy"] or metric in record.get("other_scope", ())
+    return record["legacy"]
 
 
 def _marker_map(history):
@@ -485,6 +500,9 @@ def _latest_figure(history, metric, ylabel, vignette, path):
     # configurations can still disagree: one measured by RUSAGE_CHILDREN,
     # another by whole-tree sampling. Bars on one axis must be the same
     # quantity, so keep the scope most configurations used.
+    # Staging is compared across machines on purpose: it is what lets a
+    # machine with a slow shared file system be compared with the rest. Each
+    # machine keeps to its latest staging (above); staged bars say so.
     field = MEASUREMENT_SCOPE.get(metric)
     if field and entries:
         # One vote per configuration, however many versions it has.
@@ -528,8 +546,11 @@ def _latest_figure(history, metric, ylabel, vignette, path):
         axis.text(
             value + span * 0.012,
             position,
-            "{0:,.2f}   v{1}   {2}".format(
-                value, record["version"], str(record["timestamp"])[:10]
+            "{0:,.2f}   v{1}   {2}{3}".format(
+                value,
+                record["version"],
+                str(record["timestamp"])[:10],
+                "   staged" if drift.staged(record) else "",
             ),
             va="center",
             fontsize=8.5,
@@ -538,6 +559,11 @@ def _latest_figure(history, metric, ylabel, vignette, path):
     axis.set_xlim(0, span * 1.38)
 
     note = "\nruns of older vignette code are omitted; colour is the site"
+    if any(drift.staged(e[2]) for e in entries):
+        note += (
+            "\nstaged: the run wrote to node-local storage, not the shared"
+            "\nfile system; each machine shows only runs staged as its latest"
+        )
     if metric in SCHEMA_SENSITIVE:
         # Short lines rather than one long one: this subtitle is drawn at
         # the figure's width, and a single line of it was being clipped on the

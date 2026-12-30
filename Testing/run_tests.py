@@ -40,12 +40,18 @@
 # Author: James Kress, <james@jameskress.com>
 #
 import argparse
+import contextlib
+import csv
+import glob
+import hashlib
 import json
 import math
 import os
 import platform
 import re
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -57,7 +63,8 @@ try:
 except ImportError:  # pragma: no cover - psutil is in the documented venv
     psutil = None
 
-from node_telemetry import NodeTelemetry  # noqa: E402 - beside this file
+from node_telemetry import NodeTelemetry, process_ids  # noqa: E402 - beside this file
+from private_path import PRIVATE_PATH  # noqa: E402 - beside this file
 import storage_probe  # noqa: E402 - beside this file
 
 # Where the storage probe reads (storage_probe.py): the suites' data
@@ -74,6 +81,7 @@ HELPER_PREFIXES = ("make_", "run_", "conftest")
 DEFAULT_TIMEOUT_SECONDS = 3600
 
 RUN_RESULT_FILENAME = "run_result.json"
+TERMINATE_GRACE = 10  # seconds a timed-out vignette gets to stop its ranks
 
 
 # ---------------------------------------------------------------------------
@@ -279,6 +287,60 @@ def write_run_result(output_dir, payload):
     except OSError as exc:
         print("Warning: could not write {0}: {1}".format(path, exc))
     return path
+
+
+# test_suite.py names a file here, holding LAUNCHER_RUNNING, in which the
+# runner says how its launcher ended. The suite removes a run's stage only on
+# the word LAUNCHER_OVER, never because nothing seemed wrong.
+LAUNCHER_NOTE_ENV = "VV_LAUNCHER_NOTE"
+LAUNCHER_RUNNING = "running"
+LAUNCHER_OVER = "ended by itself"
+
+
+def note_launcher(state):
+    """Write the launcher's state for the suite, if it asked for it."""
+    path = os.environ.get(LAUNCHER_NOTE_ENV)
+    if path:
+        with open(path, "w") as handle:
+            handle.write(state)
+
+
+def launcher_state(returncode, told):
+    """How a launcher that has ended did so. One that was killed did not wait
+    for its ranks, and mpirun told to stop a second time exits at once, with
+    an ordinary exit code, and leaves them running (measured, Open MPI 4.1)."""
+    if returncode is None or returncode < 0:
+        return "killed ({0})".format(returncode)
+    if told > 1:
+        return "told to stop {0} times".format(told)
+    return LAUNCHER_OVER
+
+
+def _hold_sigterm():
+    """Count SIGTERMs instead of dying of them; return (the list they are
+    counted in, a function that ends this).
+
+    test_suite.py stops a run with one SIGTERM to its whole group. Dying of
+    it at once would lose how the launcher ended. Only for a run the suite
+    started: when the suite is stopping it, the suite ends the group itself
+    if this takes too long. A SIGTERM to the runner alone waits for the
+    launcher to end.
+    """
+    told = []
+    if (
+        not os.environ.get(LAUNCHER_NOTE_ENV)
+        or os.name == "nt"
+        or threading.current_thread() is not threading.main_thread()
+    ):
+        return told, lambda: None
+    before = signal.signal(signal.SIGTERM, lambda *a: told.append(1))
+
+    def release():
+        signal.signal(signal.SIGTERM, before)
+        if told:
+            os.kill(os.getpid(), signal.SIGTERM)
+
+    return told, release
 
 
 def read_run_result(testing_dir):
@@ -709,7 +771,160 @@ def pm_energy(before, after):
     return used
 
 
-def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
+# How long a stopped run has to end by itself before SIGKILL. test_suite.py
+# waits longer than this for run_tests.py to finish the stop.
+GROUP_STOP_GRACE = 5
+
+
+@contextlib.contextmanager
+def stop_signals_raise():
+    """Within this block the first SIGINT, SIGTERM or SIGHUP raises
+    (KeyboardInterrupt, or SystemExit for the other two) and later ones are
+    ignored, so the clean-up it starts is not cut short by a second Ctrl-C.
+    A signal already ignored (nohup, a background job) stays ignored."""
+    names = [n for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n)]
+    previous = {}
+
+    def stop(signum, _frame):
+        for number in previous:
+            signal.signal(number, signal.SIG_IGN)
+        if signum == signal.SIGINT:
+            raise KeyboardInterrupt
+        raise SystemExit(128 + signum)
+
+    try:
+        for number in (getattr(signal, name) for name in names):
+            if signal.getsignal(number) != signal.SIG_IGN:
+                previous[number] = signal.getsignal(number)
+                signal.signal(number, stop)
+    except ValueError:  # not the main thread, which alone may set handlers
+        previous.clear()
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+@contextlib.contextmanager
+def signals_held():
+    """Hold SIGINT, SIGTERM and SIGHUP back within this block and deliver the
+    first one after it. Around a Popen: a handler that raises inside it would
+    leave a started run that nobody knows the pid of."""
+    names = [n for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n)]
+    previous, held = {}, []
+    try:
+        for number in (getattr(signal, name) for name in names):
+            if callable(signal.getsignal(number)):
+                previous[number] = signal.getsignal(number)
+                signal.signal(number, lambda signum, _frame: held.append(signum))
+    except ValueError:  # not the main thread, where no handler runs
+        previous.clear()
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+        if held:
+            previous[held[0]](held[0], None)
+
+
+PROC = "/proc"
+
+
+def _session_members(session):
+    """The live processes of a session, from /proc; none where there is no
+    /proc. Never pid 1, nor this script."""
+    members = []
+    try:
+        names = os.listdir(PROC)
+    except OSError:
+        return members
+    for pid in (int(name) for name in names if name.isdigit()):
+        try:
+            with open(os.path.join(PROC, str(pid), "stat"), "rb") as handle:
+                # "pid (name) state ppid pgrp session ..."; the name may hold
+                # spaces and parentheses. It is any user's, and any bytes:
+                # read as text, one odd name on the host broke every stop.
+                fields = handle.read().rpartition(b")")[2].split()
+            state, its_session = fields[0], int(fields[3])
+        except (OSError, ValueError, IndexError):
+            continue  # it has just ended
+        if pid <= 1 or pid == os.getpid() or state in (b"Z", b"X"):
+            continue
+        if its_session == session:
+            members.append(pid)
+    return members
+
+
+def _group_to_stop(pid):
+    """The process group a stop may signal for a launch that leads its own
+    group, or None. Never group 1 or less, nor this script's own: killpg(1)
+    is kill(-1), every process the user owns, the desktop session included."""
+    if not hasattr(os, "killpg") or not isinstance(pid, int) or pid <= 1:
+        return None
+    return None if pid == os.getpgrp() else pid
+
+
+def _stop_group(process, grace=GROUP_STOP_GRACE):
+    """SIGTERM a launch's process group (run_local.sh, its Python and
+    mpiexec or srun), give the run `grace` seconds, then SIGKILL what is left
+    of its session. run_local.sh's TERM trap removes its sweep lock on the
+    way out; killing only bash left the ranks spinning and the lock behind
+    (#269 review). Open MPI's ranks each lead a process group of their own:
+    mpiexec passes the SIGTERM on, and if it has died they are found by the
+    session, which the launch leads too (start_new_session).
+    Without a group that may be signalled, the launch alone is killed.
+    True only when the whole session ended without SIGKILL."""
+    group = _group_to_stop(process.pid)
+    if group is None:
+        process.kill()
+        process.wait()
+        return False
+
+    def gone():
+        """True once nothing of the run is left, False after the grace."""
+        while time.time() < deadline:
+            process.poll()  # reap the leader, or its zombie keeps the group
+            try:
+                os.killpg(group, 0)
+            except OSError:
+                if not _session_members(group):
+                    return True
+            time.sleep(0.05)
+        return False
+
+    deadline = time.time() + grace
+    ended = False
+    try:
+        with contextlib.suppress(OSError):
+            os.killpg(group, signal.SIGTERM)
+        ended = gone()
+    except BaseException:
+        # A signal while stopping (stop_signals_raise lets one through, when
+        # a timeout began the stop): the run still gets its whole grace.
+        ended = gone()
+        raise
+    finally:
+        if not ended:
+            with contextlib.suppress(OSError):
+                os.killpg(group, signal.SIGKILL)
+            for pid in _session_members(group):
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGKILL)
+        process.wait()
+    return ended
+
+
+def _execute(
+    cmd,
+    output_dir,
+    env,
+    timeout,
+    announce_verdict=True,
+    ranks_outside_tree=None,
+    own_group=False,
+):
     """Run a vignette, tee its streams to disk, and report the outcome."""
 
     stdout_path = os.path.join(output_dir, "output.log")
@@ -757,10 +972,20 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
         load_at_start = None
     # How fast the file system answered just now (storage_probe.py); the
     # probe's own time is taken off execution_time in metrics.py.
-    probe = storage_probe.probe(PROBE_DATA_DIR[0], output_dir, cmd=cmd)
+    # Staged (test_suite.py --stage-dir), the vignette writes to node-local
+    # storage, so the write probe times that, not Testing/ on the shared file
+    # system; the read probe still times the shared data.
+    staged_write = os.environ.get("VV_STAGE_WRITE_DIR")
+    probe = storage_probe.probe(PROBE_DATA_DIR[0], staged_write or output_dir, cmd=cmd)
+    if staged_write and probe.get("storage_probe_write_ms") is not None:
+        # Only a write that was measured is said to be staged; a failed probe
+        # keeps its error and elapsed time (CodeRabbit on #267).
+        probe["storage_probe_write_staged"] = True
     print(storage_probe.describe(probe))
     owns_nodes = job_owns_its_nodes()
     pm_before = read_pm_counters() if owns_nodes else None
+
+    pids_before = process_ids()  # none of these can be a rank of this run
 
     started = time.time()
     timed_out = False
@@ -768,6 +993,12 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
 
     sampler = None
     telemetry = None
+    process = None
+    group_stopped = group_ended = False
+    # Not for a run in its own group: the suite's SIGTERM does not reach it, so
+    # main() raises on one (stop_signals_raise) and it is stopped below.
+    # Counted here instead, the stop would leave its ranks running.
+    told, release_sigterm = ([], lambda: None) if own_group else _hold_sigterm()
     try:
         with open(stdout_path, "w") as stdout_file, open(
             stderr_path, "w"
@@ -780,13 +1011,20 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
             # harness answers: a stdin with a few newlines, then end of file.
             # Linux keeps the inherited stdin.
             windows = sys.platform == "win32"
-            process = subprocess.Popen(
-                cmd,
-                stdout=stdout_file,
-                stderr=stderr_file,
-                env=env,
-                stdin=subprocess.PIPE if windows else None,
-            )
+            with signals_held():
+                process = subprocess.Popen(
+                    cmd,
+                    stdout=stdout_file,
+                    stderr=stderr_file,
+                    env=env,
+                    stdin=subprocess.PIPE if windows else None,
+                    start_new_session=own_group and not windows,
+                )
+            if told:
+                # The stop came before there was a launcher to receive it;
+                # counted again, as this one may be its second.
+                told.append(1)
+                process.terminate()
             if windows:
                 try:
                     process.stdin.write(b"\n" * 8)
@@ -802,6 +1040,7 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
                         step_name=step_name,
                         power=owns_nodes,
                         rapl=rapl_is_the_runs(owns_nodes),
+                        before=pids_before,
                     )
                     try:
                         telemetry.start()
@@ -809,14 +1048,37 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
                         # Optional: the vignette runs and is recorded without
                         # it; the finally below stops whatever did start.
                         print("Node telemetry not started: {0}".format(exc))
-                returncode = process.wait(timeout=timeout)
+                try:
+                    returncode = process.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    raise
+                except BaseException:
+                    # An interrupt: TERM the run's group now, before the
+                    # sampler's and telemetry's joins below. A parent that
+                    # kills this process soon after (subprocess.run waits
+                    # 0.25 s) would otherwise leave the run going and its
+                    # lock held (#269 review).
+                    if own_group:
+                        group_stopped = True
+                        _stop_group(process)
+                    raise
             finally:
                 sampler.stop()
                 if telemetry is not None:
                     telemetry.stop()
     except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
+        if own_group:
+            group_ended = _stop_group(process)
+        else:
+            # SIGTERM first: srun and mpirun pass it on to their ranks and wait
+            # for them; killed outright, they leave the ranks writing (pre-review
+            # of #267).
+            process.terminate()
+            try:
+                process.wait(timeout=TERMINATE_GRACE)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
         sampler.stop()
         if telemetry is not None:
             telemetry.stop()
@@ -831,8 +1093,28 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
         returncode = 127
         with open(stderr_path, "a") as stderr_file:
             stderr_file.write("\n[run_tests] Could not launch: {0}\n".format(exc))
+    except BaseException:
+        # Ctrl-C, or the SIGTERM main() turns into SystemExit. A launch in its
+        # own session no longer gets the terminal's or the parent's signal, so
+        # stop it here rather than leave the ranks and run_local.sh's lock
+        # behind (#269 review). Even when run_local.sh itself has ended: a
+        # rank may outlive it.
+        if own_group and process is not None and not group_stopped:
+            _stop_group(process)
+        raise
 
     ended = time.time()
+    if process is None:  # nothing was started
+        state = LAUNCHER_OVER
+    elif own_group and timed_out:
+        # _stop_group waited for the run's whole session, or killed it.
+        state = LAUNCHER_OVER if group_ended else "killed at the timeout"
+    else:
+        # Its own SIGTERM at a timeout, and each that reached the group.
+        state = launcher_state(process.returncode, int(timed_out) + len(told))
+    with contextlib.suppress(OSError):  # unwritten, it still says "running"
+        note_launcher(state)
+    release_sigterm()
     duration = ended - started
     # And how busy it was by the end: the 1-minute average then covers most
     # of a short vignette's run (its own processes included), so a start and
@@ -875,10 +1157,11 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
     # same off a workstation, starting its compute engine with srun, and says
     # so in its results JSON. Record that instead of the client's CPU and
     # memory as the vignette's.
-    ranks_outside_tree = os.path.basename(str(cmd[0])) == "srun"
+    if ranks_outside_tree is None:
+        ranks_outside_tree = os.path.basename(str(cmd[0])) == "srun"
     # How many job steps the run made, when that is known: one srun, or one
     # per compute engine the VisIt vignette opened.
-    expected_steps = 1 if ranks_outside_tree else None
+    expected_steps = 1 if os.path.basename(str(cmd[0])) == "srun" else None
     if not ranks_outside_tree:
         document = _fresh_results_document(output_dir, started)
         if document is not None:
@@ -903,7 +1186,10 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
             # can show that an answer is stable but not that it is complete,
             # and a partial list would total to a small number that looks
             # real. Record no figures instead.
-            print("Step count unknown (no results JSON); no step accounting")
+            print(
+                "Step count unknown (the run did not say how many srun steps it "
+                "made); no step accounting"
+            )
         else:
             # How many srun steps the vignette says it started: the PSS
             # figure covers the run only if it sampled every one of them.
@@ -928,14 +1214,20 @@ def _execute(cmd, output_dir, env, timeout, announce_verdict=True):
     # exits cleanly, so the exit code alone cannot tell the two apart. The
     # VisIt path reads the same field later for its own reasons; doing it
     # here as well means ParaView gets it too, from one place.
-    if returncode == 0 and not timed_out:
-        document = _fresh_results_document(output_dir, started)
-        if document is not None and document.get("status") == "skipped":
+    # vignette_status is there only when the vignette reached its end in this
+    # run: --bless asks for it (test_suite.not_blessable).
+    document = None if timed_out else _fresh_results_document(output_dir, started)
+    if document is not None:
+        payload["vignette_status"] = document.get("status", "unknown")
+        if returncode == 0 and document.get("status") == "skipped":
             payload["skipped"] = True
-            payload["vignette_status"] = "skipped"
             payload["skip_reason"] = document.get("message") or "no reason given"
 
-    write_run_result(output_dir, payload)
+    # Not for a caller that decides the verdict itself (VisIt): a process
+    # killed in between would leave the exit code's "succeeded" as the
+    # result, and on Ibex VisIt exits 0 pass or fail (pre-review of #267).
+    if announce_verdict:
+        write_run_result(output_dir, payload)
 
     # VisIt's launcher exits 250 (0 on Ibex) pass or fail, so for that path
     # the exit code says nothing and announcing it as a failure here would
@@ -1278,6 +1570,8 @@ def _launch_failure(output_dir, message):
         "error": message,
     }
     write_run_result(output_dir, payload)
+    with contextlib.suppress(OSError):
+        note_launcher(LAUNCHER_OVER)  # nothing was started
     return payload
 
 
@@ -1452,19 +1746,10 @@ def run_local_visit(script_path, vignette_args, output_dir, args):
 # ---------------------------------------------------------------------------
 # ParaView
 # ---------------------------------------------------------------------------
-def build_paraview_command(script_path, vignette_args, args):
-    """Assemble the pvbatch command line for the current launcher.
-
-    Returns (cmd, error_message). Exactly one of the two is meaningful.
-    """
-    pvbatch_exec = find_executable("pvbatch", "PARAVIEW_PATH")
-    if not pvbatch_exec:
-        return None, (
-            "pvbatch not found. Set PARAVIEW_PATH to the directory containing "
-            "'pvbatch', or put it on PATH."
-        )
-
-    pv_flags = ["--force-offscreen-rendering"] if args.offscreen else []
+def paraview_launcher(args, announce=False):
+    """The launcher a ParaView run actually uses: none, mpirun, srun or
+    mpiexec. test_suite.py asks the same question before staging (CodeRabbit
+    on #267), so there is one answer."""
     launcher = args.launcher
 
     if launcher == "auto":
@@ -1487,11 +1772,29 @@ def build_paraview_command(script_path, vignette_args, args):
     # exit 1 over a vignette that passed. srun does not care, mpirun does. Only a
     # multi-rank run is wrapped.
     if launcher in ("mpirun", "mpiexec") and args.ranks == 1:
-        print(
-            "One rank requested: running pvbatch directly rather than under "
-            "{0}.".format(launcher)
-        )
+        if announce:
+            print(
+                "One rank requested: running pvbatch directly rather than under "
+                "{0}.".format(launcher)
+            )
         launcher = "none"
+    return launcher
+
+
+def build_paraview_command(script_path, vignette_args, args):
+    """Assemble the pvbatch command line for the current launcher.
+
+    Returns (cmd, error_message). Exactly one of the two is meaningful.
+    """
+    pvbatch_exec = find_executable("pvbatch", "PARAVIEW_PATH")
+    if not pvbatch_exec:
+        return None, (
+            "pvbatch not found. Set PARAVIEW_PATH to the directory containing "
+            "'pvbatch', or put it on PATH."
+        )
+
+    pv_flags = ["--force-offscreen-rendering"] if args.offscreen else []
+    launcher = paraview_launcher(args, announce=True)
 
     if launcher == "none":
         if args.ranks > 1:
@@ -1585,6 +1888,541 @@ def run_local_paraview(script_path, vignette_args, output_dir, args):
 
 
 # ---------------------------------------------------------------------------
+# In situ (#184)
+# ---------------------------------------------------------------------------
+# An in situ vignette runs through its own run_local.sh: it launches each
+# variant with that backend's own modules (GS_BIN_* / GS_MODULES_* from the
+# site's MODULES files) and validates them together. Re-implementing that loop
+# here would be a second copy to keep in step. Its validator writes one
+# results JSON per rank count in output/np<R>/, which is the verdict, as for
+# VisIt; the record gains an "insitu" list built from what each run left.
+INSITU_RUNNER = "run_local.sh"
+GS_BUILD_FILE = "gs_build.json"  # gs_vignette.BUILD_RECORD
+INSITU_LAUNCHERS = ("mpiexec", "mpirun", "srun")
+# Others a site's job script may name; the record can too.
+KNOWN_LAUNCHERS = INSITU_LAUNCHERS + (
+    "mpiexec.hydra",
+    "orterun",
+    "prun",
+    "aprun",
+    "jsrun",
+    "ibrun",
+)
+
+
+# What a launcher spec may say in a published record: the launcher, option and
+# variable names, counts, and the words that lay a run out. Anything else (a
+# host, a path, an account, a variable's value) could name a user or hold a
+# secret, and so could the same words and numbers after another option.
+LEFT_OUT = "<...>"
+_LAYOUT_VALUE = re.compile(
+    r"(?:(?:\{ranks\}|0x[0-9a-f]+|\d+(?:-\d+)?|\*|plane|ppr|pe|none|no|yes|cores?|sockets?|nodes?|numa|local|"
+    r"l[123]cache|package|hwthreads?|threads?|slots?|rank|rank_ldom|ldoms?|board|"
+    r"(?:cores|threads|sockets|ll_caches|numa_domains)\(\d+\)|"
+    r"single|per_task|map_gpu|mask_gpu|overload-allowed|no-overload|"
+    r"closest|block|cyclic|fcyclic|map_cpu|mask_cpu|verbose|quiet|v|q|"
+    r"nomultithread|multithread|compute_bound|memory_bound|close|spread|true|false)(?:[:,=]|$))+",
+    re.I,
+)
+_LAYOUT_OPTIONS = re.compile(
+    r"--?(?:bind-to|map-by|rank-by)|--(?:cpu|mem|gpu)-bind|--hint|"
+    r"--distribution|-m|OMP_PROC_BIND|OMP_PLACES"
+)
+_COUNT = re.compile(r"(?:\{ranks\}|\d+)(?:[:,=-]\d+)*")
+# What a plain number may follow. After any other option it can say who rather
+# than how many: --uid, --account.
+_COUNT_OPTIONS = re.compile(
+    r"-(?:n|N|c|G|K|ppn|perhost)|--?(?:n|np|npernode|npersocket|cpu-set)|"
+    r"--kill-on-bad-exit|\w+_THREADS|"
+    r"--[a-z-]*(?:tasks|nodes|cpus|gpus|cores|sockets|threads)[a-z-]*"
+)
+_LONG_OPTIONS_ONE_DASH = (
+    "-np",
+    "-ppn",
+    "-perhost",
+    "-npernode",
+    "-npersocket",
+    "-bind-to",
+    "-map-by",
+    "-mca",
+    "-gmca",
+    "-genv",
+    "-env",
+    "-host",
+)
+
+
+def _public_value(value, option):
+    option = option or ""
+    if _LAYOUT_OPTIONS.fullmatch(option):
+        return bool(_LAYOUT_VALUE.fullmatch(value))
+    return bool(_COUNT_OPTIONS.fullmatch(option) and _COUNT.fullmatch(value))
+
+
+def _public_word(word, after=None, launcher=None):
+    if os.path.basename(word) in KNOWN_LAUNCHERS + ("env",):
+        return os.path.basename(word)
+    if _public_value(word, after) or word in _LONG_OPTIONS_ONE_DASH:
+        return word
+    # Open MPI: export the variable of this name. srun's -x excludes a host.
+    exported = after == "-x" and launcher in ("mpiexec", "mpirun", "orterun", "prun")
+    if exported and re.fullmatch(r"[A-Za-z_]\w*", word):
+        return word
+    named = re.match(r"(--?[a-z][a-z-]*=|[A-Za-z_]\w*=|-[A-Za-z])(.*)", word, re.S)
+    if re.fullmatch(r"--[a-z][a-z-]*|-[A-Za-z]", word):
+        return word
+    if named and not word.startswith("--") or named and "=" in named.group(1):
+        name, value = named.groups()
+        public = _public_value(value, name.rstrip("="))
+        return name + (value if public else LEFT_OUT)
+    return LEFT_OUT
+
+
+def public_launcher_spec(spec):
+    """A launcher spec as the published record keeps it: what decides how the
+    run was laid out, with every other value replaced by <...>."""
+    try:
+        words = shlex.split(spec)
+    except ValueError:
+        words = spec.split()
+    launcher = launcher_name(spec)
+    return " ".join(
+        _public_word(word, after, launcher)
+        for word, after in zip(words, [None] + words)
+    )
+
+
+def _launcher_program(name, env_var):
+    """`name`, or its quoted path when $env_var's directory holds it. The bare
+    name is looked up on PATH at launch, after the build's MODULES.sh, whose
+    own MPI must win."""
+    found = find_executable(name, env_var) if os.environ.get(env_var) else None
+    if not found or found == shutil.which(name):
+        return name
+    return shlex.quote(found.replace("{", "{{").replace("}", "}}"))
+
+
+def resolve_insitu_launcher(launcher, nodes=1, threads=None, ranks=1):
+    """The GS_LAUNCHER run_local.sh passes to the simulation, or None.
+
+    auto: a GS_LAUNCHER the site's job script exported is kept (it carries
+    the site's binding and kill-on-bad-exit, as gs01_shaheen_runScript.sbat
+    sets them); else srun inside a Slurm allocation, else mpiexec, else
+    mpirun. srun always gets --kill-on-bad-exit, so one crashed rank ends
+    the step instead of hanging to the timeout, and the node count. The
+    simulation always starts under a launcher, even on one rank.
+    """
+    if launcher == "auto" and os.environ.get("GS_LAUNCHER"):
+        return os.environ["GS_LAUNCHER"]
+    if launcher == "auto":
+        if os.environ.get("SLURM_JOB_ID") and find_executable("srun", "SRUN_PATH"):
+            launcher = "srun"
+        else:
+            launcher = next(
+                (
+                    n
+                    for n in ("mpiexec", "mpirun")
+                    if find_executable(n, "MPI_EXEC_PATH")
+                ),
+                None,
+            )
+    if launcher == "srun":
+        spec = "{0} --kill-on-bad-exit=1 --nodes={1} --ntasks={{ranks}}".format(
+            _launcher_program("srun", "SRUN_PATH"), nodes
+        )
+        if threads:
+            spec += " --cpus-per-task={0}".format(threads)
+        return spec
+    if launcher in INSITU_LAUNCHERS:
+        program = _launcher_program(launcher, "MPI_EXEC_PATH")
+        options = ""
+        if threads and threads > 1:
+            # Open MPI binds each rank to a core or two, which the rank's
+            # threads would then share.
+            options += " --bind-to none"
+        if nodes > 1:
+            # Open MPI fills the first node before it starts on the next; as
+            # build_paraview_command does.
+            options += " --map-by ppr:{0}:node".format(-(-ranks // nodes))
+        if program == launcher and not options:
+            return launcher
+        return program + " -n {ranks}" + options
+    return None
+
+
+def launcher_name(spec):
+    """srun, mpiexec or another of KNOWN_LAUNCHERS when the GS_LAUNCHER spec
+    runs one (also by path, or after env VAR=...), else "other": the name is published, and a
+    wrapper script's can be a user's."""
+    try:
+        words = [os.path.basename(w) for w in shlex.split(spec)]
+    except ValueError:
+        words = [os.path.basename(w) for w in spec.split()]
+    for word in words:
+        if word in KNOWN_LAUNCHERS:
+            return word
+    return "other"
+
+
+def _slurm_cpus_per_task():
+    value = os.environ.get("SLURM_CPUS_PER_TASK", "")
+    return int(value) if value.isdigit() and int(value) > 0 else None
+
+
+def insitu_threads(requested=None):
+    """Threads per rank of an in situ run: those asked for, else the job's
+    --cpus-per-task, else one."""
+    return requested or _slurm_cpus_per_task() or 1
+
+
+def build_insitu_command(test_dir, args):
+    """run_local.sh for this rank count and the environment it reads, or
+    (None, None, why) when it cannot run."""
+    threads = getattr(args, "threads_requested", None) or _slurm_cpus_per_task()
+    launcher = resolve_insitu_launcher(args.launcher, args.nodes, threads, args.ranks)
+    if launcher is None:
+        return (
+            None,
+            None,
+            (
+                "the in situ suite needs an MPI launcher (mpiexec, mpirun or srun); "
+                "--launcher {0} gave none".format(args.launcher)
+            ),
+        )
+    env = os.environ.copy()
+    env["RANKS"] = str(args.ranks)
+    env["GS_OUTPUT"] = os.path.join(test_dir, "output")
+    # Every backend, the vignette's own list: a VARIANTS left in the shell
+    # would otherwise drop one silently.
+    env.pop("VARIANTS", None)
+    # Threads per rank only when asked for (--threads, or the job's
+    # --cpus-per-task); otherwise one, whatever a site module left in
+    # OMP_NUM_THREADS. Ascent and Catalyst start a thread per core on every
+    # rank, and the host's core count (run_tests.py's default for ParaView)
+    # made 4 ranks 100x slower on a workstation.
+    env["OMP_NUM_THREADS"] = str(insitu_threads(threads))
+    env["GS_LAUNCHER"] = launcher
+    env.setdefault("GS_PYTHON", sys.executable)
+    if not args.write_metrics:
+        env["VV_NO_METRICS"] = "1"
+    cmd = ["bash", os.path.join(test_dir, INSITU_RUNNER)] + list(
+        args.vignette_arg or []
+    )
+    return cmd, env, None
+
+
+def _read_json(path):
+    try:
+        with open(path, "r") as handle:
+            document = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _number(text):
+    """A timing CSV cell: blank (incomplete step log) is None, never 0."""
+    if text is None or str(text).strip() == "":
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return int(value) if value.is_integer() and "." not in str(text) else value
+
+
+def _install_id(install):
+    """A short id that tells one install from another without publishing where
+    it is, as build["id"] does for the other suites' executables."""
+    if not install:
+        return None
+    return hashlib.sha256(str(install).encode("utf-8")).hexdigest()[:12]
+
+
+def _perf_dir(run_dir):
+    """The run's gray-scott performance directory, perf/<stamp>_<variant>_np<R>/,
+    where metadata.json and summary.json are. None when there are several:
+    which one this run wrote cannot be told, and a wrong one is worse than
+    none."""
+    perf = os.path.join(run_dir, "perf")
+    try:
+        stamps = sorted(
+            name
+            for name in os.listdir(perf)
+            if os.path.isfile(os.path.join(perf, name, "metadata.json"))
+        )
+    except OSError:
+        return None
+    return os.path.join(perf, stamps[0]) if len(stamps) == 1 else None
+
+
+BASELINE_ASSERTION = ": final image matches the baseline"  # gs_vignette.check_baseline
+
+
+def _baseline_verdicts(document):
+    """Per variant, whether its final image matched the baseline; a variant
+    with no baseline has no entry (the validator only notes it)."""
+    verdicts = {}
+    for assertion in (document or {}).get("assertions") or []:
+        name = str(assertion.get("name", ""))
+        if name.endswith(BASELINE_ASSERTION):
+            verdicts[name[: -len(BASELINE_ASSERTION)]] = bool(assertion.get("passed"))
+    return verdicts
+
+
+def _timing_rows(np_dir, started_at):
+    """The validator's timing CSV for this rank count, if this run wrote it."""
+    for name in sorted(os.listdir(np_dir)) if os.path.isdir(np_dir) else []:
+        if name.endswith("_insitu_timing.csv"):
+            path = os.path.join(np_dir, name)
+            if started_at is not None and os.path.getmtime(path) < started_at - 1:
+                return []  # left by an earlier run
+            with open(path, newline="") as handle:
+                return list(csv.DictReader(handle))
+    return []
+
+
+def insitu_entries(output_root, ranks, document, started_at=None):
+    """The record's insitu list for one rank count: one entry per variant."""
+    np_dir = os.path.join(output_root, "np{0}".format(ranks))
+    rows = _timing_rows(np_dir, started_at)
+    verdicts = _baseline_verdicts(document)
+    entries = []
+    for row in rows:
+        variant = row.get("variant")
+        run_dir = os.path.join(output_root, "runs", "{0}_np{1}".format(variant, ranks))
+        if (
+            started_at is not None
+            and os.path.isdir(run_dir)
+            and os.path.getmtime(run_dir) < started_at - 1
+        ):
+            continue  # an earlier run's: this one failed before replacing it
+        build = _read_json(os.path.join(run_dir, GS_BUILD_FILE)) or {}
+        perf = _perf_dir(run_dir)
+        meta = (_read_json(os.path.join(perf, "metadata.json")) if perf else None) or {}
+        summary = (
+            _read_json(os.path.join(perf, "summary.json")) if perf else None
+        ) or {}
+        git = meta.get("git") or {}
+        backend = meta.get("backend") or {}
+        entries.append(
+            {
+                "variant": variant,
+                "ranks": _number(row.get("ranks")),
+                "sim_s_per_step": _number(row.get("sim_s_per_step")),
+                "vis_s_per_step": _number(row.get("vis_s_per_step")),
+                "vis_first_step_s": _number(row.get("vis_first_step_s")),
+                "bytes_written": _number(row.get("bytes_written")),
+                "image_verdict": verdicts.get(variant),
+                "backend": backend.get("output_type"),
+                "backend_version": backend.get("version"),
+                "git_commit": git.get("commit"),
+                "git_describe": git.get("describe"),
+                "git_dirty": git.get("dirty"),
+                # From the launcher's gs_build.json: null when it could not
+                # write one, and modules also for a build with no record.
+                "build_commit": build.get("commit"),
+                "build_modules": _public_modules(build.get("modules")),
+                "build_install_id": _install_id(build.get("install")),
+                "startup": meta.get("startup"),
+                "startup_after_loop": summary.get("startup_after_loop"),
+            }
+        )
+    return entries
+
+
+def _has_baseline(test_dir, variant):
+    """Whether somebody blessed a picture of this variant, for any site."""
+    # The name and the place gs_vignette.check_baseline looks for.
+    name = glob.escape("{0}_{1}.png".format(os.path.basename(test_dir), variant))
+    root = glob.escape(
+        os.environ.get("VV_BASELINE_DIR")
+        or os.path.join(test_dir, "Testing", "Baseline")
+    )
+    return bool(
+        glob.glob(os.path.join(root, name)) or glob.glob(os.path.join(root, "*", name))
+    )
+
+
+def _last_line(path):
+    """The last line of a log that is not blank, or None."""
+    try:
+        with open(path or "", errors="replace") as handle:
+            lines = [line.strip() for line in handle if line.strip()]
+    except OSError:
+        return None
+    return lines[-1] if lines else None
+
+
+def _public_modules(modules):
+    """The build's modules, for a published record: one loaded by its path is
+    named by it, and a path can hold a user's name."""
+    if not isinstance(modules, list):
+        return modules
+    return [LEFT_OUT if PRIVATE_PATH.search(str(m)) else m for m in modules]
+
+
+def _why_it_failed(document, stderr_log):
+    """What the validator's results say went wrong, for the suite's report: the
+    checks that failed, and what stopped it from judging the rest."""
+    message = document.get("message") or "no reason given"
+    judged = document.get("status") == "failed"
+    failed = [
+        "{0} ({1})".format(a.get("name"), a.get("detail") or "no detail")
+        for a in document.get("assertions") or []
+        # What vignette_common's abort adds: the message again.
+        if not a.get("passed") and a.get("name") != "vignette completed"
+        # A refused launch's message holds its check's detail already.
+        and (judged or not a.get("detail") or str(a["detail"]) not in str(message))
+    ]
+    shown = [text if len(text) <= 300 else text[:300] + "..." for text in failed[:2]]
+    if len(failed) > 2:
+        shown.append("and {0} more".format(len(failed) - 2))
+    if not judged or not failed:
+        shown.append("{0}. See {1}".format(message, stderr_log))
+    return "; ".join(shown)
+
+
+def _apply_insitu_verdict(payload, output_root, ranks, started_at):
+    """The validator's results JSON is the verdict; run_local.sh's exit
+    status must agree (it fails when a launch or the validator failed)."""
+    if payload.get("timed_out"):
+        payload["verdict_source"] = "timeout"
+        payload["succeeded"] = False
+        payload["error"] = "{0} timed out; its whole process group was stopped".format(
+            INSITU_RUNNER
+        )
+        return payload
+    if payload.get("returncode") == 2:
+        # run_local.sh did not run the vignette (another sweep holds output/,
+        # say): whatever results are there are not this run's.
+        payload["succeeded"] = False
+        payload["insitu"] = []
+        payload["verdict_source"] = "not run"
+        payload["error"] = "{0} did not run the vignette: {1}".format(
+            INSITU_RUNNER, _last_line(payload.get("stderr_log")) or "exit 2"
+        )
+        return payload
+    np_dir = os.path.join(output_root, "np{0}".format(ranks))
+    document = (
+        _fresh_results_document(np_dir, started_at) if os.path.isdir(np_dir) else None
+    )
+    if document is None:
+        payload["succeeded"] = False
+        payload["verdict_source"] = "missing results JSON"
+        payload[
+            "error"
+        ] = "{0} wrote no results JSON to {1} during this run. See {2}.".format(
+            INSITU_RUNNER, np_dir, payload.get("stderr_log")
+        )
+        return payload
+    status = document.get("status", "unknown")
+    payload["verdict_source"] = "results JSON status={0}".format(status)
+    payload["vignette_status"] = status
+    returncode = payload.get("returncode")
+    entries = insitu_entries(output_root, ranks, document, started_at)
+    payload["insitu"] = entries
+    payload["succeeded"] = False
+    payload.pop("skipped", None)
+    if returncode:
+        # Covers a skip too: a skipped vignette exits 0.
+        payload["error"] = "{0} exited {1} (results JSON status {2}): {3}".format(
+            INSITU_RUNNER,
+            returncode,
+            status,
+            _why_it_failed(document, payload.get("stderr_log")),
+        )
+    elif status == "skipped":
+        payload["succeeded"] = True
+        payload["skipped"] = True
+        payload["skip_reason"] = document.get("message") or "no reason given"
+    elif status != "ok":
+        payload["error"] = document.get("message") or "vignette reported {0}".format(
+            status
+        )
+    elif not entries:
+        payload["error"] = "no timing CSV from this run in {0}".format(np_dir)
+    else:
+        # The validator only notes a missing baseline, so that run_local.sh
+        # works before anything is blessed; in the suite it is a failure,
+        # as for every other vignette. A variant that measures and draws
+        # nothing has no final image in the results, and needs no baseline.
+        drawn = document.get("images")
+        missing = [
+            e["variant"]
+            for e in entries
+            if e["image_verdict"] is None
+            and (
+                not isinstance(drawn, list)
+                or any(str(i).endswith("_{0}.png".format(e["variant"])) for i in drawn)
+            )
+        ]
+        # One that somebody blessed a picture for should have drawn it.
+        absent = [
+            e["variant"]
+            for e in entries
+            if e["image_verdict"] is None
+            and e["variant"] not in missing
+            and _has_baseline(os.path.dirname(output_root), e["variant"])
+        ]
+        if absent:
+            payload[
+                "error"
+            ] = "{0} drew no image, but Testing/Baseline/ has one".format(
+                ", ".join(absent)
+            )
+        elif missing:
+            payload["error"] = (
+                "no baseline image for {0}: copy the final image from {1} to "
+                "Testing/Baseline/ after checking it (the in situ suite has "
+                "no --bless yet)".format(", ".join(missing), np_dir)
+            )
+        else:
+            payload["succeeded"] = True
+    return payload
+
+
+def run_local_insitu(test_dir, output_dir, args):
+    """Run an in situ vignette's run_local.sh for this rank count."""
+    if not os.path.isfile(os.path.join(test_dir, INSITU_RUNNER)):
+        return _launch_failure(
+            output_dir, "{0} has no {1}".format(test_dir, INSITU_RUNNER)
+        )
+    cmd, env, problem = build_insitu_command(test_dir, args)
+    if problem:
+        return _launch_failure(output_dir, problem)
+    started_at = time.time()
+    # Under srun the ranks run in Slurm steps, outside the tree the sampler
+    # walks (bash, Python and the srun clients): record that, not their CPU.
+    payload = _execute(
+        cmd,
+        output_dir,
+        env,
+        args.timeout,
+        announce_verdict=False,
+        ranks_outside_tree=launcher_name(env["GS_LAUNCHER"]) == "srun",
+        own_group=True,
+    )
+    # The launcher's name, as for the other suites; the whole spec beside it.
+    payload["launcher"] = launcher_name(env["GS_LAUNCHER"])
+    payload["launcher_spec"] = public_launcher_spec(env["GS_LAUNCHER"])
+    payload["threads"] = int(env["OMP_NUM_THREADS"])
+    payload = _apply_insitu_verdict(payload, env["GS_OUTPUT"], args.ranks, started_at)
+    write_run_result(output_dir, payload)
+    if payload.get("skipped"):
+        print("Vignette SKIPPED: {0}".format(payload["skip_reason"]))
+    elif payload["succeeded"]:
+        print("Vignette passed ({0}).".format(payload["verdict_source"]))
+    else:
+        print(
+            "Vignette FAILED ({0}): {1}".format(
+                payload["verdict_source"], payload.get("error")
+            )
+        )
+    return payload
+
+
+# ---------------------------------------------------------------------------
 # Discovery
 # ---------------------------------------------------------------------------
 def ensure_testing_directory(test_dir):
@@ -1643,6 +2481,8 @@ def detect_tool(script_path, test_dir):
         return "VisIt"
     if "ParaView_Vignettes" in absolute.split(os.sep):
         return "ParaView"
+    if "In_Situ_Vignettes" in absolute.split(os.sep):
+        return "insitu"
 
     name = os.path.basename(script_path).lower()
     if "visit" in name:
@@ -1700,7 +2540,7 @@ def build_parser():
     parser.add_argument("test_dir", type=str, help="The vignette directory to run.")
     parser.add_argument(
         "--tool",
-        choices=("auto", "ParaView", "VisIt"),
+        choices=("auto", "ParaView", "VisIt", "insitu"),
         default="auto",
         help="Which application drives the vignette.",
     )
@@ -1713,7 +2553,7 @@ def build_parser():
         type=int,
         default=None,
         help="Threads per rank. Defaults to $SLURM_CPUS_PER_TASK, then the "
-        "host CPU count.",
+        "host CPU count (for the in situ suite, then 1).",
     )
     parser.add_argument(
         "--launcher",
@@ -1787,6 +2627,8 @@ def main(argv=None):
     if args.data_dir:
         PROBE_DATA_DIR[0] = args.data_dir
 
+    # The in situ suite starts one thread per rank unless asked (its runner).
+    args.threads_requested = args.threads
     if args.threads is None:
         args.threads = default_thread_count()
 
@@ -1797,13 +2639,28 @@ def main(argv=None):
 
     output_dir = ensure_testing_directory(test_dir)
 
+    tool = args.tool
+    if tool == "auto" and "In_Situ_Vignettes" in test_dir.split(os.sep):
+        tool = "insitu"
+    if tool == "insitu":
+        if not args.write_metrics:
+            print("--no-metrics: this run will not be recorded in the history.")
+        # Ctrl-C, a SIGTERM (a job's end, timeout(1), the suite stopping) or
+        # a SIGHUP (a closed terminal) raises, so _execute stops the run's
+        # process group on the way out.
+        with stop_signals_raise():
+            payload = run_local_insitu(test_dir, output_dir, args)
+        if not args.write_metrics:
+            payload["metrics_suppressed"] = True
+            write_run_result(output_dir, payload)
+        return 0 if payload.get("succeeded") else 1
+
     try:
         script_path = find_test_script(test_dir)
     except FileNotFoundError as exc:
         _launch_failure(output_dir, str(exc))
         return 2
 
-    tool = args.tool
     if tool == "auto":
         try:
             tool = detect_tool(script_path, test_dir)
