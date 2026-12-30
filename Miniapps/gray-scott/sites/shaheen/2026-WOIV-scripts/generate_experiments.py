@@ -3518,9 +3518,6 @@ def set_outputs(experiments, args):
     its last output. A run with another gap is a run of its own, with the gap
     in its ID, beside the usual one.
     """
-    # getattr: sites/kw61316/run_generator_locally.py builds its own args.
-    outputs = getattr(args, "outputs", None)
-    data_outputs = getattr(args, "data_outputs", None)
     usual_gap = GLOBAL_SETTINGS["plotgap"]
     start = {e["id"]: e["total_steps"] for e in experiments}
     out = []
@@ -3528,7 +3525,7 @@ def set_outputs(experiments, args):
         out.append(exp)
         if exp.get("paper") != "paper2":
             continue
-        n = data_outputs if exp["workload"] == "data_save" else outputs
+        n = args.data_outputs if exp["workload"] == "data_save" else args.outputs
         first = start[exp["parent_id"]]
         steps = exp["total_steps"] - first
         if n:
@@ -3540,7 +3537,7 @@ def set_outputs(experiments, args):
             and exp["workload"] == "rendering"
             and not re.search(r"_S\d+_", exp["id"])
         ):
-            for gap in getattr(args, "transit_gaps", None) or []:
+            for gap in args.transit_gaps or []:
                 run = dict(exp, plotgap=gap)
                 run["id"] = re.sub(r"_(N\d+_)", rf"_g{gap}_\1", exp["id"], count=1)
                 run["total_steps"] = first + (steps - 1) // usual_gap * gap + 1

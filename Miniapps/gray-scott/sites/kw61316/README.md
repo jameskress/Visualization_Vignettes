@@ -77,11 +77,12 @@ python3 sites/kw61316/run_generator_locally.py \
   before running anything: a new study needs a line in its `generate()`.
 * The `xport_transit_mpi_steps_*` jobs fail here with an ADIOS2 that has the
   SST MPI data plane: Open MPI connects two separate `mpirun`s only through
-  an `ompi-server`, which the script does not start.
+  an `ompi-server`, which the script does not start. They are shown as
+  `KNOWN` and do not fail the run.
 * Run one copy at a time, or give each its own `TMPDIR`, when you start it in
   a private PID namespace: Open MPI's session directories are named by PID.
 
-It exits 1 if a job fails or an image comparison is over budget. A full
+It exits 1 if any other job fails or an image comparison is over budget. A full
 run at 2 and 4 ranks with `--adios-matrix` is 104 jobs with `--akc` and 100
 without it.
 

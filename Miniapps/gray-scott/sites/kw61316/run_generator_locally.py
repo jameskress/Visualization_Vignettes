@@ -18,7 +18,8 @@ differ by more than 24/255 (README.md, Testing).
 
 --aac is a build with ADIOS2, Ascent, Catalyst and the analysis reader;
 --akc a build with Kombyne (its jobs are skipped without one). Exits 1 if a
-job fails or an image comparison is over budget.
+job fails, other than those in KNOWN_FAIL, or an image comparison is over
+budget.
 """
 import argparse
 import glob
@@ -43,6 +44,10 @@ PIXEL_BUDGET = 0.001  # fraction of pixels allowed above PIXEL_TOL
 # different slabs, its colours change with the rank count (#42). The
 # Paper 2 scripts pin the range and pass.
 KNOWN_OVER = {r"paper1_.*transit.*catalyst_render": "#42, Paper 1 colour range"}
+# Jobs that fail for a known reason: reported as KNOWN, and the run can still
+# pass. Open MPI connects two separate mpiruns only through an ompi-server,
+# which this script does not start.
+KNOWN_FAIL = {r"^xport_transit_mpi_steps_": "two mpiruns need an ompi-server"}
 
 ap = argparse.ArgumentParser(
     description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -81,6 +86,10 @@ if not args.catalyst_lib:
     sys.exit(
         "Set --catalyst-lib or CATALYST_IMPLEMENTATION_PATHS to ParaView's lib/catalyst."
     )
+# Each job starts in its own directory, where a relative path means another one.
+for name in ("aac", "akc", "catalyst_lib"):
+    if getattr(args, name):
+        setattr(args, name, os.path.abspath(getattr(args, name)))
 
 work = pathlib.Path(args.work).resolve()
 MARKER = ".run_generator_locally"
@@ -312,10 +321,15 @@ def run_all(ranks):
         # A render job that exits 0 without images has still failed.
         no_images = rc == 0 and re.search(r"render|volume|isosurface", i) and not imgs
         passed = rc == 0 and not no_images
-        ok &= passed
+        known = next((v for k, v in KNOWN_FAIL.items() if re.search(k, i)), None)
+        if not passed and known:
+            known_failures.append((ranks, i))
+        ok &= passed or known is not None
+        label = "OK  " if passed else "KNOWN" if known else "FAIL"
         print(
-            f"{'OK  ' if passed else 'FAIL'} {i:52s} {otype:16s} rc={rc:<3d} {dt:5.0f}s "
-            f"files={len(outs):3d} images={len(imgs):2d} ms/step={ms}{'  (no images)' if no_images else ''}",
+            f"{label} {i:52s} {otype:16s} rc={rc:<3d} {dt:5.0f}s "
+            f"files={len(outs):3d} images={len(imgs):2d} ms/step={ms}{'  (no images)' if no_images else ''}"
+            f"{f'  ({known})' if known and not passed else ''}",
             flush=True,
         )
     return results, ok
@@ -345,7 +359,10 @@ def compare_images(dirs):
         }
 
     names = sorted({p.name for _, d in dirs for p in d.iterdir() if p.is_dir()})
+    failed = {name for _, name in known_failures}
     for name in names:
+        if name in failed:
+            continue  # reported above; no images to compare
         job = ref / name
         for tag, other in dirs[1:]:
             mine, theirs = images(job), images(pathlib.Path(other) / name)
@@ -389,6 +406,7 @@ def compare_images(dirs):
 
 
 all_ok = True
+known_failures = []  # (ranks, job)
 dirs = []
 for r in args.ranks:
     results, ok = run_all(r)
@@ -396,5 +414,7 @@ for r in args.ranks:
     dirs.append((f"np{r}", results))
 if len(dirs) > 1:
     all_ok &= compare_images(dirs)
-print("PASSED" if all_ok else "FAILED")
+n = len(known_failures)
+note = f", except {n} known failure{'s' if n > 1 else ''}" if n else ""
+print("PASSED" + note if all_ok else "FAILED")
 sys.exit(0 if all_ok else 1)

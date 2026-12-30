@@ -5,7 +5,8 @@ generator's jobs at 64^3 on a workstation before they go to Shaheen III.
 It is here, not under sites/kw61316, because a change to the generator breaks
 it: on 30 Dec 2026 it stopped on options the generator had gained, and behind
 that it started the 2048^3 and 4096^3 initialisations of studies it did not
-know. mpirun is a stub that records its command line and draws an empty image.
+know. mpirun is a stub that records its command line and draws an empty image,
+or fails for the jobs named in FAIL_JOBS.
 No signals are sent.
 """
 import glob
@@ -32,7 +33,9 @@ class LocalRunner(unittest.TestCase):
         os.makedirs(os.path.join(self.tmp, "aac"))
         self.stub(
             "bin/mpirun",
-            f'echo "$@" lib_dir=$CATALYST_LIB_DIR >> {self.calls}\n: > data/image.png',
+            f'echo "$@" lib_dir=$CATALYST_LIB_DIR >> {self.calls}\n'
+            'case "$PWD" in *"${FAIL_JOBS:-no job}"*) exit 1;; esac\n'
+            ": > data/image.png",
         )
         self.stub("aac/gray-scott", "exit 0")
 
@@ -42,14 +45,16 @@ class LocalRunner(unittest.TestCase):
             f.write("#!/bin/bash\n" + body + "\n")
         os.chmod(path, 0o755)
 
-    def run_it(self, *flags, gs=GS):
-        env = dict(os.environ)
+    def run_it(self, *flags, gs=GS, cwd=None, fail=""):
+        env = dict(os.environ, FAIL_JOBS=fail)
         env["PATH"] = os.path.join(self.tmp, "bin") + os.pathsep + env["PATH"]
         self.work = os.path.join(self.tmp, "work")
         cmd = [sys.executable, os.path.join(gs, RUNNER), "--ranks", "2"]
         cmd += ["--aac", os.path.join(self.tmp, "aac"), "--work", self.work]
         cmd += ["--catalyst-lib", "/nonexistent", *flags]
-        return subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
+        return subprocess.run(
+            cmd, env=env, cwd=cwd, capture_output=True, text=True, timeout=120
+        )
 
     def started(self):
         """The run directories whose settings an mpirun was given."""
@@ -94,6 +99,37 @@ class LocalRunner(unittest.TestCase):
             for call in f:
                 self.assertIn("lib_dir=/nonexistent", call.split())
                 self.assertIn("-x CATALYST_LIB_DIR ", call)
+
+    def test_relative_build_directories(self):
+        """The README's example gives relative ones; each job starts in its
+        own directory."""
+        builds = ("--aac", "aac", "--akc", "akc")
+        r = self.run_it("--only", "render", *builds, cwd=self.tmp)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(self.calls) as f:
+            words = f.read().split()
+        for build, program in (
+            ("aac", "gray-scott"),
+            ("aac", "analysis/analysis-reader"),
+            ("akc", "gray-scott"),
+        ):
+            self.assertIn(os.path.join(self.tmp, build, program), words)
+
+    def test_a_known_failure_is_shown_and_does_not_fail_the_run(self):
+        known = "xport_transit_mpi_steps"
+        r = self.run_it("--only", "xport_", fail=known)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        shown = [x for x in r.stdout.splitlines() if x.startswith("KNOWN")]
+        self.assertEqual(len(shown), 2, r.stdout)
+        for line in shown:
+            self.assertIn(known, line)
+        self.assertIn("PASSED, except 2 known failures", r.stdout)
+
+    def test_any_other_failure_still_fails_the_run(self):
+        for fail in ("xport_transit_rdma_steps", "xport_transit_mpi_"):
+            r = self.run_it("--only", "xport_", fail=fail)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("FAILED", r.stdout.splitlines()[-1])
 
     def test_a_study_it_does_not_know_stops_it_before_any_job(self):
         gs = os.path.join(self.tmp, "repo", "Miniapps", "gray-scott")

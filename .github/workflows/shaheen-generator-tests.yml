@@ -10,7 +10,7 @@ name: Shaheen generator tests
 # ParaView build than the program's (Ibex's files too), and the workstation
 # runner left behind by the generator (sites/kw61316/run_generator_locally.py).
 # They generate every job with stub binaries and stub Slurm commands, need only
-# Python and bash, take about a minute, and run on a GitHub-hosted runner, so
+# Python and bash, take about two minutes, and run on a GitHub-hosted runner, so
 # they put no load on the shared self-hosted one.
 on:
   push:
