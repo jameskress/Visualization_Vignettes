@@ -34,6 +34,11 @@ foreach(FAULT IN LISTS IS00_FAULTS)
     PASS_REGULAR_EXPRESSION "${IS00_CATCHES_${FAULT}}")
 endforeach()
 
+# Where the exact memory figure cannot be read, the reading says so.
+add_executable(is00_rss_unavailable rss_unavailable.cpp)
+target_link_libraries(is00_rss_unavailable PRIVATE insitu_common)
+add_test(NAME is00_zeroCopyAdapter.rss_unavailable COMMAND is00_rss_unavailable)
+
 # The Python validator re-checks the emitted log independently of the exit
 # code, so a vignette that starts exiting 0 while printing FAIL is still caught.
 find_package(Python3 COMPONENTS Interpreter QUIET)

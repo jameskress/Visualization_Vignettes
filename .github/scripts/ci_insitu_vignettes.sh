@@ -24,6 +24,8 @@ CONDUIT_SHA256=53cb6258de9b846ccc5a05205db36e88209fe45c5b786a1f0c0ae63a4302148b
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK="$REPO_ROOT/build/insitu-ci"
 OWN_CONDUIT="$WORK/conduit"
+# As in CI: any change to this script (version, options) builds Conduit again.
+STAMP=$(sha256sum < "${BASH_SOURCE[0]}")
 JOBS="${JOBS:-4}"
 # Open MPI counts the runner's cores as slots, fewer than the 8 ranks used. In
 # the environment, so the validate scripts' own mpiexec calls get it too.
@@ -38,7 +40,7 @@ if [ -n "${CONDUIT_PREFIX:-}" ]; then
         echo "no Conduit in CONDUIT_PREFIX=$CONDUIT_PREFIX" >&2
         exit 1
     fi
-elif [ ! -f "$OWN_CONDUIT/.complete" ]; then
+elif [ "$(cat "$OWN_CONDUIT/.complete" 2>/dev/null)" != "$STAMP" ]; then
     SRC="$WORK/conduit-src"
     rm -rf "$SRC" "$WORK/conduit-build" "$OWN_CONDUIT"
     mkdir -p "$SRC"
@@ -58,7 +60,7 @@ elif [ ! -f "$OWN_CONDUIT/.complete" ]; then
     cmake --build "$WORK/conduit-build" -j "$JOBS"
     cmake --install "$WORK/conduit-build" > /dev/null
     # Written last: an install cut off half way is never taken for a whole one.
-    touch "$OWN_CONDUIT/.complete"
+    echo "$STAMP" > "$OWN_CONDUIT/.complete"
 fi
 CONDUIT_PREFIX="${CONDUIT_PREFIX:-$OWN_CONDUIT}"
 

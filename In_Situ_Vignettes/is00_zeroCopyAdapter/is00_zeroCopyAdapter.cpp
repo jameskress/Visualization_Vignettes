@@ -341,8 +341,9 @@ int main(int argc, char **argv)
     else
     {
         // Two fields per mesh. Hold up to 20 meshes, fewer for large fields so
-        // the deep copies stay near 32 MiB per rank. Two at least: a copy that
-        // starts after the first publish must show.
+        // the deep copies stay near 32 MiB per rank. Two at least, since a copy
+        // that starts after the first publish must show: above about 100^3
+        // the copies take four fields (some 530 MiB per rank at 256^3).
         const long field_kb = static_cast<long>(field_bytes / 1024);
         const int held = static_cast<int>(
             std::max(2L, std::min(20L, 32L * 1024L / (2L * field_kb))));

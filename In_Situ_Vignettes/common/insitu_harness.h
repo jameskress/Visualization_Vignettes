@@ -37,9 +37,10 @@ namespace insitu
 //
 // smaps_rollup (Linux 4.14 and newer) counts the pages when it is read. VmRSS
 // in /proc/self/status is a running counter the kernel updates in batches: on
-// 29 Dec 2026 it was up to 1.2 MiB behind here, more than a small field. It is
-// only the fallback. macOS has no equivalent cheap read, so vignettes must
-// treat 0 as "unavailable" and skip RSS assertions.
+// 29 Dec 2026 it was up to 1.2 MiB behind here, more than a small field, so it
+// is no substitute: a check on it fails with no defect. Where smaps_rollup is
+// missing (an older kernel, some sandboxes, macOS) this returns 0, and
+// vignettes must treat 0 as "unavailable" and skip RSS assertions.
 //
 // The first use of a library brings its code into memory and counts too: call
 // it once before the first reading (is00_zeroCopyAdapter's warm-up).
@@ -61,10 +62,14 @@ inline long read_kb(const char *path, const char *format)
     return kb;
 }
 
+// A test names a missing file here (is00_zeroCopyAdapter/rss_unavailable.cpp).
+#ifndef INSITU_SMAPS_ROLLUP
+#define INSITU_SMAPS_ROLLUP "/proc/self/smaps_rollup"
+#endif
+
 inline long rss_kb()
 {
-    const long exact = read_kb("/proc/self/smaps_rollup", "Rss: %ld kB");
-    return exact > 0 ? exact : read_kb("/proc/self/status", "VmRSS: %ld kB");
+    return read_kb(INSITU_SMAPS_ROLLUP, "Rss: %ld kB");
 }
 
 // ---------------------------------------------------------------------------
