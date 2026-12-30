@@ -174,7 +174,7 @@
             "ParaView"
         ],
         "batch_script": "Testing/ibex_pv_suite.sbat (VARIANT=egl GPU=rtx2080ti)",
-        "notes": ""
+        "notes": "Retired (Testing/retired_configurations.json)."
     },
     "ibex-egl-gtx1080ti": {
         "site": "Ibex",
@@ -205,7 +205,7 @@
         "site": "Ibex",
         "system": "Ibex (KAUST shared cluster)",
         "partition": "batch",
-        "summary": "ParaView on one Quadro P6000, rendering through EGL. Retired: the P6000 nodes left the suite's runs on 16 Nov 2026.",
+        "summary": "ParaView on one Quadro P6000, rendering through EGL.",
         "node_selection": "--gres=gpu:1 --constraint=p6000",
         "cpu": "not recorded",
         "logical_cpus": null,

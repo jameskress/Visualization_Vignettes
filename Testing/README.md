@@ -265,8 +265,8 @@ runs ex11 under Xvfb where the node has it.
   suite in the clone first and let it finish, or copy those directories from
   a clone that has them (RUNBOOK section 5). Submitting both at once does not
   order them.
-* Ibex GPUs: `a100`, `v100`, `p100`, `rtx2080ti`, `gtx1080ti` (`p6000` is
-  retired). Ibex caps CPUs per GPU (16 on an A100, 6 on a V100: use
+* Ibex GPUs: `a100`, `v100`, `p100`, `gtx1080ti` (`p6000` and `rtx2080ti`
+  are retired). Ibex caps CPUs per GPU (16 on an A100, 6 on a V100: use
   `--ntasks=2 --cpus-per-task=3` there); a GPU job takes no `--partition`.
 * The default is `--no-metrics`. For the one recorded run, add
   `EXTRA="--run-id <configuration>-$(date +%F) --repeat 3"` (with `--export`,
@@ -357,10 +357,12 @@ structured results JSON, and any declared numeric CSV extracts. Review the diff
 before committing: a blessed baseline is an assertion about what correct looks
 like.
 
-A local run clears `output/` as it starts. `--generate-metrics --bless` does not:
-what is in `output/` then ends up in the baseline, an older run's files included.
-It refuses when any of it is newer than `run_result.json`: another run wrote that,
-a submitted job for example, and nothing says it finished.
+A local ParaView or VisIt run clears `output/` as it starts, and does not run if
+it cannot, so nothing an earlier run left there ends up in the baseline (`ex12`
+counts the files it produced). `--clean` only touches `Testing/`.
+`--generate-metrics --bless` clears nothing, and refuses when a file it would
+bless from is newer than `run_result.json`: another run may have written it.
+For a job sent with `--submit` it blesses nothing.
 
 ### Updating a baseline
 
@@ -397,9 +399,24 @@ Useful related flags:
 | `--threads N` | Threads per rank. Defaults to `$SLURM_CPUS_PER_TASK`. |
 | `--timeout N` | Seconds before a vignette is killed and marked failed. Default 3600. |
 | `--stage-dir DIR` | Node-local directory outside the repository, such as `/tmp`. One that belongs to another user, or that others can write to, is refused (a sticky one, as `/tmp` is, is fine), because the vignette's script runs from there. Each vignette runs from a copy of its directory there, so everything it writes (`output/`, logs, movies) goes to node-local storage while it is timed, and what it wrote to that directory is copied back afterwards: writing to a slow shared file system is not timed (reading the data still is). Files a tool leaves in the working directory (VisIt's `visitlog.py`) are not kept. Setting up the stage changes no output in the checkout (a setup that fails is recorded as the vignette's result); as the run starts, the vignette's `output/` and its previous `run_result.json` there are cleared, and nothing more changes until the copy back. One node only, and on the job's node (the batch script or an srun step) when the run goes through Slurm or mpirun spans the job's nodes; not on Windows, nor for the in situ suite. The vignette runs from the stage, so give `--vignette-arg` paths absolute; `--vignette-arg` must not set `--machine`, `--ranks`, `--nodes`, `--output-dir` or `--testing-dir`: the suite judges by its own `--machine`, `--ranks` and `--nodes`, and output must go to the stage. The Shaheen suites pass one. Staging changes the whole run, so a machine's staged runs have their own history for every figure; across machines they are compared, marked as staged. A failed copy back keeps the stage and fails that vignette only (no comparison, no blessing, nothing added to the history); so does a run whose `srun` or `mpirun` did not end by itself (killed at a timeout or by the OOM killer, or stopped twice), whose ranks may still be writing. |
+| `--submit` | Submit each vignette's own `.sbat` script to Slurm instead of running it here. The suite notes the job in the vignette's `run_result.json`; collect it with `--generate-metrics`. Like a local run, the job starts from an empty `output/`: what an earlier run left there, its results file and its logs are moved aside (to names ending in `.before-job`), put back if Slurm refuses the job, and deleted once it has the job. Where that stays unclear, or the suite is stopped before `sbatch` has answered, they stay there until the next submission. Exit code 13 when a vignette was not submitted, or when `sbatch` failed in a way that does not show whether Slurm took the job. |
+| `--generate-metrics` | Judge the output already on disk without running anything. For a submitted vignette, run it in the same checkout and on the same cluster once the job has ended: until then the vignette is not compared and counts as failed. It also fails when `sacct` says that its job did not complete (a crash or a time limit after the results were written); for VisIt, whose exit code says nothing, `FAILED` alone is no failure. `sacct` can take a minute after the end of a job to say so; until then the vignette counts as failed, with a note to try again (if it never does, submit the vignette again). Where there is no Slurm accounting, or the job's number was never recorded, what the job wrote decides, and the suite says so. The old text comparison (ex00 to ex06) does not apply: it reads a log that only a local run writes. |
 | `--no-offscreen` | Do not force offscreen rendering. Required by `ex11`, which runs under `Scripts/run_with_display.sh`. |
 | `--image-tolerance F` | Fraction of pixels allowed to be different. Default `0.001`. |
 | `--vignette-arg ARG` | Forward an extra flag verbatim to every vignette. Repeatable. |
+
+**One run of a vignette at a time.** While a submitted job is in the queue, the
+suite refuses to submit that vignette again, to run it here, or to `--clean` it,
+because the job writes into the same checkout. A `run_result.json` that cannot be
+read counts as the note of such a job. The suite asks `squeue`; if that fails,
+it takes the job to be still at work. Where it cannot ask (no `squeue`, or a job
+whose number it never learned), the job counts as ended once its results are
+there. To give up a job (it left no results, it never existed, or `squeue` will
+not answer again), remove the vignette's `Testing/run_result.json`; that job can
+then no longer be collected. The suite does not notice a local run that is still
+going in the same checkout: do not submit or start that vignette until it has
+ended. Nor does it hold two `--submit` calls for one vignette apart when they
+start at the same moment: send one at a time.
 
 ### Rendering determinism
 
@@ -760,9 +777,9 @@ without script both show. Then:
   vignette selected to that vignette's page.
 * *Did everything pass?* A heatmap per tool of vignette by configuration,
   grouped by site: the latest result of each vignette there.
-* *System changes.* The 20 most recent OS, kernel, GPU driver and CPU
-  governor changes on active configurations, from both tools' records
-  (`PLATFORM_FIELDS`); every change is also marked on the run histories. A
+* *System changes.* The 20 most recent changes to the OS, the GPU driver, or a
+  kernel, CPU or memory setting on active configurations, from both tools'
+  records (`PLATFORM_FIELDS`); every change is also marked on the run histories. A
   setting seen for the first time is not a change.
 * *Which machine is fastest?* Each vignette's latest time on every active
   configuration at the pinned version, on a log scale, coloured by site. Only
@@ -832,8 +849,9 @@ How to read the results:
 
 Nodes and GPU types come and go while the vignettes stay. When one leaves the
 suite, add its configuration to `Testing/retired_configurations.json` with the
-date and a reason; leave its history files in place. Delete the entry if the
-hardware comes back. A malformed file stops the dashboard build rather than
+date and a reason, and write "Retired" in its `notes` in `Testing/machines.json`
+(`test_machines.py` checks that the two agree); leave its history files in
+place. Undo both if the hardware comes back. A malformed file stops the dashboard build rather than
 putting every retired configuration back on the front page as stale.
 
 ```json

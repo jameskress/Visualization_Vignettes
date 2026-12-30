@@ -7,7 +7,7 @@
 #include <vector>
 #include <vtkLogger.h>
 
-// Include the C-style API headers for Kombyne Lite
+// The Kombyne C API, from Kombyne-lite or from the public stub
 #include <kombyne_execution.h>
 #include <kombyne_data.h>
 #include <kombyne_core_types.h>
@@ -23,10 +23,19 @@ public:
     void write(int step, const GrayScott &sim, int rank, int numRanks) override;
     void close(int rank) override;
     void printSelf() override;
-    std::string backendVersion() const override { return std::string("Kombyne-lite ") + GS_KOMBYNE_VERSION; }
+    std::string backendVersion() const override { return GS_KOMBYNE_VERSION; }
     std::string backendScript() const override { return settings.kombynelite_script_path; }
 
+#ifdef GS_KOMBYNE_STUB
+    // Why this rank cannot load libkombyne.so; empty when it can. The stub's
+    // own message leaves out the loader's reason (a missing dependency, say).
+    static std::string loadError();
+    // Real path of the libkombyne.so in use; empty when none is loaded.
+    static std::string libraryPath();
+#endif
+
 private:
+    MPI_Comm m_comm = MPI_COMM_NULL;
     // Kombyne C-style handle for the pipeline collection
     kb_pipeline_collection_handle m_pipeline_collection = KB_HANDLE_NULL;
     // Borrowed by Kombyne every step (#23), so built once and kept here.

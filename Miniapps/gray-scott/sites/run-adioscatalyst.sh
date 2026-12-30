@@ -55,6 +55,8 @@ cd "$RUN"
 
 # If this script is stopped, so are both programs.
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+# Bash runs that for TERM and HUP, but not for an INT that only it gets.
+trap 'exit 130' INT
 # The launch commands are split into words on purpose.
 # shellcheck disable=SC2086
 $SIM_LAUNCH "$EXE" --settings-file=settings.json > simulation.log 2>&1 &

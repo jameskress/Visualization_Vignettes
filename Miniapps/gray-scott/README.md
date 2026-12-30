@@ -199,7 +199,7 @@ Measured on the KVL workstation; other Linux machines need the same pieces.
 | Catalyst 2 | for `catalyst_*` output | same ParaView build (must match the VTK above) |
 | Ascent | for `ascent` output | optional |
 | ADIOS2 | for `adios` output and the in transit reader | optional |
-| Kombyne-lite | for `kombyne` output | optional, free version 1.5; links only with Open MPI built with C++ bindings (not Cray MPICH) |
+| Kombyne-lite | for `kombyne` output | optional, free version 1.5; links only with Open MPI built with C++ bindings (not Cray MPICH). Or another Kombyne as `libkombyne.so`, through the [API stub](docs/build-and-run-guide.md#kombyne) |
 | GPU | not yet | two RTX A5000; GPU support is planned (`ENABLE_GPU`, off) |
 
 VTK and Catalyst must come from the same ParaView build that Catalyst loads
@@ -242,8 +242,9 @@ To turn a backend on, add it to your user preset with its path, for example:
 ```
 
 The other switches are `ENABLE_ASCENT` (`Ascent_DIR`), `ENABLE_ADIOS2`
-(`ADIOS2_DIR`), `ENABLE_KOMBYNELITE` (`kombynelite_DIR`) and
-`BUILD_ANALYSIS_READER` (the ADIOS2 in transit reader). Ascent and Kombyne
+(`ADIOS2_DIR`), `ENABLE_KOMBYNELITE` (`kombynelite_DIR`),
+`ENABLE_KOMBYNE_STUB` (`KOMBYNE_STUB_DIR`: the same writer, with
+`libkombyne.so` loaded at run time) and `BUILD_ANALYSIS_READER` (the ADIOS2 in transit reader). Ascent and Kombyne
 cannot be enabled together. Building each backend SDK is covered in the
 [build and run guide](docs/build-and-run-guide.md#how-to-build-locally).
 
@@ -305,7 +306,7 @@ distances by 0.1, and multiply output gradients by 0.1, to get solver units.
 | `adios_span`, `adios_memory_selection` | ADIOS2 write paths (span or memory selection) | false |
 | `adios_endstep_barrier` | diagnostic: `MPI_Barrier` before each ADIOS2 `EndStep`, timed as `endstep_barrier`, so `io` is the engine's own time | false |
 | `mesh_type` | mesh description for backends that use it | `image` |
-| `kombynelite_script_path` | Kombyne-lite script | empty |
+| `kombynelite_script_path` | Kombyne pipeline file; `kombyne` output stops at start-up without a readable one | empty |
 | `checkpoint`, `checkpoint_freq`, `checkpoint_output` | ADIOS2 checkpoint after every N completed steps (a restart resumes from exactly that state); needs an `ENABLE_ADIOS2=ON` build (see below) | false, 2000, `ckpt.bp` |
 | `restart`, `restart_input` | restart from a checkpoint; same requirement | false, `ckpt.bp` |
 | `burn_in_steps` | optional: steps to run before output starts | 0 |
@@ -344,8 +345,8 @@ A build has only the optional backends it was configured with (`none` and
 `pvti` are always there). Asking for one it lacks stops the run at start-up,
 before any checkpoint is read, with a message such as
 `Error: output_type "kombyne" needs a build configured with
-ENABLE_KOMBYNELITE=ON; this one was not. This binary supports: none, pvti,
-catalyst_io, catalyst_insitu, ascent, adios.` Rebuild with that option, or
+ENABLE_KOMBYNELITE=ON or ENABLE_KOMBYNE_STUB=ON; this one was not. This
+binary supports: none, pvti, catalyst_io, catalyst_insitu, ascent, adios.` Rebuild with that option, or
 pick one of the listed types.
 
 How to run each one, with example settings, scripts and expected results, is
@@ -395,7 +396,7 @@ The in transit reader writes the same record (build, host, platform, libraries) 
 * **MPI:** library version, rank count, 3D decomposition, rank 0's local block size.
 * **Problem:** `L`, steps, plotgap, F, k, Du, Dv, dt, noise, seed, the restart step, and `restart_read_s` (slowest rank's checkpoint read, seconds).
 * **Inputs:** the settings file path and its full contents, the command line.
-* **Backend:** output type, backend version, its script or configuration file, for Catalyst the implementation and the path of the implementation library it loaded, and `overwrite_last_step` as in effect (a backend can turn the requested setting off: ADIOS2 does for SST, and `catalyst_insitu` scripts name their own files).
+* **Backend:** output type, backend version, its script or configuration file, for Catalyst the implementation and the path of the implementation library it loaded (for Kombyne through the API stub, the path of `libkombyne.so`), and `overwrite_last_step` as in effect (a backend can turn the requested setting off: ADIOS2 does for SST, and `catalyst_insitu` scripts name their own files).
 * **Start-up** (`startup`, version 5): when each rank reached each point before the first step, as a Unix time in seconds (`clock` is `"unix_s"`, from the system clock, so it compares with the job script's own timestamps), reduced to `min` and `max` over the ranks in one `MPI_Allreduce` before this file is written. In order:
 
   | Mark | Taken |

@@ -2108,8 +2108,8 @@ srun --overlap --network=no_vni --mpi=none \\
     --output=$TEL/sampler.log --error=$TEL/sampler.log \\
     {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/node_sampler.sh $TEL/nodes 1 &
 TEL_PID=$!
-# Out of the job table, so the launch's `wait -n` (bash 4.4 cannot name
-# PIDs) never takes the sampler for an application step.
+# Out of the job table: the sampler is not one of the run's steps, and
+# TELEMETRY_STOP ends it by PID.
 disown $TEL_PID
 {idle_baseline}# Cray MPICH's NIC counters for MPI traffic (the simulation's halos and
 # collectives): a summary over the job's NICs (min, mean, max) printed to
@@ -2351,12 +2351,25 @@ srun --network=job_vni --exclusive --propagate=NOFILE {reader_hint} \\
     --adios-verbose 0 &
 STAGE_PID=$!
 # Like --kill-on-bad-exit for MPMD: if the first step to end failed, stop the
-# other, which would otherwise wait for its peer until the time limit.
-wait -n; FIRST_RC=$?
-if [ $FIRST_RC -ne 0 ]; then
-    echo "A step failed with status $FIRST_RC; stopping the other step."
-    kill $SIM_PID $STAGE_PID 2>/dev/null
-fi
+# other, which would otherwise wait for its peer until the time limit. Not
+# wait -n: Bash 4.4 (Shaheen) and 5.1 miss a step that a signal ended before
+# the call, and wait for the other. The polls are short because PHASE run_end
+# comes after them, and `read` waits without starting a program on a node that
+# runs ranks (as in node_sampler.sh).
+exec 9<> <(:)
+while kill -0 $SIM_PID 2>/dev/null && kill -0 $STAGE_PID 2>/dev/null; do
+    read -r -t 0.2 -u 9 _ || [ $? -gt 128 ] || sleep 1
+done
+exec 9>&-
+for p in $SIM_PID $STAGE_PID; do
+    kill -0 $p 2>/dev/null && continue
+    wait $p; FIRST_RC=$?
+    if [ $FIRST_RC -ne 0 ]; then
+        echo "A step failed with status $FIRST_RC; stopping the other step."
+        kill $SIM_PID $STAGE_PID 2>/dev/null
+        break
+    fi
+done
 wait $SIM_PID; SIM_RC=$?
 wait $STAGE_PID; STAGE_RC=$?
 echo "Simulation exit status: $SIM_RC, reader exit status: $STAGE_RC"

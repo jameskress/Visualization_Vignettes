@@ -2,7 +2,57 @@
 
 #include <chrono>
 #include <vector>
-#include <conduit_relay_io.hpp>
+
+#include "stop_if_any_rank_failed.h"
+
+#ifdef GS_KOMBYNE_STUB
+#include <cstdlib>
+#include <dlfcn.h>
+#include <filesystem>
+#include <link.h>
+#include <strings.h>
+
+// In the stub (its header misspells the name): opens the library and looks up
+// every function; 0 when all are there. kb_initialize calls it again, which
+// then does nothing.
+extern "C" int kombyne_initialize(void);
+
+std::string WriterKombyne::loadError()
+{
+    // The stub's own switch: with it set, kb_initialize loads nothing.
+    const char *enabled = std::getenv("KB_ENABLED");
+    if (enabled && (std::string(enabled) == "0" || strcasecmp(enabled, "false") == 0))
+        return "output_type \"kombyne\" but KB_ENABLED=" + std::string(enabled) + " turns Kombyne off";
+    // Same name and flags as the stub. Left open: the stub loads it next.
+    if (!dlopen("libkombyne.so", RTLD_NOW | RTLD_LOCAL))
+    {
+        const char *why = dlerror();
+        return "cannot load libkombyne.so (" + std::string(why ? why : "no reason given") +
+               "); add its directory to LD_LIBRARY_PATH";
+    }
+    // Before any rank calls kb_initialize: there, a rank whose library lacks a
+    // function would return while the others wait for it.
+    if (kombyne_initialize() != 0)
+        return "libkombyne.so lacks functions of the Kombyne API";
+    return "";
+}
+
+std::string WriterKombyne::libraryPath()
+{
+    // RTLD_NOLOAD: only the copy that is already loaded.
+    void *handle = dlopen("libkombyne.so", RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    if (!handle)
+        return "";
+    std::string path;
+    struct link_map *map = nullptr;
+    if (dlinfo(handle, RTLD_DI_LINKMAP, &map) == 0 && map && map->l_name)
+        path = map->l_name;
+    dlclose(handle);
+    std::error_code ec;
+    const std::filesystem::path real = std::filesystem::canonical(path, ec);
+    return ec ? path : real.string();
+}
+#endif
 
 WriterKombyne::WriterKombyne() = default;
 WriterKombyne::~WriterKombyne() = default;
@@ -10,41 +60,34 @@ WriterKombyne::~WriterKombyne() = default;
 void WriterKombyne::CreateWriter(const Settings &_settings, const GrayScott &sim, MPI_Comm comm, int rank)
 {
     settings = _settings;
+    m_comm = comm;
     m_ghosts.build(sim);
     m_x = gs_mesh::axis_points(sim.offset_x, sim.size_x);
     m_y = gs_mesh::axis_points(sim.offset_y, sim.size_y);
     m_z = gs_mesh::axis_points(sim.offset_z, sim.size_z);
 
-    // Initialize the Kombyne Lite C API
     MPI_Comm split_comm;
     kb_role role;
-    kb_initialize(comm, "producer", "Gray-Scott Kombyne Producer",
-                  KB_ROLE_SIMULATION_AND_ANALYSIS, 0, 0, "session.txt", &split_comm, &role);
+    const kb_return status = kb_initialize(comm, "producer", "Gray-Scott Kombyne Producer",
+                                           KB_ROLE_SIMULATION_AND_ANALYSIS, 0, 0, "session.txt",
+                                           &split_comm, &role);
+    stop_if_any_rank_failed(status == KB_RETURN_OKAY ? "" : "kb_initialize failed; see Kombyne's message above",
+                            comm, rank);
 }
 
 void WriterKombyne::open(const std::string &fname, bool append, int rank)
 {
-    vtkLog(INFO, "Initializing Kombyne Lite Session");
+    vtkLog(INFO, "Initializing Kombyne Session");
 
     // Allocate the pipeline collection
     m_pipeline_collection = kb_pipeline_collection_alloc();
 
-    if (settings.kombynelite_script_path.empty())
-    {
-        vtkLog(WARNING, "Kombyne script path not specified. In situ analysis may not occur.");
-        return;
-    }
-
-    std::string script_path = settings.kombynelite_script_path;
-
+    // main.cpp has already checked that the file is set and readable.
+    const std::string &script_path = settings.kombynelite_script_path;
     kb_pipeline_collection_set_filename(m_pipeline_collection, script_path.c_str());
-
-    if (kb_pipeline_collection_initialize(m_pipeline_collection) != KB_RETURN_OKAY)
-    {
-        vtkLog(ERROR, "Kombyne: Could not initialize pipeline using " << script_path);
-        kb_pipeline_collection_free(m_pipeline_collection);
-        m_pipeline_collection = KB_HANDLE_NULL;
-    }
+    const kb_return status = kb_pipeline_collection_initialize(m_pipeline_collection);
+    stop_if_any_rank_failed(status == KB_RETURN_OKAY ? "" : "Kombyne could not load the pipeline file \"" + script_path + "\"",
+                            m_comm, rank);
 }
 
 void WriterKombyne::write(int step, const GrayScott &sim, int rank, int numRanks)
@@ -128,7 +171,15 @@ void WriterKombyne::write(int step, const GrayScott &sim, int rank, int numRanks
     phases.wrap_alloc_bytes = wrap_alloc.delta_bytes();
 
     // Execute (Kombyne's own output happens inside).
-    kb_simulation_execute(m_pipeline_collection, pipeline_data, KB_HANDLE_NULL);
+    const kb_return status = kb_simulation_execute(m_pipeline_collection, pipeline_data, KB_HANDLE_NULL);
+    if (status != KB_RETURN_OKAY)
+    {
+        // One string, so ranks that fail together do not split each other's message.
+        std::cerr << "[gray-scott rank " + std::to_string(rank) + "] Kombyne execute failed at step " +
+                         std::to_string(step) + "; see Kombyne's message above. Stopping the run.\n"
+                  << std::flush;
+        MPI_Abort(MPI_COMM_WORLD, 1);
+    }
     const auto t2 = clock::now();
 
     kb_pipeline_data_free(pipeline_data);

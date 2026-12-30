@@ -13,6 +13,7 @@
 import json
 import os
 import re
+import signal
 import subprocess
 import tempfile
 import time
@@ -141,23 +142,31 @@ class Scripts(unittest.TestCase):
     def test_stopping_the_script_stops_both_programs(self):
         pids = [self.d / "sim.pid", self.d / "replay.pid"]
         self.programs(*(f"echo $$ > {p}; exec sleep 50" for p in pids))
-        script = subprocess.Popen(
-            ["bash", str(RUN), str(self.run_dir)],
-            env=self.env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        self.assertTrue(
-            self.within(20, lambda: all(p.exists() and p.read_text() for p in pids))
-        )
-        # The script's own process only, never a group.
-        script.terminate()
-        script.wait(timeout=20)
-        for p in pids:
-            proc = Path("/proc") / p.read_text().strip()
-            self.assertTrue(
-                self.within(10, lambda: not proc.exists()), f"{p.stem} still runs"
-            )
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            with self.subTest(signal=sig.name):
+                for p in pids:
+                    p.unlink(missing_ok=True)
+                script = subprocess.Popen(
+                    ["bash", str(RUN), str(self.d / f"run-{sig.name}")],
+                    env=self.env,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                self.addCleanup(script.kill)
+                self.assertTrue(
+                    self.within(
+                        20, lambda: all(p.exists() and p.read_text() for p in pids)
+                    )
+                )
+                # The script's own process only, never a group.
+                script.send_signal(sig)
+                self.assertNotEqual(script.wait(timeout=10), 0)
+                for p in pids:
+                    proc = Path("/proc") / p.read_text().strip()
+                    self.assertTrue(
+                        self.within(10, lambda: not proc.exists()),
+                        f"{p.stem} still runs",
+                    )
 
     @staticmethod
     def within(seconds, condition):

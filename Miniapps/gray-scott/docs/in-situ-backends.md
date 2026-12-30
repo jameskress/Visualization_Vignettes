@@ -236,7 +236,8 @@ runs on all nodes but the last, AdiosReplay on the last.
   only the Catalyst API and VTK, the same for every AdiosCatalyst build, and
   AdiosCatalyst has no version of its own, so the install path is what
   names the build. `sites/build-adioscatalyst.sh` writes the tag, commit and
-  dependencies to `<install>/adioscatalyst-build.txt`.
+  dependencies to `<install>/adioscatalyst-build.txt`. (A Kombyne API stub
+  build records its `libkombyne.so` in `implementation_library`.)
 
 Checked on the workstation (ParaView 6.2.1, ADIOS2 2.13 `release_213`
 8d7270164, AdiosCatalyst v0.1): at 64^3, the ghost-aware counts and the
@@ -659,6 +660,7 @@ Presets keep every backend off. Turn each one on in your
 | Ascent | `ENABLE_ASCENT=ON`, `Ascent_DIR` | `~/packages/ascent/build/install/ascent-checkout/lib/cmake/ascent` | `ascent_options.yaml` and the actions file in the run directory |
 | ADIOS2 | `ENABLE_ADIOS2=ON`, `ADIOS2_DIR` | `~/packages/adios-insitu/adios2-build-pv62/install/lib/cmake/adios2` | `adios2.xml` named by `adios_config` |
 | Kombyne-lite | `ENABLE_KOMBYNELITE=ON`, `kombynelite_DIR` | `~/packages/kombynelite-v1.5-linux-x86_64/lib/cmake/kombynelite` | the YAML named by `kombynelite_script_path` |
+| Kombyne through the API stub | `ENABLE_KOMBYNE_STUB=ON`, `KOMBYNE_STUB_DIR` | a checkout of [kombyne-stub](https://github.com/Intelligent-Light/kombyne-stub) | the same, and the directory of `libkombyne.so` in `LD_LIBRARY_PATH` |
 | PVTI | always built | (VTK from the same ParaView build) | none |
 
 Other options:
