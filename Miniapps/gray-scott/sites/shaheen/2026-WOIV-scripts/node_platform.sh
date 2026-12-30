@@ -13,10 +13,12 @@ sysval() { head -1 "$1" 2>/dev/null || true; }
 mode=${1:-line}
 
 if [ "$mode" = line ]; then
+    # The line is split at spaces when it is read, so none inside a value.
+    nic() { echo "$cxi" | awk -F': ' -v key="$1" '$0 ~ key {gsub(/[ \t]+/, "_", $2); print $2; exit}'; }
     cxi=$(cxi_stat 2>/dev/null)
-    fw=$(echo "$cxi" | awk -F': ' '/FW Version/{print $2; exit}')
-    link=$(echo "$cxi" | awk -F': ' '/Link speed/{print $2; exit}')
-    state=$(echo "$cxi" | awk -F': ' '/Link state/{print $2; exit}')
+    fw=$(nic "FW Version")
+    link=$(nic "Link speed")
+    state=$(nic "Link state")
     echo "host=$(hostname)" \
         "kernel=$(uname -r)" \
         "cpu_driver=$(sysval /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver)" \

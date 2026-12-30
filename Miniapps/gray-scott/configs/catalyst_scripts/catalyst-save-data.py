@@ -14,7 +14,8 @@ outputDirectory = "./datasets"
 # e.g. for CSV, set extractorType to 'CSV'
 extractorType = None
 
-# Specify the Catalyst channel name
+
+# The extractor that saves this kind of data
 def create_extractor(data):
     if extractorType is not None:
         return CreateExtractor(extractorType, data, registrationName=extractorType)
@@ -43,9 +44,7 @@ def create_extractor(data):
     else:
         raise RuntimeError(
             "Unsupported data type: %s. Check that the adaptor "
-            "is providing channel named %s",
-            grid.GetClassName(),
-            catalystChannel,
+            "is providing channel named %s" % (grid.GetClassName(), channel_name)
         )
 
 

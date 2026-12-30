@@ -18,14 +18,17 @@
 #OpenMP settings:
 export OMP_NUM_THREADS=1
 
-# set script vars
+# Submit from an install directory (README.md), which holds gray-scott, its
+# MODULES.sh and the settings files:
+#
+#   sbatch run-ibex.sbat [settings file]     default: settings-vtk-pvti.json
 _ntasks=1
+_settings=${1:-settings-vtk-pvti.json}
+for f in MODULES.sh gray-scott "$_settings"; do
+    [ -e "$f" ] || { echo "no $f in $PWD: submit this from an install directory" >&2; exit 1; }
+done
 
-# load the paraview environment
-source MODULES.sh
+# load the environment the program was built with
+source ./MODULES.sh
 
-time mpirun -np $_ntasks --bind-to none kvvm-gray-scott --settings-file=/ibex/scratch/kressjm/test/ibex-settings-vtk-pvti.json --logging-level=TRACE
-
-#time mpirun -np $_ntasks --bind-to none kvvm-gray-scott --settings-file=/ibex/scratch/kressjm/test/ibex-settings-catalyst-insitu.json --logging-level=TRACE
-
-#time mpirun -np $_ntasks --bind-to none kvvm-gray-scott --settings-file=/ibex/scratch/kressjm/test/ibex-settings-catalyst-file-io.json --logging-level=TRACE
+time mpirun -np $_ntasks --bind-to none ./gray-scott --settings-file="$_settings" --logging-level=TRACE

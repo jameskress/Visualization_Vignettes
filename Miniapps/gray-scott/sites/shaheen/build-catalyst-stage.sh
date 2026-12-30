@@ -38,18 +38,25 @@ trap 'rm -rf "$W" "$T.tmp"; rmdir "$T.lock"' EXIT
 # copy they would still load their dependencies from Lustre. Point those
 # paths at the copy itself, relative to each library ($ORIGIN). The new path
 # is shorter, so chrpath can rewrite it in place.
+# Only whole folder names count: <install>/lib64 is not in the copy.
 n=0
 while IFS= read -r -d '' f; do
     rp=$(chrpath -l "$f" 2>/dev/null | sed -n 's/^.*: R\(UN\)\{0,1\}PATH=//p')
-    case "$rp" in *"$L"*) ;; *) continue ;; esac
+    case ":$rp:" in *":$L:"* | *":$L/"*) ;; *) continue ;; esac
     rel=$(realpath --relative-to="$(dirname "$f")" "$W/lib")
     if [ "$rel" = . ]; then o="\$ORIGIN"; else o="\$ORIGIN/$rel"; fi
-    chrpath -r "${rp//"$L"/$o}" "$f" >/dev/null
+    new=":$rp:"
+    new=${new//":$L:"/":$o:"}
+    new=${new//":$L:"/":$o:"} # again: two in a row share a colon
+    new=${new//":$L/"/":$o/"}
+    new=${new#:}
+    chrpath -r "${new%:}" "$f" >/dev/null
     n=$((n + 1))
 done < <(find "$W/lib" -type f -name '*.so*' -print0)
-left=$(find "$W/lib" -type f -name '*.so*' -exec chrpath -l {} + 2>/dev/null | grep -cF "$L" || true)
+left=$(find "$W/lib" -type f -name '*.so*' -exec chrpath -l {} + 2>/dev/null |
+    sed 's/^.*: R\(UN\)\{0,1\}PATH=//' | tr ':' '\n' | awk -v L="$L" '$0 == L || index($0, L "/") == 1' | wc -l)
 if [ "$left" != 0 ]; then
-    echo "$left libraries still name $L in their library path" >&2
+    echo "$left library path entries still name $L" >&2
     exit 1
 fi
 echo "Made the library path relative in $n libraries."
