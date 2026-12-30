@@ -27,6 +27,19 @@ def _job_nodes(script):
     return 0
 
 
+def listed_runs(script_dir):
+    """The run IDs in the generator's run_sizes.tsv, or None without that file."""
+    path = os.path.join(script_dir, "run_sizes.tsv")
+    try:
+        with open(path) as f:
+            rows = [line.rstrip("\n").split("\t") for line in f]
+    except FileNotFoundError:
+        return None
+    if not rows or rows[0][0] != "id":
+        raise SystemExit(f"{path} does not list the runs: generate it again")
+    return {row[0] for row in rows[1:]}
+
+
 def main():
     parser = argparse.ArgumentParser(description="Gray-Scott Experiment Orchestrator")
 
@@ -126,6 +139,23 @@ def main():
         return
 
     print(f"Found {len(scripts)} total scripts. Filtering...")
+
+    # Only the runs of the last generation. A script of an earlier one (more
+    # repeats, another --transit-gaps) stays in the directory and may write to
+    # another results directory.
+    listed = listed_runs(args.script_dir)
+    if listed is None:
+        print(f"{args.script_dir} has no run_sizes.tsv: taking every script there")
+    else:
+        old = [s for s in scripts if os.path.basename(s)[: -len(".sbat")] not in listed]
+        scripts = [s for s in scripts if s not in old]
+        for s in sorted(old):
+            print(f"  [NOT LISTED] {os.path.basename(s)[: -len('.sbat')]}")
+        if old:
+            print(
+                f"Left out {len(old)} scripts that run_sizes.tsv does not list: the last "
+                "generation did not make them. Generate again with their options to run them."
+            )
 
     # 2. Filter Scripts
     selected_scripts = []

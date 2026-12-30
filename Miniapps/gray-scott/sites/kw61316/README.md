@@ -78,7 +78,7 @@ python3 sites/kw61316/run_generator_locally.py \
 * The `xport_transit_mpi_steps_*` jobs fail here with an ADIOS2 that has the
   SST MPI data plane: Open MPI connects two separate `mpirun`s only through
   an `ompi-server`, which the script does not start. They are shown as
-  `KNOWN` and do not fail the run.
+  `KNOWN` and do not fail the run, if the log has Open MPI's message about it.
 * Run one copy at a time, or give each its own `TMPDIR`, when you start it in
   a private PID namespace: Open MPI's session directories are named by PID.
 

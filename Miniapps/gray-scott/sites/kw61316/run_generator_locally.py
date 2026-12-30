@@ -46,8 +46,15 @@ PIXEL_BUDGET = 0.001  # fraction of pixels allowed above PIXEL_TOL
 KNOWN_OVER = {r"paper1_.*transit.*catalyst_render": "#42, Paper 1 colour range"}
 # Jobs that fail for a known reason: reported as KNOWN, and the run can still
 # pass. Open MPI connects two separate mpiruns only through an ompi-server,
-# which this script does not start.
-KNOWN_FAIL = {r"^xport_transit_mpi_steps_": "two mpiruns need an ompi-server"}
+# which this script does not start, and says so: a job that fails without that
+# message, or is ended by a signal, failed for another reason.
+# Job: (the message, the reason shown)
+KNOWN_FAIL = {
+    r"^xport_transit_mpi_steps_": (
+        "does not support accept/connect",
+        "two mpiruns need an ompi-server",
+    )
+}
 
 ap = argparse.ArgumentParser(
     description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -321,10 +328,14 @@ def run_all(ranks):
         # A render job that exits 0 without images has still failed.
         no_images = rc == 0 and re.search(r"render|volume|isosurface", i) and not imgs
         passed = rc == 0 and not no_images
-        # Only an error of the job itself: not a hang (124), nor a missing image.
-        known = rc not in (0, 124) and next(
-            (v for k, v in KNOWN_FAIL.items() if re.search(k, i)), None
-        )
+        # Not a hang (124), a signal (negative, or 128 and more from mpirun) or
+        # a missing image.
+        known = None
+        if 0 < rc < 128 and rc != 124:
+            log = (d / "run.log").read_text(errors="replace")
+            for job, (message, why) in KNOWN_FAIL.items():
+                if re.search(job, i) and message in log:
+                    known = why
         if known:
             known_failures.append((ranks, i))
         ok &= passed or bool(known)
@@ -339,7 +350,8 @@ def run_all(ranks):
 
 
 def compare_images(dirs):
-    """Pixel differences of each job's images between the first and each other rank count."""
+    """Pixel differences of each job's images between the first and each other rank
+    count. A rank count at which the job is a known failure is left out."""
     try:
         import numpy as np
         from PIL import Image
@@ -349,9 +361,8 @@ def compare_images(dirs):
         )
         return False
     ok = True
-    ref_tag, ref = dirs[0]
     print(
-        f"== images against {ref_tag} (budget {PIXEL_BUDGET:.1%} of pixels above {PIXEL_TOL}/255)"
+        f"== images against {dirs[0][0]} (budget {PIXEL_BUDGET:.1%} of pixels above {PIXEL_TOL}/255)"
     )
 
     def images(d):
@@ -362,12 +373,14 @@ def compare_images(dirs):
         }
 
     names = sorted({p.name for _, d in dirs for p in d.iterdir() if p.is_dir()})
-    failed = {name for _, name in known_failures}
+    failed = {(f"np{ranks}", name) for ranks, name in known_failures}
     for name in names:
-        if name in failed:
+        ran = [(tag, d) for tag, d in dirs if (tag, name) not in failed]
+        if not ran:
             continue  # reported above; no images to compare
+        ref_tag, ref = ran[0]
         job = ref / name
-        for tag, other in dirs[1:]:
+        for tag, other in ran[1:]:
             mine, theirs = images(job), images(pathlib.Path(other) / name)
             imgs = sorted(mine | theirs)
             worst, missing = 0.0, False
@@ -404,7 +417,7 @@ def compare_images(dirs):
                     if known
                     else "OVER"
                 )
-                print(f"{label} {job.name:52s} vs {tag}: {worst:.3%}")
+                print(f"{label} {job.name:52s} {ref_tag} vs {tag}: {worst:.3%}")
     return ok
 
 

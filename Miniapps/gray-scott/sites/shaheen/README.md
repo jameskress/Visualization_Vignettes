@@ -246,8 +246,7 @@ cannot be read stops the generator (unknown is not "no Kombyne"), unless
 `--kombyne off` is given. When the
 jobs are not written, the generator deletes
 `paper1_func_N0064_inline_kombyne_data.sbat` and `_render.sbat` from
-`--output-dir` if an earlier generation left them, since `orchestrate.py`
-submits every `*.sbat` it finds there. `orchestrate.py --backend kombyne`
+`--output-dir` if an earlier generation left them. `orchestrate.py --backend kombyne`
 then says it finds no Kombyne runs (and where they come from) and submits
 nothing. Any selection that matches no run does the same rather than send
 out the initialisations alone, which the type and backend filters let
@@ -646,7 +645,11 @@ python3 reduce_timers.py paper1_func_N0064_baseline/perf/<run> summary_baseline.
 ## Generate and submit
 `generate_experiments.py` writes one sbatch script per run into
 `generated_scripts/` and a run directory per run under `--results-dir`.
-`orchestrate.py` selects and submits them. `generate_experiments.py`
+`orchestrate.py` selects and submits them. It takes only the runs that the
+last generation listed in `generated_scripts/run_sizes.tsv`: a script left by
+an earlier one (more repeats, another `--transit-gaps`) is named
+(`[NOT LISTED]`) and left out, because it may still write to another results
+directory. `generate_experiments.py`
 writes the paths it is given into those scripts unquoted, so it accepts
 only letters, digits and `. _ - + /` in them (no spaces or other shell
 characters) and stops otherwise; `orchestrate.py` does not check them.
@@ -803,7 +806,7 @@ from the settings the run will run with, and records it three ways:
   2026) such runs are left out instead (`Refusing <id> ...`): no script is
   written and no run directory is made. Every script already in the output
   directory whose run cannot fit is removed, because `orchestrate.py`
-  submits every `*.sbat`; that includes other repeat layouts (`<id>.sbat`,
+  submits every run that is listed; that includes other repeat layouts (`<id>.sbat`,
   `<id>_rNN.sbat`), each judged by its own size: a run this generation
   writes by this generation's settings, any other by the settings recorded
   in its run directory (`Kept ...: its own run fits` when a refused

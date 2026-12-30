@@ -29,6 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SHAHEEN = os.path.dirname(HERE)
 REPO = os.path.abspath(os.path.join(SHAHEEN, "..", "..", "..", ".."))
 GENERATOR = os.path.join(SHAHEEN, "2026-WOIV-scripts", "generate_experiments.py")
+ORCHESTRATE = os.path.join(os.path.dirname(GENERATOR), "orchestrate.py")
 TIB = 1024**4
 HERO = "paper2_transit_hero3072_N3072_adios_data"
 
@@ -641,6 +642,53 @@ class Generated(unittest.TestCase):
         self.assertEqual(g.rows, self.plain.rows)
 
     # --- the feeder's functions (large-runs/feed_sizes.sh) ------------------
+
+    def orchestrate(self, g, *flags):
+        cmd = [sys.executable, ORCHESTRATE, "--script-dir", os.path.join(g, "scripts")]
+        cmd += ["--results-dir", os.path.join(g, "runs"), "--no-shuffle", *flags]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        lines = r.stdout.splitlines()
+        chosen = {x.split()[-1] for x in lines if x.startswith("Experiment: ")}
+        left = {x.split()[-1] for x in lines if x.startswith("  [NOT LISTED] ")}
+        return r, chosen, left
+
+    def test_the_orchestrator_leaves_out_an_earlier_generation_s_scripts(self):
+        """With fewer gaps or repeats than before, the earlier scripts stay and
+        still write to their own results directory (CodeRabbit on #316)."""
+        first = self.generate("again", "--transit-gaps", "100", "--repeats", "2")
+        g = self.generate(
+            "again", "--results-dir", os.path.join(self.tmp, "again", "runs2")
+        )
+        old = first.ids - g.rows.keys()
+        self.assertTrue(any("_g100_" in i and i.endswith("_r02") for i in old))
+        self.assertTrue(old < g.ids)
+        r, chosen, left = self.orchestrate(g.out, "--submit", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(left, old)
+        self.assertTrue(chosen)
+        self.assertLessEqual(chosen, g.rows.keys())
+        r, chosen, left = self.orchestrate(g.out, "--nodes", "64", "--clean")
+        self.assertEqual(chosen & old, set())
+        self.assertTrue(
+            os.path.exists(os.path.join(g.out, "scripts", min(old) + ".sbat"))
+        )
+
+    def test_the_orchestrator_with_no_list_or_a_damaged_one(self):
+        out = os.path.join(self.tmp, "nolist")
+        os.makedirs(os.path.join(out, "scripts"))
+        os.makedirs(os.path.join(out, "runs"))
+        write_stub(os.path.join(out, "scripts", "paper2_a_N0064_x_data.sbat"), "exit 0")
+        r, chosen, left = self.orchestrate(out)
+        self.assertEqual((r.returncode, len(chosen), len(left)), (0, 1, 0), r.stderr)
+        self.assertIn("no run_sizes.tsv", r.stdout)
+        for text in ("", "nodes\tbytes\n64\t1\n"):
+            with self.subTest(text):
+                with open(os.path.join(out, "scripts", "run_sizes.tsv"), "w") as f:
+                    f.write(text)
+                r, chosen, left = self.orchestrate(out)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("run_sizes.tsv", r.stderr)
+                self.assertEqual(chosen, set())
 
     def feed(self, *calls):
         script = ". {}; {}".format(
