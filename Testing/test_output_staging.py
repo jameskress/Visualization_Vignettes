@@ -2661,6 +2661,10 @@ class ThirdPreReview(StagingBase):
         )
         saved = os.path.join(self.testing, "run_result.json")
         os.utime(saved, ns=(10**18, 10**18))
+        # Older than the result, or the message could name it: files are
+        # listed in the disk's order.
+        old = os.path.join(self.vignette, "output", "old.png")
+        os.utime(old, ns=(10**17, 10**17))
         self.write(os.path.join(self.vignette, "output", "a.png"), "a job's")
         with mock.patch.object(
             test_suite, "submit_cluster_test", return_value=None

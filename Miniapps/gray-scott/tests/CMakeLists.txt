@@ -327,6 +327,22 @@ add_test(NAME gs_single_adios2_check
           -DWORK=${CMAKE_CURRENT_BINARY_DIR}/single_adios2
           -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_single_adios2.cmake)
 
+# No empty entry in a library search path: the loader reads one as the current
+# directory, so a library lying where a job runs would be loaded. Checked in
+# the built programs and in the site scripts and READMEs.
+set(_gs_lp_exes $<TARGET_FILE:gray-scott>)
+if(TARGET analysis-reader)
+  list(APPEND _gs_lp_exes $<TARGET_FILE:analysis-reader>)
+endif()
+if(CMAKE_READELF)
+  add_test(NAME gs_library_path_programs
+    COMMAND ${CMAKE_COMMAND} "-DREADELF=${CMAKE_READELF}" "-DEXES=${_gs_lp_exes}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_library_path.cmake)
+endif()
+add_test(NAME gs_library_path_sites
+  COMMAND ${CMAKE_COMMAND} -DSITES=${PROJECT_SOURCE_DIR}/sites
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_library_path.cmake)
+
 # Teardown guard with a slow in transit reader (#243): a writer's
 # guard must wait for the reader to finish before counting its teardown time,
 # or it ends the writers while the reader still works and the reader dies.

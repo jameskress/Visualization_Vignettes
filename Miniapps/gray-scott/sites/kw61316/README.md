@@ -69,11 +69,21 @@ python3 sites/kw61316/run_generator_locally.py \
   not failed.
 * `--adios-matrix` adds inline ADIOS2 data runs with every
   `adios_span` / `adios_memory_selection` combination.
-* `--only <text>` runs only the jobs whose id contains the text.
+* `--only <text>` runs only the jobs whose id contains the text. With it, a
+  build with one visualization backend is enough (`--only _ascent_` with the
+  Ascent build), as long as it has ADIOS2 and, in transit, the reader.
+* The options are the generator's own defaults (`build_parser()`), with one
+  repeat. If the generator makes a job that is not 64^3, the script stops
+  before running anything: a new study needs a line in its `generate()`.
+* The `xport_transit_mpi_steps_*` jobs fail here with an ADIOS2 that has the
+  SST MPI data plane: Open MPI connects two separate `mpirun`s only through
+  an `ompi-server`, which the script does not start.
+* Run one copy at a time, or give each its own `TMPDIR`, when you start it in
+  a private PID namespace: Open MPI's session directories are named by PID.
 
 It exits 1 if a job fails or an image comparison is over budget. A full
-run at 2 and 4 ranks with `--adios-matrix` is 68 jobs and takes about
-5 minutes on KW61316.
+run at 2 and 4 ranks with `--adios-matrix` is 104 jobs with `--akc` and 100
+without it.
 
 ## Settings file
 
@@ -168,9 +178,9 @@ How to run it: [in situ backends](../../docs/in-situ-backends.md).
 There is an issue with the install, the rpath is not working and libs are not being found
 
 ```
-export LD_LIBRARY_PATH=/home/kressjm/packages/gray-scott/paraview-build-512/install/lib/:$LD_LIBRARY_PATH
-export LD_LIBRARY_PATH=/home/kressjm/packages/ascent/build/install/ascent-checkout/lib:$LD_LIBRARY_PATH
-export LD_LIBRARY_PATH=/home/kressjm/packages/ascent/build/install/conduit-v0.9.3/lib/:$LD_LIBRARY_PATH
+export LD_LIBRARY_PATH=/home/kressjm/packages/gray-scott/paraview-build-512/install/lib/${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+export LD_LIBRARY_PATH=/home/kressjm/packages/ascent/build/install/ascent-checkout/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+export LD_LIBRARY_PATH=/home/kressjm/packages/ascent/build/install/conduit-v0.9.3/lib/${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 mpirun -np 1 kvvm-gray-scott --settings-file=settings-ascent.json --logging-level=TRACE
 ```
 

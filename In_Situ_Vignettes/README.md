@@ -184,6 +184,7 @@ share. The plan is #170.
 | [`gs02_postHocVsInSitu`](gs02_postHocVsInSitu/README.md) | the same pictures from files with pvbatch, and in situ with Catalyst | implemented |
 | [`gs03_guiToCatalyst`](gs03_guiToCatalyst/README.md) | build the picture in the ParaView GUI, export the Catalyst script, run it in situ | implemented |
 | [`gs05_dataReduction`](gs05_dataReduction/README.md) | save a slice instead of the whole grid, and check it | implemented |
+| [`gs09_spotCounting`](gs09_spotCounting/README.md) | count and measure the pattern's spots while it runs, right on any number of ranks, and check the count from files | implemented |
 
 ```bash
 cd In_Situ_Vignettes/gs01_firstInSituImage

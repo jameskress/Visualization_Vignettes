@@ -2349,11 +2349,21 @@ CMD_INTRANSIT = """srun --exclusive --propagate=NOFILE --hint=nomultithread --ki
 # Two srun steps, one per program, sharing the job's VNI so SST can connect
 # across steps (--network=job_vni; #72). Each step gets its own nodes. The
 # run's status is the first non-zero of the two.
-CMD_INTRANSIT_STEPS = """srun --network=job_vni --exclusive --propagate=NOFILE --hint=nomultithread \\
+CMD_INTRANSIT_STEPS = """# Which step ends first? Each srun alone holds the write end of a pipe (7 the
+# simulation's, 8 the reader's); when it is gone, however it ended, the Bash
+# subshell reading that pipe writes the step's name to fd 9. No polling with
+# read -t: Bash can lose its timer and then waits for ever (AGENTS.md). No
+# wait -n: Bash 4.4 (Shaheen) and 5.1 miss a step that a signal ended before
+# the call. The subshells sleep, and no program starts on a node that runs
+# ranks.
+exec 9<> <(:)
+exec 7> >(read -r _; echo simulation >&9)
+exec 8> >(exec 7>&-; read -r _; echo reader >&9)
+srun --network=job_vni --exclusive --propagate=NOFILE --hint=nomultithread \\
     --nodes={sim_nodes} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={sim_cpus} --mem-bind=v,local --cpu-bind=threads \\
     $EXE_SIM \\
     --logging-level={logging_level} \\
-    --settings-file=$OUTPUT_DIR/settings.json &
+    --settings-file=$OUTPUT_DIR/settings.json 8>&- 9>&- &
 SIM_PID=$!
 srun --network=job_vni --exclusive --propagate=NOFILE {reader_hint} \\
     --nodes={stage_nodes} --ntasks={stage_ranks} --ntasks-per-node=8 {reader_cpus} --mem-bind=v,local --cpu-bind=threads \\
@@ -2364,30 +2374,27 @@ srun --network=job_vni --exclusive --propagate=NOFILE {reader_hint} \\
     --block-mode repartition \\
     --engine SST \\
     --mpi-split-color=1 \\
-    --adios-verbose 0 &
+    --adios-verbose 0 7>&- 9>&- &
 STAGE_PID=$!
-# Like --kill-on-bad-exit for MPMD: if the first step to end failed, stop the
-# other, which would otherwise wait for its peer until the time limit. Not
-# wait -n: Bash 4.4 (Shaheen) and 5.1 miss a step that a signal ended before
-# the call, and wait for the other. The polls are short because PHASE run_end
-# comes after them, and `read` waits without starting a program on a node that
-# runs ranks (as in node_sampler.sh).
-exec 9<> <(:)
-while kill -0 $SIM_PID 2>/dev/null && kill -0 $STAGE_PID 2>/dev/null; do
-    read -r -t 0.2 -u 9 _ || [ $? -gt 128 ] || sleep 1
-done
+exec 7>&- 8>&-
+read -r -u 9 FIRST
 exec 9>&-
-for p in $SIM_PID $STAGE_PID; do
-    kill -0 $p 2>/dev/null && continue
-    wait $p; FIRST_RC=$?
-    if [ $FIRST_RC -ne 0 ]; then
-        echo "A step failed with status $FIRST_RC; stopping the other step."
-        kill $SIM_PID $STAGE_PID 2>/dev/null
-        break
-    fi
-done
-wait $SIM_PID; SIM_RC=$?
-wait $STAGE_PID; STAGE_RC=$?
+# Like --kill-on-bad-exit for MPMD: if the first step to end failed, stop the
+# other, which would otherwise wait for its peer until the time limit.
+stop_other() {{
+    [ $1 -eq 0 ] && return
+    echo "The $FIRST step failed with status $1; stopping the other step."
+    kill $2 2>/dev/null
+}}
+if [ "$FIRST" = simulation ]; then
+    wait $SIM_PID; SIM_RC=$?
+    stop_other $SIM_RC $STAGE_PID
+    wait $STAGE_PID; STAGE_RC=$?
+else
+    wait $STAGE_PID; STAGE_RC=$?
+    stop_other $STAGE_RC $SIM_PID
+    wait $SIM_PID; SIM_RC=$?
+fi
 echo "Simulation exit status: $SIM_RC, reader exit status: $STAGE_RC"
 ( exit $(( SIM_RC != 0 ? SIM_RC : STAGE_RC )) )
 """
@@ -3908,11 +3915,10 @@ def generate_scripts(args):
     # Repeats (REPEATS): every measured run except Paper 1's becomes
     # <id>_r01 ... <id>_rNN, each its own results directory and job; the
     # initialisations stay single (the repeats share their checkpoint).
-    # getattr: sites/kw61316/run_generator_locally.py builds its own args.
-    repeats = getattr(args, "repeats", 1)
+    repeats = args.repeats
     # --counters (#254) adds one more repeat, r<repeats+1>, carrying perf
     # stat and DXT; the timed repeats r01..r<repeats> stay as they are.
-    counters = getattr(args, "counters", False)
+    counters = args.counters
     if repeats > 1 or getattr(args, "repeats_always_suffix", False) or counters:
         expanded = []
         for exp in EXPERIMENTS:
@@ -4219,7 +4225,10 @@ def generate_scripts(args):
     )
 
 
-if __name__ == "__main__":
+def build_parser():
+    """The command line. sites/kw61316/run_generator_locally.py takes its
+    options from here too, at their defaults. It does not run the block below,
+    so a value computed there, as with_kombyne is, must be set there as well."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo-path", required=True)
     parser.add_argument(
@@ -4414,6 +4423,11 @@ if __name__ == "__main__":
         help="generate even if the --bin-path programs mix OpenMP runtimes, MPI "
         "libraries or compilers (every job still warns); for a deliberate A/B only",
     )
+    return parser
+
+
+if __name__ == "__main__":
+    parser = build_parser()
     args = parser.parse_args()
     # The jobs cd into their run directory before using these paths, so a
     # relative --results-dir would resolve from there, not from here.

@@ -177,6 +177,12 @@ measurements in `Testing/LOCAL_VALIDATION.md` §4 and §4b.
   and Contour on overlapping AMR no longer skips blanked coarse cells (ex09).
   `Testing/LOCAL_VALIDATION.md` §4.18 has the details.
 
+* **A ParaView module can set `PYTHONPATH` to its own Python's library**
+  (Shaheen, Ibex), and a Python of another version then stops with `SRE
+  module mismatch`. Start any other Python with `-E` after such a module. In
+  situ, leave the variable set, for the ParaView that runs inside the
+  simulation (#311).
+
 **Both**
 
 * The legacy `data/varying_data/*.vtk` series **carries no time and no cycle**.
@@ -211,6 +217,15 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
 * **An empty or failed reading is unknown, not zero.** The sweep's feeder
   read a failed `lfs quota` as a full disk and stopped submitting. Retry, or
   stop with an error; never let a missing value pick a default that acts.
+* **A script that uses another script's code needs a CI test, triggered by
+  both.** The workstation runner for the generator's jobs copied the
+  generator's sizes and options by hand, and no CI job ran it. From 11 Nov
+  2026 it would have started 4096^3 jobs on the workstation, and from 15 Nov
+  it stopped with an error; nobody noticed until 30 Dec. Take options and
+  sizes from the other script, refuse what you do not know, run the script
+  once in a test with stub programs, and list both files in the workflow's
+  `paths` (`test_local_runner.py`, `test_storage_probe_job.py`). A script
+  that never fails its job needs this most: when it breaks, nothing stops.
 * **No status line is not success.** A killed job prints no `Run exit
   status`; count a run as done only on an explicit 0.
 * **Compare like with like.** A setting that differs between the modes
@@ -254,6 +269,15 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   reader now prints the write error and aborts (#199), but ADIOS2 2.9 and
   2.11 can still hang inside `EndStep` on a failed aggregator write with no
   message at all.
+* **Never let Bash's `read -t` be the only thing that ends a wait.** Bash
+  arms the timer and then starts the read; if the timer fires in between, the
+  read never ends (shown on Bash 4.4.23 and 5.1.16, 30 Dec 2026). It is rare,
+  and it looks like a hung job or a telemetry file that stops. Wait for
+  something that is certain to come: the end of a process seen through a pipe
+  it holds, as the two-step launch in `generate_experiments.py` does, or a
+  second writer on the same pipe, as in `node_sampler.sh`. `late_read.py` in
+  the Shaheen tests makes the fault happen every time. `wait -n` is no way
+  out: Bash 4.4 and 5.1 miss a program that a signal ended before the call.
 * **Size the quota before the run, from the generated scripts.** Output
   bytes and file counts per run are known before submission (one file per
   rank per step for Catalyst and Ascent); 2M files and 30 TiB went faster

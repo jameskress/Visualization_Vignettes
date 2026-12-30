@@ -47,8 +47,8 @@ REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 TESTING_DIR = os.path.join(REPO_ROOT, "Testing")
 
 # ascent and catalyst draw in situ; pvti writes ParaView image files for a
-# post hoc step (gs02); export is Catalyst with a script ParaView exports
-# from the vignette's saved state just before the run (gs03).
+# post hoc step (gs02, gs09); export is Catalyst with a script ParaView
+# exports from the vignette's saved state just before the run (gs03).
 VARIANTS = ("ascent", "catalyst", "pvti", "export")
 # The backend each variant runs, which picks its binary (GS_BIN_<BACKEND>)
 # and its settings template (<prefix>_<backend>.json).
@@ -979,10 +979,10 @@ def prepare_and_run(args):
             file=sys.stderr,
         )
 
-    # A post hoc step, for a vignette that has one (gs02): read the files the
-    # simulation wrote and draw from them, on the same ranks. Its exit status
-    # and wall time, measured here so they include starting ParaView, go to
-    # posthoc_launch.json for the verdict.
+    # A post hoc step, for a vignette that has one (gs02, gs09): read the
+    # files the simulation wrote and draw or count from them, on the same
+    # ranks. Its exit status and wall time, measured here so they include
+    # starting ParaView, go to posthoc_launch.json for the verdict.
     if pvbatch and status == 0:
         command = launcher + [
             pvbatch,
