@@ -6,7 +6,8 @@ name: Shaheen generator tests
 # reduction deleting a later run's output, Ascent output outside data/,
 # overwrite differing between inline and in transit, killed runs counted as
 # successful, an Ascent built by the wrong compiler (build provenance; the
-# compiled cases use the runner's gcc). They generate every job with stub binaries and stub Slurm
+# compiled cases use the runner's gcc), and the workstation runner left behind
+# by the generator (sites/kw61316/run_generator_locally.py). They generate every job with stub binaries and stub Slurm
 # commands, need only Python and bash, take a few seconds, and run on a
 # GitHub-hosted runner, so they put no load on the shared self-hosted one.
 on:
@@ -14,11 +15,17 @@ on:
     branches: [ master ]
     paths:
       - 'Miniapps/gray-scott/sites/shaheen/**'
+      - 'Miniapps/gray-scott/sites/kw61316/run_generator_locally.py'
+      - 'Miniapps/gray-scott/configs/**'
+      - 'Testing/storage_probe.py'
       - '.github/workflows/shaheen-generator-tests.yml'
   pull_request:
     branches: [ '**' ]
     paths:
       - 'Miniapps/gray-scott/sites/shaheen/**'
+      - 'Miniapps/gray-scott/sites/kw61316/run_generator_locally.py'
+      - 'Miniapps/gray-scott/configs/**'
+      - 'Testing/storage_probe.py'
       - '.github/workflows/shaheen-generator-tests.yml'
   workflow_dispatch:
 

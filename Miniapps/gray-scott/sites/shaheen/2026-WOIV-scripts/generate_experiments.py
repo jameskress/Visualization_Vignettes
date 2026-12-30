@@ -3908,11 +3908,10 @@ def generate_scripts(args):
     # Repeats (REPEATS): every measured run except Paper 1's becomes
     # <id>_r01 ... <id>_rNN, each its own results directory and job; the
     # initialisations stay single (the repeats share their checkpoint).
-    # getattr: sites/kw61316/run_generator_locally.py builds its own args.
-    repeats = getattr(args, "repeats", 1)
+    repeats = args.repeats
     # --counters (#254) adds one more repeat, r<repeats+1>, carrying perf
     # stat and DXT; the timed repeats r01..r<repeats> stay as they are.
-    counters = getattr(args, "counters", False)
+    counters = args.counters
     if repeats > 1 or getattr(args, "repeats_always_suffix", False) or counters:
         expanded = []
         for exp in EXPERIMENTS:
@@ -4219,7 +4218,10 @@ def generate_scripts(args):
     )
 
 
-if __name__ == "__main__":
+def build_parser():
+    """The command line. sites/kw61316/run_generator_locally.py takes its
+    options from here too, at their defaults. It does not run the block below,
+    so a value computed there, as with_kombyne is, must be set there as well."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo-path", required=True)
     parser.add_argument(
@@ -4414,6 +4416,11 @@ if __name__ == "__main__":
         help="generate even if the --bin-path programs mix OpenMP runtimes, MPI "
         "libraries or compilers (every job still warns); for a deliberate A/B only",
     )
+    return parser
+
+
+if __name__ == "__main__":
+    parser = build_parser()
     args = parser.parse_args()
     # The jobs cd into their run directory before using these paths, so a
     # relative --results-dir would resolve from there, not from here.

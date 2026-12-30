@@ -211,6 +211,15 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
 * **An empty or failed reading is unknown, not zero.** The sweep's feeder
   read a failed `lfs quota` as a full disk and stopped submitting. Retry, or
   stop with an error; never let a missing value pick a default that acts.
+* **A script that uses another script's code needs a CI test, triggered by
+  both.** The workstation runner for the generator's jobs copied the
+  generator's sizes and options by hand, and no CI job ran it. From 11 Nov
+  2026 it would have started 4096^3 jobs on the workstation, and from 15 Nov
+  it stopped with an error; nobody noticed until 30 Dec. Take options and
+  sizes from the other script, refuse what you do not know, run the script
+  once in a test with stub programs, and list both files in the workflow's
+  `paths` (`test_local_runner.py`, `test_storage_probe_job.py`). A script
+  that never fails its job needs this most: when it breaks, nothing stops.
 * **No status line is not success.** A killed job prints no `Run exit
   status`; count a run as done only on an explicit 0.
 * **Compare like with like.** A setting that differs between the modes
