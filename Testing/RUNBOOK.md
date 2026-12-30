@@ -768,6 +768,11 @@ from its spool, so the script finds `../MODULES.sh` through the submit
 directory, not through its own path (fixed 21 Oct 2026; before that every
 `.sbat` failed under `sbatch` with "pvbatch not found").
 
+`test_suite.py ... --submit` submits these scripts for you, and
+`--generate-metrics` compares the results once the jobs have ended. A vignette
+whose job is still in the queue is not submitted or run again; `Testing/README.md`
+("One run of a vignette at a time") says how to get past a job that is gone.
+
 ---
 
 ## 7. Shaheen III, GPU (`ppn`)

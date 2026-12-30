@@ -640,7 +640,7 @@ class EndToEnd(unittest.TestCase):
                 stage_dir=None,
             )
             with self.subTest(test_type=test_type), mock.patch.object(
-                test_suite, "clear_output_directory"
+                test_suite, "clear_output_directory", return_value=None
             ) as clear, mock.patch.object(
                 test_suite, "run_local_test", side_effect=KeyboardInterrupt
             ), mock.patch(

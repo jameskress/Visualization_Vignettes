@@ -1,5 +1,7 @@
 *.mp4
 output/
+# test_suite.py --submit: an earlier run's output, until Slurm has the job.
+*.before-job
 # test_suite.py --stage-dir: a file half copied back from the stage when the
 # run was killed, and the copy of a stage a Shaheen job script kept.
 *.vv-copy
