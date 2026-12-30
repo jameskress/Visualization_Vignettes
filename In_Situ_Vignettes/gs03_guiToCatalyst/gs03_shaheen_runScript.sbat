@@ -50,12 +50,10 @@ if [ ! -f gs03_validate.py ]; then
 fi
 # The build to run and the environment it was made with, chosen as gs01
 # chooses them. A build for these vignettes ships a MODULES.sh beside the
-# binary (on Ibex it also puts the site ParaView's Python on PYTHONPATH,
-# which Catalyst scripts need); GS_MODULES_CATALYST names another. GS_MODULES
-# belongs to GS_BIN, which may be the Ascent build, so it counts only when
-# GS_BIN is what runs. A binary run under different modules can load a
-# different MPI or compiler runtime than it was built with (AGENTS.md,
-# "check what a build made").
+# binary; GS_MODULES_CATALYST names another. GS_MODULES belongs to GS_BIN,
+# which may be the Ascent build, so it counts only when GS_BIN is what runs. A
+# binary run under different modules can load a different MPI or compiler
+# runtime than it was built with (AGENTS.md, "check what a build made").
 BINARY="${GS_BIN_CATALYST:-${GS_BIN:-}}"
 if [ -z "$BINARY" ]; then
     echo "ERROR: set GS_BIN (or GS_BIN_CATALYST) to the gray-scott built with Catalyst on the Shaheen stack" >&2
