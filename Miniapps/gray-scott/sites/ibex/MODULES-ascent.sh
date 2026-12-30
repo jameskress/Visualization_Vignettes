@@ -14,7 +14,7 @@ module purge
 module use /sw/rl9g/modulefiles/compilers /sw/rl9g/modulefiles/libs
 module load openmpi/4.1.4/gnu11.2.1-cuda11.8
 module load gcc/13.2.0
-_gcc=$(gcc -dumpversion)
+_gcc=$(gcc -dumpversion) || _gcc=none
 if [ "${_gcc%%.*}" != 13 ]; then   # a load that fails can still return 0
   echo "${BASH_SOURCE[0]}: gcc is version $_gcc, not 13" >&2
   unset _gcc

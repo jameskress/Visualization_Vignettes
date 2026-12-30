@@ -20,19 +20,11 @@ if [ -n "$(ls -A "$P" 2>/dev/null)" ]; then
        "Name a new one, or remove it if a build failed there." >&2
   exit 1
 fi
-module purge
-# As in MODULES-ascent.sh: the tree that has these modules.
-module use /sw/rl9g/modulefiles/compilers /sw/rl9g/modulefiles/libs
-module load openmpi/4.1.4/gnu11.2.1-cuda11.8
-module load gcc/13.2.0
+# Its modules, and the check that they loaded.
+# shellcheck source=/dev/null
+source "$HERE/MODULES-ascent.sh"
 module load cmake/3.28.4/gnu-11.3.1
 module list 2>&1
-# A module that fails can still return 0.
-GCC=$(gcc -dumpversion)
-if [ "${GCC%%.*}" != 13 ]; then
-  echo "gcc is version $GCC, not 13: the modules above did not load" >&2
-  exit 1
-fi
 VTKDIR=$(find "$D/vtk-pv621-noviskores" -path "*/cmake/vtk-*/vtk-config.cmake" -printf "%h\n" | head -1)
 mkdir -p "$P"
 P=$(cd "$P" && pwd)

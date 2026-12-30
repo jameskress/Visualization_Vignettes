@@ -18,6 +18,11 @@ module load openmpi/4.1.4/gnu11.2.1-cuda11.8
 module load gcc/13.2.0
 module load cmake/3.28.4/gnu-11.3.1
 module list 2>&1
+# A module that fails can still return 0.
+case "$(gcc -dumpversion) $(mpirun --version 2>&1)" in
+  13*" 4.1.4"*) ;;
+  *) echo "GCC 13 and Open MPI 4.1.4 did not both load" >&2; exit 1 ;;
+esac
 SRC=/sw/vis2/ibex-rl9-gpu.2026.12/paraview-build-6.2.1/superbuild/paraview/src/VTK
 B=$D/vtk-pv621-noviskores.build; I=$D/vtk-pv621-noviskores
 mkdir -p $B && cd $B

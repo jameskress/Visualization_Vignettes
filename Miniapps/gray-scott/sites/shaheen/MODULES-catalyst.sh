@@ -20,7 +20,7 @@ module unload paraview
 module use "$_vis2/modules"
 module load paraview/6.2.1-mesa
 export CRAYPE_LINK_TYPE=dynamic
-_gcc=$(gcc -dumpversion)
+_gcc=$(gcc -dumpversion) || _gcc=none
 if [ "${PE_ENV:-}" != GNU ] || [ "${_gcc%%.*}" != 13 ]; then   # a module that fails can still return 0
   echo "${BASH_SOURCE[0]}: the compiler is gcc $_gcc in the environment ${PE_ENV:-(not set)}, not gcc 13 in GNU" >&2
   unset _vis2 _pv _gcc

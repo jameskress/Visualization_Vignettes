@@ -36,7 +36,7 @@ module() {
 }
 # FAIL_AT: the step that fails, as cmake's first argument.
 cmake() { echo "cmake $*" >> "$LOG"; [ "$1" != "${FAIL_AT:-}" ]; }
-gcc() { echo "${GCC_IS:-${GCC_LOADED:-11}}"; }
+gcc() { [ "${GCC_IS:-}" != missing ] || return 127; echo "${GCC_IS:-${GCC_LOADED:-11}}"; }
 mpirun() { echo "mpirun (Open MPI) ${MPI_IS:-4.1.4}"; }
 find() { echo "$1/lib64/cmake/vtk-9.5"; }
 export -f module cmake gcc mpirun find
@@ -160,6 +160,30 @@ class CatalystBuild(unittest.TestCase):
                 )
                 self.assertIn("rc=1 bin=none", r.stdout)
                 self.assertIn(said, r.stdout)
+                # It says why in a script that stops at any error, too.
+                gone = "set -e; source " + os.path.join(SITES, script)
+                r = self.bash(gone, GCC_IS="missing", PE_ENV="GNU")
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertRegex(r.stdout, r"gcc (is version )?none\b")
+        # The builds with these modules; the second is a copy, in a folder here.
+        vtk = os.path.join(self.t, "build-vtk.sh")
+        with open(os.path.join(SITES, "ibex", "build-vtk-noviskores.sh")) as f:
+            text = re.sub(r"(?m)^D=.*$", "D=" + self.t, f.read())
+        with open(vtk, "w") as f:
+            f.write(text)
+        for script in (os.path.join(SITES, "ibex", "build-gs-ascent.sh"), vtk):
+            for env in ({"MPI_IS": "5.0.1"}, {"GCC_IS": "11.5.0"}, {}):
+                with self.subTest(script=script, env=env):
+                    open(self.log, "w").close()
+                    prefix = tempfile.mkdtemp(dir=self.t)
+                    r = self.bash("bash %s %s" % (script, prefix), **env)
+                    with open(self.log) as f:
+                        built = "\ncmake " in f.read()
+                    self.assertEqual(
+                        (r.returncode == 0, built, "BUILD_DONE" in r.stdout),
+                        (not env,) * 3,
+                        r.stdout,
+                    )
 
     def test_the_modules_loaded_in_order(self):
         # A module of the site's default tree, or a compiler or Python left
@@ -209,6 +233,9 @@ class CatalystBuild(unittest.TestCase):
                         lines = f.read().split("\n")
                     last = [x.startswith("module list") for x in lines].index(True)
                     path = os.path.join(self.t, "head.sh")
+                    shutil.copy(
+                        os.path.join(SITES, "ibex", "MODULES-ascent.sh"), self.t
+                    )
                     with open(path, "w") as f:
                         f.write("\n".join(lines[:last]))
                 prefix = " " + os.path.join(self.t, "new")
