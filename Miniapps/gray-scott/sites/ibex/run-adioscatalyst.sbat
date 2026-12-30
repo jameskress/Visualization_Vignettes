@@ -30,9 +30,10 @@ unset DISPLAY
 
 mapfile -t NODES < <(scontrol show hostnames "$SLURM_JOB_NODELIST")
 [ "${#NODES[@]}" -ge 2 ] || { echo "needs two nodes or more" >&2; exit 1; }
-# Each launch names its nodes, with the slots the job has there.
+# Each launch names its nodes, with the slots the job has there. By node:
+# mpirun would otherwise fill the first node before it uses the next.
 SIM_HOSTS=$(printf ",%s:$SLURM_NTASKS_PER_NODE" "${NODES[@]:0:${#NODES[@]}-1}")
-export SIM_LAUNCH="mpirun --host ${SIM_HOSTS:1} -np ${SIM_RANKS:-8}"
+export SIM_LAUNCH="mpirun --map-by node --host ${SIM_HOSTS:1} -np ${SIM_RANKS:-8}"
 export REPLAY_LAUNCH="mpirun --host ${NODES[-1]}:$SLURM_NTASKS_PER_NODE -np ${REPLAY_RANKS:-4}"
 echo "simulation: $SIM_LAUNCH"
 echo "replay:     $REPLAY_LAUNCH"

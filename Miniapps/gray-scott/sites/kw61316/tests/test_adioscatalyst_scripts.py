@@ -38,7 +38,10 @@ class Scripts(unittest.TestCase):
         self.run_dir = self.d / "run"
         (self.d / "ac/lib/catalyst").mkdir(parents=True)
         (self.d / "pv/lib/catalyst").mkdir(parents=True)
-        self.programs("echo $*", "echo $* $CATALYST_IMPLEMENTATION_PATHS")
+        self.programs(
+            "echo $* $CATALYST_IMPLEMENTATION_NAME",
+            "echo $* $CATALYST_IMPLEMENTATION_NAME $CATALYST_IMPLEMENTATION_PATHS",
+        )
         self.env = dict(
             os.environ,
             GS_EXE=str(self.d / "gray-scott"),
@@ -65,6 +68,8 @@ class Scripts(unittest.TestCase):
     def test_both_programs_share_one_prepared_directory(self):
         r = self.bash(RUN, self.run_dir)
         self.assertEqual(r.returncode, 0, r.stderr)
+        # The Catalyst script runs from there: nobody else may change it.
+        self.assertEqual(self.run_dir.stat().st_mode & 0o777, 0o700)
         s = json.loads((self.run_dir / "settings.json").read_text())
         self.assertEqual(s["catalyst_implementation"], "adios")
         self.assertEqual(s["catalyst_lib_path"], str(self.d / "ac/lib/catalyst"))
@@ -78,6 +83,7 @@ class Scripts(unittest.TestCase):
             [
                 s["adios_config"],
                 s["output_file_name"],
+                "paraview",
                 self.env["PARAVIEW_CATALYST_LIB"],
             ],
         )
@@ -96,6 +102,8 @@ class Scripts(unittest.TestCase):
                 self.assertLess(time.monotonic() - start, 20)
 
     def test_a_program_ended_by_a_signal_stops_the_other(self):
+        # wait -n misses one that ended before the call: too rare to see here.
+        self.assertNotRegex(RUN.read_text(), r"(?m)^[^#\n]*\bwait -n")
         for name, status in (("SEGV", 139), ("TERM", 143)):
             with self.subTest(signal=name):
                 self.programs(f"kill -{name} $$", "exec sleep 50")
@@ -201,7 +209,7 @@ class Scripts(unittest.TestCase):
     def test_jobs_put_the_programs_on_separate_nodes(self):
         want = {
             "shaheen": ("--nodelist=n1,n2 --nodes=2 ", "--nodelist=n3 --nodes=1 "),
-            "ibex": ("--host n1:8,n2:8 ", "--host n3:8 "),
+            "ibex": ("--map-by node --host n1:8,n2:8 ", "--host n3:8 "),
         }
         for site, (sim_nodes, replay_node) in want.items():
             with self.subTest(site=site):

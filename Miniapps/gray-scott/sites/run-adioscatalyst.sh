@@ -10,7 +10,8 @@
 #
 # Optional: GS_SETTINGS, CATALYST_SCRIPT and ADIOS_CONFIG replace the shipped
 # settings-catalyst-adios.json, catalyst-extract-jpg.py and adioscatalyst.xml.
-# Output, including simulation.log and replay.log, is in the run directory.
+# Output, including simulation.log and replay.log, is in the run directory,
+# which only you can open (chmod it to share a run).
 set -e -o pipefail
 RUN=${1:?usage: run-adioscatalyst.sh <new run directory>}
 die() { echo "run-adioscatalyst.sh: $*" >&2; exit 1; }
@@ -27,9 +28,10 @@ REPLAY=$(realpath -e "$ADIOSCATALYST_DIR/bin/AdiosReplay")
 ADIOS_LIB=$(realpath -e "$ADIOSCATALYST_DIR/lib/catalyst")
 PV_LIB=$(realpath -e "$PARAVIEW_CATALYST_LIB")
 
-# A new directory, so no image or SST contact file is left from another run.
+# A new directory, so no image or SST contact file is left from another run,
+# and private: the Catalyst script runs from it.
 mkdir -p "$(dirname "$RUN")"
-mkdir "$RUN" || die "$RUN must be a new directory"
+mkdir -m 700 "$RUN" || die "$RUN must be a new directory"
 cp "$SCRIPT" "$RUN/catalyst-script.py"
 cp "$CONFIG" "$RUN/adioscatalyst.xml"
 python3 - "$SETTINGS" "$RUN/settings.json" "$ADIOS_LIB" <<'EOF'
