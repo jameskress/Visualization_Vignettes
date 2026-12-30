@@ -9,24 +9,31 @@ needs a real build and is left out). No Slurm is needed: sbatch and squeue
 are stubbed where a script calls them.
 
     python -m unittest -v Miniapps/gray-scott/sites/shaheen/tests/test_generated_scripts.py
+
+The two-step launch tests send signals: on a machine you use, run them in a
+private PID namespace (bwrap --unshare-pid, AGENTS.md).
 """
 import contextlib
 import csv
 import glob
+import hashlib
 import io
 import json
 import os
 import re
+import resource
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHAHEEN = os.path.dirname(HERE)
 REPO = os.path.abspath(os.path.join(SHAHEEN, "..", "..", "..", ".."))
 GENERATOR = os.path.join(SHAHEEN, "2026-WOIV-scripts", "generate_experiments.py")
+SLEEP = shutil.which("sleep")  # the real one: a stub logs the scripts' own
 AUDIT_DIR = os.path.join(SHAHEEN, "large-runs")
 
 # Runs whose output is recorded and deleted by their reduction (DATA_CLEANUP):
@@ -279,6 +286,89 @@ class GeneratedScripts(unittest.TestCase):
             if m:
                 env[m.group(1)] = m.group(2)
         return env
+
+    def run_two_steps(self, sim, reader):
+        """Run a two-step job's launch lines with stand-ins for the steps.
+
+        Both steps get a second to end before the script looks at them.
+        Returns (exit status, output, seconds). Fails if the script's own
+        waiting starts `sleep` or keeps a core busy: it runs beside ranks.
+        """
+        job = next(j for j in self.jobs if "_steps_" in os.path.basename(j))
+        script = self.read(job)
+        end = "( exit $(( SIM_RC != 0 ? SIM_RC : STAGE_RC )) )\n"
+        start = script.index("srun --network=job_vni")
+        launch = script[start : script.index(end) + len(end)]
+        self.assertEqual(launch.count("STAGE_PID=$!\n"), 1)
+        # Whatever this machine's Bash does with it.
+        self.assertNotRegex(launch, r"(?m)^\s*wait -n")
+        launch = launch.replace("STAGE_PID=$!\n", f"STAGE_PID=$!\n{SLEEP} 1\n")
+        bin_dir = tempfile.mkdtemp(dir=self.tmp)
+        write_stub(
+            os.path.join(bin_dir, "srun"),
+            f'case "$*" in *sim-exe*) {sim};; *) {reader};; esac',
+        )
+        slept = os.path.join(bin_dir, "slept")
+        write_stub(os.path.join(bin_dir, "sleep"), f'touch {slept}; exec {SLEEP} "$@"')
+        env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"])
+        env.update(EXE_SIM="sim-exe", EXE_STAGE="reader-exe", OUTPUT_DIR=bin_dir)
+        path = os.path.join(bin_dir, "launch.sh")
+        with open(path, "w") as f:
+            f.write(launch)
+        cpu0 = resource.getrusage(resource.RUSAGE_CHILDREN)
+        t0 = time.monotonic()
+        r = subprocess.run(
+            ["bash", path], env=env, capture_output=True, text=True, timeout=60
+        )
+        seconds = time.monotonic() - t0
+        cpu1 = resource.getrusage(resource.RUSAGE_CHILDREN)
+        self.assertFalse(os.path.exists(slept), "the launch started sleep")
+        cpu = cpu1.ru_utime + cpu1.ru_stime - cpu0.ru_utime - cpu0.ru_stime
+        self.assertLess(cpu, 1, "the launch kept a core busy")
+        return r.returncode, r.stdout, seconds
+
+    def test_two_step_launch_stops_the_other_step_after_a_failure(self):
+        # `wait -n` missed a step that a signal had ended before the call and
+        # waited for the other, which waits for its peer until the time limit.
+        long = f"exec {SLEEP} 20"
+        for name, sim, reader, status in (
+            ("simulation killed", "kill -KILL $$", long, 137),
+            ("reader killed", long, "kill -KILL $$", 143),
+            ("simulation failed", "exit 3", long, 3),
+            ("reader failed", long, "exit 3", 143),
+        ):
+            with self.subTest(name):
+                rc, out, seconds = self.run_two_steps(sim, reader)
+                self.assertEqual(rc, status, out)
+                self.assertIn("stopping the other step", out)
+                self.assertLess(seconds, 15)
+
+    def test_two_step_launch_sees_a_failure_while_both_steps_run(self):
+        # Both steps still run when the polling starts (the cases above end
+        # one before it): it must notice the later failure, on either side.
+        long = f"exec {SLEEP} 20"
+        for name, sim, reader, status in (
+            ("simulation fails", f"{SLEEP} 3; exit 3", long, 3),
+            ("reader fails", long, f"{SLEEP} 3; exit 3", 143),
+        ):
+            with self.subTest(name):
+                rc, out, seconds = self.run_two_steps(sim, reader)
+                self.assertEqual(rc, status, out)
+                self.assertIn("stopping the other step", out)
+                self.assertGreater(seconds, 2.5)
+                self.assertLess(seconds, 5.5)  # noticed at once, at 3 s
+
+    def test_two_step_launch_waits_for_both_steps(self):
+        for sim, reader, status in (
+            ("exit 0", f"{SLEEP} 3", 0),
+            (f"{SLEEP} 3", "exit 0", 0),
+            ("exit 0", f"{SLEEP} 3; exit 4", 4),
+        ):
+            with self.subTest(sim=sim, reader=reader):
+                rc, out, seconds = self.run_two_steps(sim, reader)
+                self.assertEqual(rc, status, out)
+                self.assertNotIn("stopping the other step", out)
+                self.assertGreater(seconds, 2.5)
 
     def test_inline_catalyst_threads_use_the_rank_mask(self):
         # Pinned to the rank's first CPU, inline Catalyst's TBB and llvmpipe
@@ -1545,6 +1635,271 @@ class CountersRepeat(unittest.TestCase):
     def test_counters_need_telemetry(self):
         self.assertNotEqual(self.no_tel.returncode, 0)
         self.assertIn("--counters needs --telemetry", self.no_tel.stderr)
+
+
+class StagedInlineAndFixedAddresses(unittest.TestCase):
+    """--catalyst-stage-inline and --fixed-addresses (28 Dec 2026): ParaView
+    from node-local disk for inline Catalyst, and no address randomization."""
+
+    BASE = "paper2_strong_N0256_catalyst_render_r01"
+    TRANSIT = "paper2_transit_small_N0064_catalyst_render_r01"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="vv-gen-stage-")
+        cls.bin = os.path.join(cls.tmp, "bin")
+        os.makedirs(cls.bin)
+        for b in ("gray-scott", "analysis-reader"):
+            write_stub(os.path.join(cls.bin, b), "exit 0")
+        # The generator with a small tarball instead of Shaheen's install, and
+        # a readelf that reports what each program was linked with.
+        pv = os.path.join(cls.tmp, "pv-build", "install", "lib", "catalyst")
+        os.makedirs(pv)
+        tarball = os.path.join(cls.tmp, "pv-build-lib.tar")
+        with open(tarball, "wb") as f:
+            f.write(b"stage")
+        with open(tarball + ".sha256", "w") as f:
+            f.write(hashlib.sha256(b"stage").hexdigest() + "  pv-build-lib.tar\n")
+        cls.generator = os.path.join(cls.tmp, "gen", "generate_experiments.py")
+        shutil.copytree(os.path.dirname(GENERATOR), os.path.dirname(cls.generator))
+        with open(GENERATOR) as f:
+            text, n = re.subn(
+                r'(?m)^CATALYST_LIB_PATH = ".*"$',
+                f'CATALYST_LIB_PATH = "{pv}"',
+                f.read(),
+            )
+        assert n == 1
+        with open(cls.generator, "w") as f:
+            f.write(text)
+        os.makedirs(os.path.join(cls.tmp, "path"))
+        write_stub(
+            os.path.join(cls.tmp, "path", "readelf"),
+            'case "$2" in */gray-scott) echo "(${SIM_TAG:-RUNPATH})";; *) echo "(RUNPATH)";; esac',
+        )
+        cls.both = cls.generate(
+            "both",
+            "--catalyst-stage",
+            "tar",
+            "--catalyst-stage-inline",
+            "--fixed-addresses",
+            "--counters",
+        )
+        if cls.both.returncode != 0:
+            raise RuntimeError(
+                f"generator failed:\n{cls.both.stdout}\n{cls.both.stderr}"
+            )
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    @classmethod
+    def generate(cls, name, *flags, **env):
+        path = os.path.join(cls.tmp, "path") + os.pathsep + os.environ["PATH"]
+        return subprocess.run(
+            [sys.executable, cls.generator, "--repo-path", REPO, "--bin-path", cls.bin]
+            + ["--results-dir", os.path.join(cls.tmp, name, "runs")]
+            + ["--output-dir", os.path.join(cls.tmp, name, "scripts")]
+            + ["--telemetry", "--repeats", "3"]
+            + list(flags),
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, PATH=path, **env),
+        )
+
+    def job(self, run_id, name="both"):
+        with open(os.path.join(self.tmp, name, "scripts", run_id + ".sbat")) as f:
+            return f.read()
+
+    def settings(self, run_id, name="both"):
+        path = os.path.join(self.tmp, name, "runs", run_id, "settings.json")
+        with open(path) as f:
+            return json.load(f)
+
+    def test_inline_catalyst_is_staged_on_every_node(self):
+        s = self.job(self.BASE)
+        self.assertIn("STAGE_NODELIST=$SLURM_JOB_NODELIST\n", s)
+        self.assertIn("--nodes=256 --nodelist=$STAGE_NODELIST --ntasks=256", s)
+        self.assertRegex(
+            s,
+            r"(?m)^    env CATALYST_IMPLEMENTATION_PREFER_ENV=1 .*"
+            r"LD_LIBRARY_PATH=\S+/lib\S* \\\n    .*\$EXE_SIM \\$",
+        )
+        self.assertIn("ldd $EXE_SIM\n", s)
+        self.assertNotIn("ldd $EXE_STAGE\n", s)
+        # Copied before the run's clock starts, removed after the run.
+        self.assertLess(s.index("PHASE stage_end"), s.index("PHASE run_start"))
+        self.assertLess(
+            s.index("PHASE run_end"),
+            s.index('on every staged node"'),
+        )
+        self.assertTrue(self.settings(self.BASE)["catalyst_stage"]["enabled"])
+        self.assertEqual(
+            subprocess.run(["bash", "-n"], input=s, text=True).returncode, 0
+        )
+
+    def test_an_unset_library_path_adds_no_empty_entry(self):
+        # The loader reads an empty entry as the current directory (#308).
+        found = 0
+        for run_id in (self.BASE, self.TRANSIT):
+            values = re.findall(
+                r"(?<![\w|])LD_LIBRARY_PATH=(\"[^\"\n]*\"|\S+)", self.job(run_id)
+            )
+            # The job's export, the program's environment, the recorded ldd.
+            self.assertEqual(len(values), 3, values)
+            found += len(values)
+            for value in values:
+                for old, end in (("", ""), ("/opt/x:/opt/y", ":/opt/x:/opt/y")):
+                    script = f"CATALYST_STAGE_DIR=/tmp/s SLURM_JOB_ID=1; echo {value}"
+                    env = {"PATH": os.environ["PATH"]}
+                    if old:
+                        env["LD_LIBRARY_PATH"] = old
+                    out = subprocess.run(
+                        ["bash", "-uc" if old else "-c", script],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                    ).stdout.strip()
+                    self.assertRegex(out, r"/lib" + re.escape(end) + "$")
+                    self.assertNotIn("", out.split(":"), value)
+        self.assertEqual(found, 6)
+
+    def test_auto_sends_a_large_inline_run_by_sbcast_to_every_node(self):
+        r = self.generate("auto", "--catalyst-stage", "auto", "--catalyst-stage-inline")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        s = self.job(self.BASE, "auto")
+        self.assertEqual(
+            self.settings(self.BASE, "auto")["catalyst_stage"]["method"], "sbcast"
+        )
+        self.assertIn("sbcast --jobid=$SLURM_JOB_ID.$(cat $STEP_FILE) -f", s)
+        # Every staging step but the one-node ldd runs on all 256 nodes.
+        steps = re.findall(r"srun [^\n]*--nodelist=\$STAGE_NODELIST[^\n]*", s)
+        self.assertGreaterEqual(len(steps), 4)
+        for step in steps:
+            self.assertIn("--nodes=256 ", step)
+            self.assertIn("--ntasks=256 ", step)
+        self.assertEqual(
+            subprocess.run(["bash", "-n"], input=s, text=True).returncode, 0
+        )
+        small = "paper2_weak_N0008_catalyst_render_r01"
+        self.assertEqual(
+            self.settings(small, "auto")["catalyst_stage"]["method"], "tar"
+        )
+
+    def test_only_catalyst_runs_are_staged(self):
+        for run in ("baseline", "ascent_render"):
+            run_id = f"paper2_strong_N0256_{run}_r01"
+            self.assertNotIn("PHASE stage_start", self.job(run_id))
+            self.assertFalse(self.settings(run_id)["catalyst_stage"]["enabled"])
+
+    def test_both_programs_start_with_fixed_addresses(self):
+        s = self.job(self.TRANSIT)
+        self.assertIn("    setarch x86_64 -R $EXE_SIM \\\n", s)
+        self.assertIn("    setarch x86_64 -R $EXE_STAGE \\\n", s)
+        self.assertIn("--extra fixed_addresses=on", s)
+        self.assertTrue(self.settings(self.TRANSIT)["fixed_addresses"])
+        # The two-step launch has a template of its own.
+        s = self.job("xport_transit_rdma_steps_f016_N0008_S004_catalyst_render_r01")
+        self.assertIn("    setarch x86_64 -R $EXE_SIM \\\n", s)
+        self.assertIn("    setarch x86_64 -R $EXE_STAGE \\\n", s)
+        inits = glob.glob(os.path.join(self.tmp, "both", "scripts", "init_*.sbat"))
+        self.assertTrue(inits)
+        for path in inits:
+            with open(path) as f:
+                self.assertNotIn("setarch", f.read())
+        # Outside the perf wrapper, which is a bash script of its own.
+        self.assertIn(
+            "    setarch x86_64 -R $GS_SCRIPTS/perf_rank_wrap.sh $EXE_SIM \\\n",
+            self.job("paper2_strong_N0256_baseline_r04"),
+        )
+
+    def test_paper1_jobs_stay_as_run(self):
+        jobs = glob.glob(os.path.join(self.tmp, "both", "scripts", "paper1_*.sbat"))
+        self.assertTrue(jobs)
+        for path in jobs:
+            with open(path) as f:
+                s = f.read()
+            self.assertNotIn("setarch", s)
+            self.assertNotIn("PHASE stage_start", s)
+
+    def test_fixed_and_random_address_repeats_never_share_a_results_dir(self):
+        stage = ("--catalyst-stage", "tar", "--catalyst-stage-inline")
+        only = os.path.join(self.tmp, "only.txt")
+        with open(only, "w") as f:
+            f.write("paper2_strong_N0256_baseline_r01\n")
+        flags = stage + ("--only-runs", only)
+        first = self.generate("mix", *flags, "--fixed-addresses")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        again = self.generate("mix", *flags, "--fixed-addresses")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        # Neither the same run nor another repeat of it.
+        for run in ("_r01", "_r02"):
+            with open(only, "w") as f:
+                f.write(f"paper2_strong_N0256_baseline{run}\n")
+            r = self.generate("mix", *flags)
+            self.assertNotEqual(r.returncode, 0, run)
+            self.assertIn("fixed_addresses", r.stdout + r.stderr)
+        r = self.generate("mix", *flags, "--fixed-addresses")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_runs_the_corpus_groups_are_checked_together(self):
+        # As corpus_index.py groups them: an old repeat whose settings lack
+        # repeat_of, and a run made without --repeats.
+        only = os.path.join(self.tmp, "only-group.txt")
+        config = "paper2_strong_N0256_baseline"
+        for case, first in (("norepeatof", config + "_r01"), ("single", config)):
+            run = os.path.join(self.tmp, case, "runs", first)
+            os.makedirs(run)
+            with open(os.path.join(run, "settings.json"), "w") as f:
+                json.dump({"L": 4096}, f)
+            with open(only, "w") as f:
+                f.write(config + "_r02\n")
+            r = self.generate(case, "--only-runs", only, "--fixed-addresses")
+            self.assertNotEqual(r.returncode, 0, case)
+            self.assertIn("fixed_addresses", r.stderr)
+            r = self.generate(case, "--only-runs", only)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        # A damaged settings.json is named, not a bare traceback.
+        with open(os.path.join(run, "settings.json"), "w") as f:
+            f.write("{")
+        r = self.generate(case, "--only-runs", only)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("cannot be parsed", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_a_staged_repeat_never_joins_unstaged_ones(self):
+        only = os.path.join(self.tmp, "only-stage.txt")
+        for run, flags, ok in (
+            ("_r01", (), True),
+            ("_r02", ("--catalyst-stage", "tar"), False),
+            ("_r02", (), True),
+        ):
+            with open(only, "w") as f:
+                f.write(f"paper2_transit_small_N0064_catalyst_render{run}\n")
+            r = self.generate("mixstage", "--only-runs", only, *flags)
+            self.assertEqual(r.returncode == 0, ok, r.stderr)
+            if not ok:
+                self.assertIn("catalyst_stage", r.stderr)
+
+    def test_inline_needs_its_own_option_and_a_runpath(self):
+        r = self.generate("transit", "--catalyst-stage", "tar", SIM_TAG="RPATH")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("PHASE stage_start", self.job(self.BASE, "transit"))
+        self.assertIn("PHASE stage_start", self.job(self.TRANSIT, "transit"))
+        self.assertNotIn("setarch", self.job(self.TRANSIT, "transit"))
+        self.assertNotIn("fixed_addresses", self.settings(self.TRANSIT, "transit"))
+        r = self.generate(
+            "rpath",
+            "--catalyst-stage",
+            "tar",
+            "--catalyst-stage-inline",
+            SIM_TAG="RPATH",
+        )
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("-DGS_SIM_RUNPATH=ON", r.stderr)
+        r = self.generate("alone", "--catalyst-stage-inline")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("needs --catalyst-stage", r.stderr)
 
 
 if __name__ == "__main__":

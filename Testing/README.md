@@ -167,7 +167,14 @@ python test_suite.py <base_directory> --test_type <type> --machine_name <name> .
 ```
 
 * **`<base_directory>`** (Positional): The path to the root `Visualization_Vignettes` directory. The script uses this to find all the sub-folders (e.g., `ParaView_Vignettes`, `VisIt_Vignettes`).
-* **`--test_type`** (Required): `ParaView` or `VisIt`. Tells the script which set of tests to run.
+* **`--test_type`** (Required): `ParaView`, `VisIt` or `insitu`. Tells the script which set of tests to run.
+* **The in situ suite (`--test_type insitu`)** runs the gray-scott vignettes in `In_Situ_Vignettes/gsNN_*/` through each one's `run_local.sh`, one rank count (`--ranks`) per call, every backend the vignette has. Set `GS_BIN_ASCENT` and `GS_BIN_CATALYST` (or `GS_BIN`, for one build with both) and, for Catalyst, `CATALYST_LIB` as `run_local.sh` describes. gs02 runs only the Catalyst build and wants it in `GS_BIN`, with that build's modules loaded before the suite starts: source its `MODULES.sh`, then `unset PYTHONPATH`, which a ParaView module points at ParaView's own Python (the suite's Python cannot start with it, and gs02 does not need it). Where Ascent and Catalyst are two builds, run gs02 in a call of its own (`--test_number 2 --merge-summary`), from another shell with the same `VV_SUMMARY_RUN`, and give the first call the others' numbers (`--test_number 1 3 5`): ParaView's modules, loaded for gs02, would reach the Ascent runs of the other vignettes. `--merge-summary`, below, puts the calls' results in one report. The builds must be of this checkout's gray-scott source, or every vignette fails ([the build check](../In_Situ_Vignettes/README.md#the-gray-scott-in-situ-vignettes-gsnn)). Differences from the other suites:
+    * `--test_number` is the gs number (`1` runs gs01; the numbers have gaps).
+    * The validator judges each final image against `Testing/Baseline/` (this configuration's per-machine directory first); a backend whose image has no baseline fails (one that draws nothing needs none). There is no `--bless` or `--submit` yet; copy a checked image to `Testing/Baseline/` by hand, and only from a run whose one failure is the missing baseline: after a launch that could not start, `output/np<R>/` still holds the images of the run before.
+    * `--launcher auto` keeps a `GS_LAUNCHER` the job script exported (the site's binding) as it is; `--nodes` does not change it, so give the number of nodes it uses, or the run is recorded, and compared, as a run on one node. Without a `GS_LAUNCHER` it uses `srun --kill-on-bad-exit=1` in an allocation, else `mpiexec`, else `mpirun`. Threads per rank are `--threads`, else the job's `--cpus-per-task`, else 1; with more than one, `mpiexec` and `mpirun` get `--bind-to none`, and with `--nodes` above 1, `--map-by ppr:<ranks per node>:node`.
+    * The suite does not clear `output/` first: it belongs to `run_local.sh`, which allows one sweep at a time and replaces each run it repeats, unless the launch could not start; the vignette then fails, and the run before is kept. While another sweep is using it, the vignette fails as not run. Run one sweep of a vignette at a time: the results are read just after `run_local.sh` gives up its lock.
+    * Stopping the suite (Ctrl-C, a closed terminal, a `SIGTERM`) stops the ranks too and frees `run_local.sh`'s lock; allow it about five seconds.
+    * Each record carries an `insitu` list, one entry per backend (seconds per step for the simulation and the visualization, bytes written, the image verdict, the backend and its version, the source commit, and from the run's `gs_build.json` the build's commit, an ID of its install and, where the build left a record of them, its modules), and `build.tool` `insitu` (metrics schema 11). The gate and drift compare a run only with earlier ones that succeeded on the same ranks, nodes and threads. A new backend version is a version comparison, not a regression; for Catalyst that is the Catalyst API and VTK version gray-scott records, so two ParaViews that share both are compared as one. `build.launcher_spec` keeps the launcher, its options and its counts, and `<...>` for every other value (hosts, paths, accounts, what a variable is set to), because records are published. For the same reason `machine_info.node`, the host's name, is null, and `check_submission.py` refuses one that is not (unless the configuration is itself a published host name). The dashboard shows these once #189 adds its pages; until then they are kept, and `check_submission.py` accepts them.
 * **`--machine_name`** (Required): A **critical** string used to:
     1. Name the output JSON and plot files (e.g., `performance_metrics_ibex-cpu.json`).
     2. Allow the plotting script to correctly group runs from the same machine.
@@ -176,6 +183,7 @@ python test_suite.py <base_directory> --test_type <type> --machine_name <name> .
 * **`--no-metrics`** (alias `--ephemeral`): Run and compare exactly as usual, but append nothing to the committed performance history. See [The performance history](#the-performance-history).
 * **`--repeat N`**: Run the selected vignettes N times, in N passes over the whole selection, and record every run (each record carries `repeat: {index, of}`). One run is easily skewed by whatever else the host was doing; three or more outvote a disturbed run and give the dashboard a spread to test a difference against. Every pass runs every gate and the run fails if any pass does. The performance gate and drift judge the median of the N runs against earlier runs, never one repeat against another. `record_local_run.sh` uses 3 (`REPEAT=`). Cannot be combined with `--bless`, `--submit` or `--generate-metrics`.
 * **`--run-id ID`**: Tag every record this invocation writes. Defaults to a generated id; pass one explicitly to group a ParaView run and a VisIt run into a single logical run.
+* **`--merge-summary`**: Add this call's results to the summary report an earlier call of the same run wrote, instead of replacing it. The suite scripts run ex11 in a second call (it needs a display), and without this the run's report described ex11 alone. Calls belong to one run when they have the same `$VV_SUMMARY_RUN` token (the suite scripts set one per job). With a token, the report is written twice: to the run's own file, `<tool>_<machine>_summary_report.<token>.json`, and to the shared `<tool>_<machine>_summary_report.json`, which holds the report written last, whichever run that was; its `summary_run` says which. A merge reads only the run's own file, so another run in between does no harm. If that file is missing or not usable, or no token is set, the call stops before it runs anything, with exit code 2: set the right token, or, if the earlier call never wrote a report, start the run again. A call with the same token but without `--merge-summary` starts the report over: for a side run in the same shell, use `VV_SUMMARY_RUN= python test_suite.py ...`, which sets no token for that call only. The exit code covers a call's own vignettes only, so check the earlier call's as well. The calls of one run must follow each other: of two that overlap, one can lose the other's results. The runs' own files are small and stay until `--clean` or you remove them.
 
 ---
 
@@ -257,8 +265,8 @@ runs ex11 under Xvfb where the node has it.
   suite in the clone first and let it finish, or copy those directories from
   a clone that has them (RUNBOOK section 5). Submitting both at once does not
   order them.
-* Ibex GPUs: `a100`, `v100`, `p100`, `rtx2080ti`, `gtx1080ti` (`p6000` is
-  retired). Ibex caps CPUs per GPU (16 on an A100, 6 on a V100: use
+* Ibex GPUs: `a100`, `v100`, `p100`, `gtx1080ti` (`p6000` and `rtx2080ti`
+  are retired). Ibex caps CPUs per GPU (16 on an A100, 6 on a V100: use
   `--ntasks=2 --cpus-per-task=3` there); a GPU job takes no `--partition`.
 * The default is `--no-metrics`. For the one recorded run, add
   `EXTRA="--run-id <configuration>-$(date +%F) --repeat 3"` (with `--export`,
@@ -349,10 +357,12 @@ structured results JSON, and any declared numeric CSV extracts. Review the diff
 before committing: a blessed baseline is an assertion about what correct looks
 like.
 
-A local run clears `output/` as it starts. `--generate-metrics --bless` does not:
-what is in `output/` then ends up in the baseline, an older run's files included.
-It refuses when any of it is newer than `run_result.json`: another run wrote that,
-a submitted job for example, and nothing says it finished.
+A local ParaView or VisIt run clears `output/` as it starts, and does not run if
+it cannot, so nothing an earlier run left there ends up in the baseline (`ex12`
+counts the files it produced). `--clean` only touches `Testing/`.
+`--generate-metrics --bless` clears nothing, and refuses when a file it would
+bless from is newer than `run_result.json`: another run may have written it.
+For a job sent with `--submit` it blesses nothing.
 
 ### Updating a baseline
 
@@ -388,10 +398,25 @@ Useful related flags:
 | `--launcher {auto,mpirun,srun,none}` | How to launch `pvbatch`. `auto` probes the node. |
 | `--threads N` | Threads per rank. Defaults to `$SLURM_CPUS_PER_TASK`. |
 | `--timeout N` | Seconds before a vignette is killed and marked failed. Default 3600. |
-| `--stage-dir DIR` | Node-local directory outside the repository, such as `/tmp`. One that belongs to another user, or that others can write to, is refused (a sticky one, as `/tmp` is, is fine), because the vignette's script runs from there. Each vignette runs from a copy of its directory there, so everything it writes (`output/`, logs, movies) goes to node-local storage while it is timed, and what it wrote to that directory is copied back afterwards: writing to a slow shared file system is not timed (reading the data still is). Files a tool leaves in the working directory (VisIt's `visitlog.py`) are not kept. Setting up the stage changes no output in the checkout (a setup that fails is recorded as the vignette's result); as the run starts, the vignette's `output/` and its previous `run_result.json` there are cleared, and nothing more changes until the copy back. One node only, and on the job's node (the batch script or an srun step) when the run goes through Slurm or mpirun spans the job's nodes; not on Windows. The vignette runs from the stage, so give `--vignette-arg` paths absolute; `--vignette-arg` must not set `--machine`, `--ranks`, `--nodes`, `--output-dir` or `--testing-dir`: the suite judges by its own `--machine`, `--ranks` and `--nodes`, and output must go to the stage. The Shaheen suites pass one. Staging changes the whole run, so a machine's staged runs have their own history for every figure; across machines they are compared, marked as staged. A failed copy back keeps the stage and fails that vignette only (no comparison, no blessing, nothing added to the history); so does a run whose `srun` or `mpirun` did not end by itself (killed at a timeout or by the OOM killer, or stopped twice), whose ranks may still be writing. |
+| `--stage-dir DIR` | Node-local directory outside the repository, such as `/tmp`. One that belongs to another user, or that others can write to, is refused (a sticky one, as `/tmp` is, is fine), because the vignette's script runs from there. Each vignette runs from a copy of its directory there, so everything it writes (`output/`, logs, movies) goes to node-local storage while it is timed, and what it wrote to that directory is copied back afterwards: writing to a slow shared file system is not timed (reading the data still is). Files a tool leaves in the working directory (VisIt's `visitlog.py`) are not kept. Setting up the stage changes no output in the checkout (a setup that fails is recorded as the vignette's result); as the run starts, the vignette's `output/` and its previous `run_result.json` there are cleared, and nothing more changes until the copy back. One node only, and on the job's node (the batch script or an srun step) when the run goes through Slurm or mpirun spans the job's nodes; not on Windows, nor for the in situ suite. The vignette runs from the stage, so give `--vignette-arg` paths absolute; `--vignette-arg` must not set `--machine`, `--ranks`, `--nodes`, `--output-dir` or `--testing-dir`: the suite judges by its own `--machine`, `--ranks` and `--nodes`, and output must go to the stage. The Shaheen suites pass one. Staging changes the whole run, so a machine's staged runs have their own history for every figure; across machines they are compared, marked as staged. A failed copy back keeps the stage and fails that vignette only (no comparison, no blessing, nothing added to the history); so does a run whose `srun` or `mpirun` did not end by itself (killed at a timeout or by the OOM killer, or stopped twice), whose ranks may still be writing. |
+| `--submit` | Submit each vignette's own `.sbat` script to Slurm instead of running it here. The suite notes the job in the vignette's `run_result.json`; collect it with `--generate-metrics`. Like a local run, the job starts from an empty `output/`: what an earlier run left there, its results file and its logs are moved aside (to names ending in `.before-job`), put back if Slurm refuses the job, and deleted once it has the job. Where that stays unclear, or the suite is stopped before `sbatch` has answered, they stay there until the next submission. Exit code 13 when a vignette was not submitted, or when `sbatch` failed in a way that does not show whether Slurm took the job. |
+| `--generate-metrics` | Judge the output already on disk without running anything. For a submitted vignette, run it in the same checkout and on the same cluster once the job has ended: until then the vignette is not compared and counts as failed. It also fails when `sacct` says that its job did not complete (a crash or a time limit after the results were written); for VisIt, whose exit code says nothing, `FAILED` alone is no failure. `sacct` can take a minute after the end of a job to say so; until then the vignette counts as failed, with a note to try again (if it never does, submit the vignette again). Where there is no Slurm accounting, or the job's number was never recorded, what the job wrote decides, and the suite says so. The old text comparison (ex00 to ex06) does not apply: it reads a log that only a local run writes. |
 | `--no-offscreen` | Do not force offscreen rendering. Required by `ex11`, which runs under `Scripts/run_with_display.sh`. |
 | `--image-tolerance F` | Fraction of pixels allowed to be different. Default `0.001`. |
 | `--vignette-arg ARG` | Forward an extra flag verbatim to every vignette. Repeatable. |
+
+**One run of a vignette at a time.** While a submitted job is in the queue, the
+suite refuses to submit that vignette again, to run it here, or to `--clean` it,
+because the job writes into the same checkout. A `run_result.json` that cannot be
+read counts as the note of such a job. The suite asks `squeue`; if that fails,
+it takes the job to be still at work. Where it cannot ask (no `squeue`, or a job
+whose number it never learned), the job counts as ended once its results are
+there. To give up a job (it left no results, it never existed, or `squeue` will
+not answer again), remove the vignette's `Testing/run_result.json`; that job can
+then no longer be collected. The suite does not notice a local run that is still
+going in the same checkout: do not submit or start that vignette until it has
+ended. Nor does it hold two `--submit` calls for one vignette apart when they
+start at the same moment: send one at a time.
 
 ### Rendering determinism
 
@@ -596,7 +621,7 @@ same for ParaView and VisIt.
 
 | The two runs differ by | Gate behaviour |
 | :--- | :--- |
-| Nothing but the numbers, same tool version | **Regression.** Over 10% on a metric fails the run and lands in `significant_performance_changes`. |
+| Nothing but the numbers, same tool version | **Regression, flagged.** Over 10% on a metric lands in the summary report's `significant_performance_changes` and sets its `any_tests_failed`. The suite's exit code does not change: short vignettes on a shared machine cross 10% routinely (`LOCAL_VALIDATION.md`). |
 | Tool version (6.0.1 against 6.1.0, 3.4.1 against 3.4.2) | **Reported, not failed.** Printed with both version numbers, either direction, any size, and recorded under `version_comparisons`. |
 | `metrics_schema` older than 5 | **Refused.** The comparison is skipped and says so. Schema 6 only added fields, so 5 and 6 compare (`MIN_COMPARABLE_SCHEMA` in `metrics.py`). |
 
@@ -654,7 +679,8 @@ only when it could be measured, and never fills a gap from another run.
 | `machine_info.cpu_driver`, `.cpu_boost`, `.cpu_max_mhz`, `.smt_active`, `.numa_nodes`, `.thp`, `.hugepages_2m`, `.cpu_microcode`, `.kernel_cmdline_digest` | The node settings a maintenance can change without changing the OS name (schema 8, #140; the same set the Gray-Scott telemetry records): frequency driver, turbo boost, maximum frequency, SMT, NUMA nodes, transparent and 2 MB huge pages, CPU microcode, and the first 12 hex digits of the SHA-256 of `/proc/cmdline` (the command line itself can name hosts and paths). Every change is listed in the index's System changes table and marked on the run histories. |
 | `step_pss_peak_mb` | The peak memory of the ranks one srun step launched (schema 8, #140): at each poll, the PSS of every process of the step summed (`/proc/<pid>/smaps_rollup`), and the largest such sum. The processes are found by the run's step name in their environment (`VV_SLURM_STEP_NAME`, which srun's tasks and VisIt's engine inherit) and grouped by `SLURM_STEP_ID`: the processes of one step run together, and VisIt starts its engines one after another, each in its own step, so steps are never added to each other. These are the processes Slurm's step accounting covers, but alive at the same moment and with shared pages counted once (PSS), where Slurm sums each task's own peak RSS. Polled up to ten times a second where Slurm samples once at best; reading `smaps_rollup` costs about 12 ms per GB resident, so the poll keeps to 10% of one core and slows down on large processes (`step_pss_samples`, `step_pss_mean_sample_s`). For a run whose ranks srun launched (Shaheen, and VisIt's engine on Ibex and Shaheen) in a one-node job (`job_nodes`), it is the run's memory figure: `memory_usage_mb` takes it, with `memory_measurement_scope: srun-step-pss-single-node`. Slurm's figures stay beside it: `slurm_memory_mb` with its scope in `slurm_memory_scope` (the largest step plus the harness's own tree, the figure recorded before), and `slurm_step_memory_mb`, the ranks alone, the same processes as `step_pss_peak_mb`. A multi-node job keeps Slurm's figure, since the poller reads only its own node; a local process tree keeps its PSS sample. So does a run in which a step got no complete PSS sample: every step the poller saw (`step_hwm_steps`) and every step the vignette says it started (`srun_steps_expected`, which must be known) must be covered (`step_pss_steps`). |
 | `step_hwm_mb` | An upper bound on the same ranks' peak: each process's `VmHWM` (the kernel's exact high-water mark of its resident set), read every 0.1 s and summed over the largest step. Each process's peak comes at its own time and shared pages count once per process, so the sum is never below the true peak and usually above it. Cheap enough to read at full rate on any process. `step_hwm_processes`, `step_hwm_steps` and `step_hwm_samples` say what it covered; `step_hwm_mean_sample_s` is the cost of one scan. |
-| `tool_tree_pss_peak_mb` | The same PSS peak over every process of the run, the tool's own tree too: VisIt's CLI, viewer and launcher scripts, the srun client. Not compared with Slurm, which never sees those processes. |
+| `tool_tree_pss_peak_mb` | The same PSS peak over every process of the run, the tool's own tree too: VisIt's CLI, viewer and launcher scripts, the srun client. Not compared with Slurm, which never sees those processes. Absent when an srun step was missed (below). |
+| `step_pss_missed` | True when the run's ranks were launched by srun and the poller did not get a complete PSS sample of every step it started, or could not know how many it started, or the job had several nodes, since the poller reads its own node only (`drift.step_missed`, schema 12, #279). That includes every in situ run under srun, whose script does not say how many steps it started. Absent when the telemetry was off (`VV_NO_NODE_TELEMETRY=1`). The run's memory is then Slurm's figure, where Slurm's accounting has one, and no `tool_tree_pss_peak_mb` is recorded: it may lack ranks (with a single step missed, it held only the harness's own processes). The dashboard leaves such runs out of the tool-tree chart, and says how many it left out. Older records lack this field, so it reads their step counts, or their measurement scope where the count is unknown; they do not say how many nodes a run had, so an older run on several nodes stays in the chart. |
 | `power_mean_node_w`, `power_peak_node_w` (and `_cpu_w`, `_memory_w`), `temp_peak_cpu_c`, `power_samples` | Node, CPU and memory power during the vignette and the hotter CPU's peak temperature, from `/sys/cray/pm_counters` once a second (schema 8). Whole-node jobs on Cray nodes only, like `energy_joules`. For srun runs, whose `energy_joules` comes from Slurm, the pm_counters split is recorded too: `energy_pm_node_joules`, `energy_cpu_joules`, `energy_memory_joules`. A reading that cannot be right is left out: none at all when the node counter did not move during the run, and no CPU and memory split when the two add up to more than the node (beyond 2% or 5 J, which is the skew of reading the counters one after another). |
 | `gpu_telemetry`, `gpu_memory_peak_mib`, `gpu_power_peak_w` | Per visible GPU, from one `nvidia-smi -lms 1000` running for the vignette's duration (schema 8): peak memory used, mean and peak utilisation and power. `gpu_memory_peak_mib` and `gpu_power_peak_w` are the busiest GPU's. A GPU the vignette did not use is still listed, and on the workstation the display's own use is included. |
 | `rapl_package_joules`, `rapl_dram_joules`, `rapl_samples`, `rapl_source` | **CPU package energy** from RAPL, summed over the CPU packages; `rapl_source` says where it was read: `powercap` (`/sys/class/powercap/intel-rapl:*`, the workstation), `windows_energy_meter` (the Windows "Energy Meter" performance counters, RAPL package and DRAM per socket in picowatt-hours, read through PDH; render-01) or `amd_energy` (the `amd_energy` hwmon driver's per-socket `Esocket<n>` counters, which KSL opened to the job owner on Shaheen `ppn` on 24 Nov 2026; powercap is used where both exist, so nothing is counted twice) (and their DRAM where the platform reports it), in joules. Whole machine: recorded only when the run has the machine to itself: outside Slurm (the suite takes that machine to be yours, as `record_local_run.sh` asks; do not record on a shared login node) or in a job that owns its one node (a multi-node job would show one node's energy), and only where the counters are readable (root-only by default on Linux, and on Ibex and Shaheen; ADD_YOUR_SITE.md shows how to open them on a single-user workstation). The counters wrap (after about 65.5 kJ on the workstation, ten minutes at full load), so they are read every 5 s and each step is counted across the wrap. Its own figure, never added to `energy_joules` or `gpu_energy_joules`: the GPUs and the rest of the node are not in it. The workstation has no whole-machine figure: its board management controller reports 0 W through DCMI and lists no power-supply sensors (checked 24 Nov 2026), so its energy is CPU package plus GPU, and memory, disks, fans and power-supply losses are in neither. |
@@ -683,8 +709,9 @@ shows every configuration's entry in `Testing/machines.json`, grouped by
 site, and each configuration page opens with its own (the fields, and why
 they are mandatory: `Testing/machines.py` and ADD_YOUR_SITE.md, *Describe
 your machine*). The landing page says what the project
-is, gives the headline numbers from the records (vignettes, configurations,
-tool versions, the latest pass rate) and links to everything else. A new
+is, gives the headline numbers (the vignettes in the repository, recorded or
+not, as on the dashboard's front page; configurations, tool versions and the
+latest pass rate from the records) and links to everything else. A new
 vignette number needs its one-line description in `ABOUT` in `dashboard.py`;
 `test_site_pages.py` fails until it has one. `.github/workflows/dashboard.yml`
 publishes all three, and rebuilds them when a baseline changes. The design
@@ -736,7 +763,7 @@ without script both show. Then:
   - *Like for like.* A row is averaged over the vignettes of its most
     complete version (so a partial run at a new version does not shrink it);
     a version lacking some of them is marked with a corner tick and covers
-    only the ones it has. Rows with fewer than all vignettes say "(12 of 13)".
+    only the ones it has. Rows with fewer than all vignettes say how many they cover, "(n of m)".
     Each machine and vignette keeps to its latest record's way of measuring
     CPU, memory or energy (the scope fields), so a change of method is never
     read as a change between versions.
@@ -750,9 +777,9 @@ without script both show. Then:
   vignette selected to that vignette's page.
 * *Did everything pass?* A heatmap per tool of vignette by configuration,
   grouped by site: the latest result of each vignette there.
-* *System changes.* The 20 most recent OS, kernel, GPU driver and CPU
-  governor changes on active configurations, from both tools' records
-  (`PLATFORM_FIELDS`); every change is also marked on the run histories. A
+* *System changes.* The 20 most recent changes to the OS, the GPU driver, or a
+  kernel, CPU or memory setting on active configurations, from both tools'
+  records (`PLATFORM_FIELDS`); every change is also marked on the run histories. A
   setting seen for the first time is not a change.
 * *Which machine is fastest?* Each vignette's latest time on every active
   configuration at the pinned version, on a log scale, coloured by site. Only
@@ -822,8 +849,9 @@ How to read the results:
 
 Nodes and GPU types come and go while the vignettes stay. When one leaves the
 suite, add its configuration to `Testing/retired_configurations.json` with the
-date and a reason; leave its history files in place. Delete the entry if the
-hardware comes back. A malformed file stops the dashboard build rather than
+date and a reason, and write "Retired" in its `notes` in `Testing/machines.json`
+(`test_machines.py` checks that the two agree); leave its history files in
+place. Undo both if the hardware comes back. A malformed file stops the dashboard build rather than
 putting every retired configuration back on the front page as stale.
 
 ```json
@@ -869,7 +897,7 @@ python3 -m unittest -v Testing/test_io_sampler.py Testing/test_repeats.py Testin
 
 ## Drift warnings
 
-The performance gate compares the last two runs and fails at 10%.
+The performance gate compares the last two runs and flags a change over 10%.
 `Testing/drift.py` asks a different question: is this run unusual for this
 vignette, against many earlier runs? It warns and never fails the suite.
 

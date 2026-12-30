@@ -34,6 +34,11 @@ after this one keep the detailed notes from the local validation work.
   backend and reached the loop, and rank 0's first step and first output,
   in the simulation; the same six start-up marks in the in transit reader
   (#255).
+- A run with `kombyne` output stops with an error when Kombyne cannot be used
+  (no readable pipeline file, a failed start or an error it returns at a step); it used to
+  end with exit code 0 and no images. `ENABLE_KOMBYNE_STUB` builds the same
+  writer on the public Kombyne API stub, which loads `libkombyne.so` at run
+  time; the Kombyne-lite build is unchanged.
 - Docs written for people: a rewritten README, a getting-started guide, a
   tested Docker quick start, and `docs/in-situ-backends.md` (#49, #68, #87,
   #105).
@@ -61,6 +66,12 @@ after this one keep the detailed notes from the local validation work.
 - gs02 PostHocVsInSitu: the same pictures from .pvti files with pvbatch and
   in situ with Catalyst, drawn by one shared pipeline; the verdict checks
   the two match and reports bytes written and time to every picture (#186).
+- gs03 GuiToCatalyst: gs01's Catalyst picture built in the ParaView GUI on
+  one saved step and exported with File > Save Catalyst State; the
+  simulation runs the checked-in export and one this site's ParaView makes
+  from the saved state before the run, and the verdict checks both draw
+  gs01's picture on every rank count. The README shows the Ghost Cells
+  filter the GUI never asks for and the shading seams without it (#190).
 - gs05 DataReduction: Ascent and Catalyst save one slice every 100 steps
   instead of the whole grid; the verdict reads the slices back and checks
   they cover the plane once and match across rank counts and between the
@@ -111,6 +122,9 @@ after this one keep the detailed notes from the local validation work.
   tag no longer forces a full rebuild; the digest is moved on purpose.
 - Everything under `/app` in the image is writable whatever `HOST_UID` is, so
   vignettes also run in place there, not only from a copied folder.
+- Commits are scanned for passwords, tokens and keys (gitleaks), at commit
+  time by the pre-commit hooks and for every commit of a pull request in the
+  Lint job (#291).
 
 **Paper 2 tooling (Shaheen III)**
 - The experiment generator, orchestrator and large-run tools, with SST

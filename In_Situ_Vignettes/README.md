@@ -170,6 +170,7 @@ share. The plan is #170.
 | :--- | :--- | :--- |
 | [`gs01_firstInSituImage`](gs01_firstInSituImage/README.md) | one picture every N steps, with Ascent and with Catalyst | implemented |
 | [`gs02_postHocVsInSitu`](gs02_postHocVsInSitu/README.md) | the same pictures from files with pvbatch, and in situ with Catalyst | implemented |
+| [`gs03_guiToCatalyst`](gs03_guiToCatalyst/README.md) | build the picture in the ParaView GUI, export the Catalyst script, run it in situ | implemented |
 | [`gs05_dataReduction`](gs05_dataReduction/README.md) | save a slice instead of the whole grid, and check it | implemented |
 | [`gs09_spotCounting`](gs09_spotCounting/README.md) | count and measure the pattern's spots while it runs, right on any number of ranks, and check the count from files | implemented |
 
@@ -241,10 +242,10 @@ directory, as the launcher clears only that; it refuses another before it
 deletes the last run or starts the new one), the binary's directory
 (`install`), and the `modules` of the build's own `build-provenance.json`
 (`provenance`, its path). The binary is the file the gray-scott path
-(`--gs-bin`, `GS_BIN_<VARIANT>` or `GS_BIN`) resolved to when the run was
-launched, so a symlink repointed during the run changes neither it nor the
-ParaView that the Catalyst and post hoc steps load. Its record is looked
-for in its directory and that directory's parent, just before the launch: one
+(`--gs-bin`, `GS_BIN_<VARIANT>`, which is `GS_BIN_CATALYST` for the export
+variant, or `GS_BIN`) resolved to when the run was launched, so a symlink
+repointed during the run changes neither it nor the ParaView that the
+Catalyst, export and post hoc steps load. Its record is looked for in its directory and that directory's parent, just before the launch: one
 that a later install writes during the run is not used. A record counts only
 when it is gray-scott's (or names no component), records the same commit,
 and its `programs` object gives the binary's SHA-256 under the binary's

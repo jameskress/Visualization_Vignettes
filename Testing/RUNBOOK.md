@@ -112,7 +112,7 @@ silent losses of a gate, which is why they are not optional.
 cd data && bash fetchData.sh
 ```
 
-Skip it if you do not want ex06. It will report SKIPPED and the other twelve
+Skip it if you do not want ex06. It will report SKIPPED and the others
 run normally, and `--check` returns 3 rather than 1.
 
 **Generated per machine**, never committed, because each is version-locked or
@@ -141,19 +141,21 @@ expected. ParaView 6.1 dropped that writer, the generator falls through to
 export PARAVIEW_PATH=$HOME/packages/ParaView-6.2.1-MPI-Linux-Python3.12-x86_64/bin
 source ~/testing_paraview_env/bin/activate
 cd Testing
+export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 call merges into this report
 python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
   --machine_name $(hostname) \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 ex11 separately, because it verifies the on-display path a GUI user takes and
 fails when forced offscreen, and `--no-offscreen` applies to the whole
-invocation:
+invocation. `--merge-summary` adds ex11 to the summary report the first call
+wrote (same `VV_SUMMARY_RUN`) instead of replacing it:
 
 ```bash
 XVFB_SCREEN=1280x1280x24 ../Scripts/run_with_display.sh \
   python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
-    --machine_name $(hostname) --test_number 11 --no-offscreen --timeout 1800
+    --machine_name $(hostname) --test_number 11 --no-offscreen --merge-summary --timeout 1800
 ```
 
 VisIt, same split. After a change of VisIt version, regenerate ex11's
@@ -163,13 +165,14 @@ session first, since it is version-locked to the VisIt that wrote it:
 export VISIT_PATH=$HOME/packages/visit3_5_0.linux-x86_64/bin
 source ~/testing_visit_env/bin/activate
 python3 prepare_machine.py --tool VisIt --force   # after a VisIt version change
+export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 call merges into this report
 python test_suite.py ../ --test_type VisIt --visit_version 3.5.0 \
   --machine_name $(hostname) \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 
 XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh \
   python test_suite.py ../ --test_type VisIt --visit_version 3.5.0 \
-    --machine_name $(hostname) --test_number 11 --timeout 1800
+    --machine_name $(hostname) --test_number 11 --merge-summary --timeout 1800
 ```
 
 No `--image-tolerance` locally: the baselines were blessed on this hardware,
@@ -279,7 +282,7 @@ python3 prepare_machine.py --check
 python test_suite.py ../ --test_type ParaView --paraview_version <version> \
   --machine_name ibex-cpu --machine ibex --launcher mpirun \
   --image-tolerance 0.0075 --non_gpu_machine \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 ```bash
@@ -288,7 +291,7 @@ source $SCRATCH/testing_visit_env/bin/activate
 python test_suite.py ../ --test_type VisIt --visit_version 3.5.0 \
   --machine_name ibex-cpu --machine ibex --launcher mpirun \
   --image-tolerance 0.0075 \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 `--paraview_version <version>` must match what `MODULES.sh` actually loaded.
@@ -312,7 +315,7 @@ source $SCRATCH/testing_paraview_env/bin/activate
 cd Testing
 python test_suite.py ../ --test_type ParaView --paraview_version <version> \
   --machine_name ibex-egl-<gpu> --machine ibex --launcher mpirun \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 Name the machine after the GPU, continuing the convention already in the
@@ -321,7 +324,9 @@ history: `ibex-egl-a100`, `ibex-egl-v100`, `ibex-egl-p100`,
 the GPU types Ibex has (checked with `sinfo -N -o "%G %T"` on 26 Oct 2026),
 and all but the P6000 were recorded that day: Ibex's two P6000 nodes have been
 `DOWN+DRAIN` with the admin reason "ZHARDWARE relocate" since 22 Oct 2026, so
-that configuration cannot be run until they return, if they do. Pin the GPU you
+that configuration cannot be run until they return, if they do. The P6000 and,
+since 28 Dec 2026, the RTX 2080 Ti are retired from the suite
+(`Testing/retired_configurations.json`): do not submit them. Pin the GPU you
 mean with a constraint, or you will not know which one you measured:
 
 ```bash
@@ -359,14 +364,15 @@ with `sinfo -N -o "%N %f %G"`).
 The other GPU types were checked the same way on 29 Nov 2026 (`sinfo`, and
 `machine_info.node` and `cpu_model` in the ParaView 6.2.1 records). Two of
 them span node kinds that time differently and are pinned to the kind of
-their 23 Nov record; the other two come in one kind and need only the GPU:
+their 23 Nov record; the P100 comes in one kind and needs only the GPU (so did
+the RTX 2080 Ti, now retired):
 
 | Configuration | GPU nodes by kind (Slurm feature) | Constraint for a recorded run |
 | :--- | :--- | :--- |
 | `ibex-egl-v100` | 16 with 3 or 4 GPUs (`cpu_intel_gold_6142`), 81 with 8 GPUs (`cpu_intel_platinum_8260`), 1 `cpu_intel_gold_6248` | `--constraint="v100&cpu_intel_gold_6142"` |
 | `ibex-egl-gtx1080ti` | 11 with 3 or 4 GPUs (`cpu_intel_e5_2699_v3`), 8 with 8 GPUs (`cpu_intel_gold_6142`) | `--constraint="gtx1080ti&cpu_intel_e5_2699_v3"` |
 | `ibex-egl-p100` | 10, all `cpu_intel_e5_2699_v3` | `--constraint=p100` |
-| `ibex-egl-rtx2080ti` | 4, all `cpu_intel_gold_6142` | `--constraint=rtx2080ti` |
+| `ibex-egl-rtx2080ti` | 4, all `cpu_intel_gold_6142` | none: retired 28 Dec 2026, do not submit |
 
 On the GTX 1080 Ti the Gold 6142 node ran the long vignettes 7 to 15% faster
 than the E5-2699 v3 node (ex04 72.8 s against 85.2 s), even though it ran on
@@ -415,9 +421,9 @@ A100, 6 on V100). Account `pi-ghanis`.
 They expect `$VV_IBEX_SW` (default `/ibex/scratch/$USER/hpcsaudi`) to hold
 `venvs/vv` and `sw/pv-site`. Fetch ex06's data once per clone (`cd data && bash
 fetchData.sh`, 4.5 GB from the download server, 5.7 GB unpacked) or ex06 is
-skipped and the record is twelve vignettes, not thirteen. A job that runs
+skipped and the record is one vignette short. A job that runs
 ex06 needs `--mem=90G`: ex06 peaked at 54 to 57 GiB in the 13 Nov 2026
-records, and was OOM-killed at the 32 GB that suits the other twelve. Ask for
+records, and was OOM-killed at the 32 GB that suits the others. Ask for
 no more than 90G on a GPU: it is Ibex's per-GPU ceiling on a V100, and 100G
 draws a warning there. `ibex_pv_suite.sbat` asks for 90G already. And **never run two suites at once
 in one clone**: they share `data/` and every `Testing/` output directory, so
@@ -478,13 +484,18 @@ What the job scripts work around, so you do not rediscover it:
   xauth -f "$XAUTHORITY" add "$DISPLAY" . "$(mcookie)"
   Xvfb "$DISPLAY" -auth "$XAUTHORITY" -screen 0 1280x1280x24 -nolisten tcp &
   XVFB_PID=$!
-  # then the modules, the venv, and from Testing/:
-  #   python -E test_suite.py ../ --test_type ParaView ... --test_number 11 --no-offscreen
+  # then the modules, the venv, and from Testing/. The token says which job's
+  # report ex11 belongs to, so take it from that job's own log, not from the
+  # report on disk, which a later job may have written. Without it, the call
+  # stops before it runs ex11:
+  #   export VV_SUMMARY_RUN=$(sed -n 's/^  summary_run: //p' vv-pv-suite.<jobid>.out | tail -n 1)
+  #   python -E test_suite.py ../ --test_type ParaView ... --test_number 11 --no-offscreen --merge-summary
   kill "$XVFB_PID"; rm -f "$XAUTHORITY"
   ```
 
-  VisIt 3.5.0's ex11 runs the same way, with `--test_type VisIt` (and
-  without `--no-offscreen`).
+  VisIt 3.5.0's ex11 runs the same way, with the VisIt job's log
+  (`vv-visit-suite.<jobid>.out`) and `--test_type VisIt`, without
+  `--no-offscreen`.
 
 ### Submission scripts instead of an interactive session
 
@@ -543,7 +554,7 @@ cd Testing
 python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
   --machine_name shaheen3-cpu --machine shaheen --launcher srun \
   --image-tolerance 0.0075 --non_gpu_machine \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 ```bash
@@ -553,7 +564,7 @@ python3 Testing/prepare_machine.py --tool VisIt
 python test_suite.py ../ --test_type VisIt --visit_version 3.5.0 \
   --machine_name shaheen3-cpu --machine shaheen --launcher srun \
   --nodes 1 --ranks 8 --image-tolerance 0.0075 \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 `VisIt_Vignettes/MODULES.sh` loads `visit/3.5.0` from
@@ -647,6 +658,11 @@ can be left over, and what to do:
 - `"interrupted"` in a vignette's `run_result.json`: the suite was stopped
   during that vignette. It counts as failed, so an older result in the file
   is never read as this run's.
+  A suite call that is stopped writes no summary report. Stopped in the job's
+  first call, the report in `Testing/` is still an earlier run's (a VisIt
+  report's `summary_run` says which), and an ex11 call with `--merge-summary`
+  for the stopped run is refused. Stopped later, the report is this run's and
+  lists ex11 as not run.
 
 `scancel` and the time limit stop the running vignette and copy its files
 back first (the scripts get the time limit's SIGTERM 3 minutes early). Nothing
@@ -752,6 +768,11 @@ from its spool, so the script finds `../MODULES.sh` through the submit
 directory, not through its own path (fixed 21 Oct 2026; before that every
 `.sbat` failed under `sbatch` with "pvbatch not found").
 
+`test_suite.py ... --submit` submits these scripts for you, and
+`--generate-metrics` compares the results once the jobs have ended. A vignette
+whose job is still in the queue is not submitted or run again; `Testing/README.md`
+("One run of a vignette at a time") says how to get past a job that is gone.
+
 ---
 
 ## 7. Shaheen III, GPU (`ppn`)
@@ -772,6 +793,11 @@ VisIt), submitted
 from `Testing/` with the same `TESTS`, `RANKS` and `EXTRA` knobs as the workq
 ones. Run `TESTS="8"` first, for the reason below.
 
+The ParaView script sets `ROMIO_FSTYPE_FORCE=ufs:` when that is unset or empty,
+and keeps any other value. Cray MPICH's MPI-IO cannot open files on the `/tmp`
+of these nodes (XFS) without it, and ex13 then renders zeros. Set it yourself if
+you run ParaView there with `--stage-dir /tmp`.
+
 ```bash
 source ParaView_Vignettes/MODULES.sh egl     # paraview/6.2.1-egl
 source $SCRATCH/testing_paraview_env/bin/activate
@@ -781,7 +807,7 @@ cd Testing
 python3 prepare_machine.py --check
 python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
   --machine_name shaheen3-ppn-gpu-L40 --machine shaheen --launcher srun \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 ```bash
@@ -789,7 +815,7 @@ source VisIt_Vignettes/MODULES.sh
 source $SCRATCH/testing_visit_env/bin/activate
 python test_suite.py ../ --test_type VisIt --visit_version 3.5.0 \
   --machine_name shaheen3-ppn --machine shaheen --launcher srun \
-  --nodes 1 --ranks 8 --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --nodes 1 --ranks 8 --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 Three machine names already exist in the history for Shaheen and they mean
@@ -995,7 +1021,7 @@ python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
   --test_number 8 --no-metrics              # prove the backend first
 python test_suite.py ../ --test_type ParaView --paraview_version 6.2.1 \
   --machine_name shaheen3-ppn-gpu-L40 --machine shaheen --launcher srun \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 Generate the fixtures with the same module variant you will run under. They
@@ -1157,7 +1183,8 @@ Run phase 1 with `--no-metrics` until it is clean. If phase 1 is messy, the
 problem is setup and phase 2 would only bury it.
 
 **Version differences are reported, not failed.** Two runs at the same tool
-version with a metric more than 10% apart is a regression and fails. Two runs
+version with a metric more than 10% apart is a regression: it is flagged in
+the summary report and leaves the exit code alone. Two runs
 at different versions get printed with both version numbers and recorded
 under `version_comparisons`, without failing, because the newest record is
 often deliberately the older build.
@@ -1381,7 +1408,8 @@ GS_MODULES_ASCENT=Miniapps/gray-scott/sites/<site>/MODULES-ascent.sh \
 RANKS=2 In_Situ_Vignettes/gs01_firstInSituImage/run_local.sh
 ```
 
-Running them through the suite (`test_suite.py`) is still to come (#184).
+The regression suite runs them with `--test_type insitu`: see "The in situ
+suite" in `Testing/README.md`.
 
 | Site | Dependencies | Catalyst binary | Ascent binary |
 |---|---|---|---|
