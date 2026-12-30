@@ -156,7 +156,15 @@ class LocalRunner(unittest.TestCase):
                 self.assertIn("FAILED", r.stdout.splitlines()[-1])
 
     def test_a_known_failure_leaves_out_only_its_own_rank_count(self):
-        """The images of the other rank counts are still compared."""
+        """The images of the other rank counts are still compared.
+
+        Empty stand-ins for numpy and Pillow: the runner compares nothing
+        without them, this job in CI has neither, and images whose names
+        differ are reported before a pixel is read."""
+        modules = os.path.join(self.tmp, "modules")
+        os.makedirs(os.path.join(modules, "PIL"))
+        for name in ("numpy.py", "PIL/__init__.py", "PIL/Image.py"):
+            open(os.path.join(modules, name), "w").close()
         for bad in ("2", "4", "8"):
             with self.subTest(bad):
                 shutil.rmtree(os.path.join(self.tmp, "work"), ignore_errors=True)
@@ -167,6 +175,7 @@ class LocalRunner(unittest.TestCase):
                     FAIL_NP=bad,
                     FAIL_TEXT=NO_SERVER,
                     BY_RANKS="1",
+                    PYTHONPATH=modules,
                 )
                 good = [n for n in ("2", "4", "8") if n != bad]
                 lines = [
