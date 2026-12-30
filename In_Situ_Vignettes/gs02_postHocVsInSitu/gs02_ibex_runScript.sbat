@@ -52,12 +52,10 @@ if [ -z "${GS_BIN:-}" ]; then
     exit 1
 fi
 
-# The environment the build was made with. A build for these vignettes
-# ships a MODULES.sh beside the binary (on Ibex it also puts the site
-# ParaView's Python on PYTHONPATH, which Catalyst scripts need); GS_MODULES
-# names another. A binary run under different modules can load a different
-# MPI or compiler runtime than it was built with (AGENTS.md, "check what a
-# build made").
+# The environment the build was made with. A build for these vignettes ships a
+# MODULES.sh beside the binary; GS_MODULES names another. A binary run under
+# different modules can load a different MPI or compiler runtime than it was
+# built with (AGENTS.md, "check what a build made").
 GS_MODULES="${GS_MODULES:-$(dirname "$GS_BIN")/MODULES.sh}"
 if [ ! -f "$GS_MODULES" ]; then
     echo "ERROR: no MODULES.sh beside $GS_BIN; set GS_MODULES" >&2

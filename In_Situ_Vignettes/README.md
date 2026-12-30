@@ -65,11 +65,18 @@ Two rules keep this tree usable:
 
 ### `is00_zeroCopyAdapter` — implemented
 
-Proves that handing the simulation's buffer to Conduit is free. Four
-collective checks: pointer identity under `set_external`, aliasing
-(a write through the sim buffer is visible through the node), RSS flatness
-across N publish cycles measured against the deep-copy path, and
-`blueprint::mesh::verify`.
+Proves that handing the simulation's buffer to Conduit is free. The checks,
+each made on every rank: pointer identity of both fields under `set_external`; aliasing (a
+write through the sim buffer is visible through the node); up to 20 published
+meshes held at once cost at most 1 MiB, or a quarter of as many deep copies if
+that is less (the copies are measured too); memory stays flat over N publish cycles; and `blueprint::mesh::verify`.
+
+Memory is read from `/proc/self/smaps_rollup` after a warm-up, because the
+first publish brings about 1 MiB of Conduit's code into memory and the usual
+`VmRSS` figure lags behind. `--fault=copy`, `--fault=copy-one` (one
+field of the two) and `--fault=leak` put a deep copy and a leak back, and CTest
+runs each expecting the matching check to fail. A sanitizer build skips the
+memory checks and these three cases, because AddressSanitizer holds freed memory back.
 
 Needs Conduit and MPI only — no renderer, no display, no GPU. This is the
 vignette that still runs when the graphics stack is broken.
@@ -79,6 +86,11 @@ cmake -S In_Situ_Vignettes -B build-insitu -DConduit_DIR=<...>/lib/cmake/conduit
 cmake --build build-insitu -j
 ctest --test-dir build-insitu --output-on-failure
 ```
+
+CI runs these tests for every change to the `is*` vignettes, their build file
+or the shared header (`.github/workflows/insitu-vignettes.yml`).
+`bash .github/scripts/ci_insitu_vignettes.sh` does the same on your machine,
+and builds the Conduit it needs.
 
 ### `is01_ghostCorrectness` — implemented
 
@@ -172,6 +184,7 @@ share. The plan is #170.
 | [`gs02_postHocVsInSitu`](gs02_postHocVsInSitu/README.md) | the same pictures from files with pvbatch, and in situ with Catalyst | implemented |
 | [`gs03_guiToCatalyst`](gs03_guiToCatalyst/README.md) | build the picture in the ParaView GUI, export the Catalyst script, run it in situ | implemented |
 | [`gs05_dataReduction`](gs05_dataReduction/README.md) | save a slice instead of the whole grid, and check it | implemented |
+| [`gs09_spotCounting`](gs09_spotCounting/README.md) | count and measure the pattern's spots while it runs, right on any number of ranks, and check the count from files | implemented |
 
 ```bash
 cd In_Situ_Vignettes/gs01_firstInSituImage

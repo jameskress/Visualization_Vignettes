@@ -29,6 +29,10 @@ SUMMARY_RE = re.compile(r"=== .* (ALL CHECKS PASSED|\d+ CHECK\(S\) FAILED) ===")
 REQUIRED = [
     "set_external aliases the simulation buffer",
     "writes through the sim buffer reach the node",
+    # Where memory cannot be read these two and the control print [SKIP], by name.
+    "held zero-copy meshes take no field memory",
+    "RSS stays flat across publish cycles",
+    "held deep copies are seen by the same reading",
     "mesh passes blueprint::mesh::verify",
     "every rank contributed a non-empty field",
 ]
@@ -49,8 +53,10 @@ def run(binary, mpiexec, ranks, timeout):
             cmd, capture_output=True, text=True, timeout=timeout, check=False
         )
     except subprocess.TimeoutExpired:
-        print(f"error: vignette exceeded {timeout}s -- treating as a failure "
-              "(a hung collective is a bug, not a skip)")
+        print(
+            f"error: vignette exceeded {timeout}s -- treating as a failure "
+            "(a hung collective is a bug, not a skip)"
+        )
         return None
 
 
@@ -103,7 +109,10 @@ def main():
             print(f"  - {f}")
         return 1
 
-    print(f"is00_zeroCopyAdapter.validate: PASSED ({len(seen)} checks reported)")
+    print(
+        f"is00_zeroCopyAdapter.validate: PASSED ({len(seen)} checks reported, "
+        f"{list(seen.values()).count('SKIP')} skipped)"
+    )
     return 0
 
 

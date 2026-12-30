@@ -92,8 +92,9 @@ if(ENABLE_CATALYST)
   target_link_libraries(analysis-reader PRIVATE catalyst::catalyst)
 endif()
 
-# Install
-install(TARGETS analysis-reader RUNTIME DESTINATION .)
+# Install, as a file and not a target: see the library path at the top of
+# ../CMakeLists.txt.
+install(PROGRAMS $<TARGET_FILE:analysis-reader> DESTINATION .)
 
 # Install miscellaneous top-level files that aren't in a subdirectory.
 install(FILES

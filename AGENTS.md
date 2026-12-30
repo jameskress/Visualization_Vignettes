@@ -263,6 +263,15 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   reader now prints the write error and aborts (#199), but ADIOS2 2.9 and
   2.11 can still hang inside `EndStep` on a failed aggregator write with no
   message at all.
+* **Never let Bash's `read -t` be the only thing that ends a wait.** Bash
+  arms the timer and then starts the read; if the timer fires in between, the
+  read never ends (shown on Bash 4.4.23 and 5.1.16, 30 Dec 2026). It is rare,
+  and it looks like a hung job or a telemetry file that stops. Wait for
+  something that is certain to come: the end of a process seen through a pipe
+  it holds, as the two-step launch in `generate_experiments.py` does, or a
+  second writer on the same pipe, as in `node_sampler.sh`. `late_read.py` in
+  the Shaheen tests makes the fault happen every time. `wait -n` is no way
+  out: Bash 4.4 and 5.1 miss a program that a signal ended before the call.
 * **Size the quota before the run, from the generated scripts.** Output
   bytes and file counts per run are known before submission (one file per
   rank per step for Catalyst and Ascent); 2M files and 30 TiB went faster
