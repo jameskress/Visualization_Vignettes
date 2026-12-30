@@ -793,6 +793,11 @@ VisIt), submitted
 from `Testing/` with the same `TESTS`, `RANKS` and `EXTRA` knobs as the workq
 ones. Run `TESTS="8"` first, for the reason below.
 
+The ParaView script sets `ROMIO_FSTYPE_FORCE=ufs:` when that is unset or empty,
+and keeps any other value. Cray MPICH's MPI-IO cannot open files on the `/tmp`
+of these nodes (XFS) without it, and ex13 then renders zeros. Set it yourself if
+you run ParaView there with `--stage-dir /tmp`.
+
 ```bash
 source ParaView_Vignettes/MODULES.sh egl     # paraview/6.2.1-egl
 source $SCRATCH/testing_paraview_env/bin/activate
