@@ -32,12 +32,22 @@ def listed_runs(script_dir):
     path = os.path.join(script_dir, "run_sizes.tsv")
     try:
         with open(path) as f:
-            rows = [line.rstrip("\n").split("\t") for line in f]
+            text = f.read()
     except FileNotFoundError:
         return None
-    if not rows or rows[0][0] != "id":
+    rows = [line.split("\t") for line in text.splitlines()]
+    if len(rows) < 2 or rows[0][0] != "id" or not text.endswith("\n"):
         raise SystemExit(f"{path} does not list the runs: generate it again")
     return {row[0] for row in rows[1:]}
+
+
+def writes_elsewhere(script, results_dir):
+    """The results directory a job script writes to, if it is not this one."""
+    with open(script) as f:
+        m = re.search(r"^#SBATCH --output=(.+)/[^/\n]+/[^/\n]+$", f.read(), re.M)
+    if m and os.path.realpath(m.group(1)) != os.path.realpath(results_dir):
+        return m.group(1)
+    return None
 
 
 def main():
@@ -141,8 +151,10 @@ def main():
     print(f"Found {len(scripts)} total scripts. Filtering...")
 
     # Only the runs of the last generation. A script of an earlier one (more
-    # repeats, another --transit-gaps) stays in the directory and may write to
-    # another results directory.
+    # repeats, another --transit-gaps) stays in the directory. So does the
+    # script of a run that is listed but was not written again (an
+    # initialisation that has its checkpoint, or all but the --only-runs): it
+    # is taken only if it writes to the results directory given here.
     listed = listed_runs(args.script_dir)
     if listed is None:
         print(f"{args.script_dir} has no run_sizes.tsv: taking every script there")
@@ -153,8 +165,17 @@ def main():
             print(f"  [NOT LISTED] {os.path.basename(s)[: -len('.sbat')]}")
         if old:
             print(
-                f"Left out {len(old)} scripts that run_sizes.tsv does not list: the last "
-                "generation did not make them. Generate again with their options to run them."
+                f"Left out {len(old)} scripts that run_sizes.tsv does not list: the "
+                "generator last ran without them. To run them, generate again with "
+                "every option that adds runs (--repeats, --counters, --transit-gaps)."
+            )
+    elsewhere = {s: writes_elsewhere(s, args.results_dir) for s in scripts}
+    scripts = [s for s in scripts if elsewhere[s] is None]
+    for s, there in sorted(elsewhere.items()):
+        if there is not None:
+            print(
+                f"  [OTHER RESULTS] {os.path.basename(s)[: -len('.sbat')]} "
+                f"writes to {there}: left out"
             )
 
     # 2. Filter Scripts

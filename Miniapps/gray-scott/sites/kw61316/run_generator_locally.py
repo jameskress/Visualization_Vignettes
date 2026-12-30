@@ -216,6 +216,12 @@ def add_adios_matrix(results):
             (d / "settings.json").write_text(json.dumps(s, indent=4))
 
 
+def first_failure(codes):
+    """The first of these exit codes, or the first that says a signal ended the
+    program: that one is never a known failure. 0 if there is none."""
+    return next((c for c in codes if c < 0 or c >= 128), codes[0] if codes else 0)
+
+
 def run(d, ranks):
     stage = d / "settings-stage.json"
     s = json.loads((d / "settings.json").read_text())
@@ -277,7 +283,7 @@ def run(d, ranks):
     while any(p.poll() is None for p in procs):
         failed = [p.returncode for p in procs if p.poll() not in (None, 0)]
         if failed or time.time() - t0 > 1800:
-            rc = failed[0] if failed else 124
+            rc = first_failure(failed) if failed else 124
             for p in procs:
                 if p.poll() is None:
                     p.kill()
@@ -287,7 +293,7 @@ def run(d, ranks):
         p.wait()
     for f in logs:
         f.close()
-    rc = rc or next((p.returncode for p in procs if p.returncode), 0)
+    rc = rc or first_failure([p.returncode for p in procs if p.returncode])
     out = "".join(
         (d / f"run.{i}.out").read_text(errors="replace") for i in range(len(cmds))
     )
@@ -362,7 +368,8 @@ def compare_images(dirs):
         return False
     ok = True
     print(
-        f"== images against {dirs[0][0]} (budget {PIXEL_BUDGET:.1%} of pixels above {PIXEL_TOL}/255)"
+        "== images against the first rank count that has them "
+        f"(budget {PIXEL_BUDGET:.1%} of pixels above {PIXEL_TOL}/255)"
     )
 
     def images(d):

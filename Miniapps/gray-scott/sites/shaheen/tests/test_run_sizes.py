@@ -643,13 +643,16 @@ class Generated(unittest.TestCase):
 
     # --- the feeder's functions (large-runs/feed_sizes.sh) ------------------
 
-    def orchestrate(self, g, *flags):
+    def orchestrate(self, g, *flags, runs="runs"):
         cmd = [sys.executable, ORCHESTRATE, "--script-dir", os.path.join(g, "scripts")]
-        cmd += ["--results-dir", os.path.join(g, "runs"), "--no-shuffle", *flags]
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        cmd += ["--results-dir", os.path.join(g, runs), "--no-shuffle", *flags]
+        # No scancel, which --clean calls for the run's reductions by name.
+        env = dict(os.environ, PATH=os.path.join(self.tmp, "no programs"))
+        r = subprocess.run(cmd, env=env, capture_output=True, text=True)
         lines = r.stdout.splitlines()
         chosen = {x.split()[-1] for x in lines if x.startswith("Experiment: ")}
-        left = {x.split()[-1] for x in lines if x.startswith("  [NOT LISTED] ")}
+        left = {x.split()[2] for x in lines if x.startswith("  [NOT LISTED] ")}
+        left |= {x.split()[2] for x in lines if x.startswith("  [OTHER RESULTS] ")}
         return r, chosen, left
 
     def test_the_orchestrator_leaves_out_an_earlier_generation_s_scripts(self):
@@ -662,16 +665,44 @@ class Generated(unittest.TestCase):
         old = first.ids - g.rows.keys()
         self.assertTrue(any("_g100_" in i and i.endswith("_r02") for i in old))
         self.assertTrue(old < g.ids)
-        r, chosen, left = self.orchestrate(g.out, "--submit", "--dry-run")
+        r, chosen, left = self.orchestrate(g.out, "--submit", "--dry-run", runs="runs2")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(left, old)
         self.assertTrue(chosen)
         self.assertLessEqual(chosen, g.rows.keys())
-        r, chosen, left = self.orchestrate(g.out, "--nodes", "64", "--clean")
+        r, chosen, left = self.orchestrate(g.out, "--clean", runs="runs2")
+        self.assertTrue(chosen)
         self.assertEqual(chosen & old, set())
         self.assertTrue(
             os.path.exists(os.path.join(g.out, "scripts", min(old) + ".sbat"))
         )
+
+    def test_the_orchestrator_leaves_out_a_listed_run_s_older_script(self):
+        """A run is listed, but its script not written again, when it is an
+        initialisation with a checkpoint or --only-runs names others."""
+        first = self.generate("moved")
+        init = "init_N0064_L2048"
+        there = ("--results-dir", os.path.join(self.tmp, "moved", "runs2"))
+        os.makedirs(os.path.join(there[1], init, "data", "checkpoint.bp"))
+        g = self.generate("moved", *there)
+        self.assertIn(f"Keeping {init}", g.stdout)
+        self.assertIn(init, g.rows)
+        r, chosen, left = self.orchestrate(g.out, "--submit", "--dry-run", runs="runs2")
+        self.assertEqual((r.returncode, left), (0, {init}), r.stderr)
+        self.assertEqual(chosen & {init}, set())
+        one = "paper2_strong_N0256_baseline"
+        only = self.only_file("moved", one)
+        g = self.generate("moved", *there[:1], there[1] + "3", "--only-runs", only)
+        self.assertGreater(len(first.ids), 100)
+        r, chosen, left = self.orchestrate(
+            g.out, "--submit", "--dry-run", runs="runs23"
+        )
+        self.assertEqual((r.returncode, chosen), (0, {one}), r.stderr)
+        # The same directory by another name is the same one.
+        link = os.path.join(g.out, "link")
+        os.symlink(os.path.join(g.out, "runs23"), link)
+        r, chosen, left = self.orchestrate(g.out, "--submit", "--dry-run", runs="link")
+        self.assertEqual((r.returncode, chosen), (0, {one}), r.stderr)
 
     def test_the_orchestrator_with_no_list_or_a_damaged_one(self):
         out = os.path.join(self.tmp, "nolist")
@@ -681,7 +712,12 @@ class Generated(unittest.TestCase):
         r, chosen, left = self.orchestrate(out)
         self.assertEqual((r.returncode, len(chosen), len(left)), (0, 1, 0), r.stderr)
         self.assertIn("no run_sizes.tsv", r.stdout)
-        for text in ("", "nodes\tbytes\n64\t1\n"):
+        for text in (
+            "",
+            "nodes\tbytes\n64\t1\n",
+            "id\tnodes\n",
+            "id\tnodes\npaper2_a_N0064_x_data\t6",
+        ):
             with self.subTest(text):
                 with open(os.path.join(out, "scripts", "run_sizes.tsv"), "w") as f:
                     f.write(text)

@@ -1764,9 +1764,10 @@ def size_runs(experiments, args, written=None):
 
 def remove_unfit_scripts(experiments, sizes, wanted, args):
     """With --quota-tib/--quota-files: remove every script in the output
-    directory whose run cannot fit, since orchestrate.py submits every
-    run listed in run_sizes.tsv, and a refused one is listed. That includes scripts of other repeat layouts (<id>.sbat
-    from --repeats 1, <id>_rNN.sbat from any repeat count), and each is
+    directory whose run cannot fit: a refused run is listed in
+    run_sizes.tsv, and orchestrate.py submits what is listed. That includes
+    scripts of other repeat layouts (<id>.sbat from --repeats 1, <id>_rNN.sbat
+    from any repeat count), which could be submitted by hand, and each is
     judged by its own size (CodeRabbit on #209):
 
     * a run this generation writes, from this generation's settings (they
@@ -3630,8 +3631,8 @@ def generate_scripts(args):
         print("Paper 1: with its two Kombyne jobs")
     else:
         print("Paper 1: no Kombyne jobs")
-        # A script left by an earlier generation would still be found by
-        # anyone submitting by hand (orchestrate.py leaves it out), so it is removed,
+        # A script left by an earlier generation could still be submitted by
+        # hand (orchestrate.py leaves it out), so it is removed,
         # once --only-runs has been checked (below): a typo there must stop
         # the generation before anything is removed (CodeRabbit on #209).
         for workload in ("data", "render"):

@@ -730,9 +730,10 @@ class GeneratedScripts(unittest.TestCase):
             d = os.path.join(t, "runs", i)
             os.makedirs(d)
             os.mkdir(os.path.join(t, "scripts"))
-            shutil.copy(
-                os.path.join(self.scripts, i + ".sbat"), os.path.join(t, "scripts")
-            )
+            with open(os.path.join(self.scripts, i + ".sbat")) as f:
+                script = f.read().replace(self.runs, os.path.join(t, "runs"))
+            with open(os.path.join(t, "scripts", i + ".sbat"), "w") as f:
+                f.write(script)
             for name in ("ascent_images_100.txt", "kept.yaml"):
                 open(os.path.join(d, name), "w").close()
             clean = os.path.join(os.path.dirname(GENERATOR), "orchestrate.py")

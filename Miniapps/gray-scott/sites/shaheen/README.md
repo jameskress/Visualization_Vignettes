@@ -646,10 +646,13 @@ python3 reduce_timers.py paper1_func_N0064_baseline/perf/<run> summary_baseline.
 `generate_experiments.py` writes one sbatch script per run into
 `generated_scripts/` and a run directory per run under `--results-dir`.
 `orchestrate.py` selects and submits them. It takes only the runs that the
-last generation listed in `generated_scripts/run_sizes.tsv`: a script left by
-an earlier one (more repeats, another `--transit-gaps`) is named
-(`[NOT LISTED]`) and left out, because it may still write to another results
-directory. `generate_experiments.py`
+last generation listed in `generated_scripts/run_sizes.tsv`, and only scripts
+that write to the `--results-dir` it is given. A script left by an earlier
+generation (more repeats, another `--transit-gaps`, another results directory)
+is named (`[NOT LISTED]`, `[OTHER RESULTS]`) and left out. The list is written
+new each time, with `--only-runs` and `--sizes-only` too, so give the options
+that add runs (`--repeats`, `--counters`, `--transit-gaps`) every time.
+`generate_experiments.py`
 writes the paths it is given into those scripts unquoted, so it accepts
 only letters, digits and `. _ - + /` in them (no spaces or other shell
 characters) and stops otherwise; `orchestrate.py` does not check them.
@@ -806,8 +809,9 @@ from the settings the run will run with, and records it three ways:
   2026) such runs are left out instead (`Refusing <id> ...`): no script is
   written and no run directory is made. Every script already in the output
   directory whose run cannot fit is removed, because `orchestrate.py`
-  submits every run that is listed; that includes other repeat layouts (`<id>.sbat`,
-  `<id>_rNN.sbat`), each judged by its own size: a run this generation
+  submits every run that is listed, refused ones included; that includes other
+  repeat layouts (`<id>.sbat`, `<id>_rNN.sbat`), which it would leave out but
+  which could be submitted by hand, each judged by its own size: a run this generation
   writes by this generation's settings, any other by the settings recorded
   in its run directory (`Kept ...: its own run fits` when a refused
   configuration's older script fits), and one with no recorded settings by
@@ -833,8 +837,8 @@ Which settings a run is sized from (`sized_from`):
   disk, and the checkpoints held beside every run are the real ones.
 
 `--sizes-only` writes `run_sizes.tsv` and nothing else, for a sweep that is
-already generated (pass `--repeats` and `--transit-gaps` as it was generated,
-so the IDs match).
+already generated (pass `--repeats`, `--counters` and `--transit-gaps` as it
+was generated: `orchestrate.py` leaves out a run that is not listed).
 
 How a run is sized (`run_output_estimate`):
 

@@ -7,7 +7,8 @@ it: on 30 Dec 2026 it stopped on options the generator had gained, and behind
 that it started the 2048^3 and 4096^3 initialisations of studies it did not
 know. mpirun is a stub that records its command line and draws an empty image,
 or ends with FAIL_RC, FAIL_TEXT and no image for the jobs named in FAIL_JOBS
-(at FAIL_NP ranks only, if that is set). With BY_RANKS its image is named after
+(at FAIL_NP ranks only, if that is set; the reader of two mpiruns with
+READER_RC, if that is set). With BY_RANKS its image is named after
 the number of ranks.
 No signals are sent.
 """
@@ -41,7 +42,9 @@ class LocalRunner(unittest.TestCase):
             f'echo "$@" lib_dir=$CATALYST_LIB_DIR >> {self.calls}\n'
             "while [ $1 != -np ]; do shift; done\n"
             'case "$PWD $2" in *"${FAIL_JOBS:-no job}"*" ${FAIL_NP:-$2}")\n'
-            '  echo "$FAIL_TEXT"; exit $FAIL_RC;; esac\n'
+            '  echo "$FAIL_TEXT"; [ -z "$READER_RC" ] || sleep 0.2\n'
+            '  case "$3" in *reader) exit ${READER_RC:-$FAIL_RC};; esac\n'
+            "  exit $FAIL_RC;; esac\n"
             ": > data/image${BY_RANKS:+$2}.png",
         )
         self.stub("aac/gray-scott", "exit 0")
@@ -132,17 +135,22 @@ class LocalRunner(unittest.TestCase):
         self.assertIn("PASSED, except 2 known failures", r.stdout)
 
     def test_any_other_failure_still_fails_the_run(self):
-        for why, fail, rc, text in (
-            ("another transport", "xport_transit_rdma_steps", 1, NO_SERVER),
-            ("one more job", "xport_transit_mpi_", 1, NO_SERVER),
-            ("ends well, no image", KNOWN, 0, NO_SERVER),
-            ("another error", KNOWN, 1, "Unsupported backend type"),
-            ("a crash", KNOWN, 139, NO_SERVER),
+        for why, fail, rc, text, reader_rc in (
+            ("another transport", "xport_transit_rdma_steps", 1, NO_SERVER, ""),
+            ("one more job", "xport_transit_mpi_", 1, NO_SERVER, ""),
+            ("ends well, no image", KNOWN, 0, NO_SERVER, ""),
+            ("another error", KNOWN, 1, "Unsupported backend type", ""),
+            ("a crash", KNOWN, 139, NO_SERVER, ""),
+            ("the reader crashes too", KNOWN, 1, NO_SERVER, "139"),
         ):
             with self.subTest(why):
                 shutil.rmtree(os.path.join(self.tmp, "work"), ignore_errors=True)
                 r = self.run_it(
-                    "--only", "xport_", fail=fail, fail_rc=rc, FAIL_TEXT=text
+                    *("--only", "xport_"),
+                    fail=fail,
+                    fail_rc=rc,
+                    FAIL_TEXT=text,
+                    READER_RC=reader_rc,
                 )
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertIn("FAILED", r.stdout.splitlines()[-1])
