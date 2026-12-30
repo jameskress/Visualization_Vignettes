@@ -27,7 +27,8 @@ results directories (a run is any <id>_job.sbat). Each row holds:
 
 Runs generated with repeats (<id>_r01 ...) carry repeat_of and repeat
 columns, and <out_prefix>_repeats.csv summarizes each configuration (a
-row for each way it was launched: fixed_addresses, catalyst_staged): the
+row for each way it was launched, fixed_addresses and catalyst_staged, and
+for each length and output gap, steps and plotgap): the
 number of runs, and for each headline time its median, minimum, maximum,
 spread and the repeats that are outliers (further from the median than
 OUTLIER_MADS scaled median absolute deviations, and at least OUTLIER_FLOOR
