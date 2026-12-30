@@ -3651,19 +3651,20 @@ class ParaViewsPython(Temp):
             shutil.copy(script, work)
             for path, kind, needs in (
                 (os.path.join(root, "common", "gs_vignette.py"), "SIM", ""),
-                (os.path.join(work, name[:4] + "_validate.py"), "VERDICT", ", PIL"),
+                (os.path.join(work, name[:4] + "_validate.py"), "VERDICT", "Image"),
             ):
                 with open(path, "w") as handle:
                     handle.write(
-                        "import json, os{0}\n"
-                        "with open({1!r}, 'a') as f:\n"
-                        "    f.write({2!r} + os.environ.get('PYTHONPATH', '') + '\\n')\n".format(
-                            needs, self.log, kind + " "
+                        ("from PIL import Image\n" if needs else "")
+                        + "import json, os\n"
+                        "with open({0!r}, 'a') as f:\n"
+                        "    f.write({1!r} + os.environ.get('PYTHONPATH', '') + '\\n')\n".format(
+                            self.log, kind + " "
                         )
                     )
             yield name, os.path.join(work, "run_local.sh")
 
-    def calls(self, script, **env):
+    def calls(self, script, *arguments, **env):
         open(self.log, "w").close()
         clean = {
             k: v
@@ -3673,7 +3674,7 @@ class ParaViewsPython(Temp):
         }
         clean.update(dict(GS_PYTHON=sys.executable, RANKS="1"), **env)
         proc = subprocess.run(
-            ["bash", script],
+            ["bash", script] + list(arguments),
             env=clean,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -3707,6 +3708,55 @@ class ParaViewsPython(Temp):
                     [c.split()[0] for c in calls], ["SIM", "SIM", "VERDICT"]
                 )
                 self.assertEqual({c.split()[1] for c in calls}, {self.library})
+                if name.startswith("gs03"):
+                    proc, calls = self.calls(script, "sample", PYTHONPATH=self.library)
+                    self.assertEqual(proc.returncode, 0, proc.stdout)
+                    self.assertEqual(calls, ["SIM " + self.library])
+
+    def test_a_package_of_another_python_is_not_taken(self):
+        # ParaView's own Pillow: its compiled part loads in no other version,
+        # though `import PIL` works.
+        packages = os.path.join(self.dir, "packages")
+        os.makedirs(os.path.join(packages, "PIL"))
+        open(os.path.join(packages, "PIL", "__init__.py"), "w").close()
+        with open(os.path.join(packages, "PIL", "Image.py"), "w") as handle:
+            handle.write("raise ImportError('_imaging')\n")
+        for name, script in self.vignettes():
+            with self.subTest(vignette=name):
+                proc, calls = self.calls(script, PYTHONPATH=packages)
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                self.assertEqual(len(calls), 3, proc.stdout)
+
+    def test_a_python_the_modules_break_is_a_refused_launch(self):
+        # Whatever else stops it: the last run is still there, and must not
+        # be judged in place of the one that did not start.
+        python = os.path.join(self.dir, "python")
+        log = os.path.join(self.dir, "arguments")
+        with open(python, "w") as handle:
+            handle.write(
+                '#!/bin/sh\n[ -z "$BROKEN" ] || exit 1\n'
+                'echo "$*" >> "{0}"\nexec "{1}" "$@"\n'.format(log, sys.executable)
+            )
+        os.chmod(python, 0o755)
+        with open(self.modules, "w") as handle:
+            handle.write("export BROKEN=1\n")
+        for name, script in self.vignettes():
+            if name.startswith("gs02"):
+                continue  # it has no modules per backend
+            with self.subTest(vignette=name):
+                open(log, "w").close()
+                proc, calls = self.calls(
+                    script,
+                    GS_PYTHON=python,
+                    GS_MODULES_ASCENT=self.modules,
+                    GS_MODULES_CATALYST=self.modules,
+                )
+                self.assertEqual(calls, ["VERDICT "], proc.stdout)
+                with open(log) as handle:
+                    verdict = [c for c in handle if "_validate.py" in c][0]
+                self.assertEqual(
+                    verdict.count("=%d" % gs_vignette.LAUNCH_REFUSED), 2, verdict
+                )
 
     def test_packages_found_through_pythonpath_still_count(self):
         # A site's python module can bring Pillow this way.
@@ -3717,7 +3767,8 @@ class ParaViewsPython(Temp):
         packages = os.path.join(self.dir, "packages")
         os.makedirs(packages)
         for name in ("PIL.py", "h5py.py"):
-            open(os.path.join(packages, name), "w").close()
+            with open(os.path.join(packages, name), "w") as handle:
+                handle.write("Image = None\n")
         for name, script in self.vignettes():
             with self.subTest(vignette=name):
                 proc, calls = self.calls(script, GS_PYTHON=python, PYTHONPATH=packages)

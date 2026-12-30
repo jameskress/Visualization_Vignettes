@@ -51,11 +51,12 @@ OUT="${GS_OUTPUT:-$HERE/output}"
 PYTHON="${GS_PYTHON:-python3}"
 # A ParaView module can point PYTHONPATH at the library of ParaView's own
 # Python, with which a Python of another version stops ("SRE module mismatch").
-# Then -E, which ignores the PYTHON* variables, starts this one. The launcher
-# always gets -E: it needs no package, and hands the variables on to the run.
+# So when this one cannot load what the verdict needs, it gets -E, which
+# ignores the PYTHON* variables. The launcher always gets -E: it needs no
+# package, and hands the variables on to the run.
 CHECK=("$PYTHON")
-"$PYTHON" -c "import json, PIL" 2>/dev/null || CHECK+=(-E)
-if ! "${CHECK[@]}" -c "import json, PIL" 2>/dev/null; then
+"$PYTHON" -c "import json; from PIL import Image" 2>/dev/null || CHECK+=(-E)
+if ! "${CHECK[@]}" -c "import json; from PIL import Image" 2>/dev/null; then
   echo "ERROR: $PYTHON has no Pillow; set GS_PYTHON to a Python 3 that does" >&2
   exit 2
 fi
@@ -129,9 +130,11 @@ for ranks in $RANKS; do
     if [ -z "$mods" ]; then
       "${launch[@]}"
     elif [ -f "$mods" ]; then
-      # Modules that fail, in whatever way, are a refused launch (78).
+      # Modules that fail, in whatever way, or that stop this Python, are a
+      # refused launch (78).
       # shellcheck disable=SC1090
-      (trap 'exit 78' EXIT; source "$mods" && exec "${launch[@]}")
+      (trap 'exit 78' EXIT; source "$mods" &&
+        "$PYTHON" -E -c "import json" && exec "${launch[@]}")
     else
       echo "ERROR: $mod_var=$mods does not exist" >&2
       exit 2

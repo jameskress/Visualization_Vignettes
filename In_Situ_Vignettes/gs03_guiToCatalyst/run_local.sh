@@ -58,11 +58,12 @@ if [ "${1:-}" = "sample" ]; then
 fi
 # A ParaView module can point PYTHONPATH at the library of ParaView's own
 # Python, with which a Python of another version stops ("SRE module mismatch").
-# Then -E, which ignores the PYTHON* variables, starts this one. The launcher
-# always gets -E: it needs no package, and hands the variables on to the run.
+# So when this one cannot load what the verdict needs, it gets -E, which
+# ignores the PYTHON* variables. The launcher always gets -E: it needs no
+# package, and hands the variables on to the run.
 CHECK=("$PYTHON")
-"$PYTHON" -c "import json, PIL" 2>/dev/null || CHECK+=(-E)
-if ! "${CHECK[@]}" -c "import json, PIL" 2>/dev/null; then
+"$PYTHON" -c "import json; from PIL import Image" 2>/dev/null || CHECK+=(-E)
+if ! "${CHECK[@]}" -c "import json; from PIL import Image" 2>/dev/null; then
   echo "ERROR: $PYTHON has no Pillow; set GS_PYTHON to a Python 3 that does" >&2
   exit 2
 fi
@@ -150,9 +151,10 @@ for ranks in $RANKS; do
       "${launch[@]}"
     else
       # A MODULES.sh may read variables that are not set. Modules that fail,
-      # in whatever way, are a refused launch (78).
+      # in whatever way, or that stop this Python, are a refused launch (78).
       # shellcheck disable=SC1090
-      (trap 'exit 78' EXIT; set +u; source "$MODS" && exec "${launch[@]}")
+      (trap 'exit 78' EXIT; set +u; source "$MODS" &&
+        "$PYTHON" -E -c "import json" && exec "${launch[@]}")
     fi
     args+=(--run "$variant=$run" --sim-status "$variant=$?")
     [ -n "$first" ] && args+=(--reference-run "$variant=$OUT/runs/${variant}_np${first}")

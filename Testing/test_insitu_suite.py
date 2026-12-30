@@ -767,7 +767,9 @@ class EndToEnd(unittest.TestCase):
             "at = cmd.index(script)\n"
             "sys.exit(subprocess.call(cmd[:at + 1] + ['--help']))\n"
         )
-        env = dict(os.environ, PYTHONPATH=library)
+        # The child is the python on PATH: this one.
+        path = os.path.dirname(sys.executable) + os.pathsep + os.environ["PATH"]
+        env = dict(os.environ, PYTHONPATH=library, PATH=path)
         proc = subprocess.run(
             [sys.executable, "-E", "-c", code, HERE],
             env=env,
@@ -783,8 +785,8 @@ class EndToEnd(unittest.TestCase):
                 [self.root, "--test_type", "insitu", "--machine_name", "site-a"]
             ),
         )
-        self.assertEqual("-E" in cmd, bool(sys.flags.ignore_environment))
-        self.assertIn(cmd.index(script), (1, 2))
+        options = ["-E"] if sys.flags.ignore_environment else []
+        self.assertEqual(cmd[1 : cmd.index(script)], options)
 
     def test_the_machine_baseline_is_offered_to_the_validator(self):
         args = test_suite.build_parser().parse_args(
