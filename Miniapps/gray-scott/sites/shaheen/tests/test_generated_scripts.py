@@ -9,6 +9,9 @@ needs a real build and is left out). No Slurm is needed: sbatch and squeue
 are stubbed where a script calls them.
 
     python -m unittest -v Miniapps/gray-scott/sites/shaheen/tests/test_generated_scripts.py
+
+The two-step launch tests send signals: on a machine you use, run them in a
+private PID namespace (bwrap --unshare-pid, AGENTS.md).
 """
 import contextlib
 import csv
@@ -17,6 +20,7 @@ import io
 import json
 import os
 import re
+import resource
 import shutil
 import subprocess
 import sys
@@ -28,6 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SHAHEEN = os.path.dirname(HERE)
 REPO = os.path.abspath(os.path.join(SHAHEEN, "..", "..", "..", ".."))
 GENERATOR = os.path.join(SHAHEEN, "2026-WOIV-scripts", "generate_experiments.py")
+SLEEP = shutil.which("sleep")  # the real one: a stub logs the scripts' own
 AUDIT_DIR = os.path.join(SHAHEEN, "large-runs")
 
 # Runs whose output is recorded and deleted by their reduction (DATA_CLEANUP):
@@ -285,7 +290,8 @@ class GeneratedScripts(unittest.TestCase):
         """Run a two-step job's launch lines with stand-ins for the steps.
 
         Both steps get a second to end before the script looks at them.
-        Returns (exit status, output, seconds).
+        Returns (exit status, output, seconds). Fails if the script's own
+        waiting starts `sleep` or keeps a core busy: it runs beside ranks.
         """
         job = next(j for j in self.jobs if "_steps_" in os.path.basename(j))
         script = self.read(job)
@@ -295,24 +301,35 @@ class GeneratedScripts(unittest.TestCase):
         self.assertEqual(launch.count("STAGE_PID=$!\n"), 1)
         # Whatever this machine's Bash does with it.
         self.assertNotRegex(launch, r"(?m)^\s*wait -n")
-        launch = launch.replace("STAGE_PID=$!\n", "STAGE_PID=$!\nsleep 1\n")
+        launch = launch.replace("STAGE_PID=$!\n", f"STAGE_PID=$!\n{SLEEP} 1\n")
         bin_dir = tempfile.mkdtemp(dir=self.tmp)
         write_stub(
             os.path.join(bin_dir, "srun"),
             f'case "$*" in *sim-exe*) {sim};; *) {reader};; esac',
         )
+        slept = os.path.join(bin_dir, "slept")
+        write_stub(os.path.join(bin_dir, "sleep"), f'touch {slept}; exec {SLEEP} "$@"')
         env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"])
         env.update(EXE_SIM="sim-exe", EXE_STAGE="reader-exe", OUTPUT_DIR=bin_dir)
+        path = os.path.join(bin_dir, "launch.sh")
+        with open(path, "w") as f:
+            f.write(launch)
+        cpu0 = resource.getrusage(resource.RUSAGE_CHILDREN)
         t0 = time.monotonic()
         r = subprocess.run(
-            ["bash", "-c", launch], env=env, capture_output=True, text=True, timeout=60
+            ["bash", path], env=env, capture_output=True, text=True, timeout=60
         )
-        return r.returncode, r.stdout, time.monotonic() - t0
+        seconds = time.monotonic() - t0
+        cpu1 = resource.getrusage(resource.RUSAGE_CHILDREN)
+        self.assertFalse(os.path.exists(slept), "the launch started sleep")
+        cpu = cpu1.ru_utime + cpu1.ru_stime - cpu0.ru_utime - cpu0.ru_stime
+        self.assertLess(cpu, 1, "the launch kept a core busy")
+        return r.returncode, r.stdout, seconds
 
     def test_two_step_launch_stops_the_other_step_after_a_failure(self):
-        # `wait -n` missed a step that had ended before the call and waited
-        # for the other, which waits for its peer until the time limit.
-        long = "exec sleep 20"
+        # `wait -n` missed a step that a signal had ended before the call and
+        # waited for the other, which waits for its peer until the time limit.
+        long = f"exec {SLEEP} 20"
         for name, sim, reader, status in (
             ("simulation killed", "kill -KILL $$", long, 137),
             ("reader killed", long, "kill -KILL $$", 143),
@@ -328,23 +345,23 @@ class GeneratedScripts(unittest.TestCase):
     def test_two_step_launch_sees_a_failure_while_both_steps_run(self):
         # Both steps still run when the polling starts (the cases above end
         # one before it): it must notice the later failure, on either side.
-        long = "exec sleep 20"
+        long = f"exec {SLEEP} 20"
         for name, sim, reader, status in (
-            ("simulation fails", "sleep 3; exit 3", long, 3),
-            ("reader fails", long, "sleep 3; exit 3", 143),
+            ("simulation fails", f"{SLEEP} 3; exit 3", long, 3),
+            ("reader fails", long, f"{SLEEP} 3; exit 3", 143),
         ):
             with self.subTest(name):
                 rc, out, seconds = self.run_two_steps(sim, reader)
                 self.assertEqual(rc, status, out)
                 self.assertIn("stopping the other step", out)
                 self.assertGreater(seconds, 2.5)
-                self.assertLess(seconds, 15)
+                self.assertLess(seconds, 5.5)  # noticed at once, at 3 s
 
     def test_two_step_launch_waits_for_both_steps(self):
         for sim, reader, status in (
-            ("exit 0", "sleep 3", 0),
-            ("sleep 3", "exit 0", 0),
-            ("exit 0", "sleep 3; exit 4", 4),
+            ("exit 0", f"{SLEEP} 3", 0),
+            (f"{SLEEP} 3", "exit 0", 0),
+            ("exit 0", f"{SLEEP} 3; exit 4", 4),
         ):
             with self.subTest(sim=sim, reader=reader):
                 rc, out, seconds = self.run_two_steps(sim, reader)

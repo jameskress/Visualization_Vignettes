@@ -2352,8 +2352,8 @@ srun --network=job_vni --exclusive --propagate=NOFILE {reader_hint} \\
 STAGE_PID=$!
 # Like --kill-on-bad-exit for MPMD: if the first step to end failed, stop the
 # other, which would otherwise wait for its peer until the time limit. Not
-# wait -n: Bash 4.4 (Shaheen) and 5.1 can miss a step that ended before the
-# call, and then wait for the other. The polls are short because PHASE run_end
+# wait -n: Bash 4.4 (Shaheen) and 5.1 miss a step that a signal ended before
+# the call, and wait for the other. The polls are short because PHASE run_end
 # comes after them, and `read` waits without starting a program on a node that
 # runs ranks (as in node_sampler.sh).
 exec 9<> <(:)
