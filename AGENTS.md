@@ -177,6 +177,12 @@ measurements in `Testing/LOCAL_VALIDATION.md` §4 and §4b.
   and Contour on overlapping AMR no longer skips blanked coarse cells (ex09).
   `Testing/LOCAL_VALIDATION.md` §4.18 has the details.
 
+* **A ParaView module can set `PYTHONPATH` to its own Python's library**
+  (Shaheen, Ibex), and a Python of another version then stops with `SRE
+  module mismatch`. Start any other Python with `-E` after such a module. In
+  situ, leave the variable set, for the ParaView that runs inside the
+  simulation (#311).
+
 **Both**
 
 * The legacy `data/varying_data/*.vtk` series **carries no time and no cycle**.

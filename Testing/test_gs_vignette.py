@@ -17,7 +17,9 @@
 # Needs Pillow for the image tests, as the harness does.
 #
 import contextlib
+import glob
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -3609,6 +3611,202 @@ class SiteScriptModules(Temp):
                     os.path.exists(marker),
                     "the sweep started with a refused MODULES.sh",
                 )
+
+
+class ParaViewsPython(Temp):
+    """A ParaView module can point PYTHONPATH at the library of ParaView's own
+    Python, with which a Python of another version stops ("SRE module
+    mismatch", #311). The launcher and the verdict must start all the same,
+    and gray-scott must still get the variable."""
+
+    def setUp(self):
+        if Image is None:
+            self.skipTest("run_local.sh needs Pillow")
+        super(ParaViewsPython, self).setUp()
+        self.log = os.path.join(self.dir, "log")
+        # Stands in for the other version's library.
+        self.library = os.path.join(self.dir, "library")
+        os.makedirs(self.library)
+        with open(os.path.join(self.library, "json.py"), "w") as handle:
+            handle.write('raise AssertionError("SRE module mismatch")\n')
+        self.modules = os.path.join(self.dir, "MODULES.sh")
+        with open(self.modules, "w") as handle:
+            # And a PYTHON of its own, a common name: not the launcher's.
+            handle.write(
+                "export PYTHONPATH='{0}' PYTHON=/no/such/python\n".format(self.library)
+            )
+
+    def vignettes(self):
+        """Each vignette's run_local.sh, in a tree whose launcher and verdict
+        only log that they started and the PYTHONPATH they hand on."""
+        scripts = sorted(
+            glob.glob(os.path.join(ROOT, "In_Situ_Vignettes", "gs*", "run_local.sh"))
+        )
+        self.assertGreaterEqual(len(scripts), 4)
+        for script in scripts:
+            name = os.path.basename(os.path.dirname(script))
+            if name.startswith("gs05") and importlib.util.find_spec("h5py") is None:
+                continue
+            root = tempfile.mkdtemp(dir=self.dir)
+            work = os.path.join(root, name)
+            os.makedirs(os.path.join(root, "common"))
+            os.makedirs(work)
+            shutil.copy(script, work)
+            for path, kind, needs in (
+                (os.path.join(root, "common", "gs_vignette.py"), "SIM", ""),
+                (os.path.join(work, name[:4] + "_validate.py"), "VERDICT", "Image"),
+            ):
+                with open(path, "w") as handle:
+                    handle.write(
+                        ("from PIL import Image\n" if needs else "")
+                        + "import json, os\n"
+                        # gs09 also imports the launcher, to find ParaView.
+                        "if __name__ == '__main__':\n"
+                        "    with open({0!r}, 'a') as f:\n"
+                        "        f.write({1!r} + "
+                        "os.environ.get('PYTHONPATH', '') + '\\n')\n".format(
+                            self.log, kind + " "
+                        )
+                    )
+            yield name, os.path.join(work, "run_local.sh")
+
+    def calls(self, script, *arguments, **env):
+        open(self.log, "w").close()
+        clean = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("GS_", "VV_", "PYTHON"))
+            and k not in ("VARIANTS", "CATALYST_LIB")
+        }
+        clean.update(dict(GS_PYTHON=sys.executable, RANKS="1"), **env)
+        proc = subprocess.run(
+            ["bash", script] + list(arguments),
+            env=clean,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            timeout=60,
+        )
+        with open(self.log) as handle:
+            return proc, handle.read().splitlines()
+
+    def test_modules_loaded_for_each_launch(self):
+        for name, script in self.vignettes():
+            if name.startswith("gs02"):
+                continue  # it has no modules per backend
+            with self.subTest(vignette=name):
+                proc, calls = self.calls(
+                    script,
+                    GS_MODULES_ASCENT=self.modules,
+                    GS_MODULES_CATALYST=self.modules,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                sim = "SIM " + self.library
+                self.assertEqual(calls, [sim, sim, "VERDICT "], proc.stdout)
+
+    def test_modules_loaded_before_the_script(self):
+        # As gs02's and gs03's site scripts do.
+        for name, script in self.vignettes():
+            with self.subTest(vignette=name):
+                proc, calls = self.calls(script, PYTHONPATH=self.library)
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                self.assertEqual(
+                    [c.split()[0] for c in calls], ["SIM", "SIM", "VERDICT"]
+                )
+                self.assertEqual({c.split()[1] for c in calls}, {self.library})
+                if name.startswith("gs03"):
+                    proc, calls = self.calls(script, "sample", PYTHONPATH=self.library)
+                    self.assertEqual(proc.returncode, 0, proc.stdout)
+                    self.assertEqual(calls, ["SIM " + self.library])
+
+    def test_a_package_of_another_python_is_not_taken(self):
+        # ParaView's own Pillow: its compiled part loads in no other version,
+        # though `import PIL` works.
+        packages = os.path.join(self.dir, "packages")
+        os.makedirs(os.path.join(packages, "PIL"))
+        open(os.path.join(packages, "PIL", "__init__.py"), "w").close()
+        with open(os.path.join(packages, "PIL", "Image.py"), "w") as handle:
+            handle.write("raise ImportError('_imaging')\n")
+        for name, script in self.vignettes():
+            with self.subTest(vignette=name):
+                proc, calls = self.calls(script, PYTHONPATH=packages)
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                self.assertEqual(len(calls), 3, proc.stdout)
+
+    def test_a_python_the_modules_break_is_a_refused_launch(self):
+        # Whatever else stops it: the last run is still there, and must not
+        # be judged in place of the one that did not start, nor be the
+        # reference for the next rank count (CodeRabbit on #296).
+        python = os.path.join(self.dir, "python")
+        log = os.path.join(self.dir, "arguments")
+        with open(python, "w") as handle:
+            handle.write(
+                '#!/bin/sh\n[ -z "$BROKEN" ] || exit 1\n'
+                'echo "$*" >> "{0}"\nexec "{1}" "$@"\n'.format(log, sys.executable)
+            )
+        os.chmod(python, 0o755)
+        with open(self.modules, "w") as handle:
+            handle.write("export BROKEN=1\n")
+        for name, script in self.vignettes():
+            if name.startswith("gs02"):
+                continue  # it has no modules per backend
+            with self.subTest(vignette=name):
+                open(log, "w").close()
+                proc, calls = self.calls(
+                    script,
+                    RANKS="1 2",
+                    GS_PYTHON=python,
+                    GS_MODULES_ASCENT=self.modules,
+                    GS_MODULES_CATALYST=self.modules,
+                )
+                self.assertEqual(calls, ["VERDICT "] * 2, proc.stdout)
+                with open(log) as handle:
+                    verdicts = [c for c in handle if "_validate.py" in c]
+                self.assertEqual(len(verdicts), 2)
+                for verdict in verdicts:
+                    self.assertEqual(
+                        verdict.count("=%d" % gs_vignette.LAUNCH_REFUSED), 2, verdict
+                    )
+                    self.assertNotIn("--reference-run", verdict)
+
+    def test_a_python_that_does_not_start_with_e(self):
+        # One that needs PYTHONHOME, say: nothing is run or judged.
+        python = os.path.join(self.dir, "python")
+        with open(python, "w") as handle:
+            handle.write(
+                '#!/bin/sh\n[ "$1" != -E ] || exit 1\nexec "{0}" "$@"\n'.format(
+                    sys.executable
+                )
+            )
+        os.chmod(python, 0o755)
+        for name, script in self.vignettes():
+            with self.subTest(vignette=name):
+                proc, calls = self.calls(script, GS_PYTHON=python)
+                self.assertEqual(proc.returncode, 2, proc.stdout)
+                self.assertIn("does not start with -E", proc.stdout)
+                self.assertEqual(calls, [])
+
+    def test_packages_found_through_pythonpath_still_count(self):
+        # A site's python module can bring Pillow this way.
+        python = os.path.join(self.dir, "python")
+        with open(python, "w") as handle:
+            handle.write('#!/bin/sh\nexec "{0}" -S "$@"\n'.format(sys.executable))
+        os.chmod(python, 0o755)
+        packages = os.path.join(self.dir, "packages")
+        os.makedirs(packages)
+        for name in ("PIL.py", "h5py.py"):
+            with open(os.path.join(packages, name), "w") as handle:
+                handle.write("Image = None\n")
+        for name, script in self.vignettes():
+            if name.startswith("gs09"):
+                continue  # it draws nothing, so its verdict needs no package
+            with self.subTest(vignette=name):
+                proc, calls = self.calls(script, GS_PYTHON=python, PYTHONPATH=packages)
+                self.assertEqual(proc.returncode, 0, proc.stdout)
+                self.assertEqual(len(calls), 3, proc.stdout)
+                # Without them it stops before the sweep.
+                proc, calls = self.calls(script, GS_PYTHON=python)
+                self.assertEqual((proc.returncode, calls), (2, []), proc.stdout)
 
 
 class Gs03SiteScripts(Temp):
