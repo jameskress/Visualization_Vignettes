@@ -98,6 +98,23 @@ class Probe(unittest.TestCase):
         self.assertEqual(fields["storage_probe_slow"], ["storage_probe_meta_ms"])
         self.assertGreaterEqual(fields["storage_probe_s"], 0.2)
 
+    def test_an_error_does_not_name_the_path(self):
+        # The record is published, and check_submission refuses one with a
+        # path in it (#269).
+        found = [storage_probe.probe(os.path.join(self.data, "none"), self.out)]
+        for where in ("os.fsync", "storage_probe._probe_software"):
+            for error in (
+                OSError(13, "Permission denied", self.data),
+                OSError(self.data),
+            ):
+                with mock.patch(where, side_effect=error):
+                    found.append(
+                        storage_probe.probe(self.data, self.out, software=self.data)
+                    )
+        for fields in found:
+            self.assertTrue(fields["storage_probe_error"])
+            self.assertNotIn(os.path.dirname(self.data), fields["storage_probe_error"])
+
     def test_a_failed_step_still_reports_its_time(self):
         def slow_failing_fsync(fd):
             time.sleep(0.2)

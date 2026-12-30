@@ -202,6 +202,38 @@ def prepare_machine_problems(repo):
     return []
 
 
+DOCS = ("Testing/RUNBOOK.md", "Testing/LOCAL_VALIDATION.md")
+
+
+def doc_list_problems(repo):
+    """Every "everything except ex11" recipe in the documents must name every
+    vignette but ex11. A list of ten or more numbers is taken for one; a
+    shorter list picks a few on purpose."""
+    found = []
+    for doc in DOCS:
+        with open(os.path.join(repo, doc), encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        for number, line in enumerate(lines, 1):
+            match = re.search(r"--test_number\s+(\d.*)", line)
+            if not match:
+                continue
+            named = numbers_after(match.group(1).rstrip("\\"), doc)
+            expected = vignette_numbers(repo, "ParaView") - {11}
+            if len(named) >= 10 and set(named) != expected:
+                found.append("{0}:{1}: runs {2}".format(doc, number, named))
+    return found
+
+
+class DocumentedLists(unittest.TestCase):
+    def test_the_recipes_run_every_vignette(self):
+        # Fourteen recipes still ended at ex12 on 28 Dec 2026, after ex13,
+        # ex14 and ex15 had been added.
+        self.assertEqual(
+            vignette_numbers(REPO, "ParaView"), vignette_numbers(REPO, "VisIt")
+        )
+        self.assertEqual(doc_list_problems(REPO), [])
+
+
 class MadeUpRepository(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()

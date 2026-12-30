@@ -21,8 +21,9 @@ from paraview.simple import *  # noqa: F401,F403
 producer = TrivialProducer(registrationName="grid")
 
 # Gray-Scott marks one layer of ghost cells on the low side of each rank's
-# block. A surface filter needs ghosts on every side, or the surface has
-# gaps at rank boundaries; GhostCells makes the missing ones. (A volume
+# block. A surface filter needs ghosts on every side, or the surface is
+# shaded wrongly at rank boundaries (normals from one side only);
+# GhostCells makes the missing ones. (A volume
 # rendering of the producer must NOT get this filter: the extra layer shows
 # as cracks. Miniapps/gray-scott/docs/in-situ-backends.md has both rules.)
 ghosts = GhostCells(registrationName="ghosts", Input=producer)
