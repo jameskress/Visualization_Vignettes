@@ -529,7 +529,9 @@ class PosthocLook(Temp):
             launch = subprocess.run(
                 [sys.executable, COMMON, "--vignette-dir", VIGNETTE]
                 + ["--variant", "catalyst", "--work", self.work]
-                + ["--gs-bin", self.binary, "--catalyst-lib", self.dir],
+                + ["--gs-bin", self.binary, "--catalyst-lib", self.dir]
+                # The default is mpiexec, which not every machine has.
+                + ["--launcher", "env"],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
