@@ -56,13 +56,14 @@ draws in situ, to compare with) and a verdict in `output/np<ranks>/`.
 and draw again from the run you have:
 
 ```bash
-GS_BIN=/path/to/gray-scott python3 ../common/gs_vignette.py --vignette-dir . \
+GS_BIN=/path/to/gray-scott python3 -E ../common/gs_vignette.py --vignette-dir . \
     --variant catalyst --ranks 2 --work output/runs/catalyst_np2 --posthoc-look cutaway
 ```
 
 `--ranks` may be smaller than the run's. On a cluster, draw inside a job, after
 loading the build's `MODULES.sh` and setting `GS_LAUNCHER` as the `.sbat` file
-does.
+does. `-E` lets your Python start after a ParaView module has pointed
+`PYTHONPATH` at ParaView's own.
 
 You can also open `gs12_surface_*.vtpd` and `gs12_slice_*.vtpd` in ParaView.
 
@@ -134,10 +135,13 @@ JSON, as every other vignette does. It fails when:
 
 - a simulation exited non-zero, or the output was not on exactly steps 0,
   100, ..., 900;
+- gray-scott was built from other source than this checkout's
+  ([the build check](../README.md#the-gray-scott-in-situ-vignettes-gsnn));
 - a step has no saved surface or slice, or the final one is empty;
 - a slice does not hold as many squares as the plane has grid cells
   (128 × 128), or the surface or slice has a different number of cells than on
-  the first rank count, at any step;
+  the first rank count (the first one where neither launch was refused), at
+  any step;
 - `pvbatch` failed, a picture is missing, or two steps have the same picture;
 - at any step, the picture drawn from the saved surface differs from the one
   drawn in situ (by more than 0.1% of pixels; on the workstation they are

@@ -101,11 +101,25 @@ Rules that are not negotiable:
   as another uses that one's directory with `--baseline-machine` rather than a
   copy (`ibex-gpu` VisIt uses `ibex-cpu`'s): one baseline per site per renderer.
 * **`metrics_schema` gets bumped whenever a recorded field changes meaning.**
-  It is 7. The performance gate, the drift check, the plots and the
-  dashboard all refuse to compare below `MIN_COMPARABLE_SCHEMA` (5), which is
-  the only thing stopping a definition change from reading as a regression.
-  A schema that only adds fields (6 and 7 did) bumps `METRICS_SCHEMA` and leaves
-  `MIN_COMPARABLE_SCHEMA` alone.
+  The number and its history are in `Testing/metrics.py`. The performance gate,
+  the drift check, the plots and the dashboard all refuse to compare below
+  `MIN_COMPARABLE_SCHEMA` (5), which is the only thing stopping a definition
+  change from reading as a regression. A schema that only adds fields bumps
+  `METRICS_SCHEMA` and leaves `MIN_COMPARABLE_SCHEMA` alone.
+* **Code that signals a process group refuses any id of 1 or less, and its own
+  group.** `killpg(1)` is `kill(-1)`: every process of the user. A test's fake
+  child with `pid = 1` logged the workstation's owner out three times (15 and
+  28 Dec 2026). Signal through `test_suite._signal_group` or
+  `run_tests._stop_group`, give fakes a pid that cannot exist, and run a test
+  that sends signals in its own PID namespace
+  (`bwrap --dev-bind / / --unshare-pid --proc /proc --die-with-parent ...`). A
+  test killed by a signal is diagnosed by reading the code, never by rerunning it.
+* **Deleting, blessing and "succeeded" need evidence that it is safe, never the
+  absence of a known problem.** Start from "not safe" and let the step that
+  finished clear it: a run's stage goes only when its launcher is known to have
+  ended by itself and no process of the run is left, output is blessed only when the vignette reported its end, a
+  result stands only when every file came back. Lists of what can go wrong missed
+  a case in three reviews in a row (#267).
 
 ---
 
@@ -163,6 +177,12 @@ measurements in `Testing/LOCAL_VALIDATION.md` §4 and §4b.
   and Contour on overlapping AMR no longer skips blanked coarse cells (ex09).
   `Testing/LOCAL_VALIDATION.md` §4.18 has the details.
 
+* **A ParaView module can set `PYTHONPATH` to its own Python's library**
+  (Shaheen, Ibex), and a Python of another version then stops with `SRE
+  module mismatch`. Start any other Python with `-E` after such a module. In
+  situ, leave the variable set, for the ParaView that runs inside the
+  simulation (#311).
+
 **Both**
 
 * The legacy `data/varying_data/*.vtk` series **carries no time and no cycle**.
@@ -197,6 +217,15 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
 * **An empty or failed reading is unknown, not zero.** The sweep's feeder
   read a failed `lfs quota` as a full disk and stopped submitting. Retry, or
   stop with an error; never let a missing value pick a default that acts.
+* **A script that uses another script's code needs a CI test, triggered by
+  both.** The workstation runner for the generator's jobs copied the
+  generator's sizes and options by hand, and no CI job ran it. From 11 Nov
+  2026 it would have started 4096^3 jobs on the workstation, and from 15 Nov
+  it stopped with an error; nobody noticed until 30 Dec. Take options and
+  sizes from the other script, refuse what you do not know, run the script
+  once in a test with stub programs, and list both files in the workflow's
+  `paths` (`test_local_runner.py`, `test_storage_probe_job.py`). A script
+  that never fails its job needs this most: when it breaks, nothing stops.
 * **No status line is not success.** A killed job prints no `Run exit
   status`; count a run as done only on an explicit 0.
 * **Compare like with like.** A setting that differs between the modes
@@ -240,6 +269,15 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   reader now prints the write error and aborts (#199), but ADIOS2 2.9 and
   2.11 can still hang inside `EndStep` on a failed aggregator write with no
   message at all.
+* **Never let Bash's `read -t` be the only thing that ends a wait.** Bash
+  arms the timer and then starts the read; if the timer fires in between, the
+  read never ends (shown on Bash 4.4.23 and 5.1.16, 30 Dec 2026). It is rare,
+  and it looks like a hung job or a telemetry file that stops. Wait for
+  something that is certain to come: the end of a process seen through a pipe
+  it holds, as the two-step launch in `generate_experiments.py` does, or a
+  second writer on the same pipe, as in `node_sampler.sh`. `late_read.py` in
+  the Shaheen tests makes the fault happen every time. `wait -n` is no way
+  out: Bash 4.4 and 5.1 miss a program that a signal ended before the call.
 * **Size the quota before the run, from the generated scripts.** Output
   bytes and file counts per run are known before submission (one file per
   rank per step for Catalyst and Ascent); 2M files and 30 TiB went faster
@@ -291,11 +329,12 @@ is pinned by `Miniapps/gray-scott/sites/shaheen/tests/` (`test_generated_scripts
   `machines.json` (a per-machine baseline only where a renderer really
   differs; the numeric gates pass unchanged everywhere) with that table in
   the PR, and at least two CodeRabbit reviews with every thread fixed or
-  answered (James, 6 Dec 2026). `test_suite.py` runs only the `ex`
-  vignettes, so the baseline and `--no-metrics` items apply to them. An in
-  situ vignette (`is`, `gs`) instead needs its own check passing on every
-  site it names a run command for (its CTest test or validate script), with
-  that table in the PR, plus the catalogue entry and the two reviews.
+  answered (James, 6 Dec 2026). The baseline and `--no-metrics` items are for
+  the `ex` vignettes. An in situ vignette (`is`, `gs`) instead needs its own
+  check passing on every site it names a run command for, with that table in
+  the PR, plus the catalogue entry and the two reviews. For `gs` the check is
+  `run_local.sh`, or `test_suite.py --test_type insitu`, which runs it; for
+  `is` it is the CTest test, which the suite does not run.
 * **Every vignette header opens with `WHAT YOU WILL LEARN`** straight after
   its title: a short list of what a reader takes away, in plain words. Why it
   is tested comes after (`WHY IT IS TESTED`). Teaching comes first; a new
@@ -411,7 +450,13 @@ Shared with the other KVL repositories so every agent works the same way.
   with an `if: always()` step that removes it. `Testing/test_ci_workspace.py`
   checks all three; edit the script and the env copy together.
 * **No secrets** in git, docs, commit messages or chat; print key names or
-  masked values only.
+  masked values only. gitleaks looks for known patterns in staged changes
+  (the pre-commit hook) and in every commit of a pull request (the Lint job).
+  It is a safety net: what it does not see, such as images, PDFs, UTF-16 text,
+  commit messages and pull request text, is listed in
+  `.github/CONTRIBUTING.md`, and stays on you, as does chat.
+  `gitleaks:allow`, `.gitleaksignore` and `.gitleaks.toml` switch it off: check
+  them in review.
 
 ---
 
@@ -441,8 +486,8 @@ ADIOS2 in transit).
 * **One copy of each library per process, ADIOS2 and Viskores too.** A
   ParaView install can ship its own ADIOS2 and Viskores; Catalyst loads them.
   A gray-scott linked against a different ADIOS2 runs to the end, then
-  aborts at exit with heap corruption (Shaheen site ParaView ships 2.12.1,
-  #182); CMake now refuses that (`cmake/gs_single_adios2.cmake`). Ascent
+  aborts at exit with heap corruption (Shaheen's site ParaView, #182);
+  CMake now refuses that (`cmake/gs_single_adios2.cmake`). Ascent
   brings its own Viskores, so Catalyst and Ascent share a binary only when
   ParaView has Viskores off. Against a ParaView with Viskores on (the
   Shaheen site module), build one binary per backend
@@ -517,12 +562,21 @@ phase makes it true; update the line when that changes)
   Each step's `user/` tree also holds `task_special` (the step's non-task
   processes); `task_*` counts it as a rank and can take its memory peak as
   a rank's (#262 review, `test_task_special_is_not_a_task`).
+* **Look at the slowest rank before comparing step times.** One rank of a
+  large run can compute about 2.5 times slower for its whole life, probably
+  because of an unlucky stack address, and every rank waits for it, so a
+  single run's step time can double by chance. Compare the ranks' stencil
+  times first, and launch timing runs with `--fixed-addresses`
+  (`sites/shaheen/README.md`, "One slow rank";
+  `StagedInlineAndFixedAddresses`).
 * **A job's node-local `/tmp` directory is made private and checked.**
   Another job on the node may have made the path first: create it with
   `mkdir -m 700` and use or archive an existing one only if it is a
   directory, not a symlink, owned by the job user (`[ -d ] && [ ! -L ] &&
   [ -O ]`); otherwise skip that output (#262 review,
-  `test_counters_dir_must_be_ours_and_not_a_link`).
+  `test_counters_dir_must_be_ours_and_not_a_link`). A directory that code is
+  run from must also have no parent that others can write to, unless that one
+  is sticky (`test_suite._others_can_change`, #267).
 * **A timeout on one side of a coupled run must not count time spent
   waiting for the other side.** In an MPMD job the simulation and the
   reader share one MPI job: when one side exits early, the other dies in
@@ -544,7 +598,7 @@ phase makes it true; update the line when that changes)
 | `Testing/manage_metrics.py` | inspect and prune the committed history |
 | `Testing/plot_metrics.py` | trend and comparison plots from that history |
 | `Testing/dashboard.py` | the published results dashboard (GitHub Pages) |
-| `Testing/retired_configurations.json` | configurations whose hardware left the suite: add one when a node or GPU type is dropped, never delete its history |
+| `Testing/retired_configurations.json` | configurations whose hardware left the suite: add one when a node or GPU type is dropped (and "Retired" in its `machines.json` notes), never delete its history |
 | `Testing/drift.py` | drift warnings: a run far outside its own history |
 | `data/make_topology_datasets.py` | ex09's four mesh topologies |
 | `data/make_time_series.py` | the XML time series with real times |

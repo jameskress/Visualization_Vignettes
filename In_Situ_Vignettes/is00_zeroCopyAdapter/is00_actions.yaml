@@ -1,7 +1,7 @@
 #
 # is00_zeroCopyAdapter -- optional Ascent actions.
 #
-# The vignette's four checks need no renderer. This file exists so the same
+# The vignette's checks need no renderer. This file exists so the same
 # published mesh can be pushed through a real Ascent pipeline when you want to
 # confirm that a zero-copy field survives the trip to an image, not just to
 # blueprint::verify.

@@ -10,11 +10,15 @@ project(Visualization_Vignettes_Miniapp
         LANGUAGES C CXX)
 
 
-# Make sure RPATH is used for installed targets
+# The library path in the programs (RPATH): $ORIGIN/../lib, then the directory
+# of every library they link. The install rules copy the built programs as
+# files (install(PROGRAMS), not install(TARGETS)). For a target it installs,
+# CMake ends the build path with ":", as room to rewrite it at install time,
+# and the loader reads each empty entry as the current directory. (So
+# "cmake --install --strip" does not strip them.)
 set(CMAKE_SKIP_BUILD_RPATH FALSE)
 set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
-set(CMAKE_INSTALL_RPATH "$ORIGIN/../lib")
-set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+list(PREPEND CMAKE_BUILD_RPATH "$ORIGIN/../lib")
 
 #------------------------------------------------------------------------------#
 # C++ Standard
@@ -53,7 +57,17 @@ set(CMAKE_CXX_FLAGS_DEBUG "-g -rdynamic")
 option(ENABLE_CATALYST "Enable Catalyst writer" OFF)
 option(ENABLE_ASCENT "Enable Ascent writer" OFF)
 option(ENABLE_ADIOS2 "Enable ADIOS2" OFF)
-option(ENABLE_KOMBYNELITE "Enable Kombyne lite in situ writer" OFF)
+option(ENABLE_KOMBYNELITE "Enable the Kombyne writer, linked with Kombyne-lite" OFF)
+option(ENABLE_KOMBYNE_STUB "Enable the Kombyne writer through the public API stub, which loads libkombyne.so at run time" OFF)
+set(KOMBYNE_STUB_DIR "" CACHE PATH "Checkout of https://github.com/Intelligent-Light/kombyne-stub (for ENABLE_KOMBYNE_STUB)")
+if(ENABLE_KOMBYNELITE AND ENABLE_KOMBYNE_STUB)
+  message(FATAL_ERROR "ENABLE_KOMBYNELITE and ENABLE_KOMBYNE_STUB are two ways to get the same Kombyne writer. Please enable only one.")
+endif()
+# Either one builds the Kombyne writer.
+set(GS_KOMBYNE OFF)
+if(ENABLE_KOMBYNELITE OR ENABLE_KOMBYNE_STUB)
+  set(GS_KOMBYNE ON)
+endif()
 option(ENABLE_GPU "Enable GPU execution (no effect yet; organizes the GPU work in phase 4, #38)" OFF)
 if(ENABLE_GPU)
   message(STATUS "ENABLE_GPU is ON but no GPU code exists yet; building the CPU version.")
@@ -65,7 +79,7 @@ set(INSITU_LIBRARIES_ENABLED 0)
 if(ENABLE_ASCENT)
   math(EXPR INSITU_LIBRARIES_ENABLED "${INSITU_LIBRARIES_ENABLED}+1")
 endif()
-if(ENABLE_KOMBYNELITE)
+if(GS_KOMBYNE)
   math(EXPR INSITU_LIBRARIES_ENABLED "${INSITU_LIBRARIES_ENABLED}+1")
 endif()
 
@@ -86,7 +100,7 @@ if(ENABLE_ADIOS2)
   add_definitions(-DUSE_ADIOS2)
 endif()
 
-if(ENABLE_KOMBYNELITE)
+if(GS_KOMBYNE)
   add_definitions(-DUSE_KOMBYNE)
 endif()
 
@@ -168,7 +182,7 @@ if(ENABLE_ADIOS2)
   message(STATUS "ADIOS2 features enabled.")
 
   # One ADIOS2 per process (#182, cmake/gs_single_adios2.cmake): Catalyst
-  # loads the ADIOS2 its ParaView ships, so gray-scott must link that one.
+  # loads the ADIOS2 its ParaView uses, so gray-scott must link that one.
   if(ENABLE_CATALYST)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/gs_single_adios2.cmake)
     # find_package in config mode sets ADIOS2_DIR however it found ADIOS2;
@@ -177,10 +191,10 @@ if(ENABLE_ADIOS2)
       message(WARNING "ADIOS2_DIR is empty, so the one-ADIOS2-per-process check (#182) did not run.")
     endif()
     gs_find_second_adios2(_gs_pv_adios2 "${ADIOS2_DIR}" "${VTK_DIR}" "${catalyst_DIR}")
-    option(GS_ALLOW_SECOND_ADIOS2 "Build even though Catalyst's ParaView ships a different ADIOS2" OFF)
+    option(GS_ALLOW_SECOND_ADIOS2 "Build even though Catalyst's ParaView uses a different ADIOS2" OFF)
     if(_gs_pv_adios2 AND NOT GS_ALLOW_SECOND_ADIOS2)
       message(FATAL_ERROR
-        "The ParaView that Catalyst loads ships its own ADIOS2 (${_gs_pv_adios2}), "
+        "The ParaView that Catalyst loads uses the ADIOS2 in ${_gs_pv_adios2}, "
         "but gray-scott is linked against ${ADIOS2_DIR}. Both would load in one "
         "process and the run aborts at exit with heap corruption. Set "
         "-DADIOS2_DIR=${_gs_pv_adios2}, or build Catalyst and ADIOS2 into separate "
@@ -226,6 +240,47 @@ if(ENABLE_KOMBYNELITE)
   message(STATUS "Kombyne lite enabled with bundled Conduit.")
 endif()
 
+# Kombyne through the public API stub (Optional). The stub is a small static
+# library that loads the real libkombyne.so when the run starts, so no Kombyne
+# is needed to build.
+if(ENABLE_KOMBYNE_STUB)
+  if(NOT EXISTS "${KOMBYNE_STUB_DIR}/kombyne_stub/CMakeLists.txt")
+    message(FATAL_ERROR "ENABLE_KOMBYNE_STUB needs KOMBYNE_STUB_DIR, a checkout of https://github.com/Intelligent-Light/kombyne-stub (got \"${KOMBYNE_STUB_DIR}\").")
+  endif()
+  # EXCLUDE_FROM_ALL also keeps the stub's own install rules out of ours.
+  add_subdirectory("${KOMBYNE_STUB_DIR}/kombyne_stub" "${CMAKE_CURRENT_BINARY_DIR}/kombyne_stub" EXCLUDE_FROM_ALL)
+  set(GS_KOMBYNE_STUB_COMMIT "unknown")
+  find_package(Git QUIET)
+  if(GIT_FOUND AND EXISTS "${KOMBYNE_STUB_DIR}/.git")
+    # Drop GIT_DIR and the like (a git hook sets them): they would name another
+    # repository's commit. The two kept carry settings such as safe.directory,
+    # as in cmake/gs_build_info.cmake.
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --local-env-vars
+      OUTPUT_VARIABLE _kb_env OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    string(REPLACE "\n" ";" _kb_env "${_kb_env}")
+    list(REMOVE_ITEM _kb_env GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS)
+    list(TRANSFORM _kb_env PREPEND "--unset=")
+    set(_kb_git ${CMAKE_COMMAND} -E env ${_kb_env} ${GIT_EXECUTABLE})
+    execute_process(COMMAND ${_kb_git} describe --always --dirty --exclude=* WORKING_DIRECTORY "${KOMBYNE_STUB_DIR}"
+      OUTPUT_VARIABLE _kb_commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _kb_rc)
+    if(_kb_rc EQUAL 0)
+      set(GS_KOMBYNE_STUB_COMMIT "${_kb_commit}")
+    endif()
+    # Configure again when the stub moves to another commit or is edited.
+    file(GLOB _kb_sources "${KOMBYNE_STUB_DIR}/kombyne_stub/*" "${KOMBYNE_STUB_DIR}/include/kombyne/*")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_kb_sources})
+    foreach(_kb_ref HEAD logs/HEAD)
+      execute_process(COMMAND ${_kb_git} rev-parse --git-path ${_kb_ref} WORKING_DIRECTORY "${KOMBYNE_STUB_DIR}"
+        OUTPUT_VARIABLE _kb_file OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+      get_filename_component(_kb_file "${_kb_file}" ABSOLUTE BASE_DIR "${KOMBYNE_STUB_DIR}")
+      if(EXISTS "${_kb_file}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_kb_file}")
+      endif()
+    endforeach()
+  endif()
+  message(STATUS "Kombyne enabled through the API stub: ${KOMBYNE_STUB_DIR} (${GS_KOMBYNE_STUB_COMMIT})")
+endif()
+
 #------------------------------------------------------------------------------#
 # Common Library: PerfLogger and run metadata (README.md, Performance)
 #------------------------------------------------------------------------------#
@@ -242,6 +297,9 @@ foreach(_b CATALYST ASCENT ADIOS2 KOMBYNELITE)
     string(APPEND _gs_backends ",${_bl}")
   endif()
 endforeach()
+if(ENABLE_KOMBYNE_STUB)
+  string(APPEND _gs_backends ",kombynestub")
+endif()
 add_custom_target(gs_build_info
   COMMAND ${CMAKE_COMMAND}
           -DSRC_DIR=${CMAKE_CURRENT_SOURCE_DIR}
@@ -303,7 +361,7 @@ if(ENABLE_ADIOS2)
   list(APPEND SRC_FILES simulation/writerADIOS.cpp)
 endif()
 
-if(ENABLE_KOMBYNELITE)
+if(GS_KOMBYNE)
   list(APPEND SRC_FILES simulation/writerKombyne.cpp)
 endif()
 
@@ -325,6 +383,15 @@ if(GS_COUNT_ALLOCATIONS)
 endif()
 
 add_executable(gray-scott ${SRC_FILES})
+
+# As GS_READER_RUNPATH does for the reader (analysis/CMakeLists.txt): with a
+# DT_RUNPATH, LD_LIBRARY_PATH is searched first, so an inline Catalyst job can
+# load ParaView from a node-local copy (generate_experiments.py
+# --catalyst-stage-inline). Off leaves the linker's default.
+option(GS_SIM_RUNPATH "Link gray-scott with DT_RUNPATH, so LD_LIBRARY_PATH wins" OFF)
+if(GS_SIM_RUNPATH)
+  target_link_options(gray-scott PRIVATE "-Wl,--enable-new-dtags")
+endif()
 
 #------------------------------------------------------------------------------#
 # Linking
@@ -367,7 +434,13 @@ if(ENABLE_KOMBYNELITE)
   if(NOT kombynelite_VERSION)
     set(kombynelite_VERSION "unknown")
   endif()
-  target_compile_definitions(gray-scott PRIVATE GS_KOMBYNE_VERSION="${kombynelite_VERSION}")
+  target_compile_definitions(gray-scott PRIVATE GS_KOMBYNE_VERSION="Kombyne-lite ${kombynelite_VERSION}")
+endif()
+
+if(ENABLE_KOMBYNE_STUB)
+  target_link_libraries(gray-scott PRIVATE kombyne_stub ${CMAKE_DL_LIBS})
+  target_compile_definitions(gray-scott PRIVATE GS_KOMBYNE_STUB
+    GS_KOMBYNE_VERSION="Kombyne through API stub ${GS_KOMBYNE_STUB_COMMIT}")
 endif()
 
 
@@ -396,8 +469,8 @@ endif()
 #------------------------------------------------------------------------------#
 # Install Rules
 #------------------------------------------------------------------------------#
-install(TARGETS gray-scott
-        RUNTIME DESTINATION .)
+# As a file, not a target: see the library path at the top.
+install(PROGRAMS $<TARGET_FILE:gray-scott> DESTINATION .)
 
 # Install config files and scripts from their respective directories.
 # The trailing slash on the directory path ensures the *contents* of the

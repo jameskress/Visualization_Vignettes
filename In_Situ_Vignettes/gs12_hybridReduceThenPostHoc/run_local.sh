@@ -23,6 +23,8 @@
 #              (a site install's MODULES.sh), else found from GS_BIN's build
 # GS_PVBATCH   optional: pvbatch for the pictures; found from the ParaView
 #              GS_BIN was built with
+#              A MODULES.sh that sets either of these two wins over yours:
+#              they must be the ParaView of the build it belongs to
 # RANKS        rank counts (default: "1 2 4")
 # GS_LAUNCHER  mpiexec (default), srun, or a command with {ranks}
 # GS_PYTHON    Python 3 with Pillow, for the verdict (default: python3)
@@ -41,8 +43,19 @@ COMMON="$HERE/../common/gs_vignette.py"
 RANKS="${RANKS:-1 2 4}"
 OUT="${GS_OUTPUT:-$HERE/output}"
 PYTHON="${GS_PYTHON:-python3}"
-if ! "$PYTHON" -c "import PIL" 2>/dev/null; then
+# A ParaView module can point PYTHONPATH at the library of ParaView's own
+# Python, with which a Python of another version stops ("SRE module mismatch").
+# So when this one cannot load what the verdict needs, it gets -E, which
+# ignores the PYTHON* variables. The launcher always gets -E: it needs no
+# package, and hands the variables on to the run.
+CHECK=("$PYTHON")
+"$PYTHON" -c "import json; from PIL import Image" 2>/dev/null || CHECK+=(-E)
+if ! "${CHECK[@]}" -c "import json; from PIL import Image" 2>/dev/null; then
   echo "ERROR: $PYTHON has no Pillow; set GS_PYTHON to a Python 3 that does" >&2
+  exit 2
+fi
+if ! "$PYTHON" -E -c "import json"; then
+  echo "ERROR: $PYTHON does not start with -E; set GS_PYTHON to a Python 3 that does" >&2
   exit 2
 fi
 
@@ -120,19 +133,21 @@ fi
 launch() {
   local ranks="$1" run="$2"
   shift 2
-  local command=("$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant catalyst
+  local launch=("$PYTHON" -E "$COMMON" --vignette-dir "$HERE" --variant catalyst
     --ranks "$ranks" --work "$run" ${gs_bin[@]+"${gs_bin[@]}"} "$@")
   if [ -z "$MODS" ]; then
-    "${command[@]}"
+    "${launch[@]}"
   else
-    # A MODULES.sh may read variables that are not set.
+    # A MODULES.sh may read variables that are not set. Modules that fail,
+    # in whatever way, or that stop this Python, are a refused launch (78).
     # shellcheck disable=SC1090
-    (set +u; source "$MODS" && exec "${command[@]}")
+    (trap 'exit 78' EXIT; set +u; source "$MODS" &&
+      "${launch[0]}" -E -c "import json" && exec "${launch[@]}")
   fi
 }
 
 # As JSON: the path may hold a character that JSON escapes.
-insitu_script="$("$PYTHON" -c 'import json, sys; print(json.dumps(sys.argv[1]))' \
+insitu_script="$("$PYTHON" -E -c 'import json, sys; print(json.dumps(sys.argv[1]))' \
   "$HERE/gs12_insitu.py")"
 
 failed=0
@@ -151,10 +166,11 @@ for ranks in $RANKS; do
   insitu="$OUT/runs/insitu_np${ranks}"
   launch "$ranks" "$insitu" --set "catalyst_script_path=$insitu_script"
   args=(--run "catalyst=$run" --sim-status "catalyst=$status"
-    --insitu-run "$insitu" --insitu-status "$?")
+    --insitu-run "$insitu" "--insitu-status=$?")
   [ -n "$first" ] && args+=(--reference-run "catalyst=$OUT/runs/catalyst_np${first}")
-  "$PYTHON" "$HERE/gs12_validate.py" --ranks "$ranks" "${args[@]}" \
+  "${CHECK[@]}" "$HERE/gs12_validate.py" --ranks "$ranks" "${args[@]}" \
     --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1
-  [ -z "$first" ] && first="$ranks"
+  # Not one with a refused launch (78): its directory may hold an old run.
+  [ -z "$first" ] && [[ "${args[*]} " != *"=78 "* ]] && first="$ranks"
 done
 exit $failed

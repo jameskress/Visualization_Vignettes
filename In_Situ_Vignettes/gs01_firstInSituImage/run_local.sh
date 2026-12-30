@@ -20,7 +20,8 @@
 #              its build's environment: GS_MODULES_ASCENT or
 #              GS_MODULES_CATALYST, else a MODULES.sh beside that binary.
 # CATALYST_LIB optional: ParaView's lib/catalyst; else GS_CATALYST_LIB_PATH
-#              (a site install's MODULES.sh), else found from GS_BIN's build
+#              (a site install's MODULES.sh), else found from GS_BIN's
+#              build. A MODULES.sh that sets CATALYST_LIB wins over yours
 # VARIANTS     ascent catalyst (default: both)
 # RANKS        rank counts (default: "1 2 4")
 # GS_LAUNCHER  mpiexec (default), srun, or a command with {ranks}
@@ -48,8 +49,19 @@ OUT="${GS_OUTPUT:-$HERE/output}"
 # module set can leave a bare system python3 on PATH; set GS_PYTHON to one
 # that has Pillow.
 PYTHON="${GS_PYTHON:-python3}"
-if ! "$PYTHON" -c "import PIL" 2>/dev/null; then
+# A ParaView module can point PYTHONPATH at the library of ParaView's own
+# Python, with which a Python of another version stops ("SRE module mismatch").
+# So when this one cannot load what the verdict needs, it gets -E, which
+# ignores the PYTHON* variables. The launcher always gets -E: it needs no
+# package, and hands the variables on to the run.
+CHECK=("$PYTHON")
+"$PYTHON" -c "import json; from PIL import Image" 2>/dev/null || CHECK+=(-E)
+if ! "${CHECK[@]}" -c "import json; from PIL import Image" 2>/dev/null; then
   echo "ERROR: $PYTHON has no Pillow; set GS_PYTHON to a Python 3 that does" >&2
+  exit 2
+fi
+if ! "$PYTHON" -E -c "import json"; then
+  echo "ERROR: $PYTHON does not start with -E; set GS_PYTHON to a Python 3 that does" >&2
   exit 2
 fi
 
@@ -108,7 +120,7 @@ for ranks in $RANKS; do
   args=()
   for variant in $VARIANTS; do
     run="$OUT/runs/${variant}_np${ranks}"
-    launch=("$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant "$variant"
+    launch=("$PYTHON" -E "$COMMON" --vignette-dir "$HERE" --variant "$variant"
       --ranks "$ranks" --work "$run")
     # A build of this backend alone brings its own environment, which only
     # this launch runs in (a subshell), so one backend's modules never reach
@@ -122,8 +134,11 @@ for ranks in $RANKS; do
     if [ -z "$mods" ]; then
       "${launch[@]}"
     elif [ -f "$mods" ]; then
+      # Modules that fail, in whatever way, or that stop this Python, are a
+      # refused launch (78).
       # shellcheck disable=SC1090
-      (source "$mods" && exec "${launch[@]}")
+      (trap 'exit 78' EXIT; source "$mods" &&
+        "${launch[0]}" -E -c "import json" && exec "${launch[@]}")
     else
       echo "ERROR: $mod_var=$mods does not exist" >&2
       exit 2
@@ -131,8 +146,9 @@ for ranks in $RANKS; do
     args+=(--run "$variant=$run" --sim-status "$variant=$?")
     [ -n "$first" ] && args+=(--reference-run "$variant=$OUT/runs/${variant}_np${first}")
   done
-  "$PYTHON" "$HERE/gs01_validate.py" --ranks "$ranks" "${args[@]}" \
+  "${CHECK[@]}" "$HERE/gs01_validate.py" --ranks "$ranks" "${args[@]}" \
     --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1
-  [ -z "$first" ] && first="$ranks"
+  # Not one with a refused launch (78): its directory may hold an old run.
+  [ -z "$first" ] && [[ "${args[*]} " != *"=78 "* ]] && first="$ranks"
 done
 exit $failed

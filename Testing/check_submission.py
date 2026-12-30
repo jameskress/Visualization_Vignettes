@@ -23,6 +23,7 @@
 #   * run_id is set, execution_time is a number, run_succeeded is a boolean
 #   * the configuration is not the host name the record was taken on,
 #     which is what test_suite.py falls back to without --machine_name
+#   * an in situ record does not name its host (machine_info.node)
 #   * the timestamp is not in the future
 #
 # Per-site baseline directories must carry public names as well.
@@ -69,6 +70,7 @@ from dashboard import (  # noqa: E402
     public_name,
 )
 from metrics import MIN_COMPARABLE_SCHEMA  # noqa: E402
+from private_path import PRIVATE_PATH  # noqa: E402
 import machines  # noqa: E402
 
 PREFIX = "performance_metrics_"
@@ -143,8 +145,36 @@ def base_document(repo, base, path):
     return document if isinstance(document, dict) else {}
 
 
+def private_paths(value, where=""):
+    """The fields of a record that hold a path. A path can name a user or a
+    private install, and the record is published."""
+    if isinstance(value, dict):
+        items = value.items()
+    elif isinstance(value, list):
+        items = enumerate(value)
+    else:
+        found = isinstance(value, str) and PRIVATE_PATH.search(value)
+        return [where] if found else []
+    found = []
+    for key, item in items:
+        if isinstance(key, str) and PRIVATE_PATH.search(key):
+            # Not named: this message can end up in a public log.
+            found.append("a key in {0}".format(where or "the record"))
+            key = "<...>"
+        found += private_paths(item, "{0}.{1}".format(where, key).lstrip("."))
+    return found
+
+
+def insitu_record(record):
+    build = record.get("build")
+    return isinstance(build, dict) and build.get("tool") == "insitu"
+
+
 def check_new_record(config, timestamp, record, now):
-    problems = []
+    problems = [
+        "{0} holds a file path, which would be published".format(field)
+        for field in private_paths(record)
+    ]
     schema = record.get("metrics_schema")
     if not isinstance(schema, int) or schema < MIN_COMPARABLE_SCHEMA:
         problems.append(
@@ -166,6 +196,9 @@ def check_new_record(config, timestamp, record, now):
             "the configuration is the host name '{0}': pass --machine_name "
             "with a public name".format(node)
         )
+    elif node and config not in PUBLIC_NAMES and insitu_record(record):
+        # test_suite.py leaves it out of these.
+        problems.append("machine_info.node holds a host name: set it to null")
     when = parse_timestamp(timestamp)
     if when is not None and when > now + datetime.timedelta(days=1):
         problems.append("timestamp is in the future")
@@ -228,6 +261,10 @@ def machine_notes(repo, path, base):
     return notes
 
 
+INSITU_SUITE = "In_Situ_Vignettes"
+INSITU_RE = re.compile(r"^gs\d+_")  # test_suite.INSITU_DIR_RE
+
+
 def check_file(repo, path, base=None, now=None):
     """[problem, ...] for one history file, each prefixed with where."""
     now = now or datetime.datetime.now()
@@ -236,7 +273,15 @@ def check_file(repo, path, base=None, now=None):
     config = os.path.basename(path)[len(PREFIX) : -len(".json")]
     problems = []
     suites = {suite for _tool, suite in SUITES}
-    if (
+    # The in situ suite (#184) records its runs too; the dashboard reads them
+    # once #189 adds its pages, and the records must be kept until then.
+    insitu = (
+        len(parts) == 4
+        and parts[0] == INSITU_SUITE
+        and parts[2] == "Testing"
+        and INSITU_RE.match(vignette)
+    )
+    if not insitu and (
         len(parts) != 4
         or parts[0] not in suites
         or parts[2] != "Testing"
@@ -281,7 +326,7 @@ def check_file(repo, path, base=None, now=None):
 def baseline_problems(repo):
     """Per-site baseline directories whose names cannot be published."""
     problems = []
-    for _tool, suite in SUITES:
+    for suite in [suite for _tool, suite in SUITES] + [INSITU_SUITE]:
         pattern = os.path.join(repo, suite, "*", "Testing", "Baseline", "*")
         for directory in sorted(glob.glob(pattern)):
             if not os.path.isdir(directory):

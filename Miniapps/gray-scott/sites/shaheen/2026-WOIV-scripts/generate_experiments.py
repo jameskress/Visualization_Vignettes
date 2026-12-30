@@ -251,6 +251,8 @@ EXPECTED_COMPILER = "gcc-13"
 # sbcast 8.3 to 8.8 s; tar reads the tarball once per node from Lustre and
 # sbcast fans it out in a tree, so sbcast should win at some larger count.
 # The threshold is an estimate until it is timed at 64 to 208 reader nodes.
+# Inline runs (CATALYST_STAGE_INLINE) copy to all their nodes, so "auto" takes
+# sbcast for them from 128 nodes; "tar" is the method measured on 256.
 CATALYST_STAGE = "off"
 # --transit-data-overwrite: in transit Catalyst (catalyst_io) and Ascent data
 # runs have the reader overwrite its last output instead of writing one per
@@ -261,6 +263,20 @@ CATALYST_STAGE = "off"
 # engine each step. Off by default.
 TRANSIT_DATA_OVERWRITE = False
 CATALYST_STAGE_SBCAST_MIN_NODES = 128
+# --catalyst-stage-inline: with --catalyst-stage, also stage the inline
+# Catalyst runs, on all their nodes. Set-up plus the first output took 62 s
+# from Lustre and 4 s staged at 256 nodes, with identical images (28 Dec
+# 2026; sites/shaheen/README.md, "Catalyst node-local staging"). gray-scott
+# must be built with GS_SIM_RUNPATH=ON.
+CATALYST_STAGE_INLINE = False
+# --fixed-addresses: start both programs without address space randomization
+# (setarch -R). At some stack addresses the stencil's per-cell data collide
+# in the L1 cache, and with a random address per rank that is the likely
+# reason why one rank of a large run computes about 2.5 times slower for its
+# whole life (sites/shaheen/README.md, "One slow rank"). Off by default;
+# never Paper 1's jobs (as run, #71).
+FIXED_ADDRESSES = False
+FIXED_ADDRESSES_LAUNCH = "setarch x86_64 -R"
 # One directory per job, so a copy left behind by a job that was killed is
 # never taken for this job's.
 CATALYST_STAGE_DIR = "/tmp/gs-catalyst-$SLURM_JOB_ID"
@@ -1108,7 +1124,7 @@ export CATALYST_LIB_DIR="{catalyst_lib_path}"
 # ParaView's lib must be on the library path: OSPRay loads its modules
 # (Embree, OpenVKL) from there at run time, and without them every reader
 # rank segfaults in OpenGL setup (#72).
-export LD_LIBRARY_PATH="{paraview_lib_path}:$LD_LIBRARY_PATH"
+export LD_LIBRARY_PATH="{paraview_lib_path}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}"
 
 unset DISPLAY
 export VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow
@@ -1156,24 +1172,8 @@ EXE_SIM="{bin_path}/gray-scott"
 EXE_STAGE="{bin_path}/analysis-reader"
 OUTPUT_DIR="{output_dir}"
 
-# Ensure a clean slate for SST contact files
-rm -f $OUTPUT_DIR/data/*.sst
-
-mkdir -p $OUTPUT_DIR/data
-lfs setstripe -c -1 $OUTPUT_DIR/data
+mkdir -p $OUTPUT_DIR
 cd $OUTPUT_DIR
-# Timer directories an earlier job left unreduced (its reduction failed or
-# never ran) are set aside, so this job's reduction never takes them for this
-# job's: the Catalyst timers carry no run record to check.
-for d in reader_timers catalyst_timers; do
-    if [ -d $OUTPUT_DIR/$d ]; then
-        # Unique, so a requeued job (same ID) never moves it inside an
-        # earlier set-aside directory.
-        aside=$OUTPUT_DIR/$d.before$SLURM_JOB_ID.$(date +%s)
-        mv $OUTPUT_DIR/$d $aside && echo "Set aside an earlier job's $d/ as $(basename $aside)"
-    fi
-done
-
 # A stuck shutdown no longer needs a watchdog: both programs write their
 # results and timings first, then give teardown teardown_timeout_s seconds
 # (default 300) before exiting with status 0 (#75).
@@ -1212,6 +1212,29 @@ for i in $(seq 121); do
     echo "Waiting for reduction job $LOCK_JOB of an earlier run to finish ($i)"
     sleep 30
 done
+# After the wait: the reduction of an earlier data run deletes data/.
+# Ensure a clean slate for SST contact files.
+rm -f $OUTPUT_DIR/data/*.sst
+mkdir -p $OUTPUT_DIR/data
+lfs setstripe -c -1 $OUTPUT_DIR/data
+# Timer directories an earlier job left unreduced (its reduction failed or
+# never ran) are set aside, so this job's reduction never takes them for this
+# job's: the Catalyst timers carry no run record to check. Only after the wait
+# above: a reduction still running reads, archives and deletes these
+# directories.
+for d in reader_timers catalyst_timers; do
+    if [ -d $OUTPUT_DIR/$d ]; then
+        # Unique, so a requeued job (same ID) never moves it inside an
+        # earlier set-aside directory.
+        aside=$OUTPUT_DIR/$d.before$SLURM_JOB_ID.$(date +%s)
+        if ! mv $OUTPUT_DIR/$d $aside; then
+            echo "JOB ABORTED: could not set an earlier job's $d/ aside."
+            exit 1
+        fi
+        echo "Set aside an earlier job's $d/ as $(basename $aside)"
+    fi
+done
+{ascent_image_times}
 # Which build made every library the two programs load (written only now, once
 # this job owns the run directory, so the report and the measurements beside
 # it always belong to the same job; the report also names its job): per program, each
@@ -1879,6 +1902,17 @@ if [ -n "${{RUN_JOB_ID:-}}" ] && [ -n "$OWNER_RUN" ] && [ "$OWNER_RUN" != "$RUN_
     echo "Job $OWNER_RUN, a later run, owns $OUTPUT_DIR; this reduction (for job $RUN_JOB_ID) does nothing."
     exit 0
 fi
+# By hand, the job has to be named: this directory may hold the measurements
+# of several, and one job's must not be taken for another's. Only a run from
+# before run_job.txt has no job to name.
+if [ -z "${{RUN_JOB_ID:-}}" ] && [ -e $OUTPUT_DIR/run_job.txt ]; then
+    echo "RUN_JOB_ID is not set; not reducing. The last job here was ${{OWNER_RUN:-unknown}}."
+    echo "Once it has ended, and if its log has a 'PHASE run_start' line, use:"
+    echo "  sbatch --export=ALL,RUN_JOB_ID=${{OWNER_RUN:-<run job>}} $OUTPUT_DIR/reduce.sbat"
+    echo "Without that line it measured nothing, and this would clear an earlier job's"
+    echo "results: sites/shaheen/README.md, \"Reducing a run again\", says what to do."
+    exit 1
+fi
 {data_cleanup}
 # Archive a directory atomically: write the archive under a temporary name,
 # rename it, then remove the directory.
@@ -1893,9 +1927,11 @@ archive() {{
 # older results fall back to the telemetry's <id>_tel_job.txt). If it is
 # not this reduction's job, clear every measurement export first, before
 # anything can fail or exit, so this job never ends up beside an earlier
-# job's summary or CSVs. Without RUN_JOB_ID (a reduction run by hand) the
-# exports are taken as this job's.
+# job's summary or CSVs. Without RUN_JOB_ID (a run from before run_job.txt)
+# the exports are taken as this job's. The Ascent CSV is always made again
+# from its job's own log (5. below), so it is cleared for every reduction.
 OWN_EXPORTS=1
+rm -f "{results_dir}/{id}_ascent.csv"
 if [ -n "${{RUN_JOB_ID:-}}" ]; then
     OWNER=$(cat "{results_dir}/{id}_reduced_job.txt" 2>/dev/null \\
         || cat "{results_dir}/{id}_tel_job.txt" 2>/dev/null)
@@ -1949,7 +1985,7 @@ done
 # run record names a job other than this reduction's: that directory is then
 # neither reduced nor exported, and the earlier job's exports are removed, so
 # this job's results never carry another job's measurements. Without
-# RUN_JOB_ID (a reduction run by hand), and for records from before
+# RUN_JOB_ID (a run from before run_job.txt), and for records from before
 # slurm_job_id, everything is taken as before.
 other_job() {{
     [ -n "${{RUN_JOB_ID:-}}" ] && [ -f "$1" ] && grep -q slurm_job_id "$1" \\
@@ -2007,6 +2043,18 @@ if [ -d "$OUTPUT_DIR/catalyst_timers" ]; then
     else
         echo "Reduction of catalyst_timers failed; catalyst_timers/ kept."
     fi
+fi
+
+# 5. Ascent image write times (ascent_timers.py; empty, not 0, from an Ascent
+#    without the image-times patch). The log carries its job's ID and stays
+#    where the run wrote it: one small file, never archived, so no other
+#    job's times can be taken for this one's.
+ASCENT_LOG=$OUTPUT_DIR/ascent_images_${{RUN_JOB_ID:-none}}.txt
+if [ -f "$ASCENT_LOG" ]; then
+    echo "Reducing $ASCENT_LOG..."
+    python "$(dirname "$REDUCE")/ascent_timers.py" "$ASCENT_LOG" \\
+        "$OUTPUT_DIR/data" "{results_dir}/{id}_ascent.csv" \\
+        || echo "Reduction of $ASCENT_LOG failed."
 fi
 
 {telemetry_reduce}echo "PHASE reduce_end $(date +%s.%N)"
@@ -2076,8 +2124,8 @@ srun --overlap --network=no_vni --mpi=none \\
     --output=$TEL/sampler.log --error=$TEL/sampler.log \\
     {repo_path}/Miniapps/gray-scott/sites/shaheen/2026-WOIV-scripts/node_sampler.sh $TEL/nodes 1 &
 TEL_PID=$!
-# Out of the job table, so the launch's `wait -n` (bash 4.4 cannot name
-# PIDs) never takes the sampler for an application step.
+# Out of the job table: the sampler is not one of the run's steps, and
+# TELEMETRY_STOP ends it by PID.
 disown $TEL_PID
 {idle_baseline}# Cray MPICH's NIC counters for MPI traffic (the simulation's halos and
 # collectives): a summary over the job's NICs (min, mean, max) printed to
@@ -2149,7 +2197,7 @@ sleep {seconds}
 echo "PHASE idle_end $(date +%s.%N)"
 """
 
-TELEMETRY_REDUCE = """# 5. Telemetry (--telemetry): Slurm's step accounting, once the run's steps
+TELEMETRY_REDUCE = """# 6. Telemetry (--telemetry): Slurm's step accounting, once the run's steps
 #    are final (the database lags about a minute), then a summary and an
 #    archive of the per-node samples.
 # The run's job passes its ID (RUN_JOB_ID); to rerun by hand, use
@@ -2301,11 +2349,21 @@ CMD_INTRANSIT = """srun --exclusive --propagate=NOFILE --hint=nomultithread --ki
 # Two srun steps, one per program, sharing the job's VNI so SST can connect
 # across steps (--network=job_vni; #72). Each step gets its own nodes. The
 # run's status is the first non-zero of the two.
-CMD_INTRANSIT_STEPS = """srun --network=job_vni --exclusive --propagate=NOFILE --hint=nomultithread \\
+CMD_INTRANSIT_STEPS = """# Which step ends first? Each srun alone holds the write end of a pipe (7 the
+# simulation's, 8 the reader's); when it is gone, however it ended, the Bash
+# subshell reading that pipe writes the step's name to fd 9. No polling with
+# read -t: Bash can lose its timer and then waits for ever (AGENTS.md). No
+# wait -n: Bash 4.4 (Shaheen) and 5.1 miss a step that a signal ended before
+# the call. The subshells sleep, and no program starts on a node that runs
+# ranks.
+exec 9<> <(:)
+exec 7> >(read -r _; echo simulation >&9)
+exec 8> >(exec 7>&-; read -r _; echo reader >&9)
+srun --network=job_vni --exclusive --propagate=NOFILE --hint=nomultithread \\
     --nodes={sim_nodes} --ntasks={sim_ranks} --ntasks-per-node={mpi_per_node} --cpus-per-task={sim_cpus} --mem-bind=v,local --cpu-bind=threads \\
     $EXE_SIM \\
     --logging-level={logging_level} \\
-    --settings-file=$OUTPUT_DIR/settings.json &
+    --settings-file=$OUTPUT_DIR/settings.json 8>&- 9>&- &
 SIM_PID=$!
 srun --network=job_vni --exclusive --propagate=NOFILE {reader_hint} \\
     --nodes={stage_nodes} --ntasks={stage_ranks} --ntasks-per-node=8 {reader_cpus} --mem-bind=v,local --cpu-bind=threads \\
@@ -2316,17 +2374,27 @@ srun --network=job_vni --exclusive --propagate=NOFILE {reader_hint} \\
     --block-mode repartition \\
     --engine SST \\
     --mpi-split-color=1 \\
-    --adios-verbose 0 &
+    --adios-verbose 0 7>&- 9>&- &
 STAGE_PID=$!
+exec 7>&- 8>&-
+read -r -u 9 FIRST
+exec 9>&-
 # Like --kill-on-bad-exit for MPMD: if the first step to end failed, stop the
 # other, which would otherwise wait for its peer until the time limit.
-wait -n; FIRST_RC=$?
-if [ $FIRST_RC -ne 0 ]; then
-    echo "A step failed with status $FIRST_RC; stopping the other step."
-    kill $SIM_PID $STAGE_PID 2>/dev/null
+stop_other() {{
+    [ $1 -eq 0 ] && return
+    echo "The $FIRST step failed with status $1; stopping the other step."
+    kill $2 2>/dev/null
+}}
+if [ "$FIRST" = simulation ]; then
+    wait $SIM_PID; SIM_RC=$?
+    stop_other $SIM_RC $STAGE_PID
+    wait $STAGE_PID; STAGE_RC=$?
+else
+    wait $STAGE_PID; STAGE_RC=$?
+    stop_other $STAGE_RC $SIM_PID
+    wait $SIM_PID; SIM_RC=$?
 fi
-wait $SIM_PID; SIM_RC=$?
-wait $STAGE_PID; STAGE_RC=$?
 echo "Simulation exit status: $SIM_RC, reader exit status: $STAGE_RC"
 ( exit $(( SIM_RC != 0 ? SIM_RC : STAGE_RC )) )
 """
@@ -2353,6 +2421,58 @@ def reader_overwrites(exp):
     )
 
 
+# Per results directory: {configuration: [its repeats' directories]}.
+_REPEAT_DIRS = {}
+
+
+def check_repeats_launched_alike(results_dir, exp):
+    """Refuse a run launched unlike its configuration's runs in results_dir.
+
+    corpus_index.py summarises a configuration's runs together, whatever
+    --repeats made them. The configuration is found by its rule: repeat_of,
+    or the run ID without _rNN.
+    """
+    config = exp.get("repeat_of") or re.sub(r"_r\d{2,}$", "", exp["id"])
+    # One listing for all runs: the directory holds thousands, on Lustre.
+    if results_dir not in _REPEAT_DIRS:
+        dirs = {}
+        if os.path.isdir(results_dir):
+            for name in sorted(os.listdir(results_dir)):
+                dirs.setdefault(re.sub(r"_r\d{2,}$", "", name), []).append(name)
+        _REPEAT_DIRS[results_dir] = dirs
+    for name in _REPEAT_DIRS[results_dir].get(config, []):
+        path = os.path.join(results_dir, name, "settings.json")
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path) as f:
+                settings = json.load(f)
+        except ValueError as err:
+            raise SystemExit(
+                f"{path} cannot be parsed ({err}), so {exp['id']} cannot be "
+                "checked against it. Repair or move that run's directory."
+            )
+        stage = settings.get("catalyst_stage") or {}
+        for key, then, now in (
+            (
+                "catalyst_stage",
+                stage.get("enabled", False),
+                catalyst_stage(exp)["enabled"],
+            ),
+            (
+                "fixed_addresses",
+                settings.get("fixed_addresses", False),
+                fixed_addresses(exp),
+            ),
+        ):
+            if then != now:
+                raise SystemExit(
+                    f"{path} has {key} {then}; {exp['id']} would have {now}, and runs "
+                    "of one configuration must be launched alike. Use another "
+                    "--results-dir."
+                )
+
+
 def check_settings_unchanged(output_dir, exp):
     """Refuse to regenerate a run with different recorded settings.
 
@@ -2371,6 +2491,7 @@ def check_settings_unchanged(output_dir, exp):
         ("adios_endstep_barrier", False, ADIOS_ENDSTEP_BARRIER),
         ("catalyst_lib_path", LEGACY_CATALYST_LIB_PATH, CATALYST_LIB_PATH),
         ("catalyst_stage", {"enabled": False}, catalyst_stage(exp)),
+        ("fixed_addresses", False, fixed_addresses(exp)),
     ]
     if exp["type"] == "intransit":
         checks += [
@@ -2514,6 +2635,27 @@ def ascent_renders(exp):
     )
 
 
+# Ascent renders and saves an image in one filter, so its own timings cannot
+# tell the two apart. An Ascent with patches/ascent-0.9.6-image-times.patch
+# appends each image's encode and write time to this file (#255); any other
+# ignores the variable. Only the rank that saves the images writes (rank 0).
+# One file per job, emptied first: a requeued job keeps its ID, and Ascent
+# appends. The times are optional: if the file cannot be emptied or made (no
+# inodes left), the run renders without it, and has no <id>_ascent.csv. Only
+# an earlier attempt's file that cannot be removed either stops the job: its
+# times would be taken for this one's.
+ASCENT_IMAGE_TIMES = """export ASCENT_IMAGE_TIMES=$OUTPUT_DIR/ascent_images_$SLURM_JOB_ID.txt
+if ! : > $ASCENT_IMAGE_TIMES; then
+    if ! rm -f $ASCENT_IMAGE_TIMES; then
+        echo "JOB ABORTED: could not empty or remove $ASCENT_IMAGE_TIMES."
+        exit 1
+    fi
+    echo "WARNING: could not write $ASCENT_IMAGE_TIMES; this run's image write times are not recorded."
+    unset ASCENT_IMAGE_TIMES
+fi
+"""
+
+
 def reader_env(exp):
     """Environment for an in transit run's reader srun (see above).
 
@@ -2537,16 +2679,22 @@ def reader_env(exp):
             )
     env = env + " " + READER_MALLOC_ENV
     if catalyst_stage(exp)["enabled"]:
-        # PREFER_ENV puts CATALYST_IMPLEMENTATION_PATHS before the reader's
-        # catalyst_load/search_paths (catalyst_lib_path, the Lustre install);
-        # CATALYST_LIB_DIR is where the Catalyst scripts find ParaView's
-        # plugins; LD_LIBRARY_PATH (with GS_READER_RUNPATH) the libraries.
-        lib = CATALYST_STAGE_DIR + "/lib"
-        env += (
-            f" CATALYST_IMPLEMENTATION_PREFER_ENV=1 CATALYST_IMPLEMENTATION_PATHS={lib}/catalyst"
-            f" CATALYST_LIB_DIR={lib}/catalyst LD_LIBRARY_PATH={lib}:$LD_LIBRARY_PATH"
-        )
+        env += " " + stage_env()
     return env
+
+
+def stage_env():
+    """Environment that makes a program load ParaView from the staged copy."""
+    # PREFER_ENV puts CATALYST_IMPLEMENTATION_PATHS before the program's
+    # catalyst_load/search_paths (catalyst_lib_path, the Lustre install);
+    # CATALYST_LIB_DIR is where the Catalyst scripts find ParaView's
+    # plugins; LD_LIBRARY_PATH (with GS_READER_RUNPATH or GS_SIM_RUNPATH)
+    # the libraries.
+    lib = CATALYST_STAGE_DIR + "/lib"
+    return (
+        f"CATALYST_IMPLEMENTATION_PREFER_ENV=1 CATALYST_IMPLEMENTATION_PATHS={lib}/catalyst"
+        f" CATALYST_LIB_DIR={lib}/catalyst LD_LIBRARY_PATH={lib}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}"
+    )
 
 
 def catalyst_stage_tarball():
@@ -2583,8 +2731,8 @@ def catalyst_stage_tarball():
 
 _STAGE_CACHE = {}
 
-# The reader that staged runs use (--bin-path), set in __main__.
-READER_BIN_PATH = None
+# The programs that staged runs use (--bin-path), set in __main__.
+STAGED_BIN_PATH = None
 
 
 def check_bin_path_builds(bin_path, allow_mixed):
@@ -2630,19 +2778,19 @@ def check_bin_path_builds(bin_path, allow_mixed):
     )
 
 
-def check_reader_runpath():
-    """Refuse to stage for a reader whose library path is a DT_RPATH.
+def check_runpath(program, option):
+    """Refuse to stage for a program whose library path is a DT_RPATH.
 
     Its DT_RPATH names the Lustre install and is searched before
     LD_LIBRARY_PATH, so part of ParaView would still load from Lustre while
-    the settings say the run was staged. Build it with GS_READER_RUNPATH=ON.
+    the settings say the run was staged. Build it with `option`=ON.
     """
-    if "runpath" in _STAGE_CACHE:
+    if ("runpath", program) in _STAGE_CACHE:
         return
-    reader = os.path.join(READER_BIN_PATH or "", "analysis-reader")
+    path = os.path.join(STAGED_BIN_PATH or "", program)
     try:
         dynamic = subprocess.run(
-            ["readelf", "-d", reader],
+            ["readelf", "-d", path],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             universal_newlines=True,
@@ -2650,39 +2798,66 @@ def check_reader_runpath():
         ).stdout
     except (OSError, subprocess.CalledProcessError) as err:
         raise SystemExit(
-            f"--catalyst-stage: cannot read {reader}'s dynamic section ({err})"
+            f"--catalyst-stage: cannot read {path}'s dynamic section ({err})"
         )
     if "(RUNPATH)" not in dynamic:
         raise SystemExit(
-            f"--catalyst-stage: {reader} has no DT_RUNPATH; rebuild it with "
-            "-DGS_READER_RUNPATH=ON, or its DT_RPATH loads ParaView from Lustre"
+            f"--catalyst-stage: {path} has no DT_RUNPATH; rebuild it with "
+            f"-D{option}=ON, or its DT_RPATH loads ParaView from Lustre"
         )
-    _STAGE_CACHE["runpath"] = True
+    _STAGE_CACHE[("runpath", program)] = True
+
+
+def fixed_addresses(exp):
+    """--fixed-addresses applies to every measured run but Paper 1's (as run,
+    #71). The initialisations are not timed, and Paper 1 restarts from some."""
+    return (
+        FIXED_ADDRESSES
+        and exp.get("paper") != "paper1"
+        and exp["workload"] != "initialization"
+    )
+
+
+def wrap_programs(command, wrapper):
+    """The launch command with `wrapper` in front of both programs."""
+    return re.sub(r"(?m)^    (?=.*\$EXE_(?:SIM|STAGE) \\$)", f"    {wrapper} ", command)
+
+
+def staged_nodes(exp):
+    """How many nodes a staged run copies ParaView to."""
+    return exp["sim_nodes"] if exp["type"] == "inline" else exp["stage_nodes"]
 
 
 def catalyst_stage(exp):
     """The run's catalyst_stage record: {"enabled": False}, or the stage.
 
-    Only in transit Catalyst readers are staged, and never Paper 1's jobs
-    (as run, #71). The copy goes to the reader nodes alone, which the MPMD
-    launch places last. The two-step launch does not fix the reader's nodes,
-    so its runs are not staged, and their settings say so.
+    In transit Catalyst readers are staged, and with --catalyst-stage-inline
+    inline Catalyst runs too; never Paper 1's jobs (as run, #71). The copy
+    goes to the reader nodes alone, which the MPMD launch places last, or to
+    all of an inline run's nodes. The two-step launch does not fix the
+    reader's nodes, so its runs are not staged, and their settings say so.
     """
-    if (
-        CATALYST_STAGE == "off"
-        or exp["type"] != "intransit"
-        or exp.get("paper") == "paper1"
-        or not exp.get("stage_pipeline", "").startswith("catalyst_")
-        or exp.get("launch") == "steps"
-    ):
+    if CATALYST_STAGE == "off" or exp.get("paper") == "paper1":
+        return {"enabled": False}
+    inline = exp["type"] == "inline"
+    if inline:
+        staged = CATALYST_STAGE_INLINE and exp["backend"] == "catalyst"
+    else:
+        staged = (
+            exp["type"] == "intransit"
+            and exp.get("stage_pipeline", "").startswith("catalyst_")
+            and exp.get("launch") != "steps"
+        )
+    if not staged:
         return {"enabled": False}
     # By name, ParaView finds the AcceleratedAlgorithms plugin only in the
     # install it was built in; a staged isosurface needs the script to load
     # it by path from CATALYST_LIB_DIR (#126).
     if (
-        exp["stage_pipeline"] == "catalyst_isosurface"
-        and "CATALYST_LIB_DIR" not in CATALYST_ISOSURFACE_TEMPLATE
-    ):
+        "isosurface" in exp["workload"]
+        if inline
+        else exp["stage_pipeline"] == "catalyst_isosurface"
+    ) and "CATALYST_LIB_DIR" not in CATALYST_ISOSURFACE_TEMPLATE:
         raise SystemExit(
             f"{exp['id']}: a staged isosurface needs the plugin loaded by path "
             "from CATALYST_LIB_DIR (#126); merge it first"
@@ -2690,9 +2865,12 @@ def catalyst_stage(exp):
     method = CATALYST_STAGE
     if method == "auto":
         method = (
-            "sbcast" if exp["stage_nodes"] >= CATALYST_STAGE_SBCAST_MIN_NODES else "tar"
+            "sbcast" if staged_nodes(exp) >= CATALYST_STAGE_SBCAST_MIN_NODES else "tar"
         )
-    check_reader_runpath()
+    if inline:
+        check_runpath("gray-scott", "GS_SIM_RUNPATH")
+    else:
+        check_runpath("analysis-reader", "GS_READER_RUNPATH")
     tarball, sha256 = catalyst_stage_tarball()
     return {
         "enabled": True,
@@ -2743,7 +2921,17 @@ if [ -z "$SIM_NODELIST" ] || [ -z "$STAGE_NODELIST" ] || [ -z "$STAGE_NODE1" ]; 
 fi
 """
 
-# Run on each reader node once the tarball is in the stage directory: check
+# A staged inline run copies to every node of the job.
+STAGE_NODELISTS_INLINE = """# --- Catalyst staging: every node of this inline run ---
+STAGE_NODELIST=$SLURM_JOB_NODELIST
+STAGE_NODE1=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n 1)
+if [ -z "$STAGE_NODELIST" ] || [ -z "$STAGE_NODE1" ]; then
+    echo "JOB ABORTED: could not read the job's nodes ($SLURM_JOB_NODELIST)."
+    exit 1
+fi
+"""
+
+# Run on each staged node once the tarball is in the stage directory: check
 # its bytes against the recorded sha256 (the tarball could have changed since
 # generation), unpack it, and check the copy holds Catalyst's libraries (a
 # copy without them would not fail the run: the loader would quietly take
@@ -2761,7 +2949,7 @@ STAGE_UNPACK = (
 STAGE_SETUP_TAR = """# --- Catalyst node-local staging (--catalyst-stage tar) ---
 CATALYST_STAGE_DIR={dir}
 ST0=$(date +%s.%N); echo "PHASE stage_start $ST0"
-# Each reader node copies the tarball from Lustre and unpacks it.
+# Each staged node copies the tarball from Lustre and unpacks it.
 if ! {srun} bash -c "{mkdir} && cp {tarball} $CATALYST_STAGE_DIR/stage.tar && {unpack}"; then
     echo "JOB ABORTED: staging {tarball} to $CATALYST_STAGE_DIR failed."
     {srun} rm -rf -- $CATALYST_STAGE_DIR
@@ -2773,9 +2961,9 @@ STAGE_SETUP_SBCAST = """# --- Catalyst node-local staging (--catalyst-stage sbca
 CATALYST_STAGE_DIR={dir}
 ST0=$(date +%s.%N); echo "PHASE stage_start $ST0"
 # sbcast copies to a job step's nodes. A step that only sleeps holds the
-# reader nodes and writes its step ID, so the tarball reaches those nodes
+# staged nodes and writes its step ID, so the tarball reaches those nodes
 # alone; then each unpacks its copy.
-# sbcast does not create the directory it writes to, so every reader node
+# sbcast does not create the directory it writes to, so every staged node
 # makes it first, in a step of its own that must finish before the copy.
 STEP_FILE=$OUTPUT_DIR/stage_step.$SLURM_JOB_ID
 rm -f $STEP_FILE
@@ -2800,7 +2988,7 @@ if [ $STAGE_OK != 1 ]; then
 fi
 """
 
-# After either method: the copy's time and what the reader resolves from the
+# After either method: the copy's time and what the program resolves from the
 # stage, beside the results (the telemetry's ldd.txt and env.txt show the
 # job-wide environment, which names the Lustre install).
 STAGE_RECORD = """ST1=$(date +%s.%N); echo "PHASE stage_end $ST1"
@@ -2808,14 +2996,14 @@ STAGE_RECORD = """ST1=$(date +%s.%N); echo "PHASE stage_end $ST1"
     echo "catalyst_stage {method}: $CATALYST_STAGE_DIR from {tarball} (sha256 {sha256})"
     echo "stage_start $ST0"
     echo "stage_end $ST1"
-    echo "reader nodes $STAGE_NODELIST"
-    echo "== ldd of the reader on a reader node, the stage first on LD_LIBRARY_PATH"
-    {srun1} env LD_LIBRARY_PATH=$CATALYST_STAGE_DIR/lib:$LD_LIBRARY_PATH ldd $EXE_STAGE
+    echo "{program} nodes $STAGE_NODELIST"
+    echo "== ldd of the {program} on one of its nodes, the stage first on LD_LIBRARY_PATH"
+    {srun1} env LD_LIBRARY_PATH=$CATALYST_STAGE_DIR/lib${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}} ldd ${exe}
 }} > "{results_dir}/{id}_stage.txt" 2>&1
 """
 
 STAGE_CLEANUP = """# Remove the node-local copy, so the next job on these nodes starts clean.
-{srun} rm -rf -- $CATALYST_STAGE_DIR || echo "Could not remove $CATALYST_STAGE_DIR on every reader node"
+{srun} rm -rf -- $CATALYST_STAGE_DIR || echo "Could not remove $CATALYST_STAGE_DIR on every staged node"
 """
 
 
@@ -2824,13 +3012,19 @@ def stage_scripts(exp, results_dir):
     stage = catalyst_stage(exp)
     if not stage["enabled"]:
         return "", ""
-    srun = STAGE_SRUN.format(stage_nodes=exp["stage_nodes"], nodelist="$STAGE_NODELIST")
+    inline = exp["type"] == "inline"
+    srun = STAGE_SRUN.format(stage_nodes=staged_nodes(exp), nodelist="$STAGE_NODELIST")
     srun1 = STAGE_SRUN.format(stage_nodes=1, nodelist="$STAGE_NODE1")
     template = STAGE_SETUP_SBCAST if stage["method"] == "sbcast" else STAGE_SETUP_TAR
-    setup = (
-        STAGE_NODELISTS.format(
+    nodelists = (
+        STAGE_NODELISTS_INLINE
+        if inline
+        else STAGE_NODELISTS.format(
             sim_nodes=exp["sim_nodes"], stage_nodes=exp["stage_nodes"]
         )
+    )
+    setup = (
+        nodelists
         + template.format(
             dir=stage["dir"],
             tarball=stage["tarball"],
@@ -2843,6 +3037,8 @@ def stage_scripts(exp, results_dir):
             tarball=stage["tarball"],
             sha256=stage["sha256"],
             srun1=srun1,
+            program="simulation" if inline else "reader",
+            exe="EXE_SIM" if inline else "EXE_STAGE",
             results_dir=results_dir,
             id=exp["id"],
         )
@@ -2937,6 +3133,10 @@ def run_settings(exp, output_dir, copied_files, args, stage_preflight=True):
     # keeps it out of the timed repeats' medians.
     if exp.get("counters"):
         config["counters"] = True
+    # Started without address randomization (--fixed-addresses): not to be
+    # compared with a run that was not. Written only when on.
+    if fixed_addresses(exp):
+        config["fixed_addresses"] = True
 
     if is_init:
         config["output_type"] = "none"
@@ -3715,11 +3915,10 @@ def generate_scripts(args):
     # Repeats (REPEATS): every measured run except Paper 1's becomes
     # <id>_r01 ... <id>_rNN, each its own results directory and job; the
     # initialisations stay single (the repeats share their checkpoint).
-    # getattr: sites/kw61316/run_generator_locally.py builds its own args.
-    repeats = getattr(args, "repeats", 1)
+    repeats = args.repeats
     # --counters (#254) adds one more repeat, r<repeats+1>, carrying perf
     # stat and DXT; the timed repeats r01..r<repeats> stay as they are.
-    counters = getattr(args, "counters", False)
+    counters = args.counters
     if repeats > 1 or getattr(args, "repeats_always_suffix", False) or counters:
         expanded = []
         for exp in EXPERIMENTS:
@@ -3803,6 +4002,7 @@ def generate_scripts(args):
     for exp in EXPERIMENTS:
         if exp["workload"] != "initialization":
             check_settings_unchanged(f"{args.results_dir}/{exp['id']}", exp)
+            check_repeats_launched_alike(args.results_dir, exp)
 
     # The install the storage probe times (job_storage_probe.py): ParaView's,
     # <install>/lib/catalyst -> <install>, the tree every Catalyst run loads.
@@ -3887,14 +4087,16 @@ def generate_scripts(args):
             reader_hint="" if reader_smt(exp) else "--hint=nomultithread",
         )
 
+        if staged and exp["type"] == "inline":
+            command = command.replace(
+                "    $EXE_SIM \\\n", f"    env {stage_env()} \\\n    $EXE_SIM \\\n"
+            )
         if exp.get("counters"):
             # perf stat around each rank of both programs (perf_rank_wrap.sh).
-            command = command.replace(
-                "    $EXE_SIM \\\n", "    $GS_SCRIPTS/perf_rank_wrap.sh $EXE_SIM \\\n"
-            ).replace(
-                "    $EXE_STAGE \\\n",
-                "    $GS_SCRIPTS/perf_rank_wrap.sh $EXE_STAGE \\\n",
-            )
+            command = wrap_programs(command, "$GS_SCRIPTS/perf_rank_wrap.sh")
+        if fixed_addresses(exp):
+            # Outermost: the personality is inherited by what it starts.
+            command = wrap_programs(command, FIXED_ADDRESSES_LAUNCH)
         # Idle baseline length (#254): 30 s up to IDLE_SHORT_ABOVE_NODES nodes,
         # 10 s above, unless --idle-baseline-s says otherwise. On 8 Dec 2026
         # (12 nodes, two runs) the first 10 s gave 0.989x and 1.005x the 30 s
@@ -3951,7 +4153,8 @@ def generate_scripts(args):
                     if args.no_darshan
                     else f"--preload {args.darshan_prefix}/lib/libdarshan.so "
                 )
-                + ("--extra counters=on " if exp.get("counters") else ""),
+                + ("--extra counters=on " if exp.get("counters") else "")
+                + ("--extra fixed_addresses=on " if fixed_addresses(exp) else ""),
                 idle_baseline=SAMPLER_READY
                 + (IDLE_BASELINE.format(seconds=idle_s) if idle_s > 0 else ""),
                 darshan_start=(
@@ -3976,6 +4179,7 @@ def generate_scripts(args):
             gallium_driver="softpipe" if exp.get("paper") == "paper1" else "llvmpipe",
             mesa_cache_line="" if exp.get("paper") == "paper1" else MESA_CACHE_LINE,
             inline_viz_env=inline_viz_env(exp, args.telemetry),
+            ascent_image_times=ASCENT_IMAGE_TIMES if ascent_renders(exp) else "",
         )
 
         reduce_content = REDUCE_TEMPLATE.format(
@@ -4021,7 +4225,10 @@ def generate_scripts(args):
     )
 
 
-if __name__ == "__main__":
+def build_parser():
+    """The command line. sites/kw61316/run_generator_locally.py takes its
+    options from here too, at their defaults. It does not run the block below,
+    so a value computed there, as with_kombyne is, must be set there as well."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo-path", required=True)
     parser.add_argument(
@@ -4124,10 +4331,24 @@ if __name__ == "__main__":
         "--catalyst-stage",
         choices=("off", "tar", "sbcast", "auto"),
         default=CATALYST_STAGE,
-        help="Copy ParaView's lib/ to node-local /tmp on the in transit Catalyst reader nodes and load it "
-        "from there: tar (each node reads the tarball from Lustre), sbcast (Slurm fans it out), auto "
-        f"(sbcast from {CATALYST_STAGE_SBCAST_MIN_NODES} reader nodes). Needs a reader built with "
+        help="Copy ParaView's lib/ to node-local /tmp on the in transit Catalyst reader nodes (inline runs: "
+        "--catalyst-stage-inline) and load it from there: tar (each node reads the tarball from Lustre), sbcast (Slurm fans it out), auto "
+        f"(sbcast from {CATALYST_STAGE_SBCAST_MIN_NODES} nodes to copy to). Needs a reader built with "
         "GS_READER_RUNPATH=ON and the tarball from build-catalyst-stage.sh (default off)",
+    )
+    parser.add_argument(
+        "--catalyst-stage-inline",
+        action="store_true",
+        default=CATALYST_STAGE_INLINE,
+        help="With --catalyst-stage, stage the inline Catalyst runs too, on all their nodes. Needs "
+        "gray-scott built with GS_SIM_RUNPATH=ON (default off)",
+    )
+    parser.add_argument(
+        "--fixed-addresses",
+        action="store_true",
+        default=FIXED_ADDRESSES,
+        help="Start both programs without address space randomization (setarch -R), so all ranks get "
+        "nearly the same stack address and one unlucky rank no longer holds up a run; do not mix with runs made without it (default off)",
     )
     parser.add_argument(
         "--transit-data-overwrite",
@@ -4202,6 +4423,11 @@ if __name__ == "__main__":
         help="generate even if the --bin-path programs mix OpenMP runtimes, MPI "
         "libraries or compilers (every job still warns); for a deliberate A/B only",
     )
+    return parser
+
+
+if __name__ == "__main__":
+    parser = build_parser()
     args = parser.parse_args()
     # The jobs cd into their run directory before using these paths, so a
     # relative --results-dir would resolve from there, not from here.
@@ -4234,7 +4460,13 @@ if __name__ == "__main__":
     READER_SMT = args.reader_smt
     CATALYST_STAGE = args.catalyst_stage
     TRANSIT_DATA_OVERWRITE = args.transit_data_overwrite
-    READER_BIN_PATH = args.bin_path
+    CATALYST_STAGE_INLINE = args.catalyst_stage_inline
+    FIXED_ADDRESSES = args.fixed_addresses
+    if CATALYST_STAGE_INLINE and CATALYST_STAGE == "off":
+        parser.error(
+            "--catalyst-stage-inline needs --catalyst-stage tar, sbcast or auto"
+        )
+    STAGED_BIN_PATH = args.bin_path
     check_bin_path_builds(args.bin_path, args.allow_mixed_builds)
     if args.repeats < 1 or args.repeats > 99:
         parser.error("--repeats must be between 1 and 99")

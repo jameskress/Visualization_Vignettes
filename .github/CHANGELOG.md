@@ -34,6 +34,11 @@ after this one keep the detailed notes from the local validation work.
   backend and reached the loop, and rank 0's first step and first output,
   in the simulation; the same six start-up marks in the in transit reader
   (#255).
+- A run with `kombyne` output stops with an error when Kombyne cannot be used
+  (no readable pipeline file, a failed start or an error it returns at a step); it used to
+  end with exit code 0 and no images. `ENABLE_KOMBYNE_STUB` builds the same
+  writer on the public Kombyne API stub, which loads `libkombyne.so` at run
+  time; the Kombyne-lite build is unchanged.
 - Docs written for people: a rewritten README, a getting-started guide, a
   tested Docker quick start, and `docs/in-situ-backends.md` (#49, #68, #87,
   #105).
@@ -61,6 +66,12 @@ after this one keep the detailed notes from the local validation work.
 - gs02 PostHocVsInSitu: the same pictures from .pvti files with pvbatch and
   in situ with Catalyst, drawn by one shared pipeline; the verdict checks
   the two match and reports bytes written and time to every picture (#186).
+- gs03 GuiToCatalyst: gs01's Catalyst picture built in the ParaView GUI on
+  one saved step and exported with File > Save Catalyst State; the
+  simulation runs the checked-in export and one this site's ParaView makes
+  from the saved state before the run, and the verdict checks both draw
+  gs01's picture on every rank count. The README shows the Ghost Cells
+  filter the GUI never asks for and the shading seams without it (#190).
 - gs05 DataReduction: Ascent and Catalyst save one slice every 100 steps
   instead of the whole grid; the verdict reads the slices back and checks
   they cover the plane once and match across rank counts and between the
@@ -89,6 +100,20 @@ after this one keep the detailed notes from the local validation work.
   programs its own install put there. Two gray-scott builds cannot use one
   prefix or build directory at the same time, and a record withholds values
   that look like a token, a password or a key, or whose names do (#182).
+- gs09 SpotCounting: a Catalyst script counts and measures the pattern's
+  spots in situ every 100 steps, with Threshold and Connectivity, and saves
+  two small tables; the verdict checks them against a recount from the saved
+  grid and between rank counts. The README shows what adding up per-rank
+  counts and leaving the ghost cells in would give (#274).
+- Shaheen and Ibex: `build-gs-catalyst.sh` builds Gray-Scott for these
+  vignettes against the site's ParaView 6.2.1 of December 2026, and
+  `MODULES-catalyst.sh` loads that build whatever the module's default is.
+  The Ibex files named the build before, and no longer loaded. On Ibex's
+  CPU nodes, `MODULES-ascent.sh` now finds its Open MPI and GCC, and
+  `build-gs-ascent.sh` builds the checkout it is in, not a fixed one; Shaheen
+  has a `MODULES-ascent.sh` too (#170).
+  On any machine, Gray-Scott's CMake now also refuses an ADIOS2 other than
+  ParaView's when ParaView's is installed apart from it (#182).
 
 **Regression suite and dashboard**
 - Baselines and recorded performance for ParaView 6.2.1 and VisIt 3.5.0 on
@@ -100,6 +125,10 @@ after this one keep the detailed notes from the local validation work.
   <https://jameskress.github.io/Visualization_Vignettes/dashboard/>, with drift
   warnings, a tool-version axis, like-for-like vignette revisions and retired
   configurations (#107, #112, #116).
+- On Shaheen and Ibex the Catalyst runs of the gsNN vignettes start with the
+  suite's own Python: the ParaView module's `PYTHONPATH` no longer stops the
+  launcher or the verdict, and Gray-Scott still gets it.
+  `python -E test_suite.py` now starts `run_tests.py` with `-E` too (#311).
 
 **Docker image and CI**
 - The image moves to ParaView 6.2.1, ADIOS2 `release_213` at 8d7270164 and
@@ -107,6 +136,13 @@ after this one keep the detailed notes from the local validation work.
 - CI runs only what a change can affect, runs pre-commit on changed files,
   and builds the arm64 image natively on GitHub's hosted arm64 runner, off
   the shared self-hosted runner (#58, #70, #89, #121, #129).
+- The image's Ubuntu base is pinned by digest, so a refreshed `ubuntu:22.04`
+  tag no longer forces a full rebuild; the digest is moved on purpose.
+- Everything under `/app` in the image is writable whatever `HOST_UID` is, so
+  vignettes also run in place there, not only from a copied folder.
+- Commits are scanned for passwords, tokens and keys (gitleaks), at commit
+  time by the pre-commit hooks and for every commit of a pull request in the
+  Lint job (#291).
 
 **Paper 2 tooling (Shaheen III)**
 - The experiment generator, orchestrator and large-run tools, with SST
@@ -200,6 +236,20 @@ carries the measurement behind each item below.
   and colour tables.
 
 ### Fixed
+- Gray-Scott and in situ vignette programs run from the build tree no longer
+  look for libraries in the current directory: CMake padded their library path
+  with empty entries. `cmake --install` now copies the built programs as they
+  are, so the installed in situ vignettes find their libraries. The site module
+  scripts and READMEs no longer leave an empty entry when `LD_LIBRARY_PATH`
+  was not set.
+- `is00_zeroCopyAdapter` failed on small fields with no defect: its memory check
+  counted Conduit's own code, loaded by the first publish, as growth, and read
+  a memory figure the kernel updates late. It now warms up first, reads the
+  exact figure and compares meshes held at the same time with real copies;
+  `--fault=copy`, `--fault=copy-one` and `--fault=leak` put each defect back to
+  show it is caught. A new GitHub-hosted
+  workflow builds and tests the in situ vignettes `is00` and `is01`, which no
+  CI job did before.
 - ParaView 6.2 compatibility, without changing a baseline: ex03 finds the
   contour normals under 6.2's `Gradients` name, ex05 accepts `CYCLE` as an int,
   and ex09 drops contour cells from blanked AMR cells, which 6.2's Contour no

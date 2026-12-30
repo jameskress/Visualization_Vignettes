@@ -18,6 +18,8 @@
 #   bp_check_install DIR    stop if any ELF file under DIR was built by another
 #                           compiler or needs another environment's OpenMP
 #                           runtime or MPI library
+#   bp_library_check REPORT ARGS...
+#                           library_provenance.py ARGS, its report to REPORT
 #   bp_write DIR COMPONENT SRC -- CONFIGURE ARGS...
 #                           write DIR/build-provenance.json (after
 #                           bp_check_install, whose result it includes);
@@ -78,6 +80,7 @@ BP_LOCKS=()
 BP_LOCK_OWNER=
 bp_unlock() {
     local lock
+    trap '' HUP INT TERM   # half way through it, a stop would leave a lock
     for lock in "${BP_LOCKS[@]}"; do
         # Not another build's, taken after somebody removed this one's.
         [ "$(cat "$lock/owner" 2>/dev/null)" = "$BP_LOCK_OWNER" ] || continue
@@ -86,12 +89,19 @@ bp_unlock() {
     done
     BP_LOCKS=()
 }
+bp_exit_on_stop() {
+    trap 'bp_stopped 129' HUP
+    trap 'bp_stopped 130' INT
+    trap 'bp_stopped 143' TERM
+}
+bp_stopped() {
+    bp_unlock   # not left to EXIT's trap, which this may have cut short
+    exit "$1"
+}
 bp_lock() {
-    local dir lock held
+    local dir lock held made stop=
     trap bp_unlock EXIT
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+    bp_exit_on_stop
     [ -n "$BP_LOCK_OWNER" ] \
         || BP_LOCK_OWNER="$(hostname) pid $$ since $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     for dir in "$@"; do
@@ -99,23 +109,48 @@ bp_lock() {
         for held in "${BP_LOCKS[@]}"; do
             [ "$held" != "$lock" ] || continue 2
         done
-        if ! mkdir "$lock"; then
+        # A stop between the mkdir and the list bp_unlock reads would leave
+        # the lock behind: this shell notes it and ends after both. The
+        # subshell ignores it, since Ctrl-C reaches mkdir too.
+        trap 'stop=129' HUP
+        trap 'stop=130' INT
+        trap 'stop=143' TERM
+        made=0
+        (
+            trap '' HUP INT TERM
+            mkdir "$lock" || exit 1
+            echo "$BP_LOCK_OWNER" > "$lock/owner" || { rm -rf "$lock"; exit 2; }
+        ) || made=$?
+        [ "$made" != 0 ] || BP_LOCKS+=("$lock")
+        bp_exit_on_stop
+        [ -z "$stop" ] || bp_stopped "$stop"
+        [ "$made" != 2 ] || bp_die "cannot write $lock/owner"
+        if [ "$made" != 0 ]; then
             [ -d "$lock" ] || bp_die "cannot make $lock"
             bp_die "$lock exists ($(cat "$lock/owner" 2>/dev/null || echo "no owner recorded")): another build is using this directory, or one was killed there. If none is running, remove $lock"
         fi
-        if ! echo "$BP_LOCK_OWNER" > "$lock/owner"; then
-            rm -rf "$lock"
-            bp_die "cannot write $lock/owner"
-        fi
-        BP_LOCKS+=("$lock")
     done
+}
+
+# bp_library_check REPORT ARGS...
+# library_provenance.py ARGS, its report to REPORT. This shell puts REPORT in
+# its place, as bp_write does its record: after kill -9 a python that still
+# runs then changes nothing in a prefix that may be another build's by now.
+bp_library_check() {
+    local report=$1 status=0
+    shift
+    bp_python "$BP_LIBPROV" "$@" --json "$report.new.$$" || status=$?
+    rm -f "$report.new.$$.tmp"  # of a report that could not be written
+    [ ! -f "$report.new.$$" ] || mv -f "$report.new.$$" "$report" || return 1
+    return "$status"
 }
 
 # bp_install BUILD PREFIX
 # cmake --install, after removing what an older build recorded in PREFIX: a
 # build that stops from here on must not leave that beside its own programs.
 bp_install() {
-    rm -f "$2/build-provenance.json" "$2/build-libraries.json" "$2/build-check.json"
+    rm -f "$2/build-provenance.json" "$2/build-libraries.json" "$2/build-check.json" \
+        "$2"/build-*.json.new.*
     cmake --install "$1"
 }
 
@@ -190,10 +225,9 @@ bp_check_prefix() {
 # bp_check_install DIR [ALLOW_REGEX]
 bp_check_install() {
     local dir=${1:?bp_check_install DIR [ALLOW_REGEX]}
-    local args=(--scan "$dir" --expect-compiler "gcc-$BP_GCC_MAJOR" --strict
-                --json "$dir/build-check.json")
+    local args=(--scan "$dir" --expect-compiler "gcc-$BP_GCC_MAJOR" --strict)
     [ -n "${2:-}" ] && args+=(--allow "$2")
-    bp_python "$BP_LIBPROV" "${args[@]}" \
+    bp_library_check "$dir/build-check.json" "${args[@]}" \
         || bp_die "$dir holds objects not built for gcc-$BP_GCC_MAJOR (see $dir/build-check.json)"
 }
 
@@ -210,11 +244,12 @@ bp_write() {
     mkdir -p "$dir"
     [ -z "${BP_MANIFEST:-}" ] || [ -f "$BP_MANIFEST" ] \
         || bp_die "no $BP_MANIFEST: nothing says which programs this build installed"
-    BP_MANIFEST=${BP_MANIFEST:-} \
+    local new=$dir/build-provenance.json.new.$$
+    BP_MANIFEST=${BP_MANIFEST:-} BP_OUT=$new \
     BP_DIR=$dir BP_COMP=$comp BP_SRC=$src BP_SCRIPT=$(readlink -f "${BASH_SOURCE[${#BASH_SOURCE[@]}-1]:-$0}") \
     BP_CC=$(cc --version 2>&1 | head -1) BP_CXX=$(CC --version 2>&1 | head -1) \
     BP_MODULES=$(module -t list 2>&1) BP_LOG=${BP_LOG:-} BP_GCC_MAJOR=$BP_GCC_MAJOR \
-    bp_python - "$@" <<'EOF'
+    bp_python - "$@" <<'EOF' || { rm -f "$new"; return 1; }
 import datetime, getpass, hashlib, json, os, re, socket, subprocess, sys
 
 # git finds the repository from the source directory alone: variables that
@@ -389,10 +424,9 @@ if os.path.exists(check):
     with open(check) as f:
         c = json.load(f)
     record["install_check"] = {k: c.get(k) for k in ("elf_files", "compilers", "allow", "notes")}
-out = os.path.join(e["BP_DIR"], "build-provenance.json")
-with open(out + ".tmp", "w") as f:
+with open(e["BP_OUT"], "w") as f:
     json.dump(record, f, indent=1, sort_keys=True)
-os.replace(out + ".tmp", out)
-print("build provenance: wrote " + out)
 EOF
+    mv -f "$new" "$dir/build-provenance.json" || return 1
+    echo "build provenance: wrote $dir/build-provenance.json"
 }

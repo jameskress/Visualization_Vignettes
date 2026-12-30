@@ -12,39 +12,57 @@ on:
     paths:
       - 'Testing/**.py'
       - 'Testing/README.md'
+      # Their test lists are checked (test_suite_test_lists.py).
+      - 'Testing/RUNBOOK.md'
+      - 'Testing/LOCAL_VALIDATION.md'
       - '*_Vignettes/MODULES.sh'
       - '.github/workflows/harness-tests.yml'
       - 'Scripts/run_with_display.sh'
       - 'vignettes.json'
       - 'Testing/*_suite.sbat'
       - 'Testing/record_local_run.sh'
+      # test_machines.py: the two must agree on what is retired.
+      - 'Testing/machines.json'
+      - 'Testing/retired_configurations.json'
       - '.github/scripts/ci_paraview.sh'
       - '.github/scripts/ci_visit.sh'
       - '.github/scripts/ci_clean_workspace.sh'
       - '.github/workflows/main.yml'
+      - '.github/workflows/insitu-vignettes.yml'
+      - '.github/workflows/dashboard.yml'
+      - '.github/workflows/lint.yml'
+      - '.pre-commit-config.yaml'
       - '*_Vignettes/ex*/*.py'
       - 'In_Situ_Vignettes/common/*.py'
-      - 'In_Situ_Vignettes/gs*/gs*_validate.py'
-      - 'In_Situ_Vignettes/gs*/run_local.sh'
+      - 'In_Situ_Vignettes/gs*/**'
   pull_request:
     branches: [ '**' ]
     paths:
       - 'Testing/**.py'
       - 'Testing/README.md'
+      # Their test lists are checked (test_suite_test_lists.py).
+      - 'Testing/RUNBOOK.md'
+      - 'Testing/LOCAL_VALIDATION.md'
       - '*_Vignettes/MODULES.sh'
       - '.github/workflows/harness-tests.yml'
       - 'Scripts/run_with_display.sh'
       - 'vignettes.json'
       - 'Testing/*_suite.sbat'
       - 'Testing/record_local_run.sh'
+      # test_machines.py: the two must agree on what is retired.
+      - 'Testing/machines.json'
+      - 'Testing/retired_configurations.json'
       - '.github/scripts/ci_paraview.sh'
       - '.github/scripts/ci_visit.sh'
       - '.github/scripts/ci_clean_workspace.sh'
       - '.github/workflows/main.yml'
+      - '.github/workflows/insitu-vignettes.yml'
+      - '.github/workflows/dashboard.yml'
+      - '.github/workflows/lint.yml'
+      - '.pre-commit-config.yaml'
       - '*_Vignettes/ex*/*.py'
       - 'In_Situ_Vignettes/common/*.py'
-      - 'In_Situ_Vignettes/gs*/gs*_validate.py'
-      - 'In_Situ_Vignettes/gs*/run_local.sh'
+      - 'In_Situ_Vignettes/gs*/**'
   workflow_dispatch:
 
 concurrency:
@@ -71,4 +89,4 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install psutil 'pillow==11.2.1' matplotlib pandas numpy pyyaml h5py
       - name: Run
-        run: python -m unittest -v Testing/test_io_sampler.py Testing/test_repeats.py Testing/test_dashboard_names.py Testing/test_docs_pins.py Testing/test_check_submission.py Testing/test_site_pages.py Testing/test_dashboard_redesign.py Testing/test_node_telemetry.py Testing/test_speed_index.py Testing/test_vignette_headers.py Testing/test_machines.py Testing/test_windows_port.py Testing/test_storage_probe.py Testing/test_ksl_docs_check.py Testing/test_run_with_display.py Testing/test_catalogue.py Testing/test_suite_test_lists.py Testing/test_results_document.py Testing/test_gs_vignette.py Testing/test_gs12_hybrid.py Testing/test_ci_workspace.py
+        run: python -m unittest -v Testing/test_io_sampler.py Testing/test_repeats.py Testing/test_dashboard_names.py Testing/test_docs_pins.py Testing/test_check_submission.py Testing/test_site_pages.py Testing/test_dashboard_redesign.py Testing/test_dashboard_review.py Testing/test_node_telemetry.py Testing/test_speed_index.py Testing/test_vignette_headers.py Testing/test_machines.py Testing/test_windows_port.py Testing/test_storage_probe.py Testing/test_ksl_docs_check.py Testing/test_run_with_display.py Testing/test_catalogue.py Testing/test_suite_test_lists.py Testing/test_results_document.py Testing/test_insitu_suite.py Testing/test_insitu_runner.py Testing/test_gs_vignette.py Testing/test_gs09_spot_counting.py Testing/test_gs12_hybrid.py Testing/test_ci_workspace.py Testing/test_output_staging.py Testing/test_host_hardware.py Testing/test_merge_summary.py Testing/test_secret_scan.py

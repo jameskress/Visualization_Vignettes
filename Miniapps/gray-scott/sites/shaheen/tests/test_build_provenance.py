@@ -576,6 +576,154 @@ class CompiledObjects(unittest.TestCase):
                 self.assertTrue(os.path.exists(done))
                 self.assertFalse(os.path.exists(lock))
 
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_build_stopped_at_its_lock_leaves_none(self):
+        # Stopped right after its mkdir, before the lock was on the list that
+        # is freed (CodeRabbit on #286), or half way through freeing it: a
+        # lock stayed behind, and every later build refused to start. To the
+        # build alone (kill), or to its whole group (Ctrl-C).
+        for target in ("$$", "0"):
+            for name, status in (("TERM", 143), ("HUP", 129), ("INT", 130)):
+                stop = 'command %%s "$@"; local s=$?; kill -s %s %s; return $s' % (
+                    name,
+                    target,
+                )
+                for command, want, said in (
+                    ("mkdir", status, ""),
+                    ("rm", 0, "HELD\n"),  # as it ends: its work is done
+                ):
+                    with self.subTest(command=command, signal=name, to=target):
+                        inst = os.path.join(self.t, "-".join((command, name, target)))
+                        os.makedirs(inst)
+                        r = self.run_group(
+                            "%s() { %s; }; bp_lock '%s'; echo HELD"
+                            % (command, stop % command, inst)
+                        )
+                        self.assertEqual((r.returncode, r.stdout), (want, said))
+                        self.assertEqual(os.listdir(inst), [])
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_build_stopped_as_it_begins_to_free_its_lock(self):
+        # Before the clean-up at its exit ignores signals: the stop ends that
+        # clean-up, so it frees the lock itself.
+        inst = os.path.join(self.t, "install")
+        os.makedirs(inst)
+        r = self.run_group(
+            'bp_lock %s; trap() { [ -n "$1$once" ] || { once=1; kill -s TERM $$; }; '
+            'builtin trap "$@"; }; echo HELD' % inst
+        )
+        self.assertEqual((r.returncode, r.stdout), (143, "HELD\n"))
+        self.assertEqual(os.listdir(inst), [])
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_a_build_stopped_at_another_builds_lock_leaves_it(self):
+        inst = os.path.join(self.t, "install")
+        lock = os.path.join(inst, ".build-lock")
+        os.makedirs(lock)
+        r = self.run_group(
+            'mkdir() { command mkdir "$@" 2>/dev/null; kill -s TERM 0; return 1; }; '
+            "bp_lock %s; echo HELD" % inst
+        )
+        self.assertEqual((r.returncode, r.stdout), (143, ""))
+        self.assertTrue(os.path.isdir(lock))
+
+    def run_group(self, body):
+        """bp functions in a process group of their own, so that "kill 0"
+        reaches it and nothing else, with no signal left ignored."""
+
+        def default():
+            for name in ("SIGHUP", "SIGINT", "SIGTERM"):
+                signal.signal(getattr(signal, name), signal.SIG_DFL)
+
+        return subprocess.run(
+            ["bash", "-c", "set -e; source %s; %s" % (BP, body)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            start_new_session=True,
+            preexec_fn=default,
+            timeout=60,
+        )
+
+    def test_a_writer_that_outlives_a_killed_build_publishes_nothing(self):
+        # After kill -9 the README's check looks for the build's cmake and
+        # make. A record writer still running then must not put its record
+        # into a prefix that another build may already have.
+        for name, body in (
+            ("build-provenance.json", 'bp_write %s demo "" --'),
+            ("build-check.json", "bp_check_install %s"),
+            (
+                "build-libraries.json",
+                "bp_library_check %s/build-libraries.json --binaries /bin/sh",
+            ),
+        ):
+            with self.subTest(file=name):
+                inst = os.path.join(self.t, name + ".d")
+                os.makedirs(inst)
+                started, go, done = [
+                    os.path.join(self.t, name + "." + f)
+                    for f in ("started", "go", "done")
+                ]
+                bin_dir = os.path.join(self.t, name + ".bin")
+                os.makedirs(bin_dir)
+                write_stub(
+                    os.path.join(bin_dir, "python3"),
+                    "touch %s; n=0; while [ ! -e %s ] && [ $n -lt 300 ]; do "
+                    'sleep 0.1; n=$((n + 1)); done; %s "$@"; touch %s'
+                    % (started, go, sys.executable, done),
+                )
+                for wrapper in ("cc", "CC"):
+                    write_stub(os.path.join(bin_dir, wrapper), "echo stub")
+                build = subprocess.Popen(
+                    [
+                        "bash",
+                        "-c",
+                        "set -e; module() { :; }; source %s; bp_lock %s; %s"
+                        % (BP, inst, body % inst),
+                    ],
+                    env=dict(
+                        os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"]
+                    ),
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                self.assertGreater(build.pid, 1)
+                self.wait_for(started)
+                build.kill()
+                build.wait()
+                open(go, "w").close()
+                self.wait_for(done)
+                # It did write one, under another name.
+                self.assertTrue(
+                    [f for f in os.listdir(inst) if f.startswith(name + ".new.")]
+                )
+                self.assertFalse(os.path.exists(os.path.join(inst, name)))
+
+    def test_a_writer_that_fails_leaves_no_partial_file(self):
+        inst = os.path.join(self.t, "install")
+        os.makedirs(inst)
+        os.makedirs(os.path.join(self.t, "failing"))
+        # Each writer stops part way, as on a full disk.
+        write_stub(
+            os.path.join(self.t, "failing", "python3"),
+            'if [ -n "${BP_OUT:-}" ]; then echo part > "$BP_OUT"; exit 1; fi\n'
+            'for last; do :; done; echo part > "$last.tmp"; exit 1',
+        )
+        for body in (
+            'bp_write %s demo "" --' % inst,
+            "bp_library_check %s/build-libraries.json --binaries /bin/sh" % inst,
+        ):
+            with self.subTest(body=body):
+                r = self.run_bp("PATH=%s/failing:$PATH; %s" % (self.t, body))
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+                self.assertEqual(os.listdir(inst), [])
+
+    def wait_for(self, path):
+        until = time.time() + 30
+        while not os.path.exists(path) and time.time() < until:
+            time.sleep(0.05)
+        self.assertTrue(os.path.exists(path), path)
+
     def test_a_lock_that_is_not_this_builds_stays(self):
         inst = os.path.realpath(os.path.join(self.t, "install"))
         lock = os.path.join(inst, ".build-lock")
@@ -983,9 +1131,18 @@ class BuildScripts(unittest.TestCase):
         # from the prefix CMake recorded, before the build.
         with open(script) as f:
             s = f.read()
-        configure = s.index('bash "$HERE/config.bash"')
-        self.assertLess(configure, s.index('bp_check_prefix "$(pwd)" "$PREFIX"'))
-        self.assertLess(s.index("bp_check_prefix"), s.index("cmake --build"))
+        # The commands in order; a comment may name them anywhere.
+        commands = re.sub(r"(?m)^\s*#.*\n", "", s)
+        order = [
+            commands.index(c)
+            for c in (
+                'bash "$HERE/config.bash" "${ARGS[@]}"\n',
+                'bp_check_prefix "$(pwd)" "$PREFIX"\n',
+                "cmake --build . ",
+                'bp_install . "$PREFIX"\n',
+            )
+        ]
+        self.assertEqual(order, sorted(order))
         # The record lists the programs of this install only.
         self.assertRegex(
             s, r'BP_MANIFEST="?\$\(pwd\)/install_manifest.txt"? +(\\\n *)?bp_write'

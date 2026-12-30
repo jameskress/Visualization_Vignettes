@@ -894,6 +894,57 @@
       }
     }
   },
+  "gs03": {
+    "title": "From the ParaView GUI to Catalyst",
+    "summary": "Builds gs01's Catalyst picture in the ParaView GUI on one saved step of the Gray-Scott simulation, exports it with File > Save Catalyst State, and runs the exported script in situ unchanged; checks it draws gs01's picture on every rank count, and that this site's ParaView still exports a script that draws it.",
+    "level": "HPC",
+    "tools": {
+      "ParaView": "In_Situ_Vignettes/gs03_guiToCatalyst",
+      "Catalyst": "In_Situ_Vignettes/gs03_guiToCatalyst"
+    },
+    "tasks": [
+      "export a Catalyst script from the ParaView GUI",
+      "rename a source to a Catalyst channel",
+      "add an image extractor",
+      "run an exported script in situ"
+    ],
+    "data_types": [
+      "structured grid",
+      "time series",
+      "domain decomposition"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "in situ visualization",
+      "Catalyst script",
+      "extractors",
+      "Catalyst channel",
+      "ghost cells",
+      "saved state"
+    ],
+    "synonyms": [
+      "Save Catalyst State",
+      "generate Catalyst script",
+      "Catalyst export",
+      "pvsm",
+      "co-processing script",
+      "ParaView GUI to in situ",
+      "Gray-Scott"
+    ],
+    "thumbnail": "In_Situ_Vignettes/gs03_guiToCatalyst/Testing/Baseline/gs03_guiToCatalyst_catalyst.png",
+    "run": {
+      "ParaView": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs03_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs03_shaheen_runScript.sbat"
+      },
+      "Catalyst": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs03_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs03_shaheen_runScript.sbat"
+      }
+    }
+  },
   "gs05": {
     "title": "Data reduction",
     "summary": "Saves one slice of the Gray-Scott fields every 100 steps with Ascent and with ParaView Catalyst instead of the whole grid, reads the slices back and checks they cover the plane once and match across rank counts and libraries.",
@@ -944,6 +995,60 @@
         "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
         "ibex": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs05_ibex_runScript.sbat",
         "shaheen": "GS_BIN_ASCENT=/path/to/gray-scott-ascent GS_BIN_CATALYST=/path/to/gray-scott-catalyst sbatch gs05_shaheen_runScript.sbat"
+      }
+    }
+  },
+  "gs09": {
+    "title": "Count the spots in situ",
+    "summary": "Counts and measures the spots of the Gray-Scott pattern while the simulation runs, with ParaView Catalyst's Threshold and Connectivity filters, and saves two small tables instead of the grid; checks the count is the same on any number of ranks and matches a recount from saved files.",
+    "level": "HPC",
+    "tools": {
+      "ParaView": "In_Situ_Vignettes/gs09_spotCounting",
+      "Catalyst": "In_Situ_Vignettes/gs09_spotCounting"
+    },
+    "tasks": [
+      "count connected features in situ",
+      "measure feature sizes",
+      "write numbers from a Catalyst script",
+      "combine results over MPI ranks",
+      "check an in situ analysis from saved files"
+    ],
+    "data_types": [
+      "structured grid",
+      "time series",
+      "domain decomposition"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "in situ analysis",
+      "connected components",
+      "threshold",
+      "ghost cells",
+      "MPI reduction",
+      "periodic boundary"
+    ],
+    "synonyms": [
+      "count spots",
+      "count droplets",
+      "connected component labelling",
+      "blob detection",
+      "feature extraction",
+      "Connectivity filter",
+      "size distribution",
+      "Gray-Scott",
+      "in situ"
+    ],
+    "thumbnail": "In_Situ_Vignettes/gs09_spotCounting/gs09_spots.png",
+    "run": {
+      "ParaView": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs09_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs09_shaheen_runScript.sbat"
+      },
+      "Catalyst": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs09_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs09_shaheen_runScript.sbat"
       }
     }
   },

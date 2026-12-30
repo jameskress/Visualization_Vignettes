@@ -1,5 +1,11 @@
 *.mp4
 output/
+# test_suite.py --submit: an earlier run's output, until Slurm has the job.
+*.before-job
+# test_suite.py --stage-dir: a file half copied back from the stage when the
+# run was killed, and the copy of a stage a Shaheen job script kept.
+*.vv-copy
+vv-stage-kept-*/
 build/
 
 # Python bytecode. pvbatch and the VisIt CLI both leave it beside the scripts
@@ -20,7 +26,7 @@ data/KAUST_Visualization_Vignettes_Large_Data.zip
 # (the committed history that makes long-term comparison possible).
 */*/Testing/output.log
 */*/Testing/error.log
-*/*/Testing/run_result.json
+*/*/Testing/run_result.json*
 */*/Testing/image_comparison_results.json
 */*/Testing/text_comparison_results.json
 */*/Testing/results_comparison.json
@@ -32,6 +38,8 @@ data/KAUST_Visualization_Vignettes_Large_Data.zip
 */*/Testing/memory_usage_*.png
 */combined_execution_time_plot.png
 Testing/*_summary_report.json
+Testing/*_summary_report.*.json
+Testing/*_summary_report.*.tmp
 # Written by test_suite.py --baseline-ref to say which baseline set a run used.
 */*/Testing/baseline_source.json
 # Logs written by Testing/record_local_run.sh.

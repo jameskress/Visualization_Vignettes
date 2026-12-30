@@ -26,7 +26,8 @@ results directories (a run is any <id>_job.sbat). Each row holds:
   when a run does not have it.
 
 Runs generated with repeats (<id>_r01 ...) carry repeat_of and repeat
-columns, and <out_prefix>_repeats.csv summarizes each configuration: the
+columns, and <out_prefix>_repeats.csv summarizes each configuration (a
+row for each way it was launched: fixed_addresses, catalyst_staged): the
 number of runs, and for each headline time its median, minimum, maximum,
 spread and the repeats that are outliers (further from the median than
 OUTLIER_MADS scaled median absolute deviations, and at least OUTLIER_FLOOR
@@ -287,6 +288,9 @@ def index_run(results_dir, run_id, fallback_topology=None, run_dir=None):
     row["repeat"] = settings.get("repeat") or (int(rmatch.group(1)) if rmatch else None)
     # The --counters repeat (perf stat and DXT, #254): not a timed repeat.
     row["counters"] = bool(settings.get("counters"))
+    # Launch options that change timings (--fixed-addresses, --catalyst-stage).
+    row["fixed_addresses"] = bool(settings.get("fixed_addresses"))
+    row["catalyst_staged"] = bool((settings.get("catalyst_stage") or {}).get("enabled"))
     row["sim_output"] = settings.get("output_type")
     row["stage_output"] = stage.get("output_type")
     row["grid_L"] = settings.get("L")
@@ -401,6 +405,8 @@ def index_run(results_dir, run_id, fallback_topology=None, run_dir=None):
     row["node_power_mean_w"] = totals.get("node_power_mean_w")
     row["nodes_sampled"] = totals.get("nodes_sampled")
     row["nodes_expected"] = totals.get("nodes_expected")
+    row["nodes_ended_early"] = totals.get("nodes_ended_early")
+    row["sample_gap_max_s"] = totals.get("sample_gap_max_s")
     row["nic_tx_bytes"] = totals.get("nic_hni_sts_tx_ok_octets")
     row["nic_rx_bytes"] = totals.get("nic_hni_sts_rx_ok_octets")
     darshan_dir = artifact("_darshan")
@@ -435,16 +441,27 @@ def index_run(results_dir, run_id, fallback_topology=None, run_dir=None):
 
 
 def summarize_repeats(rows):
-    """One row per configuration (repeat_of): counts, medians, spread, outliers."""
+    """One row per configuration (repeat_of): counts, medians, spread, outliers.
+
+    Runs of one configuration launched differently (fixed addresses, staged
+    Catalyst; from separate results directories) get a row each.
+    """
     groups = {}
     for row in rows:
         if row.get("counters"):
             continue  # perf and DXT ran in it: not one of the timed repeats
-        groups.setdefault(row.get("repeat_of") or row["id"], []).append(row)
+        key = (
+            row.get("repeat_of") or row["id"],
+            bool(row.get("fixed_addresses")),
+            bool(row.get("catalyst_staged")),
+        )
+        groups.setdefault(key, []).append(row)
     out = []
-    for config, members in sorted(groups.items()):
+    for (config, fixed, staged), members in sorted(groups.items()):
         summary = {
             "config": config,
+            "fixed_addresses": fixed,
+            "catalyst_staged": staged,
             "runs": len(members),
             "ids": " ".join(sorted(m["id"] for m in members)),
         }
@@ -541,15 +558,15 @@ def main(argv):
         )
     )
     for s in flagged:
+        name = s["config"]
+        if s["fixed_addresses"]:
+            name += " (fixed addresses)"
+        if s["catalyst_staged"]:
+            name += " (staged)"
         if s["outlier_runs"]:
-            print("  outlier: " + s["config"] + ": " + s["outlier_runs"])
+            print("  outlier: " + name + ": " + s["outlier_runs"])
         if s["few_runs_wide"]:
-            print(
-                "  two runs disagree (rerun): "
-                + s["config"]
-                + ": "
-                + s["few_runs_wide"]
-            )
+            print("  two runs disagree (rerun): " + name + ": " + s["few_runs_wide"])
     return 0
 
 

@@ -507,7 +507,7 @@ class PosthocLook(Temp):
         for look in ("../same", "", "Same"):
             with self.subTest(look=look):
                 proc = self.run_look(look)
-                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(proc.returncode, 78)  # a refused launch
                 self.assertIn("a name of small letters", proc.stdout)
         self.assertFalse(os.path.exists(self.log))
 
@@ -517,9 +517,10 @@ class RunLocal(Temp):
 
     locked = False
 
-    def sweep(self, ranks, *more, **env):
-        """run_local.sh's outcome, and the arguments of every launch and
-        verdict; self.modules has what each saw of FROM_MODULES."""
+    def sweep(self, ranks, *more, script="./run_local.sh", **env):
+        """The outcome of run_local.sh, or of a site script that calls it, and
+        the arguments of every launch and verdict; self.modules has what each
+        saw of FROM_MODULES."""
         root = os.path.join(self.dir, "tree")
         shutil.rmtree(root, ignore_errors=True)
         vignette = os.path.join(root, "gs12")
@@ -538,6 +539,9 @@ class RunLocal(Temp):
                     "open({0!r}, 'a').write(json.dumps(say) + '\\n')\n"
                     "simulates = '--work' in a and '--posthoc-look' not in a\n"
                     "judges = '--insitu-run' in a\n"
+                    "if simulates and a[a.index('--ranks') + 1] == "
+                    "e.get('SIM_REFUSES'):\n"
+                    "    sys.exit(78)\n"
                     "sys.exit(int(e.get('SIM_RC' if simulates else\n"
                     "    'JUDGE_RC' if judges else 'NONE', 0)))\n".format(log)
                 )
@@ -547,11 +551,12 @@ class RunLocal(Temp):
             if not k.startswith(("GS_", "VV_", "SLURM_"))
         }
         clean.update(RANKS=ranks, GS_PYTHON=sys.executable, GS_BIN="/b/gray-scott")
+        clean.update(SLURM_SUBMIT_DIR=vignette)
         clean.update(env)
         if self.locked:
             os.makedirs(os.path.join(vignette, "output", ".run_local.lock"))
         proc = subprocess.run(
-            ["bash", "./run_local.sh"] + list(more),
+            ["bash", script] + list(more),
             cwd=vignette,
             env=clean,
             stdin=subprocess.DEVNULL,
@@ -569,6 +574,9 @@ class RunLocal(Temp):
 
     @staticmethod
     def after(call, option):
+        for word in call:
+            if word.startswith(option + "="):
+                return word.partition("=")[2]
         return call[call.index(option) + 1] if option in call else None
 
     def test_one_run_two_looks_and_the_picture_to_compare_with(self):
@@ -608,6 +616,62 @@ class RunLocal(Temp):
         self.assertEqual(len(calls), 3)
         self.assertEqual(self.after(calls[2], "--sim-status"), "catalyst=3")
         self.assertEqual(self.after(calls[2], "--insitu-status"), "3")
+
+    def test_a_refused_launch_is_neither_drawn_from_nor_the_reference(self):
+        # Its run directories may still hold the last sweep's runs.
+        build = os.path.join(self.dir, "build")
+        os.makedirs(build)
+        for refuses in ("return 1", "exit 1", "exit 0"):
+            with self.subTest(refuses=refuses):
+                with open(os.path.join(build, "MODULES.sh"), "w") as handle:
+                    handle.write(refuses + "\n")
+                _, calls, _ = self.sweep(
+                    "1 2", GS_BIN_CATALYST=os.path.join(build, "gray-scott")
+                )
+                self.assertEqual(len(calls), 2)  # the verdicts
+                for verdict in calls:
+                    self.assertEqual(self.after(verdict, "--sim-status"), "catalyst=78")
+                    self.assertEqual(self.after(verdict, "--insitu-status"), "78")
+                    self.assertIsNone(self.after(verdict, "--reference-run"))
+
+    def test_a_first_rank_count_that_is_refused_is_not_the_reference(self):
+        # The launcher itself refuses: a missing program, say.
+        _, calls, vignette = self.sweep("1 2 4", SIM_REFUSES="1")
+        verdicts = [c for c in calls if "--insitu-run" in c]
+        self.assertEqual(self.after(verdicts[0], "--sim-status"), "catalyst=78")
+        self.assertIsNone(self.after(verdicts[1], "--reference-run"))
+        self.assertEqual(
+            self.after(verdicts[2], "--reference-run"),
+            "catalyst=" + os.path.join(vignette, "output", "runs", "catalyst_np2"),
+        )
+
+    def test_a_job_runs_the_build_asked_for_and_stops_when_it_refuses(self):
+        build = os.path.join(self.dir, "build")
+        os.makedirs(build)
+        binary = os.path.join(build, "gray-scott")
+        for site in ("ibex", "shaheen"):
+            script = os.path.join(VIGNETTE, "gs12_%s_runScript.sbat" % site)
+            for modules, expected in (
+                # The file names its own install, which is not the one asked for.
+                ("export FROM_MODULES=yes GS_BIN=/other/gray-scott", 15),
+                ("return 1", 0),
+                ("exit 1", 0),
+                ("exit 0", 0),
+            ):
+                with self.subTest(site=site, modules=modules):
+                    with open(os.path.join(build, "MODULES.sh"), "w") as handle:
+                        handle.write(modules + "\n")
+                    proc, calls, _ = self.sweep(
+                        "", script=script, GS_BIN_CATALYST=binary
+                    )
+                    self.assertEqual(proc.returncode, 0 if expected else 1, proc.stdout)
+                    self.assertEqual(len(calls), expected)
+                    runs = [c for c in calls if "--work" in c]
+                    self.assertEqual(self.modules, ["yes"] * expected)
+                    self.assertTrue(all("--gs-bin" in c for c in runs))
+                    self.assertLessEqual(
+                        {self.after(c, "--gs-bin") for c in runs}, {binary}
+                    )
 
     def test_a_failed_verdict_fails_the_sweep(self):
         proc, calls, _ = self.sweep("1 2", JUDGE_RC="1")

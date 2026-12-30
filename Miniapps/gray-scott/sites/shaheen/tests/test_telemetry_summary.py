@@ -11,21 +11,27 @@
 
     python -m unittest -v Miniapps/gray-scott/sites/shaheen/tests/test_telemetry_summary.py
 """
+import contextlib
 import csv
+import io
 import json
 import os
+import shlex
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(os.path.dirname(HERE), "2026-WOIV-scripts")
+sys.path.insert(0, HERE)
 sys.path.insert(0, SCRIPTS)
 import corpus_index  # noqa: E402
 import darshan_by_program as dbp  # noqa: E402
+import late_read  # noqa: E402
 import summarize_counters as sc  # noqa: E402
 import summarize_telemetry as st  # noqa: E402
 
@@ -94,6 +100,174 @@ class SamplerLayout(unittest.TestCase):
         self.assertEqual(
             summary["cgroup_steps"]["0"]["task_memory_peak_max_bytes"], 9999
         )
+
+
+class SamplerWait(unittest.TestCase):
+    """The sampler's wait, and the helper that ends one with a lost timer."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.out = os.path.join(self.tmp, "nodes")
+        # A name of its own for sleep, to find the helper's afterwards.
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        self.sleeps = os.path.join(self.tmp, "sleeps")
+        path = os.path.join(self.bin, "sleep")
+        with open(path, "w") as f:
+            f.write(
+                '#!/bin/bash\necho $$ >> %s\nexec %s "$@"\n'
+                % (shlex.quote(self.sleeps), shlex.quote(shutil.which("sleep")))
+            )
+        os.chmod(path, 0o755)
+
+    def start(self, interval, wake, **extra):
+        env = dict(
+            os.environ,
+            PATH=self.bin + os.pathsep + os.environ["PATH"],
+            GS_SAMPLER_PM=os.path.join(self.tmp, "pm"),
+            GS_SAMPLER_NIC=os.path.join(self.tmp, "nic"),
+            GS_SAMPLER_JOBCG=os.path.join(self.tmp, "cg"),
+            GS_SAMPLER_WAKE=str(wake),
+            **extra,
+        )
+        p = subprocess.Popen(
+            ["bash", SAMPLER, self.out, str(interval)],
+            env=env,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        return p
+
+    def times(self):
+        host = socket.gethostname().split(".")[0]
+        path = os.path.join(self.out, host + ".csv")
+        with open(path) as f:
+            lines = f.read().split("\n")[1:-1]  # whole lines only
+        return [float(line.split(",")[0]) for line in lines]
+
+    def helper_sleeps(self):
+        """PIDs of the helper's sleeps that still run."""
+        with open(self.sleeps) as f:
+            return [int(p) for p in f if self.runs(int(p))]
+
+    @staticmethod
+    def runs(pid):
+        try:
+            with open("/proc/%d/stat" % pid) as f:
+                return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+        except OSError:
+            return False
+
+    @unittest.skipUnless(late_read.GCC, "needs gcc")
+    def test_goes_on_after_a_lost_read_timer(self):
+        lib = late_read.build(self.tmp)
+        self.start(0.2, 0.5, LD_PRELOAD=lib)
+        time.sleep(4)
+        self.assertGreater(len(self.times()), 3)
+
+    def test_a_wake_only_adds_a_sample(self):
+        # The wait stays `interval` long when the helper does not end it, and
+        # its line ends one wait, not the ones after it. The interval is much
+        # longer than a busy machine delays a tick.
+        self.start(2, 3)
+        time.sleep(8)
+        times = self.times()
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        self.assertEqual(times, sorted(times))
+        short = [g for g in gaps if g < 1.8]
+        self.assertGreaterEqual(len(short), 1, gaps)
+        self.assertLessEqual(len(short), 2, gaps)
+        # After the first wake (3 s) the timed waits go on: no gap is as
+        # long as the time between two wakes.
+        self.assertGreaterEqual(len(times), 5, gaps)
+        self.assertLess(max(gaps), 2.7, gaps)
+
+    def test_helper_ends_with_the_sampler(self):
+        p = self.start(0.2, 30)
+        time.sleep(1.5)
+        self.assertEqual(len(self.helper_sleeps()), 1)
+        p.terminate()
+        self.assertEqual(p.wait(timeout=10), 0)
+        time.sleep(0.5)
+        self.assertEqual(self.helper_sleeps(), [])
+
+    def test_helper_ends_after_the_sampler_was_killed(self):
+        p = self.start(0.2, 1)
+        time.sleep(1.5)
+        p.kill()
+        p.wait()
+        time.sleep(2.5)
+        self.assertEqual(self.helper_sleeps(), [])
+        with open(self.sleeps) as f:
+            count = len(f.readlines())
+        time.sleep(1.5)
+        with open(self.sleeps) as f:
+            self.assertEqual(len(f.readlines()), count)
+
+
+class SamplesEndEarly(unittest.TestCase):
+    HEAD = "time_s,pm_power,pm_energy,pm_cpu_energy,pm_memory_energy\n"
+
+    def summarize(self, ends, phases="", tail=""):
+        """The summary of nodes n1, n2, ... sampled from 0 s to ends[i] s."""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        os.makedirs(os.path.join(tmp, "nodes"))
+        for i, end in enumerate(ends, 1):
+            with open(os.path.join(tmp, "nodes", "n%d.csv" % i), "w") as f:
+                f.write(self.HEAD)
+                for t in range(end + 1):
+                    f.write("%d,300,%d,%d,%d\n" % (1000 + t, 300 * t, t, t))
+                if i == 1:
+                    f.write(tail)
+        with open(os.path.join(tmp, "job.txt"), "w") as f:
+            f.write("   NodeList=n[1-%d]\n" % len(ends))
+        with open(os.path.join(tmp, "phases.txt"), "w") as f:
+            f.write(phases)
+        out = os.path.join(tmp, "out.json")
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(st.main(["", tmp, out]), 0)
+        with open(out) as f:
+            return json.load(f), printed.getvalue()
+
+    def test_a_node_that_stops_before_run_end_is_named(self):
+        phases = "PHASE run_start 1002\nPHASE run_end 1018\n"
+        s, text = self.summarize([20, 9, 20], phases)
+        self.assertEqual(s["nodes_ended_early"], {"n2": 9.0})
+        self.assertEqual(s["totals"]["nodes_ended_early"], 1)
+        self.assertIn("WARNING", text)
+        self.assertIn("n2: 9.0 s", text)
+
+    def test_all_nodes_that_reach_run_end_are_fine(self):
+        phases = "PHASE run_start 1002\nPHASE run_end 1018\n"
+        s, text = self.summarize([20, 18, 30], phases)
+        self.assertEqual(s["nodes_ended_early"], {})
+        self.assertNotIn("WARNING", text)
+
+    def test_a_killed_job_compares_with_the_median_node(self):
+        s, _ = self.summarize([60, 57, 20, 61])
+        self.assertEqual(s["nodes_ended_early"], {"n3": 38.5})
+
+    def test_a_gap_in_the_middle_is_recorded(self):
+        # A lost timer costs up to a minute of samples in the middle of a
+        # run; the last sample alone would not show it.
+        s, text = self.summarize([20, 20], tail="1065.5,300,13000,65,65\n")
+        gaps = {n["node"]: n["sample_gap_max_s"] for n in s["nodes"]}
+        self.assertEqual(gaps, {"n1": 45.5, "n2": 1.0})
+        self.assertEqual(s["totals"]["sample_gap_max_s"], 45.5)
+        self.assertIn("longest gap between samples 45.5 s", text)
+
+    def test_a_cut_last_line_is_dropped(self):
+        # 32 nodes of the November 2026 sweep: the sampler was killed while
+        # writing, "179" was read as the time and interval_s was negative.
+        for tail in ("10", "1021.5,300,6"):
+            with self.subTest(tail=tail):
+                s, _ = self.summarize([20, 20], tail=tail)
+                n1 = next(n for n in s["nodes"] if n["node"] == "n1")
+                self.assertEqual((n1["interval_s"], n1["energy_j"]), (20, 6000))
+                self.assertEqual(s["totals"]["energy_j"], 12000)
 
 
 class Phases(unittest.TestCase):
@@ -310,6 +484,29 @@ class CountersRepeatNotPooled(unittest.TestCase):
         ]
         out = corpus_index.summarize_repeats(rows)
         self.assertEqual([(o["config"], o["runs"]) for o in out], [("c", 2)])
+
+    def test_runs_launched_differently_are_summarised_apart(self):
+        # From two results directories, read by the keys the generator writes.
+        rows = []
+        for settings in (
+            {},
+            {"fixed_addresses": True},
+            {"catalyst_stage": {"enabled": True}},
+        ):
+            tmp = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+            os.makedirs(os.path.join(tmp, "c_r01"))
+            with open(os.path.join(tmp, "c_r01", "settings.json"), "w") as f:
+                json.dump(settings, f)
+            rows.append(corpus_index.index_run(tmp, "c_r01"))
+        out = corpus_index.summarize_repeats(rows)
+        self.assertEqual(
+            [
+                (o["config"], o["fixed_addresses"], o["catalyst_staged"], o["runs"])
+                for o in out
+            ],
+            [("c", False, False, 1), ("c", False, True, 1), ("c", True, False, 1)],
+        )
 
 
 # ---- CodeRabbit on #262 (each failed before its fix)

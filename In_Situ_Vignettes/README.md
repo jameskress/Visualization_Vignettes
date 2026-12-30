@@ -65,11 +65,18 @@ Two rules keep this tree usable:
 
 ### `is00_zeroCopyAdapter` — implemented
 
-Proves that handing the simulation's buffer to Conduit is free. Four
-collective checks: pointer identity under `set_external`, aliasing
-(a write through the sim buffer is visible through the node), RSS flatness
-across N publish cycles measured against the deep-copy path, and
-`blueprint::mesh::verify`.
+Proves that handing the simulation's buffer to Conduit is free. The checks,
+each made on every rank: pointer identity of both fields under `set_external`; aliasing (a
+write through the sim buffer is visible through the node); up to 20 published
+meshes held at once cost at most 1 MiB, or a quarter of as many deep copies if
+that is less (the copies are measured too); memory stays flat over N publish cycles; and `blueprint::mesh::verify`.
+
+Memory is read from `/proc/self/smaps_rollup` after a warm-up, because the
+first publish brings about 1 MiB of Conduit's code into memory and the usual
+`VmRSS` figure lags behind. `--fault=copy`, `--fault=copy-one` (one
+field of the two) and `--fault=leak` put a deep copy and a leak back, and CTest
+runs each expecting the matching check to fail. A sanitizer build skips the
+memory checks and these three cases, because AddressSanitizer holds freed memory back.
 
 Needs Conduit and MPI only — no renderer, no display, no GPU. This is the
 vignette that still runs when the graphics stack is broken.
@@ -79,6 +86,11 @@ cmake -S In_Situ_Vignettes -B build-insitu -DConduit_DIR=<...>/lib/cmake/conduit
 cmake --build build-insitu -j
 ctest --test-dir build-insitu --output-on-failure
 ```
+
+CI runs these tests for every change to the `is*` vignettes, their build file
+or the shared header (`.github/workflows/insitu-vignettes.yml`).
+`bash .github/scripts/ci_insitu_vignettes.sh` does the same on your machine,
+and builds the Conduit it needs.
 
 ### `is01_ghostCorrectness` — implemented
 
@@ -170,7 +182,9 @@ share. The plan is #170.
 | :--- | :--- | :--- |
 | [`gs01_firstInSituImage`](gs01_firstInSituImage/README.md) | one picture every N steps, with Ascent and with Catalyst | implemented |
 | [`gs02_postHocVsInSitu`](gs02_postHocVsInSitu/README.md) | the same pictures from files with pvbatch, and in situ with Catalyst | implemented |
+| [`gs03_guiToCatalyst`](gs03_guiToCatalyst/README.md) | build the picture in the ParaView GUI, export the Catalyst script, run it in situ | implemented |
 | [`gs05_dataReduction`](gs05_dataReduction/README.md) | save a slice instead of the whole grid, and check it | implemented |
+| [`gs09_spotCounting`](gs09_spotCounting/README.md) | count and measure the pattern's spots while it runs, right on any number of ranks, and check the count from files | implemented |
 | [`gs12_hybridReduceThenPostHoc`](gs12_hybridReduceThenPostHoc/README.md) | save a surface and a slice in situ, then draw from them as often as you like | implemented |
 
 ```bash
@@ -193,7 +207,8 @@ without a commit of its own); when git refuses it (such as the tree staged
 in a repository with no commit yet, where the staged tree is all git has,
 unlike one with commits whose HEAD simply lacks the tree; a clone another
 account owns: "dubious ownership", or a `.git` link to a repository that is
-gone, or an index git cannot read), the check fails with git's reason, so a
+gone, or an index git cannot read when HEAD does not hold the tree, so that
+only the index could), the check fails with git's reason, so a
 value left over from an export build cannot pass a stale build. (The build
 takes the variable whenever git gives no commit; a stale value there passes
 the check when that commit's source is the checkout's.)
@@ -236,14 +251,15 @@ git to ask, so its edits are not seen at all.
 After the simulation the launcher writes `gs_build.json` in the run
 directory: the commit, `describe` and dirty state from the run's
 `metadata.json` (under the run's `perf_dir`, which must be inside the run
-directory, as the launcher clears only that; it refuses another before the
-launch), the binary's directory
+directory, as the launcher clears only that; it refuses another before it
+deletes the last run or starts the new one), the binary's directory
 (`install`), and the `modules` of the build's own `build-provenance.json`
 (`provenance`, its path). The binary is the file the gray-scott path
-(`--gs-bin`, `GS_BIN_<VARIANT>` or `GS_BIN`) resolved to when the run was
-launched, so a symlink repointed during the run changes neither it nor the
-ParaView that the Catalyst and post hoc steps load. Its record is looked
-for in its directory and that directory's parent. A record counts only
+(`--gs-bin`, `GS_BIN_<VARIANT>`, which is `GS_BIN_CATALYST` for the export
+variant, or `GS_BIN`) resolved to when the run was launched, so a symlink
+repointed during the run changes neither it nor the ParaView that the
+Catalyst, export and post hoc steps load. Its record is looked for in its directory and that directory's parent, just before the launch: one
+that a later install writes during the run is not used. A record counts only
 when it is gray-scott's (or names no component), records the same commit,
 and its `programs` object gives the binary's SHA-256 under the binary's
 file name (the Shaheen build script's records do). A record without that
@@ -252,6 +268,10 @@ commit could have written it. A binary whose contents changed while the
 run was on (rebuilt in place, say) gets no record, and so does one that
 cannot be read; a `chmod` or a new hard link changes nothing. Without a record that counts,
 `provenance` and `modules` are null.
+
+A launch that cannot start (a wrong setting, no launcher, no ParaView)
+stops before the last run's directory is deleted, so its results stay. The
+verdict of the refused launch fails without reading them.
 
 ---
 

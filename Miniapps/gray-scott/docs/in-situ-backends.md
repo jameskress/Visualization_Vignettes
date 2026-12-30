@@ -175,7 +175,7 @@ to the ranks with `mpirun -x`).
 
 With `"catalyst_implementation": "adios"` the Catalyst writer loads Kitware's
 [AdiosCatalyst](https://gitlab.kitware.com/paraview/adioscatalyst) (tag
-v0.1) instead of ParaView Catalyst. The simulation side is the same:
+v0.2) instead of ParaView Catalyst. The simulation side is the same:
 the same Blueprint tree, `vtkGhostType` included, and the same Catalyst
 script. AdiosCatalyst writes each `catalyst_execute` to an ADIOS2 stream, and
 its `AdiosReplay` program rebuilds the Conduit tree on its own ranks. It then
@@ -191,6 +191,12 @@ analysis reader in two ways:
 * `info.cycle` in the script is the simulation step, as in situ. The
   analysis reader numbers its outputs 0, 1, 2, ...
 
+Build it with `sites/build-adioscatalyst.sh`; the site READMEs have the
+versions and settings (#224). v0.2 needs Catalyst 2.1 or newer, and a ParaView
+6.2.1 superbuild ships Catalyst 2.0, so Catalyst 2.1 is a separate install.
+Build the miniapp against it too (`catalyst_DIR`), so the simulation holds one
+Catalyst.
+
 Run it as two launches, because AdiosReplay opens its stream on its own
 `MPI_COMM_WORLD`:
 
@@ -205,13 +211,21 @@ CATALYST_IMPLEMENTATION_PATHS=<paraview>/lib/catalyst \
 wait
 ```
 
+`sites/run-adioscatalyst.sh` does this in a new run directory, and stops the
+other program if one fails. For the clusters, `sites/shaheen/run-adioscatalyst.sbat`
+and `sites/ibex/run-adioscatalyst.sbat` are ready job scripts: the simulation
+runs on all nodes but the last, AdiosReplay on the last.
+
 * Both programs read the same XML. AdiosCatalyst declares the IO `Writer` and
   AdiosReplay declares `Reader`; the shipped file uses SST, one step in flight, Block.
 * The writer passes the simulation's communicator as `catalyst/mpi_comm`.
   AdiosCatalyst otherwise opens on `MPI_COMM_WORLD`, which with
   `--mpi-split-color` would hold other ranks.
-* Give AdiosReplay **no more ranks than the simulation**. In v0.1 a replay
-  rank that receives no block crashes in `FillNode`.
+* Extra replay ranks are idle: with more ranks than the simulation, some
+  receive no block. In v0.1 those crashed (`FillNode`); v0.2 runs.
+* AdiosReplay prints one "failed to open library ... libcatalyst-paraview.so"
+  line per rank for AdiosCatalyst's own directory, then loads ParaView from
+  `CATALYST_IMPLEMENTATION_PATHS`. It is harmless.
 * Timers: `execute` is the conversion to ADIOS2 and the hand-off to the
   engine (SST `EndStep`, which waits while the replay is one step behind),
   not the pipeline. The pipeline's time is AdiosReplay's own, and it is
@@ -220,14 +234,20 @@ wait
   `backend.implementation_library`: the real path of the
   `libcatalyst-<implementation>.so` that was loaded. `backend.version` is
   only the Catalyst API and VTK, the same for every AdiosCatalyst build, and
-  AdiosCatalyst v0.1 has no version of its own, so the install path is what
-  names the build.
+  AdiosCatalyst has no version of its own, so the install path is what
+  names the build. `sites/build-adioscatalyst.sh` writes the tag, commit and
+  dependencies to `<install>/adioscatalyst-build.txt`. (A Kombyne API stub
+  build records its `libkombyne.so` in `implementation_library`.)
 
 Checked on the workstation (ParaView 6.2.1, ADIOS2 2.13 `release_213`
 8d7270164, AdiosCatalyst v0.1): at 64^3, the ghost-aware counts and the
 slice images at steps 0 to 100 match in situ Catalyst for 4 -> 2, 3 -> 1
 and 3 -> 3 (simulation -> replay ranks). The images differ in at most 28 pixels, the same
 compositing noise as in situ 1 vs 4 ranks. The ghost volume test runs it (`adioscatalyst` row below).
+With v0.2 it passes on the workstation, and in one-node jobs on Shaheen and
+Ibex (28 Dec 2026), with the same count and volume as in situ. The job scripts
+also ran on both clusters with 8 simulation ranks on one node and 4 replay
+ranks on another: both programs exited with 0 and all 10 images were written.
 
 ## Kombyne-lite (free version 1.5)
 
@@ -640,6 +660,7 @@ Presets keep every backend off. Turn each one on in your
 | Ascent | `ENABLE_ASCENT=ON`, `Ascent_DIR` | `~/packages/ascent/build/install/ascent-checkout/lib/cmake/ascent` | `ascent_options.yaml` and the actions file in the run directory |
 | ADIOS2 | `ENABLE_ADIOS2=ON`, `ADIOS2_DIR` | `~/packages/adios-insitu/adios2-build-pv62/install/lib/cmake/adios2` | `adios2.xml` named by `adios_config` |
 | Kombyne-lite | `ENABLE_KOMBYNELITE=ON`, `kombynelite_DIR` | `~/packages/kombynelite-v1.5-linux-x86_64/lib/cmake/kombynelite` | the YAML named by `kombynelite_script_path` |
+| Kombyne through the API stub | `ENABLE_KOMBYNE_STUB=ON`, `KOMBYNE_STUB_DIR` | a checkout of [kombyne-stub](https://github.com/Intelligent-Light/kombyne-stub) | the same, and the directory of `libkombyne.so` in `LD_LIBRARY_PATH` |
 | PVTI | always built | (VTK from the same ParaView build) | none |
 
 Other options:

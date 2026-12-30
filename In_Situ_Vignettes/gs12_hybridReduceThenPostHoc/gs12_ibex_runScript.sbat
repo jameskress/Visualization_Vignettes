@@ -14,12 +14,11 @@
 #
 # EDIT
 #     The RUN CONFIGURATION block. Both runs use one build: GS_BIN_CATALYST,
-#     or GS_BIN when that is not set, is the Gray-Scott you built with the
-#     Ibex stack (Miniapps/gray-scott/sites/ibex/) with Catalyst on and
-#     ENABLE_TIMERS=ON. Here Ascent and Catalyst are two builds, so
-#     what you set for gs01 (GS_BIN_CATALYST, GS_MODULES_CATALYST) works
-#     unchanged. sbatch passes your environment to the job, so they can be
-#     set on the command line.
+#     or GS_BIN when that is not set, is the Catalyst build made by
+#     Miniapps/gray-scott/sites/ibex/build-gs-catalyst.sh (timers on). Here
+#     Ascent and Catalyst are two builds, so what you set for gs01
+#     (GS_BIN_CATALYST, GS_MODULES_CATALYST) works unchanged. sbatch passes
+#     your environment to the job, so they can be set on the command line.
 #     The verdict needs a Python 3 with Pillow: set GS_PYTHON to one if the
 #     site modules leave a bare python3.
 #
@@ -54,12 +53,10 @@ if [ ! -f gs12_validate.py ]; then
 fi
 # The build to run and the environment it was made with, chosen as gs01
 # chooses them. A build for these vignettes ships a MODULES.sh beside the
-# binary (on Ibex it also puts the site ParaView's Python on PYTHONPATH,
-# which Catalyst scripts need); GS_MODULES_CATALYST names another. GS_MODULES
-# belongs to GS_BIN, which may be the Ascent build, so it counts only when
-# GS_BIN is what runs. A binary run under different modules can load a
-# different MPI or compiler runtime than it was built with (AGENTS.md,
-# "check what a build made").
+# binary; GS_MODULES_CATALYST names another. GS_MODULES belongs to GS_BIN,
+# which may be the Ascent build, so it counts only when GS_BIN is what runs. A
+# binary run under different modules can load a different MPI or compiler
+# runtime than it was built with (AGENTS.md, "check what a build made").
 BINARY="${GS_BIN_CATALYST:-${GS_BIN:-}}"
 if [ -z "$BINARY" ]; then
     echo "ERROR: set GS_BIN (or GS_BIN_CATALYST) to the gray-scott built with Catalyst on the Ibex stack" >&2
@@ -76,9 +73,11 @@ if [ ! -f "$MODULES" ]; then
     exit 1
 fi
 # A MODULES.sh can refuse (the wrong ParaView install): stop before the
-# sweep replaces any run directory.
+# sweep replaces any run directory. The trap is for one that ends the shell.
+trap 'exit 1' EXIT
 # shellcheck disable=SC1090
 source "$MODULES" || exit 1
+trap - EXIT
 # Loaded once, here: run_local.sh is given this binary as GS_BIN, whose
 # environment is the caller's, and nothing more to load.
 export GS_BIN="$BINARY"
