@@ -1,0 +1,65 @@
+name: In situ vignettes
+
+# Builds the in situ vignettes that need no simulation (In_Situ_Vignettes/is*)
+# against MPI and Conduit and runs their CTest cases, including the ones that
+# put a defect back and expect it caught. Until Dec 2026 nothing in CI built
+# them, and a memory check in is00 was failing on master unseen. It runs on a
+# GitHub-hosted runner, so it puts no load on the shared self-hosted one; the
+# job body is .github/scripts/ci_insitu_vignettes.sh, which runs locally too.
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - 'In_Situ_Vignettes/CMakeLists.txt'
+      - 'In_Situ_Vignettes/common/*.h'
+      - 'In_Situ_Vignettes/is*/**'
+      - '.github/scripts/ci_insitu_vignettes.sh'
+      - '.github/workflows/insitu-vignettes.yml'
+  pull_request:
+    branches: [ '**' ]
+    paths:
+      - 'In_Situ_Vignettes/CMakeLists.txt'
+      - 'In_Situ_Vignettes/common/*.h'
+      - 'In_Situ_Vignettes/is*/**'
+      - '.github/scripts/ci_insitu_vignettes.sh'
+      - '.github/workflows/insitu-vignettes.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ctest:
+    name: In situ vignettes
+    # Named, not ubuntu-latest: the cached Conduit is built against this
+    # release's Open MPI.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Open MPI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libopenmpi-dev openmpi-bin
+      # The script holds the Conduit version, checksum and options: any change
+      # to it builds Conduit again.
+      - name: Conduit from the cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/build/insitu-ci/conduit
+          key: conduit-ubuntu-24.04-${{ hashFiles('.github/scripts/ci_insitu_vignettes.sh') }}
+      - name: Build and run ctest
+        run: bash .github/scripts/ci_insitu_vignettes.sh
+      - name: Keep the test log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: insitu-vignettes-log
+          path: build/insitu-ci/build/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
