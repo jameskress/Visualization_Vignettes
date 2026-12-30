@@ -66,15 +66,19 @@ REP=$!
 # program that a signal ended before the call.
 running() { kill -0 "$1" 2>/dev/null; }
 while running "$SIM" && running "$REP"; do sleep 1; done
-for p in "$SIM" "$REP"; do
-    if ! running "$p" && ! wait "$p"; then
-        echo "One program failed; stopping the other." >&2
-        kill "$SIM" "$REP" 2>/dev/null || true
-        break
-    fi
-done
-SIM_RC=0; wait "$SIM" || SIM_RC=$?
-REP_RC=0; wait "$REP" || REP_RC=$?
+stop() {
+    echo "One program failed; stopping the other." >&2
+    kill "$1" 2>/dev/null || true
+}
+# Wait once for each: in POSIX mode Bash forgets a status that wait gave.
+SIM_RC=0; REP_RC=0
+if running "$SIM"; then
+    wait "$REP" || { REP_RC=$?; stop "$SIM"; }
+    wait "$SIM" || SIM_RC=$?
+else
+    wait "$SIM" || { SIM_RC=$?; stop "$REP"; }
+    wait "$REP" || REP_RC=$?
+fi
 trap - EXIT
 echo "simulation status $SIM_RC, AdiosReplay status $REP_RC, output in $PWD"
 [ "$SIM_RC" -eq 0 ] && [ "$REP_RC" -eq 0 ]

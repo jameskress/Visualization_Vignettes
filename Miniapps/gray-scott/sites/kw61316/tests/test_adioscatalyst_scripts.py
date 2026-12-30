@@ -111,6 +111,25 @@ class Scripts(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("AdiosReplay status 7", r.stdout)
 
+    def test_statuses_in_posix_mode(self):
+        # With POSIXLY_CORRECT set, Bash forgets a status once wait gave it.
+        for n, (simulation, replay, statuses) in enumerate(
+            (
+                ("exit 0", "exit 0", (0, 0)),
+                ("exit 0", "sleep 2; exit 7", (0, 7)),
+                ("sleep 2; exit 7", "exit 0", (7, 0)),
+                ("exit 7", "exec sleep 50", (7, 143)),
+                ("exec sleep 50", "exit 7", (143, 7)),
+            )
+        ):
+            with self.subTest(simulation=simulation, replay=replay):
+                self.programs(simulation, replay)
+                r = self.bash(RUN, self.d / f"run-{n}", POSIXLY_CORRECT="1")
+                self.assertIn(
+                    "simulation status %d, AdiosReplay status %d," % statuses, r.stdout
+                )
+                self.assertEqual(r.returncode == 0, statuses == (0, 0))
+
     def test_stopping_the_script_stops_both_programs(self):
         pids = [self.d / "sim.pid", self.d / "replay.pid"]
         self.programs(*(f"echo $$ > {p}; exec sleep 50" for p in pids))
