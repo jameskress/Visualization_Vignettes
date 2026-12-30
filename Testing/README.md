@@ -265,8 +265,8 @@ runs ex11 under Xvfb where the node has it.
   suite in the clone first and let it finish, or copy those directories from
   a clone that has them (RUNBOOK section 5). Submitting both at once does not
   order them.
-* Ibex GPUs: `a100`, `v100`, `p100`, `rtx2080ti`, `gtx1080ti` (`p6000` is
-  retired). Ibex caps CPUs per GPU (16 on an A100, 6 on a V100: use
+* Ibex GPUs: `a100`, `v100`, `p100`, `gtx1080ti` (`p6000` and `rtx2080ti`
+  are retired). Ibex caps CPUs per GPU (16 on an A100, 6 on a V100: use
   `--ntasks=2 --cpus-per-task=3` there); a GPU job takes no `--partition`.
 * The default is `--no-metrics`. For the one recorded run, add
   `EXTRA="--run-id <configuration>-$(date +%F) --repeat 3"` (with `--export`,
@@ -760,9 +760,9 @@ without script both show. Then:
   vignette selected to that vignette's page.
 * *Did everything pass?* A heatmap per tool of vignette by configuration,
   grouped by site: the latest result of each vignette there.
-* *System changes.* The 20 most recent OS, kernel, GPU driver and CPU
-  governor changes on active configurations, from both tools' records
-  (`PLATFORM_FIELDS`); every change is also marked on the run histories. A
+* *System changes.* The 20 most recent changes to the OS, the GPU driver, or a
+  kernel, CPU or memory setting on active configurations, from both tools'
+  records (`PLATFORM_FIELDS`); every change is also marked on the run histories. A
   setting seen for the first time is not a change.
 * *Which machine is fastest?* Each vignette's latest time on every active
   configuration at the pinned version, on a log scale, coloured by site. Only
@@ -832,8 +832,9 @@ How to read the results:
 
 Nodes and GPU types come and go while the vignettes stay. When one leaves the
 suite, add its configuration to `Testing/retired_configurations.json` with the
-date and a reason; leave its history files in place. Delete the entry if the
-hardware comes back. A malformed file stops the dashboard build rather than
+date and a reason, and write "Retired" in its `notes` in `Testing/machines.json`
+(`test_machines.py` checks that the two agree); leave its history files in
+place. Undo both if the hardware comes back. A malformed file stops the dashboard build rather than
 putting every retired configuration back on the front page as stale.
 
 ```json
