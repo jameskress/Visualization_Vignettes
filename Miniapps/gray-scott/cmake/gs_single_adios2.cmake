@@ -1,10 +1,10 @@
 # One ADIOS2 per process (#182).
 #
-# A ParaView install can ship its own ADIOS2 (the Shaheen site module ships
-# 2.12.1 for its ADIOS2 readers). Catalyst loads ParaView's Python modules,
-# which load vtkIOADIOS2 and with it that ADIOS2. If gray-scott links a
-# different ADIOS2, both end up in one process: the two libadios2_core
-# libraries export the same C++ symbols, and the unversioned
+# A ParaView install can have its own ADIOS2 for its ADIOS2 readers (the
+# Shaheen site module shipped 2.12.1 until December 2026). Catalyst loads
+# ParaView's Python modules, which load vtkIOADIOS2 and with it that ADIOS2.
+# If gray-scott links a different ADIOS2, both end up in one process: the two
+# libadios2_core libraries export the same C++ symbols, and the unversioned
 # libadios2_core_derived.so and libadios2sys.so are loaded once and shared by
 # both. The run completes, then corrupts the heap at exit
 # ("malloc_consolidate(): unaligned fastbin chunk detected", SIGABRT in a
@@ -12,10 +12,27 @@
 # 2.13 (52de5a205) with the site ParaView 6.2.1 module.
 #
 # gs_find_second_adios2(<out> <adios2 config dir> <paraview cmake dirs...>)
-# sets <out> to the ADIOS2 config directory a ParaView prefix ships when it
-# is not <adios2 config dir>, or to "" when there is none or it is the same.
+# sets <out> to the ADIOS2 config directory a ParaView uses when it is not
+# <adios2 config dir>, or to "" when there is none or it is the same. That is
+# the one in its prefix, or one installed apart from it (the site stacks since
+# December 2026), found on the library path in ParaView's own libvtkIOADIOS2.
 # Each ParaView cmake dir is a VTK_DIR (<prefix>/lib*/cmake/paraview-X/vtk)
 # or a catalyst_DIR (<prefix>/lib*/cmake/catalyst-2.0).
+#
+# An ADIOS2 that ParaView finds only through LD_LIBRARY_PATH cannot be seen
+# here, at configure time.
+
+# The ADIOS2 config directory in a libdir, or "".
+function(_gs_adios2_in out libdir)
+  set(_dir "${libdir}/cmake/adios2")
+  if(EXISTS "${_dir}/adios2-config.cmake" OR EXISTS "${_dir}/ADIOS2Config.cmake")
+    get_filename_component(_dir "${_dir}" REALPATH)
+    set(${out} "${_dir}" PARENT_SCOPE)
+  else()
+    set(${out} "" PARENT_SCOPE)
+  endif()
+endfunction()
+
 function(gs_find_second_adios2 out adios2_dir)
   set(${out} "" PARENT_SCOPE)
   if(NOT adios2_dir)
@@ -55,14 +72,29 @@ function(gs_find_second_adios2 out adios2_dir)
     # lib/x86_64-linux-gnu on a multiarch install; it is searched last so lib
     # and lib64 keep their precedence.
     foreach(_libdir IN ITEMS "${_prefix}/lib" "${_prefix}/lib64" "${_cur}")
-      set(_theirs "${_libdir}/cmake/adios2")
-      if(EXISTS "${_theirs}/adios2-config.cmake" OR EXISTS "${_theirs}/ADIOS2Config.cmake")
-        get_filename_component(_theirs "${_theirs}" REALPATH)
-        if(NOT _theirs STREQUAL _ours)
-          set(${out} "${_theirs}" PARENT_SCOPE)
-          return()
-        endif()
+      _gs_adios2_in(_theirs "${_libdir}")
+      if(_theirs AND NOT _theirs STREQUAL _ours)
+        set(${out} "${_theirs}" PARENT_SCOPE)
+        return()
       endif()
+      # The library path of ParaView's ADIOS2 reader. The loader takes the
+      # first ADIOS2 on it, so the search stops there, ours or not.
+      file(GLOB _readers "${_libdir}/libvtkIOADIOS2-*.so")
+      foreach(_reader IN LISTS _readers)
+        file(STRINGS "${_reader}" _paths REGEX "/lib(32|64)?(/[^/:]+)?/?(:|$)")
+        string(REPLACE ":" ";" _paths "${_paths}")
+        string(REPLACE "\${ORIGIN}" "${_libdir}" _paths "${_paths}")
+        string(REPLACE "$ORIGIN" "${_libdir}" _paths "${_paths}")
+        foreach(_path IN LISTS _paths)
+          _gs_adios2_in(_theirs "${_path}")
+          if(_theirs STREQUAL _ours)
+            break()
+          elseif(_theirs)
+            set(${out} "${_theirs}" PARENT_SCOPE)
+            return()
+          endif()
+        endforeach()
+      endforeach()
     endforeach()
   endforeach()
 endfunction()
