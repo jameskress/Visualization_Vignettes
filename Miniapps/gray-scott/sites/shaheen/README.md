@@ -1439,10 +1439,12 @@ Only one reduction of a run runs at a time (`<run>/reduce.lock`); a reduction
 killed at its time limit leaves the lock behind, so remove it by hand before
 rerunning.
 `large-runs/reduce.sh` covers only the `paper2_*` runs: it reduces each one's
-`perf/` again into `summary_<scale>_<workload>.csv`, and
-`large-runs/scalability_plotting.py` plots those. It skips a run whose
-`perf/` was archived, so restore that first:
-`tar -xzf <run>/perf.tar.gz -C <run>`.
+newest `perf/` run again into `summary_<run ID without paper2_>.csv`, and
+`large-runs/scalability_plotting.py` plots those: every size found, the median
+of a run's repeats, and the writer's set-up time (Catalyst's start-up) as a
+part of its own, since it is not in `total_step`. The plots stop if the runs
+differ in their number of steps. A run whose `perf/` was archived is reported
+as failed, so restore that first: `tar -xzf <run>/perf.tar.gz -C <run>`.
 
 ## Run catalog (#253)
 
