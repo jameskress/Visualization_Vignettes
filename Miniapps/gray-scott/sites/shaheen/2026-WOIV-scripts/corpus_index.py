@@ -442,7 +442,8 @@ def summarize_repeats(rows):
     """One row per configuration (repeat_of): counts, medians, spread, outliers.
 
     Runs of one configuration launched differently (fixed addresses, staged
-    Catalyst; from separate results directories) get a row each.
+    Catalyst; from separate results directories) get a row each, and so do
+    runs of another length or output gap (--outputs).
     """
     groups = {}
     for row in rows:
@@ -452,14 +453,18 @@ def summarize_repeats(rows):
             row.get("repeat_of") or row["id"],
             bool(row.get("fixed_addresses")),
             bool(row.get("catalyst_staged")),
+            row.get("steps") or 0,
+            row.get("plotgap") or 0,
         )
         groups.setdefault(key, []).append(row)
     out = []
-    for (config, fixed, staged), members in sorted(groups.items()):
+    for (config, fixed, staged, steps, gap), members in sorted(groups.items()):
         summary = {
             "config": config,
             "fixed_addresses": fixed,
             "catalyst_staged": staged,
+            "steps": steps or None,
+            "plotgap": gap or None,
             "runs": len(members),
             "ids": " ".join(sorted(m["id"] for m in members)),
         }
@@ -555,8 +560,13 @@ def main(argv):
             len(summaries), prefix, len(flagged)
         )
     )
+    lengths = {}
+    for s in summaries:
+        lengths.setdefault(s["config"], set()).add((s["steps"], s["plotgap"]))
     for s in flagged:
         name = s["config"]
+        if len(lengths[name]) > 1:
+            name += f" ({s['steps']} steps, gap {s['plotgap']})"
         if s["fixed_addresses"]:
             name += " (fixed addresses)"
         if s["catalyst_staged"]:

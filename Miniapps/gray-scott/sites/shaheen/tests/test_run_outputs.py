@@ -84,6 +84,17 @@ class RunOutputs(unittest.TestCase):
         for run in (RENDER, GAP):
             self.assertEqual(rows[run]["output_steps"], "26")
 
+    def test_longer_runs_need_room_for_their_step_logs(self):
+        """About 510 bytes per rank and step were measured (41 steps, 512
+        nodes); past 256 MB per node the program writes one file per rank."""
+        rows = self.sizes("--outputs", "26", "--transit-gaps", "100", "500")
+        size = {gap: rows[GAP.replace("g100", f"g{gap}")] for gap in (100, 500)}
+        logs = 64 * 64 * 510  # bytes per step of 64 nodes, 64 ranks each
+        self.assertGreater(int(size[100]["bytes"]), 2501 * logs)
+        self.assertLess(int(size[100]["bytes"]), 2501 * logs * 1.3)
+        self.assertLess(int(size[100]["files"]), 1000)
+        self.assertGreater(int(size[500]["files"]), 64 * 64)
+
     def test_another_length_never_joins_earlier_runs(self):
         r = self.generate(only=[RENDER])
         self.assertEqual(r.returncode, 0, r.stderr)

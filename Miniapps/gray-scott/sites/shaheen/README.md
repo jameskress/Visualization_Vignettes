@@ -717,8 +717,8 @@ back. It appends one line per submission (time, seed, run, nodes, Slurm job)
 to `<results-dir>/submissions.tsv`.
 
 `corpus_index.py` writes `<prefix>_repeats.csv` next to the index: per
-configuration (one row for each way it was launched: `fixed_addresses`,
-`catalyst_staged`), the number of runs and, for the reader and writer step,
+configuration (one row for each way it was launched, `fixed_addresses` and
+`catalyst_staged`, and for each length, `steps` and `plotgap`), the number of runs and, for the reader and writer step,
 `Vis_Time`, `ADIOS_Wait` and io times, the median, minimum, maximum, spread
 and the outlier runs (further from the median than 3 scaled median absolute
 deviations, at least 10% of the median and at least 50 ms). With only two
@@ -771,9 +771,9 @@ median of all 25 for inline rendering and up to 86% for inline full data;
 with 10 it was up to 2% and 20%.
 
 The gap decides whether an in transit simulation waits for its reader. At 512
-nodes (4096^3) 20 steps take about 1.1 s and the reader needs 3 to 4 s for a
-slice, so the simulation always waits; from about 55 to 65 steps on it should
-not.
+nodes (4096^3, runs of 6 Dec 2026) 20 steps take about 1.1 s and the reader
+needs 3.1 s (Catalyst) to 3.7 s (Ascent) for a slice, so the simulation always
+waits; from about 55 to 70 steps on it should not.
 
 Runs of another length are refused in a results directory that already holds
 the same run or a repeat of it.
@@ -826,13 +826,15 @@ Which settings a run is sized from (`sized_from`):
   disk, and the checkpoints held beside every run are the real ones.
 
 `--sizes-only` writes `run_sizes.tsv` and nothing else, for a sweep that is
-already generated (pass `--repeats` as it was generated, so the IDs match).
+already generated (pass `--repeats` and `--transit-gaps` as it was generated,
+so the IDs match).
 
 How a run is sized (`run_output_estimate`):
 
 * **Output steps**: every step from the restart step (the parent
   checkpoint's) to `steps` that is a multiple of `plotgap`, as
-  `simulation/main.cpp` loops; 3 for the Paper 2 runs, none for a baseline
+  `simulation/main.cpp` loops; 3 for the Paper 2 runs unless `--outputs` or `--data-outputs` says
+  otherwise, none for a baseline
   (its `plotgap` is past its last step). With `overwrite_last_step` (Paper 1
   inline data, or the reader with `--transit-data-overwrite`) one step is
   kept.
@@ -859,7 +861,12 @@ How a run is sized (`run_output_estimate`):
   x, y and z slices), 8 MB allowed (2 to 5 MB written).
 * **Every run**: 2 MB and 2 files per node, plus 512 MB and 200 files, for
   logs, the per-node timings and telemetry before the reduction tars them
-  (6.8 GB and about 8,230 files at their largest for a 4096-node run).
+  (6.8 GB and about 8,230 files at their largest for a 4096-node run of 41
+  steps). Every further step adds 550 bytes per simulation rank (508 to 510
+  measured): a 4096-node run of 2501 steps needs about 355 GB until its
+  reduction. Above 256 MB of step log per node, about 7,600 steps, the
+  program writes one file per rank instead of one per node, and they are
+  counted.
 * **Checkpoints held**: every initialisation the runs restart from (9.14
   TiB for 1024^3 to 8192^3), counted on disk where it exists, otherwise
   sized as a one-step BP5 write. The existing checkpoints were written with

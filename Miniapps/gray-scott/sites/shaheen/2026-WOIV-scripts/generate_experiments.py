@@ -1453,6 +1453,13 @@ IMAGE_BYTES = 8 * 1024**2
 # slurm logs (up to 160 MB) and Darshan logs.
 RUN_BYTES_PER_NODE = 2 * 1024**2
 RUN_FILES_PER_NODE = 2
+# The simulation's step log grows with the steps. RUN_BYTES_PER_NODE was
+# measured on 41-step runs: 508 to 510 bytes per rank and step (6 Dec 2026).
+# A node with more than STEP_LOG_NODE_BUDGET writes one file per rank
+# (kNodeBudget, common/perf_logger.cpp).
+STEP_LOG_BYTES = 550
+STEP_LOG_STEPS = 41
+STEP_LOG_NODE_BUDGET = 256 * 1024**2
 RUN_FIXED_BYTES = 512 * 1024**2
 RUN_FIXED_FILES = 200
 # The in transit reader runs 8 ranks per staging node (CMD_INTRANSIT).
@@ -1605,12 +1612,24 @@ def run_output_estimate(exp, config, config_stage, restart_step):
         if renders:
             images = steps * images_per_step(exp)
     data_bytes, data_files = data
+    log_bytes = log_files = 0
+    if exp["workload"] != "initialization":
+        run_steps = config["steps"] - restart_step
+        per_step = STEP_LOG_BYTES * sim_ranks
+        log_bytes = max(0, run_steps - STEP_LOG_STEPS) * per_step
+        if run_steps * per_step > STEP_LOG_NODE_BUDGET * exp["sim_nodes"]:
+            log_files = sim_ranks
     return {
         "bytes": data_bytes
         + images * IMAGE_BYTES
         + nodes * RUN_BYTES_PER_NODE
+        + log_bytes
         + RUN_FIXED_BYTES,
-        "files": data_files + images + nodes * RUN_FILES_PER_NODE + RUN_FIXED_FILES,
+        "files": data_files
+        + images
+        + nodes * RUN_FILES_PER_NODE
+        + log_files
+        + RUN_FIXED_FILES,
         "data_bytes": data_bytes,
         "data_files": data_files,
         "output_steps": steps,
