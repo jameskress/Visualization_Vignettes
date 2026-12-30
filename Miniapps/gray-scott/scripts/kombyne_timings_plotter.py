@@ -29,11 +29,28 @@ def read_file(filename, seconds):
         sys.exit(f"{filename}: no timers")
 
 
+def is_ascent(filename):
+    """Some of Ascent's timings had a similar name; a line of theirs is
+    "<step> <filter> <seconds>"."""
+    with open(filename) as f:
+        try:
+            step, _, seconds = f.readline().split()
+            return int(step) >= 0 and float(seconds) >= 0
+        except ValueError:
+            return False
+
+
 def parse_and_process_kombyne_files():
     """All 'timings.*.txt' files as one tree, summed over ranks and calls."""
     timing_files = sorted(glob.glob("timings.*.txt"))
     if not timing_files:
         sys.exit("No 'timings.*.txt' files found in the current directory.")
+    ascent = [f for f in timing_files if is_ascent(f)]
+    if ascent:
+        print(f"Left out {len(ascent)} Ascent timing files ({ascent[0]}, ...).")
+        timing_files = sorted(set(timing_files).difference(ascent))
+    if not timing_files:
+        sys.exit("No Kombyne timing files found.")
     print(f"Found and processing {len(timing_files)} timing files...")
     seconds = {}
     for filename in timing_files:

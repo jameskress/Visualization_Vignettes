@@ -7,7 +7,10 @@ Run in the directory with the summary_*.csv files:
 
 A summary is named for its run: summary_strong_N0256_ascent_render.csv, or
 ..._r01.csv and so on for repeats. Every size found is plotted, and a size
-with repeats is shown by their median. Workloads not in STYLE (volume,
+with repeats is shown by their median. The breakdown and the time per step
+show one repeat, so that the parts add up: the one with the median loop time or,
+of an even number, the faster of the middle two. Its total can then be less
+than the median in the scaling figures. Workloads not in STYLE (volume,
 isosurface) have no figure; their names are printed.
 
 Times are sums over the steps of the mean over the simulation's ranks. "Loop"
@@ -47,6 +50,9 @@ SWEEP = [  # staging nodes for 4096 simulation nodes
     (256, "transit_hero_N4096"),
     (384, "transit_sweep_384_N4096_S384"),
 ]
+ONE_REPEAT = (
+    "With repeats: the median run by loop time, or the faster of the middle two"
+)
 SKIP_STEPS = 21  # the heartbeat leaves out the first output after the restart
 PARTS = [
     ("compute", "Compute", "#D3D3D3"),
@@ -65,7 +71,8 @@ def load(run):
 
 
 def median_repeat(repeats):
-    """The repeat with the (lower) median loop time."""
+    """The repeat with the median loop time; of an even number of repeats, the
+    faster of the middle two (ONE_REPEAT)."""
     in_order = sorted(repeats, key=lambda df: df["total_step_mean"].sum())
     return in_order[(len(in_order) - 1) // 2]
 
@@ -268,7 +275,9 @@ def draw_heartbeat():
         ax.legend(fontsize=8)
     for ax in axes[len(runs) :]:
         ax.remove()
-    fig.suptitle(f"Time per step on {n} nodes, after the first {SKIP_STEPS} steps")
+    fig.suptitle(
+        f"Time per step on {n} nodes, after the first {SKIP_STEPS} steps\n{ONE_REPEAT}"
+    )
     fig.tight_layout()
     save(fig, f"paper2_heartbeat_N{n}.png")
 
@@ -293,7 +302,7 @@ def draw_breakdown(bars):
     names = [f"{STYLE[w][0]}\nN={n}" for w, n in bars]
     ax.set_xticks(x, names, rotation=45, ha="right", fontsize=9)
     ax.set_ylabel("Time, mean over ranks (s)")
-    ax.set_title("Strong scaling: where the time goes")
+    ax.set_title(f"Strong scaling: where the time goes\n{ONE_REPEAT}")
     ax.legend(loc="upper left", bbox_to_anchor=(1, 1))
     save(fig, "paper2_overhead_scaling.png")
 

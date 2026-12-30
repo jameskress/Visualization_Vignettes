@@ -114,6 +114,26 @@ class Plotting(InTempDir):
         self.assertEqual(numbers["seconds"], {"256": 42.0, "3072": 10.5})
         self.assertEqual(numbers["ratio"], {"256": 1.0, "3072": 4.0})
 
+    def test_of_two_repeats_the_breakdown_shows_the_faster_and_says_so(self):
+        """The scaling plot has their median, 30 s; the parts of a bar are of
+        one repeat, 20 s."""
+        self.summary("strong_N0256_adios_data_r01", 40.0, 30.0, 5.0)
+        self.summary("strong_N0256_adios_data_r02", 20.0, 10.0, 5.0)
+        numbers = self.plot()
+        self.assertEqual(numbers["strong"]["adios_data"]["seconds"], {"256": 30.0})
+        self.assertEqual(sum(numbers["breakdown"]["adios_data N=256"].values()), 20.0)
+        code = (
+            "import scalability_plotting as s\n"
+            "s.save = lambda fig, name: print(\n"
+            "    *(ax.get_title() for ax in fig.axes), fig.get_suptitle())\n"
+            "s.draw_breakdown(s.breakdown())\n"
+            "s.draw_heartbeat()\n"
+        )
+        with unittest.mock.patch.dict(os.environ, PYTHONPATH=LARGE):
+            r = self.run_script(sys.executable, "-c", code)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.count("faster of the middle two"), 2, r.stdout)
+
     def test_in_transit_beside_the_inline_run_of_the_same_size(self):
         self.summary("weak_N0064_ascent_render", 20.0)
         self.summary("transit_small_N0064_ascent_render", 12.0)

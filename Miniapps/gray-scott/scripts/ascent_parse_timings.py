@@ -10,6 +10,12 @@ def rank_of(filename):
     return int(match.group(1)) if match else None
 
 
+def is_kombyne(filename):
+    """Kombyne's timers have a similar name, and start with "#KOMBYNE"."""
+    with open(filename) as f:
+        return f.readline().startswith("#KOMBYNE")
+
+
 def read_rank(filename):
     """{step: {operation: seconds}} of one rank's file.
 
@@ -48,6 +54,12 @@ def parse_ascent_timings():
     files = sorted((f for f in files if rank_of(f) is not None), key=rank_of)
     if not files:
         sys.exit("No 'timings.*.txt' or 'ascent_filter_times_*.csv' files found.")
+    kombyne = [f for f in files if is_kombyne(f)]
+    if kombyne:
+        print(f"Left out {len(kombyne)} Kombyne timing files ({kombyne[0]}, ...).")
+        files = sorted(set(files).difference(kombyne), key=rank_of)
+    if not files:
+        sys.exit("No Ascent timing files found.")
     print(f"Found {len(files)} timing files.")
     ranks = [read_rank(f) for f in files]
     steps = sorted({step for rank in ranks for step in rank})

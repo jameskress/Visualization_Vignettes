@@ -1061,7 +1061,7 @@ Navigate to the directory containing the `ascent_filter_times_*.csv` files and r
 python3 ascent_parse_timings.py
 ```
 
-A filter that did not run in a step is `null` there, not 0. Ascent appends to its files, so remove those of an earlier run first; the script stops if a file holds two runs.
+A filter that did not run in a step is `null` there, not 0. Ascent appends to its files, so remove those of an earlier run first; the script stops if a file holds two runs. Kombyne's `timings.*.txt` files in the same directory are left out and named.
 
 This will produce a single output file named `ascent_timings_summary.json`. This file is the input for the plotting script.
 
