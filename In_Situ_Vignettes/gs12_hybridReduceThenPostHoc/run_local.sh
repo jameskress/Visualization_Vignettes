@@ -168,11 +168,12 @@ for ranks in $RANKS; do
   # The same simulation again, drawing in situ: the picture to compare with.
   # Not after a refused launch: there is nothing to compare, and the last
   # sweep's run is kept, as the first one's is.
+  insitu_status=78
   if [ "$status" -ne 78 ]; then
     launch "$ranks" "$insitu" --set "catalyst_script_path=$insitu_script"
-    status=$?
+    insitu_status=$?
   fi
-  args+=("--insitu-status=$status")
+  args+=("--insitu-status=$insitu_status")
   [ -n "$first" ] && args+=(--reference-run "catalyst=$OUT/runs/catalyst_np${first}")
   "${CHECK[@]}" "$HERE/gs12_validate.py" --ranks "$ranks" "${args[@]}" \
     --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1

@@ -61,10 +61,10 @@ GS_BIN=/path/to/gray-scott python3 -E ../common/gs_vignette.py --vignette-dir . 
 ```
 
 The next `./run_local.sh` uses your edit too, and its baseline check fails
-until you undo it. `--ranks` may be smaller than the run's. On a cluster, draw inside a job, after
-loading the build's `MODULES.sh` and setting `GS_LAUNCHER` as the `.sbat` file
-does. `-E` lets your Python start after a ParaView module has pointed
-`PYTHONPATH` at ParaView's own.
+until you undo it. `--ranks` may be smaller than the run's. On a cluster, draw
+inside a job, after loading the build's `MODULES.sh` and setting `GS_LAUNCHER`
+as the `.sbat` file does. `-E` lets your Python start after a ParaView module
+has pointed `PYTHONPATH` at ParaView's own.
 
 You can also open `gs12_surface_*.vtpd` and `gs12_slice_*.vtpd` in ParaView.
 

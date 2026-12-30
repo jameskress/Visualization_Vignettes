@@ -739,6 +739,9 @@ class RunLocal(Temp):
                     "if not judges and a[a.index('--ranks') + 1] == "
                     "e.get(refuses):\n"
                     "    sys.exit(78)\n"
+                    "if ('--set' in a and 'INSITU_RC' in e and\n"
+                    "        a[a.index('--ranks') + 1] == '1'):\n"
+                    "    sys.exit(int(e['INSITU_RC']))\n"
                     "sys.exit(int(e.get('SIM_RC' if simulates else\n"
                     "    'JUDGE_RC' if judges else 'NONE', 0)))\n".format(log)
                 )
@@ -855,6 +858,16 @@ class RunLocal(Temp):
         _, calls, _ = self.sweep("1", SIM_REFUSES="1")
         self.assertEqual(["--insitu-run" in c for c in calls], [False, True])
         self.assertEqual(self.after(calls[1], "--insitu-status"), "78")
+
+    def test_the_in_situ_run_has_a_status_of_its_own(self):
+        for status, reference in ((3, "catalyst_np1"), (78, None)):
+            with self.subTest(status=status):
+                _, calls, vignette = self.sweep("1 2", INSITU_RC=str(status))
+                one, two = [c for c in calls if "--insitu-run" in c]
+                self.assertEqual(self.after(one, "--sim-status"), "catalyst=0")
+                self.assertEqual(self.after(one, "--insitu-status"), str(status))
+                given = self.after(two, "--reference-run")
+                self.assertEqual(given and os.path.basename(given), reference)
 
     def test_a_rank_count_with_a_refused_look_is_not_the_reference(self):
         _, calls, vignette = self.sweep("1 2 4", LOOK_REFUSES="1")
