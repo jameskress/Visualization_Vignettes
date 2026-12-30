@@ -3761,6 +3761,23 @@ class ParaViewsPython(Temp):
                     verdict.count("=%d" % gs_vignette.LAUNCH_REFUSED), 2, verdict
                 )
 
+    def test_a_python_that_does_not_start_with_e(self):
+        # One that needs PYTHONHOME, say: nothing is run or judged.
+        python = os.path.join(self.dir, "python")
+        with open(python, "w") as handle:
+            handle.write(
+                '#!/bin/sh\n[ "$1" != -E ] || exit 1\nexec "{0}" "$@"\n'.format(
+                    sys.executable
+                )
+            )
+        os.chmod(python, 0o755)
+        for name, script in self.vignettes():
+            with self.subTest(vignette=name):
+                proc, calls = self.calls(script, GS_PYTHON=python)
+                self.assertEqual(proc.returncode, 2, proc.stdout)
+                self.assertIn("does not start with -E", proc.stdout)
+                self.assertEqual(calls, [])
+
     def test_packages_found_through_pythonpath_still_count(self):
         # A site's python module can bring Pillow this way.
         python = os.path.join(self.dir, "python")

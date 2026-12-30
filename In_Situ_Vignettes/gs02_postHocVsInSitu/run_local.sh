@@ -49,6 +49,10 @@ if ! "${CHECK[@]}" -c "import json; from PIL import Image" 2>/dev/null; then
   echo "ERROR: $PYTHON has no Pillow; set GS_PYTHON to a Python 3 that does" >&2
   exit 2
 fi
+if ! "$PYTHON" -E -c "import json"; then
+  echo "ERROR: $PYTHON does not start with -E; set GS_PYTHON to a Python 3 that does" >&2
+  exit 2
+fi
 
 # One sweep per output directory at a time. The launcher keeps a run
 # directory only while its own launch is alive, so a second sweep into the

@@ -767,8 +767,13 @@ class EndToEnd(unittest.TestCase):
             "at = cmd.index(script)\n"
             "sys.exit(subprocess.call(cmd[:at + 1] + ['--help']))\n"
         )
-        # The child is the python on PATH: this one.
-        path = os.path.dirname(sys.executable) + os.pathsep + os.environ["PATH"]
+        # The child is the first `python` on PATH: this one, by a script, as a
+        # link to a venv's Python can lose its packages.
+        python = os.path.join(library, "python")
+        with open(python, "w") as handle:
+            handle.write('#!/bin/sh\nexec "{0}" "$@"\n'.format(sys.executable))
+        os.chmod(python, 0o755)
+        path = library + os.pathsep + os.environ["PATH"]
         env = dict(os.environ, PYTHONPATH=library, PATH=path)
         proc = subprocess.run(
             [sys.executable, "-E", "-c", code, HERE],
