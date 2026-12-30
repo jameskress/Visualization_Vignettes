@@ -8,7 +8,8 @@ Run in the directory with the summary_*.csv files that reduce_timers.py wrote
 
 Times are sums over the steps of the mean over the simulation's ranks. Creating
 and opening the writer happens before the step loop and is not in total_step,
-so a bar is the loop plus that set-up.
+so a bar is the loop plus that set-up. Where a log has no
+time for creating the writer, the bar is marked and the run is named.
 """
 import argparse
 import json
@@ -63,7 +64,7 @@ PARTS = [
     ("compute", "Simulation Compute", "#D3D3D3"),
     ("baseline_other", "Other, as in the Baseline (MPI)", "#A9A9A9"),
     ("extra_other", "Other, beyond the Baseline", "#87CEEB"),
-    ("unsplit_other", "Other (no Baseline run)", "#FFFFFF"),
+    ("unsplit_other", "Other (no Baseline of this size)", "#FFFFFF"),
     ("init_writer", "Init Writer (before the steps)", "#FFDAB9"),
     ("writer_open", "Writer Open (before the steps)", "#FFA07A"),
     ("write", "Write / Render", "#4682B4"),
@@ -121,6 +122,11 @@ def print_statistics(dataframes):
             )
 
 
+def creation_not_recorded(dataframes):
+    """Runs whose log holds only zeros for creating the writer."""
+    return [name for name, df in dataframes.items() if not df["init_writer_mean"].any()]
+
+
 def breakdown(dataframes):
     """{run: seconds in each of PARTS}; a run's parts add up to its set-up and
     its step loop."""
@@ -139,7 +145,8 @@ def breakdown(dataframes):
             writer_open=t["writer_open"],
         )
     for name, bar in bars.items():
-        if "Baseline" in other:
+        # Kombyne ran on fewer ranks than the baseline (the figure's note).
+        if "Baseline" in other and "Kombyne" not in name:
             bar["baseline_other"] = min(other[name], other["Baseline"])
             bar["extra_other"] = other[name] - bar["baseline_other"]
         else:
@@ -206,7 +213,7 @@ def plot_heartbeat(dataframes):
     fig.savefig("fig_heartbeat_plot.png", dpi=300, bbox_inches="tight")
 
 
-def plot_breakdown(bars):
+def plot_breakdown(bars, unrecorded=()):
     fig, ax = plt.subplots(figsize=(12, 8))
     x = np.arange(len(bars))
     bottom = np.zeros(len(bars))
@@ -228,7 +235,9 @@ def plot_breakdown(bars):
         ax.text(
             x[i],
             bottom[i] + max(bottom) * 0.015,
-            f"{bottom[i]:.1f}s" + ("*" if "Kombyne" in name else ""),
+            f"{bottom[i]:.1f}s"
+            + ("*" if "Kombyne" in name else "")
+            + ("\u2020" if name in unrecorded else ""),
             ha="center",
             va="bottom",
             fontweight="bold",
@@ -254,6 +263,16 @@ def plot_breakdown(bars):
             fontsize=9,
             style="italic",
         )
+    if unrecorded:
+        fig.text(
+            0.1,
+            0.0,
+            "\u2020 The time to create the writer was not recorded, so it is missing "
+            "from this bar.",
+            ha="left",
+            fontsize=9,
+            style="italic",
+        )
     fig.tight_layout(rect=[0, 0.05, 1, 1])
     fig.savefig("fig_overhead_stacked_bar.png", dpi=300, bbox_inches="tight")
 
@@ -266,7 +285,14 @@ def main():
     print_statistics(dataframes)
     bars = breakdown(dataframes)
     plot_heartbeat(dataframes)
-    plot_breakdown(bars)
+    unrecorded = creation_not_recorded(dataframes)
+    if unrecorded:
+        print(
+            "WARNING: the time to create the writer was not recorded: "
+            + ", ".join(unrecorded),
+            file=sys.stderr,
+        )
+    plot_breakdown(bars, unrecorded)
     if args.numbers:
         with open(args.numbers, "w") as f:
             json.dump(bars, f, indent=1)

@@ -7,7 +7,8 @@ Run in the directory with the summary_*.csv files:
 
 A summary is named for its run: summary_strong_N0256_ascent_render.csv, or
 ..._r01.csv and so on for repeats. Every size found is plotted, and a size
-with repeats is shown by their median.
+with repeats is shown by their median. Workloads not in STYLE (volume,
+isosurface) have no figure; their names are printed.
 
 Times are sums over the steps of the mean over the simulation's ranks. "Loop"
 is total_step. Creating and opening the writer happens before the loop and is
@@ -93,6 +94,16 @@ def sizes(kind):
         m = re.fullmatch(rf"summary_{kind}_N(\d+)_(\w+?)(_r\d+)?\.csv", name)
         if m and m.group(2) in STYLE:
             found.add(int(m.group(1)))
+    return sorted(found)
+
+
+def not_plotted():
+    """The strong and weak scaling workloads here that have no figure."""
+    found = set()
+    for name in glob.glob("summary_*_N*.csv"):
+        m = re.fullmatch(r"summary_(strong|weak)_N\d+_(\w+?)(_r\d+)?\.csv", name)
+        if m and m.group(2) not in STYLE:
+            found.add(m.group(2))
     return sorted(found)
 
 
@@ -209,7 +220,10 @@ def draw_scaling(kind, data, ratio_name, ratio_file):
         ax.set_xscale("log", base=2)
         if kind == "strong":
             ax.set_yscale("log", base=2)
-            ax.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
+            low, high = ax.get_ylim()
+            if sum(low <= tick <= high for tick in ax.get_yticks()) < 2:
+                ax.set_yticks(np.linspace(low, high, 5))  # between powers of two
+            ax.yaxis.set_major_formatter(lambda v, _: f"{float(f'{v:.3g}'):g}")
         else:
             ax.set_ylim(bottom=0)
         ax.set_xticks(nodes, [str(n) for n in nodes], rotation=45, ha="right")
@@ -335,6 +349,8 @@ def main():
     args = ap.parse_args()
 
     check_lengths()
+    if not_plotted():
+        print("Not plotted: " + ", ".join(not_plotted()))
     strong, weak = scaling("strong"), scaling("weak")
     bars, pairs = breakdown(), transit_pairs()
     sweep = {}

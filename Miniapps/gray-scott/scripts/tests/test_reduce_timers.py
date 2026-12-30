@@ -49,6 +49,17 @@ class ReduceTimers(unittest.TestCase):
             {"step": step, "rss_MB": rss, "t": dict(timers, total_step=total)}
         )
 
+    def test_a_missing_file_is_seen_from_the_run_s_own_rank_count(self):
+        self.write("node_0.jsonl", self.record(7, 1.0) + "\n")
+        self.write("metadata.json", '{"mpi": {"ranks": 2}}')
+        r, rows = self.reduce("--complete")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("1 of 2 ranks", r.stderr)
+        self.assertEqual(rows, {})
+        r, rows = self.reduce()
+        self.assertEqual((r.returncode, len(rows)), (0, 1), r.stderr)
+        self.assertIn("1 of 2 ranks", r.stderr)
+
     def test_statistics_over_the_ranks_of_each_step(self):
         for node, (a, b) in enumerate(((1.0, 2.0), (3.0, 6.0))):
             self.write(

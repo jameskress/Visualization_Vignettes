@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LARGE = os.path.join(HERE, "..", "..", "sites", "shaheen", "large-runs")
@@ -137,6 +138,34 @@ class Plotting(InTempDir):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("summary_strong_N1024_baseline.csv", r.stderr)
         self.assertEqual(self.figures(), [])
+
+    def test_runs_that_have_no_figure_are_named(self):
+        self.summary("strong_N0256_baseline", 12.0)
+        self.summary("strong_N0256_catalyst_volume_r01", 20.0)
+        r = self.run_script(
+            sys.executable, os.path.join(LARGE, "scalability_plotting.py")
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Not plotted: catalyst_volume", r.stdout)
+
+    def test_close_times_still_have_axis_labels(self):
+        """Between two powers of two the axis had no label at all."""
+        self.summary("strong_N3072_adios_data", 20.5)
+        self.summary("strong_N3328_adios_data", 19.7)
+        code = (
+            "import scalability_plotting as s\n"
+            "figures = []\n"
+            "s.save = lambda fig, name: figures.append(fig)\n"
+            "s.draw_scaling('strong', s.scaling('strong'), 'Speedup', 'x')\n"
+            "for fig in figures:\n"
+            "    ax = fig.axes[0]; lo, hi = ax.get_ylim()\n"
+            "    print(sum(lo <= t <= hi for t in ax.get_yticks()))\n"
+        )
+        with unittest.mock.patch.dict(os.environ, PYTHONPATH=LARGE):
+            r = self.run_script(sys.executable, "-c", code)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for count in r.stdout.split():
+            self.assertGreaterEqual(int(count), 2)
 
     def test_no_summaries_is_an_error_and_draws_nothing(self):
         r = self.run_script(

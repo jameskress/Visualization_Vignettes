@@ -90,6 +90,46 @@ class PlotPerformance(unittest.TestCase):
         r = self.run_script()
         self.assertIn("Ascent (Data): 3", r.stderr)
 
+    def test_a_log_without_the_writer_s_creation_is_pointed_out(self):
+        """A log that holds only 0 there did not record it."""
+        self.summary("catalyst_render", 20.0, 10.0, 5.0, 0.0, 1.0)
+        self.summary("ascent_render", 20.0, 10.0, 5.0, 2.0, 1.0)
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("not recorded: Catalyst (Render)\n", r.stderr)
+
+    def test_a_run_of_another_size_is_not_split_by_the_baseline(self):
+        self.summary("baseline", 12.0, 10.0, init=0.1)
+        self.summary("kombyne_data", 20.0, 10.0, 5.0, 1.0)
+        bar = self.bars()["Kombyne (Data)"]
+        self.assertEqual(
+            (bar["baseline_other"], bar["extra_other"], bar["unsplit_other"]),
+            (0.0, 0.0, 5.0),
+        )
+
+    def test_the_figures_show_the_numbers(self):
+        self.summary("baseline", 12.0, 10.0, init=0.5)
+        self.summary("catalyst_render", 20.0, 10.0, 5.0, 4.0, 1.0)
+        code = (
+            "import plot_performance as p\n"
+            "d = p.load(); d['Catalyst (Render)']['total_step_p75'] = 50.0\n"
+            "p.plot_heartbeat(d); print(p.plt.gcf().axes[0].get_ylim()[1])\n"
+            "p.plot_breakdown(p.breakdown(d)); bars = p.plt.gcf().axes[0].patches\n"
+            "print(sum(b.get_height() for b in bars[1::2]))\n"
+            "print(max(b.get_y() + b.get_height() for b in bars))\n"
+        )
+        env = dict(os.environ, MPLBACKEND="Agg", PYTHONPATH=os.path.dirname(SCRIPT))
+        r = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=self.dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([float(v) for v in r.stdout.split()[-3:]], [60.0, 25.0, 25.0])
+
     def test_the_quartiles_fit_in_the_heartbeat(self):
         """A few very fast ranks can put the 75th percentile well above the
         mean; the axis ended at 1.2 times the mean."""

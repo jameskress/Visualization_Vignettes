@@ -105,6 +105,15 @@ def load_jsonl(file_path):
     return pd.DataFrame(rows)
 
 
+def rank_count(run_dir):
+    """The number of ranks in the run's own record, or 0 without one."""
+    try:
+        with open(Path(run_dir) / "metadata.json", encoding="utf-8") as f:
+            return int(json.load(f)["mpi"]["ranks"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+
+
 def reduce_run_data(run_dir, output_csv, complete=False):
     print(f"Processing directory: {run_dir}...")
 
@@ -140,11 +149,12 @@ def reduce_run_data(run_dir, output_csv, complete=False):
 
     # A step that some ranks did not log is a statistic over the others only.
     ranks = full_df.groupby("step").size()
-    short = ranks[ranks < ranks.max()]
+    expected = max(ranks.max(), rank_count(run_dir))
+    short = ranks[ranks < expected]
     if not short.empty:
         message = (
             f"{run_dir}: not every rank logged every step: step {short.index[0]} "
-            f"has {short.iloc[0]} of {ranks.max()} ranks ({len(short)} such steps)"
+            f"has {short.iloc[0]} of {expected} ranks ({len(short)} such steps)"
         )
         if complete:
             raise RuntimeError(message)
