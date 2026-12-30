@@ -734,6 +734,30 @@ def status_of(record):
     return "unknown", "this record predates outcome recording"
 
 
+# Figures that cover a run's ranks only when node_telemetry.py sampled every
+# srun step: where one was missed, the "whole tool tree" lacked ranks, and is
+# not charted (#279, drift.step_missed).
+STEP_SAMPLED_ONLY = {"tool_tree_pss_peak_mb"}
+
+
+def left_out(rows, metric):
+    """How many runs comparable_rows leaves out of `metric`'s chart because
+    their srun step was missed, as text for the chart or for the note in
+    its place, or "". The machine page charts these figures; the vignette
+    page does not."""
+    if metric not in STEP_SAMPLED_ONLY:
+        return ""
+    # Counted whether or not the record has the figure: since #279 a missed
+    # run records none, and before that it recorded the wrong one.
+    n = sum(1 for _, rec in rows if drift.step_missed(rec))
+    if not n:
+        return ""
+    return (
+        "{0} run{1} left out, because the memory sampler may not have seen every "
+        "MPI rank that srun (Slurm's launcher) started"
+    ).format(n, "" if n == 1 else "s")
+
+
 def comparable_rows(rows, metric):
     """[(ts, record, value, why)] for every row that has `metric`.
 
@@ -756,6 +780,9 @@ def comparable_rows(rows, metric):
     for ts, rec in rows:
         value = rec.get(metric)
         if not is_number(value):
+            continue
+        if metric in STEP_SAMPLED_ONLY and drift.step_missed(rec):
+            # Not a measurement of the run: the srun step was missed (#279).
             continue
         if rec.get("_rev", 0) != latest_rev:
             why = "an older revision of the vignette, {0}".format(
@@ -1272,6 +1299,7 @@ padding:10px 12px}
 .grid-charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));
 gap:12px;margin-top:8px}
 .chart-box h4{margin:0;font-size:13px;font-weight:600}
+.chart-box .sub{font-size:12px;color:var(--muted)}
 svg.chart{width:100%%;height:auto;display:block}
 svg.chart.rows{max-width:860px}
 svg .grid{stroke:var(--grid);stroke-width:1}
@@ -1703,6 +1731,9 @@ PLATFORM_FIELDS = (
     ("thp", "transparent huge pages"),
     ("hugepages_2m", "2 MB huge pages"),
 )
+# What those fields are, for the pages. "OS, kernel, GPU driver" was untrue of
+# the Ibex lines that mark only a boot option or the NUMA layout.
+PLATFORM_WHAT = "the OS, the GPU driver, or a kernel, CPU or memory setting"
 
 
 def platform_of(record):
@@ -1826,11 +1857,45 @@ def svg_marker(shape, x, y, r, cls, tip=""):
     )
 
 
-def version_legend(style, extra=True, versions=None):
+# The classes svg_run_chart gives a mark that is not comparable and a system
+# change line; the legend keys each only where one is drawn (#281).
+# The system line carries a class of its own beside "sys", so the legend's
+# own "system changed" key (also a line.sys) never counts as a drawn mark.
+HOLLOW_CLASS = "hollow vh"
+HOLLOW_MARK = 'class="' + HOLLOW_CLASS
+SYSTEM_LINE = '<line class="sys chg"'
+
+
+def drawn_marks(svg):
+    """(any hollow mark, any system-change line) in the charts' SVG."""
+    return HOLLOW_MARK in svg, SYSTEM_LINE in svg
+
+
+def marks_note(hollow, system):
+    """The note's sentences for the marks the charts draw, each only when
+    drawn, like the legend's keys (#281)."""
+    text = ""
+    if hollow:
+        text += (
+            " Hollow: not comparable with the latest run (older vignette code, "
+            "or measured differently)."
+        )
+    if system:
+        text += (
+            " A dashed amber line is a system change (" + PLATFORM_WHAT + "); "
+            "hover it for what changed."
+        )
+    return text
+
+
+def version_legend(style, versions=None, hollow=True, system=True):
     """The legend of a chart drawn with `style`; versions: the ones it shows.
 
     The encodings always come from the tool's whole style, so a chart that
-    shows only some versions draws them exactly as its legend does.
+    shows only some versions draws them exactly as its legend does. The
+    hollow and system-change keys appear only when the charts the legend
+    covers draw that mark (drawn_marks): every key names something on the
+    page, and none names nothing (#281).
     """
     shown = [v for v in style.versions if versions is None or v in versions]
     keys = []
@@ -1844,11 +1909,14 @@ def version_legend(style, extra=True, versions=None):
                 esc(version),
             )
         )
-    if extra:
+    if hollow:
         keys.append(
             '<span class="key"><svg class="mk" viewBox="0 0 14 14" aria-hidden="true">'
             '<circle class="hollow" cx="7" cy="7" r="4.5"/></svg>not comparable '
             "(older vignette code or measured differently)</span>"
+        )
+    if system:
+        keys.append(
             '<span class="key"><svg class="mk" viewBox="0 0 14 14" aria-hidden="true">'
             '<line class="sys" x1="7" x2="7" y1="0" y2="14"/></svg>system changed</span>'
         )
@@ -1949,11 +2017,11 @@ def svg_run_chart(
             run, short_date(runs[run - 1]), change_text(changes)
         )
         out.append(
-            '<g data-tip="{3}"><title>{3}</title><line class="sys" x1="{0:.1f}" '
-            'x2="{0:.1f}" y1="{1}" y2="{2}"/><rect class="hit" x="{4:.1f}" y="{1}" '
-            'width="10" height="{5}"/></g>'.format(
-                x, top - 6, bottom_y, esc(tip), x - 5, bottom_y - top + 6
-            )
+            (
+                '<g data-tip="{3}"><title>{3}</title>' + SYSTEM_LINE + ' x1="{0:.1f}" '
+                'x2="{0:.1f}" y1="{1}" y2="{2}"/><rect class="hit" x="{4:.1f}" y="{1}" '
+                'width="10" height="{5}"/></g>'
+            ).format(x, top - 6, bottom_y, esc(tip), x - 5, bottom_y - top + 6)
         )
     for ts, version, value, why in points:
         run = number.get(ts)
@@ -1969,7 +2037,7 @@ def svg_run_chart(
             " | not comparable: " + why if why else "",
             " | DRIFT: " + note if note else "",
         )
-        cls = ("hollow vh{0}" if why else "vs{0}").format(style.step(version)) + (
+        cls = (HOLLOW_CLASS + "{0}" if why else "vs{0}").format(style.step(version)) + (
             " drift" if note else ""
         )
         out.append(
@@ -2585,6 +2653,7 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
                     esc(floors_text(metrics)),
                 )
             )
+    hollow, system_line = drawn_marks("".join(sections))
     body = (
         "<p class='crumbs'><a href='index.html'>Results</a> &rsaquo; {0}</p>"
         "<h1>{0} {1}</h1><p class='lede'>{2}</p>{10}"
@@ -2593,14 +2662,13 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
         "<h2>Latest result on each machine</h2><div class='chips'>{3}</div>{11}"
         "<h2>Every run on each machine</h2>"
         "<p class='note'>One panel per machine, x its own run number, so months "
-        "without runs leave no gaps. Colour and shape are the tool version. Hollow: "
-        "not comparable with the latest run. A dashed amber line is a system change "
-        "(OS, kernel, GPU driver); hover it for what changed.</p>{4}{5}".format(
+        "without runs leave no gaps. Colour and shape are the tool version.{12}"
+        "</p>{4}{5}".format(
             esc(tool),
             esc(vignette_title(vignette)),
             esc(about),
             "".join(latest),
-            version_legend(style, versions=shown),
+            version_legend(style, versions=shown, hollow=hollow, system=system_line),
             "".join(sections),
             "{0}-ex{1:02d}".format(tool.lower(), n if n is not None else 0),
             "https://github.com/jameskress/Visualization_Vignettes",
@@ -2608,6 +2676,7 @@ def render_vignette_page(tool, vignette, histories, states, generated, style=Non
             esc(vignette),
             pipeline_html(tool, n),
             render_latest_bars(tool, vignette, histories, states),
+            marks_note(hollow, system_line),
         )
     )
     return page("{0} {1}".format(tool, vignette_title(vignette)), body, generated)
@@ -2643,8 +2712,8 @@ HOW_TO_READ = (
         "Run history",
         "on vignette and machine pages, x is the machine's own run number, colour "
         "and shape the tool version. Hollow: not comparable with the latest run "
-        "(older vignette code, or measured differently). A dashed amber line: the "
-        "OS, kernel or GPU driver changed.",
+        "(older vignette code, or measured differently). A dashed amber line: a "
+        "system change (" + PLATFORM_WHAT + ").",
     ),
     (
         "\u2713 \u2717",
@@ -2915,10 +2984,11 @@ def render_index(histories, states, generated, now=None, in_repo=None):
         )
     body.append("</section>")
     body.append(
-        "<section><h2>System changes</h2><p class='note'>OS, kernel, GPU driver "
-        "and CPU governor changes read from the records, newest first. They are "
-        "marked on every run history, so a step there can be told from a tool "
-        "change.</p>{0}</section>".format(render_system_changes(histories, states))
+        "<section><h2>System changes</h2><p class='note'>Changes to {1}, read "
+        "from the records, newest first. They are marked on every run history, "
+        "so a step there can be told from a tool change.</p>{0}</section>".format(
+            render_system_changes(histories, states), PLATFORM_WHAT
+        )
     )
     body.append(
         "<section><h2>Which machine is fastest?</h2><p class='note'>Each "
@@ -3354,13 +3424,21 @@ def render_vignette_card(tool, vignette, rows, style, system):
         "<div class='scroll'><div class='strip'>{0}</div></div>".format("".join(cells))
     )
 
-    charts, versions_seen, hidden = [], set(), []
+    charts, versions_seen, hidden, emptied = [], set(), [], []
     for metric, title, unit, floor in CHARTS:
         series = comparable_rows(rows, metric)
-        if not series:
-            continue
-        if max(value for _, _, value, _ in series) < floor:
+        omitted = left_out(rows, metric)
+        small = series and max(value for _, _, value, _ in series) < floor
+        if omitted and (small or not series):
+            others = " (every other value is under {0})".format(floors_text([metric]))
+            emptied.append(
+                "No chart of {0}{1}: {2}.".format(
+                    title, others if small else "", omitted
+                )
+            )
+        elif small:
             hidden.append("{0} (under {1})".format(title, floors_text([metric])))
+        if small or not series:
             continue
         drifted = {
             ts: drift.describe(r)
@@ -3378,22 +3456,34 @@ def render_vignette_card(tool, vignette, rows, style, system):
         )
         charts.append(
             "<div class='chart-box'><h4>{0} <span class='unit'>({1})</span></h4>"
-            "{2}</div>".format(esc(title), esc(unit_shown), svg)
+            "{3}{2}</div>".format(
+                esc(title),
+                esc(unit_shown),
+                svg,
+                "<div class='sub'>{0}</div>".format(esc(omitted)) if omitted else "",
+            )
         )
     if charts:
-        out.append(version_legend(style, versions=versions_seen))
+        hollow, system_line = drawn_marks("".join(charts))
+        out.append(
+            version_legend(
+                style, versions=versions_seen, hollow=hollow, system=system_line
+            )
+        )
         out.append("<div class='grid-charts'>{0}</div>".format("".join(charts)))
         out.append(
             "<div class='note'>x is this machine's run number, colour and shape the "
-            "tool version. Hollow: not comparable with the latest run (older vignette "
-            "code, or measured differently).{0}</div>".format(
+            "tool version.{1}{0}</div>".format(
                 " Not charted, every value too small to matter: {0}.".format(
                     esc(", ".join(hidden))
                 )
                 if hidden
-                else ""
+                else "",
+                marks_note(hollow, system_line),
             )
         )
+    for text in emptied:
+        out.append("<div class='note'>{0}</div>".format(esc(text)))
 
     out.append(
         "<details><summary>All {0} runs</summary><div class='scroll tall'><table>"

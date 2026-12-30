@@ -37,6 +37,31 @@ def build(histories, until=datetime.datetime(2026, 11, 24)):
     )
 
 
+class OwnDraws(unittest.TestCase):
+    def test_another_machine_or_vignette_does_not_change_a_range(self):
+        def vignettes(*numbers):
+            # Twelve uneven repeats each, so a range depends on the draws.
+            return {
+                "ex{0:02d}_x".format(n): [
+                    (ts(10, i), rec(2 + ((i + 1) * (n + 3) * 37) % 101 / 50.0, "6.2.1"))
+                    for i in range(12)
+                ]
+                for n in numbers
+            }
+
+        def of_b(histories):
+            cells = build(histories)["measures"]["execution_time"]["cells"]
+            return [c for c in cells if c["c"] == "b"][0]
+
+        # "a" ran the same times, so the typical runs are the same without it.
+        b = vignettes(1, 2, 3, 4, 5)
+        alone = of_b({("b", "ParaView"): b})
+        beside = of_b({("a", "ParaView"): b, ("b", "ParaView"): b})
+        self.assertEqual(beside, alone)
+        more = of_b({("b", "ParaView"): dict(b, **vignettes(0))})
+        self.assertEqual({v: more["per"][v] for v in b}, alone["per"])
+
+
 class TypicalRun(unittest.TestCase):
     def test_reference_is_the_median_of_pair_medians_and_stays_fixed(self):
         """A run after the cut-off does not move the typical run."""

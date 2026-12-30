@@ -198,6 +198,13 @@ def _interval(draws):
     return lo, hi
 
 
+def draws(*parts):
+    """The resampling's random numbers for one value on the page. Each has its
+    own: with one sequence for all, retiring a machine changed the ranges of
+    every machine sorted after it, and two colours (28 Dec 2026)."""
+    return random.Random("|".join(parts))
+
+
 def cell(runs_by_vignette, refs, rng):
     """(index, low, high) for one machine at one version; low/high None when
     every vignette has a single run."""
@@ -258,16 +265,21 @@ def build(histories, tool, retired, run_ok, version_key, order, until=REFERENCE_
             if config not in best or key > best[config][0]:
                 best[config] = (key, version)
         row_set = {c: set(by_cell[(c, v)]) for c, (_, v) in best.items()}
-        rng = random.Random("{0}|{1}".format(tool, measure))
         cells = []
         for (config, version), runs_by in sorted(by_cell.items()):
             mine = {v: r for v, r in runs_by.items() if v in row_set[config]}
             # A version with none of the row's vignettes has no index, but its
             # vignettes still show in the one-vignette view.
-            index, lo, hi = cell(mine, refs, rng) if mine else (None, None, None)
+            index, lo, hi = (
+                cell(mine, refs, draws(tool, measure, config, version))
+                if mine
+                else (None, None, None)
+            )
             per = {}
             for vignette, runs in sorted(runs_by.items()):
-                median, plo, phi = one(runs, rng)
+                median, plo, phi = one(
+                    runs, draws(tool, measure, config, version, vignette)
+                )
                 ref = refs[vignette]
                 per[vignette] = [
                     round(median, 4),

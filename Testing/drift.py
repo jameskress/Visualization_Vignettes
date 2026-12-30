@@ -53,6 +53,10 @@ import statistics
 # imported because metrics.py needs psutil and this module must not.
 MIN_COMPARABLE_SCHEMA = 5
 
+# The CPU and memory scope of a run whose ranks srun launched and Slurm's
+# accounting did not cover (metrics.gather_metrics records it).
+SRUN_SCOPE = "unavailable-ranks-launched-by-srun"
+
 K = 4.0
 MAD_TO_SIGMA = 1.4826
 MIN_HISTORY = 3
@@ -436,3 +440,45 @@ def describe(result):
             z=", {0:+.1f} robust sigma".format(z) if z is not None else "",
         )
     )
+
+
+def steps_all_sampled(fields):
+    """True when node_telemetry.py got a complete PSS sample of every srun
+    step the run started; False for a run that started steps of which one
+    was missed (#279); None when the run started no srun step (its tool tree
+    is all of it). `fields` is a run_result or a recorded record: both carry
+    srun_steps_expected, step_pss_steps and step_hwm_steps.
+    """
+    expected = fields.get("srun_steps_expected") or 0
+    if expected <= 0:
+        return None
+    return (fields.get("step_pss_steps") or 0) >= max(
+        fields.get("step_hwm_steps") or 1, expected
+    )
+
+
+def step_missed(fields):
+    """True when node_telemetry.py ran but cannot be shown to have sampled
+    every srun step of the run, so its whole-tree figure may lack ranks
+    (#279). `fields` is a run_result, which says ranks_outside_tree, or a
+    recorded record, which says step_pss_missed; records from before that
+    field say it by their step counts, or by SRUN_SCOPE when the count is
+    unknown (a VisIt run that left no results JSON): that is a missed one
+    too. A run without the telemetry (VV_NO_NODE_TELEMETRY=1) is not, since
+    nothing looked. On several nodes it is always one: the poller reads the
+    processes of its own node only. A record from before that field does not
+    say how many nodes it had, so there such a run is not found.
+    """
+    if fields.get("step_pss_missed"):
+        return True
+    if not fields.get("step_hwm_samples"):
+        return False
+    if fields.get("ranks_outside_tree") and (fields.get("job_nodes") or 1) > 1:
+        return True
+    sampled = steps_all_sampled(fields)
+    if (
+        fields.get("ranks_outside_tree")
+        or fields.get("cpu_measurement_scope") == SRUN_SCOPE
+    ):
+        return not sampled
+    return sampled is False

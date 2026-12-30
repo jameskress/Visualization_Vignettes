@@ -72,6 +72,34 @@ class TheCommittedDescriptions(unittest.TestCase):
                     machines.entry_problems(config, entry, config in retired), []
                 )
 
+    def test_a_retired_configuration_says_so_and_no_other_does(self):
+        # A retirement edits two files, the list and the description. The
+        # word goes in the notes: the Machines page puts "Retired." before
+        # the summary itself.
+        retired = set(dashboard.load_retired())
+        for config, entry in machines.load().items():
+            with self.subTest(config=config):
+                # notes is optional for an active configuration.
+                notes = entry.get("notes", "")
+                self.assertEqual(
+                    "Retired" in notes,
+                    config in retired,
+                    "Testing/retired_configurations.json and the notes in "
+                    "Testing/machines.json disagree on whether it is retired",
+                )
+                self.assertNotIn("Retired", entry["summary"])
+
+    def test_an_edit_of_either_file_runs_this_test(self):
+        # CodeRabbit on #294: a change to these two files alone started no
+        # harness tests, so nothing said that they disagreed.
+        here = os.path.dirname(os.path.abspath(__file__))
+        path = os.path.join(here, "..", ".github", "workflows", "harness-tests.yml")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        for name in ("machines.json", "retired_configurations.json"):
+            # For a push to master and for a pull request.
+            self.assertEqual(text.count("- 'Testing/{0}'\n".format(name)), 2, name)
+
     def test_every_configuration_with_results_is_described(self):
         histories = dashboard.load_histories()
         self.assertEqual(sorted({c for c, _ in histories} - set(machines.load())), [])

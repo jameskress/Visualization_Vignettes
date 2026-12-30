@@ -91,7 +91,11 @@ except ImportError:  # pragma: no cover - psutil is in the documented venv
 # with build.version null (each variant's backend version is in the record's
 # insitu list, one entry per variant) and build.launcher the simulation's MPI
 # launcher. Every ParaView and VisIt figure means what it did at 10.
-METRICS_SCHEMA = 11
+#
+# 12 (#279): a run whose srun step node_telemetry.py missed records
+# step_pss_missed and no tool_tree_pss_peak_mb, which then lacked ranks.
+# Every figure means what it did at 11.
+METRICS_SCHEMA = 12
 MIN_COMPARABLE_SCHEMA = 5
 
 
@@ -128,7 +132,7 @@ def child_rusage_snapshot():
 # (psutil's rss there). Windows has no PSS and no getrusage.
 WINDOWS_WS_SCOPE = "child-tree-working-set"
 
-SRUN_SCOPE = "unavailable-ranks-launched-by-srun"
+SRUN_SCOPE = drift.SRUN_SCOPE
 
 # CPU and memory taken from Slurm's accounting of the run's job steps, plus
 # the process tree the harness launched itself (the srun client, or VisIt's
@@ -250,6 +254,12 @@ def node_telemetry_fields(run_result):
     Not memory_*: that prefix would tie these to the run's memory scope.
     """
     out = {key: run_result[key] for key in TELEMETRY_KEYS if key in run_result}
+    # A run whose ranks srun launched, with a step the poller missed: the
+    # "whole tool tree" then held only the harness's own processes (18.9 MB
+    # of a 500 MB run on gh200, #279). Say so, and record no tree figure.
+    missed = drift.step_missed(run_result)
+    if missed:
+        out["step_pss_missed"] = True
     for key, field in (
         # The ranks' peak summed PSS at one poll: the memory figure.
         ("step_pss_peak_bytes", "step_pss_peak_mb"),
@@ -258,7 +268,7 @@ def node_telemetry_fields(run_result):
         # Every process of the run, VisIt's CLI and viewer included.
         ("tool_tree_pss_peak_bytes", "tool_tree_pss_peak_mb"),
     ):
-        if run_result.get(key):
+        if run_result.get(key) and not (missed and key == "tool_tree_pss_peak_bytes"):
             out[field] = run_result[key] / MB
     gpus = run_result.get("gpu_telemetry") or []
     for key, field in (
@@ -434,12 +444,7 @@ def prefer_exact_peak(figures, run_result):
         # only the steps that were sampled.
         # How many steps the run started must be known: a step that started
         # and ended between two scans is in neither count below.
-        and (run_result.get("srun_steps_expected") or 0) > 0
-        and run_result.get("step_pss_steps", 0)
-        >= max(
-            run_result.get("step_hwm_steps") or 1,
-            run_result["srun_steps_expected"],
-        )
+        and drift.steps_all_sampled(run_result)
     ):
         return
     if figures.get("memory_mb") is not None:
