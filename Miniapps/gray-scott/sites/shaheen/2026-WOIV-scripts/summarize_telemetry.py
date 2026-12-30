@@ -23,9 +23,10 @@ sacct.txt), and writes per-run totals:
   hold only what they recorded; a node that failed or a sampler that stopped
   shows up here.
 * sample_gap_max_s: the longest time between two samples, per node and over
-  all nodes. A gap in the middle leaves the energy right (it is the last
+  all nodes. A gap in the middle leaves the energy totals right (the last
   minus the first counter value), but the mean and peak power and the peak
-  memory miss what happened in it.
+  memory miss what happened in it, and a phase that starts or ends in it
+  has its energy interpolated across the gap.
 * Steps whose node list is not fully covered by samples get no sampled
   figures (nodes_expected and nodes_sampled say why).
 * Slurm: each numbered step's elapsed time, CPU seconds, peak task memory
