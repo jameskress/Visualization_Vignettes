@@ -125,7 +125,7 @@ for ranks in $RANKS; do
       # refused launch (78).
       # shellcheck disable=SC1090
       (trap 'exit 78' EXIT; source "$mods" &&
-        "$PYTHON" -E -c "import json" && exec "${launch[@]}")
+        "${launch[0]}" -E -c "import json" && exec "${launch[@]}")
     else
       echo "ERROR: $mod_var=$mods does not exist" >&2
       exit 2

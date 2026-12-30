@@ -3631,7 +3631,10 @@ class ParaViewsPython(Temp):
             handle.write('raise AssertionError("SRE module mismatch")\n')
         self.modules = os.path.join(self.dir, "MODULES.sh")
         with open(self.modules, "w") as handle:
-            handle.write("export PYTHONPATH='{0}'\n".format(self.library))
+            # And a PYTHON of its own, a common name: not the launcher's.
+            handle.write(
+                "export PYTHONPATH='{0}' PYTHON=/no/such/python\n".format(self.library)
+            )
 
     def vignettes(self):
         """Each vignette's run_local.sh, in a tree whose launcher and verdict

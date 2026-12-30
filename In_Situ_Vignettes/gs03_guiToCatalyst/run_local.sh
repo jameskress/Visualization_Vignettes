@@ -154,7 +154,7 @@ for ranks in $RANKS; do
       # in whatever way, or that stop this Python, are a refused launch (78).
       # shellcheck disable=SC1090
       (trap 'exit 78' EXIT; set +u; source "$MODS" &&
-        "$PYTHON" -E -c "import json" && exec "${launch[@]}")
+        "${launch[0]}" -E -c "import json" && exec "${launch[@]}")
     fi
     args+=(--run "$variant=$run" --sim-status "$variant=$?")
     [ -n "$first" ] && args+=(--reference-run "$variant=$OUT/runs/${variant}_np${first}")
