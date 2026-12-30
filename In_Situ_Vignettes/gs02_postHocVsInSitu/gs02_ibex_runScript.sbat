@@ -12,11 +12,11 @@
 #     GS_BIN=/path/to/gray-scott sbatch gs02_ibex_runScript.sbat
 #
 # EDIT
-#     The RUN CONFIGURATION block. GS_BIN is the Gray-Scott you built with the
-#     Ibex stack (Miniapps/gray-scott/sites/ibex/): Ascent and Catalyst on,
-#     ENABLE_TIMERS=ON. sbatch passes your environment to the job, so GS_BIN
-#     can be set on the command line. The verdict needs a Python 3 with
-#     Pillow: set GS_PYTHON to one if the site modules leave a bare python3.
+#     The RUN CONFIGURATION block. GS_BIN is the Catalyst build made by
+#     Miniapps/gray-scott/sites/ibex/build-gs-catalyst.sh. sbatch passes your
+#     environment to the job, so GS_BIN can be set on the command line. The
+#     verdict needs a Python 3 with Pillow: set GS_PYTHON to one if the site
+#     modules leave a bare python3.
 #
 # Author: James Kress, <james@jameskress.com>
 #

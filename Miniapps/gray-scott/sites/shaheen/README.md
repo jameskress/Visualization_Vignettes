@@ -423,48 +423,49 @@ hold both. The vignettes therefore use one binary per backend:
 
 | Build | Links | Run environment | Harness variable |
 |---|---|---|---|
-| Catalyst | site ParaView 6.2.1 (Catalyst, VTK) and the **ADIOS2 2.12.1 that ParaView ships** | `MODULES.sh` loads `paraview/6.2.1-mesa` | `GS_BIN_CATALYST` |
+| Catalyst | the site ParaView 6.2.1 of `/sw/vis2/shaheen3.2026.12.3`, its Catalyst 2.1.0 and **the ADIOS2 2.13.0 that ParaView uses** | `MODULES.sh` loads that ParaView | `GS_BIN_CATALYST` |
 | Ascent | Ascent 0.9.6 (mesh-index patch) with its own Viskores; VTK from our ParaView 6.2.1 build (Viskores off); ADIOS2 52de5a205 without the arena | `MODULES.sh` loads no ParaView | `GS_BIN_ASCENT` |
 
-Each install has a `MODULES.sh` that sets `GS_BIN`. Choosing the binary
-by variant (`GS_BIN_CATALYST`, `GS_BIN_ASCENT`) comes with the vignette
-harness in #238; until that merges, set `GS_BIN` to the right binary for
-each run.
+Choose the binary by variant (`GS_BIN_CATALYST`, `GS_BIN_ASCENT`). Each runs
+in the environment of the `MODULES.sh` beside it.
 
 ```bash
-# Catalyst build: ADIOS2_DIR must be the site ParaView's own ADIOS2.
-# config.bash configures ../ (this directory), so run it from a build directory.
-PV=/sw/vis2/shaheen3.2026.11/paraview-build-6.2.1/install
-mkdir -p build-gs-catalyst && cd build-gs-catalyst
-bash ../sites/shaheen/config.bash -DCMAKE_INSTALL_PREFIX=<prefix> \
-    -DENABLE_ASCENT=OFF -DENABLE_CATALYST=ON -DENABLE_ADIOS2=ON -DBUILD_ANALYSIS_READER=OFF \
-    -Dcatalyst_DIR=$PV/lib/cmake/catalyst-2.0 -DVTK_DIR=$PV/lib/cmake/paraview-6.2/vtk \
-    -DADIOS2_DIR=$PV/lib/cmake/adios2
-cmake --build . -j 32
-cmake --install .
+# From Miniapps/gray-scott. Catalyst build: a new prefix; the install gets
+# its MODULES.sh.
+bash sites/shaheen/build-gs-catalyst.sh <catalyst prefix>
 # Ascent build: no Catalyst; config.bash's VTK_DIR is our ParaView build (Viskores off)
-cd ..   # build-gray-scott.sh makes its own build directory
 S=/scratch/kressjm/Visualization_Vignettes/software
 bash sites/shaheen/build-gray-scott.sh build-gs-ascent <prefix> \
     -DENABLE_ASCENT=ON -DENABLE_CATALYST=OFF -DENABLE_ADIOS2=ON \
     -DAscent_DIR=$S/ascent-0.9.6-gcc13-meshindex-install/ascent-checkout/lib/cmake/ascent \
     -DADIOS2_DIR=$S/adios2-52de5a205-noarena-gcc13/lib64/cmake/adios2
+cp sites/shaheen/MODULES-ascent.sh <prefix>/MODULES.sh
 ```
 
-The current builds are `install-catalyst-siteadios` and
-`install-ascent-only` in `/scratch/kressjm/vv-gs-builds/b33ee2b9/`, built
-on 8 Dec 2026 from master after #240 (PVTI pieces hold owned cells only;
-gs02 checks that layout). Both passed an 8-rank smoke run that exits
-cleanly. The 7 Dec builds of the same names in `ee3dff5d/` predate #240,
-so gs02 fails on them. `ee3dff5d/install-catalyst-only` is the broken
-two-ADIOS2 build, kept with a `BROKEN.txt`.
+**The site rebuilds its ParaView under the same version.** The default
+`paraview/6.2.1-mesa` was 2026.11 at first, 2026.12.3 on 28 Dec 2026 and
+2026.12.4 on 29 Dec. A binary runs only with the build it was linked to: with
+another one it finishes and then aborts at exit, for the reason below. So
+`MODULES-catalyst.sh` names one build and loads that one, whatever the default
+is, and `build-gs-catalyst.sh` links the same one. To move to a newer build,
+change `_vis2` in `MODULES-catalyst.sh` and build into the prefix that the file
+then names, `catalyst-pv<build>` in `/scratch/kressjm/vv-gs-builds/`.
+2026.11 also has no NumPy, which a Catalyst script may want.
+
+The current builds are `catalyst-pv2026.12.3` and `ascent-0.9.6` in
+`/scratch/kressjm/vv-gs-builds/` (both 30 Dec 2026). A vignette fails when its
+gray-scott was built from other source than the checkout's
+([the build check](../../../../In_Situ_Vignettes/README.md#the-gray-scott-in-situ-vignettes-gsnn)),
+so once that source has changed, build your own. Do not use the older
+`b33ee2b9/install-catalyst-siteadios` there: it was built with 2026.11, but its
+`MODULES.sh` loads the default ParaView, now a newer build.
 
 **Why the Catalyst build uses ParaView's ADIOS2.** Catalyst's Python
-modules load `vtkIOADIOS2`, and with it the site ParaView's ADIOS2 2.12.1.
-A gray-scott linked against our 2.13 then holds two ADIOS2 libraries in one
-process. They share the unversioned `libadios2_core_derived.so` and
-`libadios2sys.so`, and their C++ symbols clash. The run finishes and writes
-every image, then aborts at exit (`malloc_consolidate(): unaligned fastbin
+modules load `vtkIOADIOS2`, and with it the site ParaView's ADIOS2. That was
+2.12.1 in the 2026.11 build. A gray-scott linked against our own 2.13 then
+held two ADIOS2 libraries in one process. They share the unversioned
+`libadios2_core_derived.so` and `libadios2sys.so`, and their C++ symbols
+clash. The run finishes and writes every image, then aborts at exit (`malloc_consolidate(): unaligned fastbin
 chunk detected`, SIGABRT in `vtkPVGenericOutputWindow`'s static
 destructor). On 7 Dec 2026, `LD_DEBUG=files` showed both versions loaded,
 and the same source linked against 2.12.1 exited cleanly on 8 ranks. CMake
@@ -472,9 +473,7 @@ now stops such a build (`cmake/gs_single_adios2.cmake`,
 `GS_ALLOW_SECOND_ADIOS2=ON` overrides it). The in transit sweep is
 unaffected: its ParaView build ships no ADIOS2.
 
-**Ibex** needs no split. Its site ParaView is a static build with Viskores
-and ADIOS2 off, and `libcatalyst-paraview.so` exports neither, so one
-binary with both backends runs and exits cleanly.
+**Ibex** needs the same two builds (`sites/ibex/README.md`).
 
 
 # Build provenance
@@ -488,6 +487,7 @@ Every build script for the stack sources `build-provenance.sh` and
 | `build-adios2.sh` | ADIOS2 from a checkout at the pinned commit, minimal transport options | `build-provenance.json` |
 | `build-paraview.sh` | the ParaView 6.2.1 superbuild, Viskores off | `install/build-provenance.json` |
 | `build-gray-scott.sh` | `gray-scott` and `analysis-reader` with `config.bash` (extra CMake arguments override it, except the install prefix: that is its second argument only, and the build stops if CMake records another) | `build-provenance.json`, `build-libraries.json` |
+| `build-gs-catalyst.sh` | `gray-scott` with Catalyst for the in situ vignettes, through `build-gray-scott.sh` | the same, and `MODULES.sh` |
 | `build-darshan.sh` | Darshan 3.4.7 | `build-provenance.json` |
 
 The provenance checks assume a plain configure: `build-gray-scott.sh`'s
