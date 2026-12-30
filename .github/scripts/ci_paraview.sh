@@ -97,6 +97,10 @@ python3 prepare_machine.py
 # 1.8% to 3.5% across its five frames, again identical under both ParaView
 # versions. That is the font engine, not the vignette, and no honest
 # tolerance covers it while still catching a real change.
+# The ex11 call below merges into this run's summary report (--merge-summary);
+# it merges only into a report carrying this run's token, set once, here.
+VV_SUMMARY_RUN="${SLURM_JOB_ID:-${GITHUB_RUN_ID:-local}}-$(date +%s)-$$"
+export VV_SUMMARY_RUN
 python3 test_suite.py ../ --test_type ParaView \
     --paraview_version "${PARAVIEW_VERSION}" \
     --non_gpu_machine --image-tolerance 0.0075 \
@@ -107,7 +111,7 @@ python3 test_suite.py ../ --test_type ParaView \
 # applies to the whole invocation, so it runs alone under a virtual display.
 XVFB_SCREEN=1280x1280x24 \
     "${REPO_ROOT}/Scripts/run_with_display.sh" \
-    python3 test_suite.py ../ --test_type ParaView \
+    python3 test_suite.py --merge-summary ../ --test_type ParaView \
         --paraview_version "${PARAVIEW_VERSION}" \
         --non_gpu_machine --image-tolerance 0.0075 \
         --test_number 11 --no-offscreen

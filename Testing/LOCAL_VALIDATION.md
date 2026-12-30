@@ -202,7 +202,7 @@ OK   this machine is ready
   safe on a machine that has only ParaView or only VisIt.
 * It will not start the 4.3 GB `fetchData.sh` download on its own. It tells you
   when ex06's data is absent and leaves that decision to you. If you run the
-  suite without it, ex06 reports SKIPPED and the other twelve run normally;
+  suite without it, ex06 reports SKIPPED and the others run normally;
   the suite still exits 0 and the skip is listed under `skipped_tests` in the
   summary report. That is the state CI runs in permanently.
 
@@ -272,12 +272,13 @@ export PARAVIEW_PATH=/home/kressjm/packages/ParaView-6.2.0-MPI-Linux-Python3.12-
 source ~/testing_paraview_env/bin/activate
 cd Testing
 
+export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 call merges into this report
 python test_suite.py ../ \
   --test_type ParaView \
   --paraview_version 6.2.0 \
   --machine_name KW61316.kaust.edu.sa \
   --run-id pv620-local-$(date +%Y-%m-%d) \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 \
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 \
   --timeout 1800
 ```
 
@@ -292,11 +293,14 @@ XVFB_SCREEN=1280x1280x24 ../Scripts/run_with_display.sh \
   python test_suite.py ../ \
     --test_type ParaView --paraview_version 6.2.0 \
     --machine_name KW61316.kaust.edu.sa --run-id <same id as above> \
-    --test_number 11 --no-offscreen --timeout 1800
+    --test_number 11 --no-offscreen --merge-summary --timeout 1800
 ```
 
 Pass the **same `--run-id`** to both so `manage_metrics.py --remove-run` can
-undo the pair as one unit.
+undo the pair as one unit. Run both in the same shell: `--merge-summary` adds
+ex11 to the summary report the first call wrote only when `VV_SUMMARY_RUN` is
+set to the same value in both. Otherwise the second call stops with exit
+code 2 before it runs ex11.
 
 ### VisIt
 
@@ -305,25 +309,27 @@ export VISIT_PATH=/home/kressjm/packages/visit3_4_2.linux-x86_64/bin
 source ~/testing_visit_env/bin/activate
 cd Testing
 
+export VV_SUMMARY_RUN="local-$(date +%s)-$$"   # one token per run: the ex11 call merges into this report
 python test_suite.py ../ --test_type VisIt --visit_version 3.4.2 \
   --machine_name KW61316.kaust.edu.sa \
   --run-id visit342-local-$(date +%Y-%m-%d) \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 \
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 \
   --timeout 1800
 ```
 
-Twelve here and ex11 on its own, the same split ParaView uses, so that one run id
+Fifteen here and ex11 on its own, the same split ParaView uses, so that one run id
 writes exactly one record per vignette. VisIt's ex11 is not the trap ParaView's
 is: ParaView's ex11 *fails* when forced offscreen, VisIt's merely warns and
 renders anyway. It is worth wrapping all the same, because the display path is
 what that vignette exists to cover, and the warning in its log is easy to scroll
-past. Running all thirteen here **and** the command below would file ex11 twice
+past. Running all sixteen here **and** the command below would file ex11 twice
 under one run id, which is what `--test_number` above avoids:
 
 ```bash
 XVFB_SCREEN=1024x1024x24 ../Scripts/run_with_display.sh \
   python test_suite.py ../ --test_type VisIt --visit_version 3.4.2 \
-    --machine_name KW61316.kaust.edu.sa --run-id <same id> --test_number 11
+    --machine_name KW61316.kaust.edu.sa --run-id <same id> --test_number 11 \
+    --merge-summary
 ```
 
 The confirmation is written by the vignette, not the harness, so look for it in
@@ -444,7 +450,8 @@ record. It is not a log of everything that was run. The rule:
   `KW61316-visit341` would break that and, worse, would hide the comparison.
 * **The performance gate distinguishes a regression from a version change.**
   Two runs at the same tool version, one metric moved more than 10%: a
-  regression, and the run fails. Two runs at different versions: the
+  regression, flagged in the summary report without changing the exit code.
+  Two runs at different versions: the
   difference is printed with both version numbers and recorded under
   `version_comparisons` in the summary report, and the run does not fail.
   Seeing that 3.4.1 costs 2.6x the memory of 3.4.2 on ex02 is a result, not a
@@ -487,16 +494,15 @@ python test_suite.py ../ ... --test_number 7 --bless --no-metrics
 
 `--generate-metrics --bless` blesses from outputs already on disk without
 re-running, which is useful after a long suite run you have already inspected.
-It blesses only where `run_result.json` says that the last local run finished (not
-after a crash, a timeout or a skip), and only output that is no newer than that file.
-After `--repeat` the output is the last pass's, so that pass must have finished too.
-A job sent with `--submit` writes output but no such file, so its output is refused,
-finished or not. An earlier local run's result still counts for the job in the other
-checks when it is collected. Bless a job's output by running the suite with `--bless`
-inside the job.
+It blesses only after a finished local run, as `run_result.json` records it: not
+after a crash, a timeout or a skip, not a file newer than that result (an older one
+that someone copied in goes unnoticed), and not the output of a job sent with
+`--submit`, for which the file holds only the suite's note about the job. After
+`--repeat` the output is the last pass's, so that pass must have finished too.
 
-A local run clears `output/` as it starts, so a blessing run does not record what an
-earlier one left (ex12 counts files it produced). `--generate-metrics` clears nothing.
+A local ParaView or VisIt run clears `output/` as it starts, and does not run if
+it cannot, so a blessing run never records what an earlier one left (ex12 counts
+files it produced). The in situ suite does not clear it, and blesses nothing.
 
 ---
 
@@ -640,8 +646,8 @@ changed as a result; those are now correct.
 
 ### 4.11 ex12: file counts included the previous run's output
 
-`os.listdir(output_dir)` counted everything on disk. Nothing clears `output/`
-between runs, so the baseline was reproducible exactly once, on a clean checkout.
+`os.listdir(output_dir)` counted everything on disk. Nothing cleared `output/`
+between runs then, so the baseline was reproducible exactly once, on a clean checkout.
 Now differenced against a listing taken before extraction starts.
 
 ### 4.12 ex10: the categorical map only ever showed 4 of its 5 colours
@@ -1925,14 +1931,14 @@ cd $SCRATCH/Visualization_Vignettes/Testing
 python test_suite.py ../ --test_type ParaView --paraview_version 6.1.0 \
   --machine_name shaheen3-cpu --machine shaheen --launcher srun \
   --image-tolerance 0.0075 --non_gpu_machine \
-  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 
 # --- Shaheen, GPU (ppn, EGL/L40) -------------------------------------------
 source ParaView_Vignettes/MODULES.sh egl
 srun --cpus-per-task=32 --ntasks=1 -p ppn -G 1 --time=00:40:00 --mem=200G -A k01 --pty /bin/bash
 python test_suite.py ../ --test_type ParaView --paraview_version 6.1.0 \
   --machine_name shaheen3-ppn-gpu-L40 --machine shaheen \
-  --image-tolerance 0.0075 --test_number 0 1 2 3 4 5 6 7 8 9 10 12 --timeout 1800
+  --image-tolerance 0.0075 --test_number 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 --timeout 1800
 ```
 
 Before the first run on each machine:

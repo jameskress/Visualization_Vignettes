@@ -15,6 +15,10 @@ repos:
     rev: 22.10.0
     hooks:
     -   id: black
+        # gs03's Catalyst script is checked in exactly as ParaView's File >
+        # Save Catalyst State wrote it (the vignette compares a fresh export
+        # with it line by line); black would requote it.
+        exclude: 'In_Situ_Vignettes/gs03_guiToCatalyst/gs03_catalyst\.py$'
 -   repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.10.0.1
     hooks:
@@ -28,6 +32,22 @@ repos:
       args:
       -   --max-line-length=88
       -   --ignore=E203,E501,W503,F403,F405
+      # As for black: ParaView writes an import after code (E402).
+      exclude: 'In_Situ_Vignettes/gs03_guiToCatalyst/gs03_catalyst\.py$'
+# Scans the staged changes, so it does its work at commit time only: with
+# nothing staged (`pre-commit run --files ...`, CI) it has nothing to read and
+# passes. In CI the "Scan the commits for secrets" step of lint.yml does the
+# job instead; keep the two versions the same.
+- repo: https://github.com/gitleaks/gitleaks
+  rev: v8.30.1
+  hooks:
+  -   id: gitleaks
+      # The Go it is built with. pre-commit downloads it, because a system Go
+      # older than 1.21 cannot read this project's go.mod.
+      language_version: 1.24.11
+      # Print the match only, with the value found hidden, not its whole line.
+      # .github/CONTRIBUTING.md lists what it does not see.
+      args: [--no-color]
 - repo: local
   hooks:
   -   id: workflow-shell

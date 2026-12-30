@@ -17,3 +17,7 @@ per-file-ignores =
     # The same applies to the generators and to ex11's state writer, which
     # run inside pvbatch and VisIt respectively.
     VisIt_Vignettes/*/ex11_make_state.py:F821
+    # Checked in exactly as ParaView's File > Save Catalyst State wrote it
+    # (gs03 compares a fresh export with it line by line), so not edited
+    # to please the linter; .pre-commit-config.yaml excludes it too.
+    In_Situ_Vignettes/gs03_guiToCatalyst/gs03_catalyst.py:E266,E402
