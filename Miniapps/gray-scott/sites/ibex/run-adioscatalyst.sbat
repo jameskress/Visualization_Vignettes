@@ -19,11 +19,13 @@
 S=/sw/vis2/ibex-rl9-gpu.2026.12.4
 module use $S/modules
 module load paraview/6.2.1-gnu-mesa catalyst/2.1.0 adios2/2.13.0
-# After a failed load this may still name the submitting shell's ParaView.
-case "${EBROOTPARAVIEW:-}" in
-    "$S"/*) ;;
-    *) echo "the modules did not load $S's ParaView" >&2; exit 1 ;;
-esac
+# After a failed load these may still name the submitting shell's builds.
+for d in "${EBROOTPARAVIEW:-}" "${catalyst_DIR:-}" "${ADIOS2_DIR:-}"; do
+    case "$d" in
+        "$S"/*) ;;
+        *) echo "the modules did not load $S's ParaView, Catalyst and ADIOS2" >&2; exit 1 ;;
+    esac
+done
 export PARAVIEW_CATALYST_LIB=$EBROOTPARAVIEW/lib/catalyst
 export OMP_NUM_THREADS=1
 unset DISPLAY

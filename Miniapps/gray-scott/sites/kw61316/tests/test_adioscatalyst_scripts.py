@@ -172,10 +172,11 @@ class Scripts(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("must be a new directory", r.stderr)
 
-    def job(self, site, nodes, pv=None, **env):
+    def job(self, site, nodes, **modules):
         """Run a site's job script with stand-ins for Slurm and the modules;
         returns the result and the launch command of each program."""
-        pv = pv or str(self.d / "pv")
+        # What the modules set: builds of the site's stack, unless given.
+        stack = {k: str(self.d / k) for k in ("pv", "catalyst", "adios2")} | modules
         log = self.d / "launch.log"
         log.unlink(missing_ok=True)
         launcher = f'echo "$*" >> {log}\n'
@@ -191,15 +192,16 @@ class Scripts(unittest.TestCase):
         r = self.bash(
             script,
             PATH=f"{self.d / 'bin'}:{os.environ['PATH']}",
-            PARAVIEW_DIR=pv,
-            EBROOTPARAVIEW=pv,
+            PARAVIEW_DIR=stack["pv"],
+            EBROOTPARAVIEW=stack["pv"],
+            catalyst_DIR=stack["catalyst"],
+            ADIOS2_DIR=stack["adios2"],
             PE_ENV="GNU",
             SLURM_JOB_ID="1",
             SLURM_JOB_NODELIST="x",
             SLURM_NTASKS_PER_NODE="8",
             RUN_DIR=str(self.run_dir),
             **{"BASH_FUNC_module%%": "() { :; }"},
-            **env,
         )
         lines = log.read_text().splitlines() if log.exists() else []
         sim = [x for x in lines if "gray-scott" in x]
@@ -231,13 +233,15 @@ class Scripts(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0)
                 self.assertEqual(sim + replay, [])
 
-    def test_jobs_refuse_another_paraview(self):
+    def test_jobs_refuse_builds_of_another_stack(self):
+        # A failed module load leaves the submitting shell's build in place.
         for site in ("shaheen", "ibex"):
-            with self.subTest(site=site):
-                r, sim, replay = self.job(site, "n1 n2", pv="/other/paraview")
-                self.assertNotEqual(r.returncode, 0)
-                self.assertIn("did not load", r.stderr)
-                self.assertEqual(sim + replay, [])
+            for module in ("pv", "catalyst", "adios2"):
+                with self.subTest(site=site, module=module):
+                    r, sim, replay = self.job(site, "n1 n2", **{module: "/other"})
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn("did not load", r.stderr)
+                    self.assertEqual(sim + replay, [])
 
     def test_build_refuses_catalyst_2_0(self):
         cat, adios = self.d / "catalyst", self.d / "adios2"
