@@ -125,13 +125,15 @@ fi
 # here, not in a traceback on the first output step. The ParaView asked is
 # the one that runs the script, found as the launcher finds it. Whatever else
 # goes wrong here is left to the launch, which says it better. Arguments,
-# because the modules can set variables of the same names as this script's.
-without_numpy() { # <Python> <launcher> [<modules>], in a subshell
+# because the modules can set variables of the same names as this script's;
+# they load in a function of their own, as they can set its arguments too.
+# shellcheck disable=SC1090
+load_modules() { source "$MODS" >/dev/null 2>&1; }
+without_numpy() { # <Python> <launcher>, in a subshell
   local pvpython said
-  if [ -n "${3:-}" ]; then
+  if [ -n "$MODS" ]; then
     set +u
-    # shellcheck disable=SC1090
-    source "$3" >/dev/null 2>&1 || return 0
+    load_modules || return 0
   fi
   pvpython="$("$1" -E -c 'import os, sys
 sys.path.insert(0, os.path.dirname(sys.argv[1]))
@@ -142,7 +144,7 @@ print(os.path.normpath(os.path.join(lib, "..", "..", "bin", "pvpython")))' \
   said="$(timeout 60 "$pvpython" -c "import numpy" 2>&1)"
   [[ "$said" != *"No module named 'numpy'"* ]] || echo "$pvpython"
 }
-missing="$(without_numpy "$PYTHON" "$COMMON" "$MODS")"
+missing="$(without_numpy "$PYTHON" "$COMMON")"
 if [ -n "$missing" ]; then
   echo "ERROR: $missing has no NumPy, which gs09 counts with; build Gray-Scott" \
        "with a ParaView that has it (README.md, \"Traps\")" >&2
