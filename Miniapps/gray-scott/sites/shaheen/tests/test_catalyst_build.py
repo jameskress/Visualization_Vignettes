@@ -30,14 +30,16 @@ module() {
             PARAVIEW_DIR=${PARAVIEW_DIR%/modules}/paraview-build-6.2.1/install
             [ -z "${ANOTHER:-}" ] || PARAVIEW_DIR=$ANOTHER ;;
         "load gcc/"*) GCC_LOADED=${2#gcc/} ;;
+        "load gcc-native/"*) GCC_LOADED=${2#gcc-native/}; GCC_LOADED=${GCC_LOADED%.*} ;;
         "swap PrgEnv-"*) PE_ENV=${SWAP_GIVES:-GNU} ;;
     esac
 }
 # FAIL_AT: the step that fails, as cmake's first argument.
 cmake() { echo "cmake $*" >> "$LOG"; [ "$1" != "${FAIL_AT:-}" ]; }
 gcc() { echo "${GCC_IS:-${GCC_LOADED:-11}}"; }
+mpirun() { echo "mpirun (Open MPI) ${MPI_IS:-4.1.4}"; }
 find() { echo "$1/lib64/cmake/vtk-9.5"; }
-export -f module cmake gcc find
+export -f module cmake gcc mpirun find
 """
 
 
@@ -135,6 +137,30 @@ class CatalystBuild(unittest.TestCase):
                 self.assertIn("is /another/build, not /sw/vis2/", r.stdout)
                 self.assertIn("rc=1 bin=none", r.stdout)
 
+    def test_a_module_that_did_not_load_is_refused(self):
+        # `module` can fail and return 0, and a later load can work: the run,
+        # or a build, went on with another compiler, or without MPI. Ibex's
+        # ParaView module does not load without its MPI, and links the
+        # system's compiler.
+        gnu = {"PE_ENV": "GNU"}
+        cray = {"PE_ENV": "CRAY", "SWAP_GIVES": "CRAY"}
+        for script, env, said in (
+            ("shaheen/MODULES-catalyst.sh", dict(gnu, GCC_IS="7"), "gcc 7 "),
+            ("shaheen/MODULES-catalyst.sh", cray, "CRAY"),
+            ("shaheen/MODULES-ascent.sh", dict(gnu, GCC_IS="7"), "gcc 7 "),
+            ("shaheen/MODULES-ascent.sh", cray, "CRAY"),
+            ("ibex/MODULES-ascent.sh", {"GCC_IS": "8.5.0"}, "8.5.0"),
+            ("ibex/MODULES-ascent.sh", {"MPI_IS": "5.0.1"}, "4.1.4"),
+        ):
+            with self.subTest(script=script, env=env):
+                r = self.bash(
+                    "source %s; echo rc=$? bin=${GS_BIN:-none}"
+                    % os.path.join(SITES, script),
+                    **env
+                )
+                self.assertIn("rc=1 bin=none", r.stdout)
+                self.assertIn(said, r.stdout)
+
     def test_the_modules_loaded_in_order(self):
         # A module of the site's default tree, or a compiler or Python left
         # from the caller's shell, would mix two builds in one process.
@@ -210,14 +236,6 @@ class CatalystBuild(unittest.TestCase):
                     named[0].endswith("/vv-gs-builds/ascent-0.9.6/gray-scott")
                 )
                 self.assertEqual(named, named[:1] * 2)
-                # `module` can fail and return 0.
-                r = self.bash(
-                    "unset GS_BIN; source %s; echo rc=$? bin=${GS_BIN:-none}" % source,
-                    PE_ENV="CRAY",
-                    SWAP_GIVES="CRAY",
-                    GCC_IS="8.5.0",
-                )
-                self.assertIn("rc=1 bin=none", r.stdout)
         # Ibex's writer loads the minimal VTK from the library path.
         r = self.bash(
             "source %s && echo $LD_LIBRARY_PATH" % source, LD_LIBRARY_PATH="/x"

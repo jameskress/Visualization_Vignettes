@@ -21,6 +21,10 @@ if [ "${_gcc%%.*}" != 13 ]; then   # a load that fails can still return 0
   return 1
 fi
 unset _gcc
+case "$(mpirun --version 2>&1)" in
+  *" 4.1.4"*) ;;
+  *) echo "${BASH_SOURCE[0]}: mpirun is not Open MPI 4.1.4's: its module did not load" >&2; return 1 ;;
+esac
 export OMPI_MCA_opal_warn_on_missing_libcuda=0   # the CUDA Open MPI on CPU nodes
 export LD_LIBRARY_PATH=/ibex/user/kressjm/vv-gs-builds/deps/vtk-pv621-noviskores/lib64:/ibex/user/kressjm/vv-gs-builds/deps/vtk-pv621-noviskores/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 GS_BIN=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gray-scott
