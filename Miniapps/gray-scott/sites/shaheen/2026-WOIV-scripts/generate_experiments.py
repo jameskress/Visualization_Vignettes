@@ -1124,7 +1124,7 @@ export CATALYST_LIB_DIR="{catalyst_lib_path}"
 # ParaView's lib must be on the library path: OSPRay loads its modules
 # (Embree, OpenVKL) from there at run time, and without them every reader
 # rank segfaults in OpenGL setup (#72).
-export LD_LIBRARY_PATH="{paraview_lib_path}:$LD_LIBRARY_PATH"
+export LD_LIBRARY_PATH="{paraview_lib_path}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}"
 
 unset DISPLAY
 export VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow
@@ -2686,7 +2686,7 @@ def stage_env():
     lib = CATALYST_STAGE_DIR + "/lib"
     return (
         f"CATALYST_IMPLEMENTATION_PREFER_ENV=1 CATALYST_IMPLEMENTATION_PATHS={lib}/catalyst"
-        f" CATALYST_LIB_DIR={lib}/catalyst LD_LIBRARY_PATH={lib}:$LD_LIBRARY_PATH"
+        f" CATALYST_LIB_DIR={lib}/catalyst LD_LIBRARY_PATH={lib}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}"
     )
 
 
@@ -2991,7 +2991,7 @@ STAGE_RECORD = """ST1=$(date +%s.%N); echo "PHASE stage_end $ST1"
     echo "stage_end $ST1"
     echo "{program} nodes $STAGE_NODELIST"
     echo "== ldd of the {program} on one of its nodes, the stage first on LD_LIBRARY_PATH"
-    {srun1} env LD_LIBRARY_PATH=$CATALYST_STAGE_DIR/lib:$LD_LIBRARY_PATH ldd ${exe}
+    {srun1} env LD_LIBRARY_PATH=$CATALYST_STAGE_DIR/lib${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}} ldd ${exe}
 }} > "{results_dir}/{id}_stage.txt" 2>&1
 """
 

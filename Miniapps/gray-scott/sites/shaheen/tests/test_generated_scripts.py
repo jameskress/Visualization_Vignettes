@@ -1723,7 +1723,7 @@ class StagedInlineAndFixedAddresses(unittest.TestCase):
         self.assertRegex(
             s,
             r"(?m)^    env CATALYST_IMPLEMENTATION_PREFER_ENV=1 .*"
-            r"LD_LIBRARY_PATH=\S+/lib:\$LD_LIBRARY_PATH \\\n    .*\$EXE_SIM \\$",
+            r"LD_LIBRARY_PATH=\S+/lib\S* \\\n    .*\$EXE_SIM \\$",
         )
         self.assertIn("ldd $EXE_SIM\n", s)
         self.assertNotIn("ldd $EXE_STAGE\n", s)
@@ -1737,6 +1737,32 @@ class StagedInlineAndFixedAddresses(unittest.TestCase):
         self.assertEqual(
             subprocess.run(["bash", "-n"], input=s, text=True).returncode, 0
         )
+
+    def test_an_unset_library_path_adds_no_empty_entry(self):
+        # The loader reads an empty entry as the current directory (#308).
+        found = 0
+        for run_id in (self.BASE, self.TRANSIT):
+            values = re.findall(
+                r"(?<![\w|])LD_LIBRARY_PATH=(\"[^\"\n]*\"|\S+)", self.job(run_id)
+            )
+            # The job's export, the program's environment, the recorded ldd.
+            self.assertEqual(len(values), 3, values)
+            found += len(values)
+            for value in values:
+                for old, end in (("", ""), ("/opt/x:/opt/y", ":/opt/x:/opt/y")):
+                    script = f"CATALYST_STAGE_DIR=/tmp/s SLURM_JOB_ID=1; echo {value}"
+                    env = {"PATH": os.environ["PATH"]}
+                    if old:
+                        env["LD_LIBRARY_PATH"] = old
+                    out = subprocess.run(
+                        ["bash", "-uc" if old else "-c", script],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                    ).stdout.strip()
+                    self.assertRegex(out, r"/lib" + re.escape(end) + "$")
+                    self.assertNotIn("", out.split(":"), value)
+        self.assertEqual(found, 6)
 
     def test_auto_sends_a_large_inline_run_by_sbcast_to_every_node(self):
         r = self.generate("auto", "--catalyst-stage", "auto", "--catalyst-stage-inline")
