@@ -1055,11 +1055,13 @@ The raw text files are not suitable for direct analysis. The `ascent_parse_timin
 
 ##### Usage
 
-Navigate to the directory containing the `ascent_filter_timings_*.csv` files and run the script:
+Navigate to the directory containing the `ascent_filter_times_*.csv` files and run the script:
 
 ```bash
 python3 ascent_parse_timings.py
 ```
+
+A filter that did not run in a step is `null` there, not 0. Ascent appends to its files, so remove those of an earlier run first; the script stops if a file holds two runs.
 
 This will produce a single output file named `ascent_timings_summary.json`. This file is the input for the plotting script.
 
@@ -1123,7 +1125,7 @@ Navigate to the directory containing the `timings.*.txt` files and run the scrip
 python3 kombyne_timings_plotter.py   # from the miniapp's scripts/ directory
 ```
 
-This will process all timing files and save a PDF file named `kombyne_sunburst_performance.pdf`. This plot provides an intuitive, hierarchical view of the total time distribution.
+This will process all timing files and save a PDF file named `kombyne_sunburst_performance.pdf`. Each ring is one level of nested timers, and a timer's time includes that of the timers inside it. Times are summed over all ranks and calls.
 
 ## Configuring the Gray-Scott Simulation
 
