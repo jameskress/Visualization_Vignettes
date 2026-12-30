@@ -60,6 +60,15 @@ class ReduceTimers(unittest.TestCase):
         self.assertEqual((r.returncode, len(rows)), (0, 1), r.stderr)
         self.assertIn("1 of 2 ranks", r.stderr)
 
+    def test_the_rank_count_is_found_from_the_steps_folder_too(self):
+        os.makedirs(os.path.join(self.run_dir, "steps"))
+        self.write("steps/node_0.jsonl", self.record(7, 1.0) + "\n")
+        self.write("metadata.json", '{"mpi": {"ranks": 2}}')
+        self.run_dir = os.path.join(self.run_dir, "steps")
+        r, _ = self.reduce("--complete")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("1 of 2 ranks", r.stderr)
+
     def test_statistics_over_the_ranks_of_each_step(self):
         for node, (a, b) in enumerate(((1.0, 2.0), (3.0, 6.0))):
             self.write(

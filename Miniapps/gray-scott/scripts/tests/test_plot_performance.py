@@ -98,6 +98,31 @@ class PlotPerformance(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("not recorded: Catalyst (Render)\n", r.stderr)
 
+    def test_the_figure_has_the_mark_and_the_legend_hides_no_bar(self):
+        self.summary("baseline", 20.0, 10.0, 5.0, 0.0, 1.0)
+        self.summary("ascent_render", 20.0, 10.0, 5.0, 2.0, 1.0)
+        code = (
+            "import sys, plot_performance as p\n"
+            "sys.argv = ['x']; p.main(); fig = p.plt.gcf(); ax = fig.axes[0]\n"
+            "print([t.get_text() for t in ax.texts], [t.get_text() for t in fig.texts])\n"
+            "fig.canvas.draw(); box = ax.get_legend().get_window_extent()\n"
+            "print('hidden', any(box.overlaps(a.get_window_extent())"
+            " for a in list(ax.patches) + list(ax.texts)))\n"
+        )
+        env = dict(os.environ, MPLBACKEND="Agg", PYTHONPATH=os.path.dirname(SCRIPT))
+        env["PYTHONIOENCODING"] = "utf-8"
+        r = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=self.dir,
+            env=env,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=120,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("['21.0s\u2020', '23.0s'] ['\u2020 The time", r.stdout)
+        self.assertIn("hidden False", r.stdout)
+
     def test_a_run_of_another_size_is_not_split_by_the_baseline(self):
         self.summary("baseline", 12.0, 10.0, init=0.1)
         self.summary("kombyne_data", 20.0, 10.0, 5.0, 1.0)

@@ -250,8 +250,10 @@ def plot_breakdown(bars, unrecorded=()):
     )
     ax.set_xticks(x, list(bars), fontsize=10, rotation=25, ha="right")
     ax.set_ylim(0, max(bottom) * 1.12)
-    ax.legend(loc="upper left", fontsize=10, framealpha=0.9, edgecolor="black")
-    ax.get_legend().set_zorder(5)
+    # Beside the bars, so that it cannot hide one.
+    ax.legend(
+        loc="upper left", bbox_to_anchor=(1.01, 1), fontsize=10, edgecolor="black"
+    )
     ax.grid(axis="y", linestyle="--", alpha=0.7, zorder=0)
     if any("Kombyne" in name for name in bars):
         fig.text(

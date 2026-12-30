@@ -107,8 +107,10 @@ def load_jsonl(file_path):
 
 def rank_count(run_dir):
     """The number of ranks in the run's own record, or 0 without one."""
+    run = Path(run_dir).resolve()
+    run = run.parent if run.name == "steps" else run
     try:
-        with open(Path(run_dir) / "metadata.json", encoding="utf-8") as f:
+        with open(run / "metadata.json", encoding="utf-8") as f:
             return int(json.load(f)["mpi"]["ranks"])
     except (OSError, ValueError, KeyError, TypeError):
         return 0

@@ -220,10 +220,11 @@ def draw_scaling(kind, data, ratio_name, ratio_file):
         ax.set_xscale("log", base=2)
         if kind == "strong":
             ax.set_yscale("log", base=2)
+            ax.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
             low, high = ax.get_ylim()
             if sum(low <= tick <= high for tick in ax.get_yticks()) < 2:
                 ax.set_yticks(np.linspace(low, high, 5))  # between powers of two
-            ax.yaxis.set_major_formatter(lambda v, _: f"{float(f'{v:.3g}'):g}")
+                ax.yaxis.set_major_formatter(lambda v, _: f"{float(f'{v:.3g}'):g}")
         else:
             ax.set_ylim(bottom=0)
         ax.set_xticks(nodes, [str(n) for n in nodes], rotation=45, ha="right")

@@ -167,6 +167,23 @@ class Plotting(InTempDir):
         for count in r.stdout.split():
             self.assertGreaterEqual(int(count), 2)
 
+    def test_powers_of_two_keep_their_exact_labels(self):
+        for n, t in ((256, 4300.0), (512, 2100.0), (1024, 1000.0)):
+            self.summary(f"strong_N{n:04d}_adios_data", t)
+        code = (
+            "import scalability_plotting as s\n"
+            "figures = []\n"
+            "s.save = lambda fig, name: figures.append(fig)\n"
+            "s.draw_scaling('strong', s.scaling('strong'), 'Speedup', 'x')\n"
+            "figures[0].canvas.draw()\n"
+            "ticks = figures[0].axes[0].get_yticklabels()\n"
+            "print(*(t.get_text() for t in ticks))\n"
+        )
+        with unittest.mock.patch.dict(os.environ, PYTHONPATH=LARGE):
+            r = self.run_script(sys.executable, "-c", code)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertLessEqual({"1024", "2048", "4096"}, set(r.stdout.split()))
+
     def test_no_summaries_is_an_error_and_draws_nothing(self):
         r = self.run_script(
             sys.executable, os.path.join(LARGE, "scalability_plotting.py")
