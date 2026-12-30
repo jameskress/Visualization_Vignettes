@@ -4324,7 +4324,7 @@ if __name__ == "__main__":
         default=CATALYST_STAGE,
         help="Copy ParaView's lib/ to node-local /tmp on the in transit Catalyst reader nodes (inline runs: "
         "--catalyst-stage-inline) and load it from there: tar (each node reads the tarball from Lustre), sbcast (Slurm fans it out), auto "
-        f"(sbcast from {CATALYST_STAGE_SBCAST_MIN_NODES} reader nodes). Needs a reader built with "
+        f"(sbcast from {CATALYST_STAGE_SBCAST_MIN_NODES} nodes to copy to). Needs a reader built with "
         "GS_READER_RUNPATH=ON and the tarball from build-catalyst-stage.sh (default off)",
     )
     parser.add_argument(

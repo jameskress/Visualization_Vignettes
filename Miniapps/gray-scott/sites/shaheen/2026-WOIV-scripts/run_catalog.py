@@ -34,8 +34,8 @@ For each attempt it records
   changed in place (a symlink swapped mid-sweep keeps its path in ldd);
   stack_id is a hash of the resolved components;
 * the LAYOUT: the simulation srun's CPUs per task, job-wide CPU flags, the
-  inline Catalyst thread settings, the telemetry sampler variant, and fixed
-  addresses and a staged Catalyst where a run has them;
+  inline Catalyst thread settings, the telemetry sampler variant, and, where
+  a run has them, fixed addresses, a staged Catalyst and --counters;
   layout_id hashes them;
 * VALIDITY: every registry issue whose condition matches (for example "CCE
   Ascent", "layout A at 256+ nodes"), whether the attempt was superseded
@@ -415,6 +415,8 @@ def _layout(script, settings):
     stage = settings.get("catalyst_stage")
     if isinstance(stage, dict) and stage.get("enabled"):
         lay["catalyst_staged"] = "yes"
+    if settings.get("counters"):  # perf stat around each rank, and DXT
+        lay["counters"] = "yes"
     return lay
 
 

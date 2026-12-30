@@ -437,9 +437,10 @@ class CatalogTest(unittest.TestCase):
             {"fixed_addresses": True},
             {"catalyst_stage": {"enabled": True, "method": "tar"}},
             {"fixed_addresses": True, "catalyst_stage": {"enabled": True}},
+            {"counters": True},  # perf and DXT ran in it: not a timed repeat
         ):
             ids.add(rc._short_hash(rc._layout(script, settings)))
-        self.assertEqual(len(ids), 4)
+        self.assertEqual(len(ids), 5)
 
 
 if __name__ == "__main__":

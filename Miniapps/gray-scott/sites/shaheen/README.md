@@ -1436,7 +1436,7 @@ python3 run_catalog.py --db <sweep>/catalog.sqlite \
   a path swapped in place; a directory it does not know is kept as found and
   listed by `--query unregistered`.
 * **Layout**: how the job was launched (CPUs per task, thread settings,
-  sampler, fixed addresses, a staged Catalyst). Compare timings only between
+  sampler, fixed addresses, a staged Catalyst, `--counters`). Compare timings only between
   runs with the same `stack_id` and `layout_id`.
 * **Issues**: registry conditions on components, layout, settings, nodes or
   run id, each with an effect: `invalid` (the numbers cannot be used),
@@ -2216,8 +2216,11 @@ layout. All ranks of a run then share nearly one layout, so an unlucky one
 would slow every rank, in every repeat of that configuration, and look like
 a cost of its backend. The risk is small: of the 9 million stack addresses,
 1 in 1,200 slowed the stencil by a quarter or more and 1 in 21,000 by 60% or
-more. Check it by comparing the median stencil time of a configuration with
-the baseline at the same size.
+more. These rates are from a test program and do not predict how many slow
+ranks a full run has: 1 in 21,000 would be about six among the 131,072 ranks
+of a 2048-node run, and the 16 such runs scanned on 29 Dec 2026 had none to
+three. Check for an unlucky layout by comparing the median stencil time of a
+configuration with the baseline at the same size.
 
 To find a slow rank in a run, compare the ranks' `t.stencil` in
 `perf/*/steps/*.jsonl` (packed into `perf.tar.gz` once the run is reduced):
