@@ -16,6 +16,7 @@ import csv
 import io
 import json
 import os
+import shlex
 import shutil
 import socket
 import subprocess
@@ -116,7 +117,7 @@ class SamplerWait(unittest.TestCase):
         with open(path, "w") as f:
             f.write(
                 '#!/bin/bash\necho $$ >> %s\nexec %s "$@"\n'
-                % (self.sleeps, shutil.which("sleep"))
+                % (shlex.quote(self.sleeps), shlex.quote(shutil.which("sleep")))
             )
         os.chmod(path, 0o755)
 
@@ -178,6 +179,10 @@ class SamplerWait(unittest.TestCase):
         short = [g for g in gaps if g < 1.8]
         self.assertGreaterEqual(len(short), 1, gaps)
         self.assertLessEqual(len(short), 2, gaps)
+        # After the first wake (3 s) the timed waits go on: no gap is as
+        # long as the time between two wakes.
+        self.assertGreaterEqual(len(times), 5, gaps)
+        self.assertLess(max(gaps), 2.7, gaps)
 
     def test_helper_ends_with_the_sampler(self):
         p = self.start(0.2, 30)
