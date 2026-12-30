@@ -3735,7 +3735,8 @@ class ParaViewsPython(Temp):
 
     def test_a_python_the_modules_break_is_a_refused_launch(self):
         # Whatever else stops it: the last run is still there, and must not
-        # be judged in place of the one that did not start.
+        # be judged in place of the one that did not start, nor be the
+        # reference for the next rank count (CodeRabbit on #296).
         python = os.path.join(self.dir, "python")
         log = os.path.join(self.dir, "arguments")
         with open(python, "w") as handle:
@@ -3753,16 +3754,20 @@ class ParaViewsPython(Temp):
                 open(log, "w").close()
                 proc, calls = self.calls(
                     script,
+                    RANKS="1 2",
                     GS_PYTHON=python,
                     GS_MODULES_ASCENT=self.modules,
                     GS_MODULES_CATALYST=self.modules,
                 )
-                self.assertEqual(calls, ["VERDICT "], proc.stdout)
+                self.assertEqual(calls, ["VERDICT "] * 2, proc.stdout)
                 with open(log) as handle:
-                    verdict = [c for c in handle if "_validate.py" in c][0]
-                self.assertEqual(
-                    verdict.count("=%d" % gs_vignette.LAUNCH_REFUSED), 2, verdict
-                )
+                    verdicts = [c for c in handle if "_validate.py" in c]
+                self.assertEqual(len(verdicts), 2)
+                for verdict in verdicts:
+                    self.assertEqual(
+                        verdict.count("=%d" % gs_vignette.LAUNCH_REFUSED), 2, verdict
+                    )
+                    self.assertNotIn("--reference-run", verdict)
 
     def test_a_python_that_does_not_start_with_e(self):
         # One that needs PYTHONHOME, say: nothing is run or judged.
