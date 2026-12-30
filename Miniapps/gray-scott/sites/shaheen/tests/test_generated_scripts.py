@@ -325,6 +325,21 @@ class GeneratedScripts(unittest.TestCase):
                 self.assertIn("stopping the other step", out)
                 self.assertLess(seconds, 15)
 
+    def test_two_step_launch_sees_a_failure_while_both_steps_run(self):
+        # Both steps still run when the polling starts (the cases above end
+        # one before it): it must notice the later failure, on either side.
+        long = "exec sleep 20"
+        for name, sim, reader, status in (
+            ("simulation fails", "sleep 3; exit 3", long, 3),
+            ("reader fails", long, "sleep 3; exit 3", 143),
+        ):
+            with self.subTest(name):
+                rc, out, seconds = self.run_two_steps(sim, reader)
+                self.assertEqual(rc, status, out)
+                self.assertIn("stopping the other step", out)
+                self.assertGreater(seconds, 2.5)
+                self.assertLess(seconds, 15)
+
     def test_two_step_launch_waits_for_both_steps(self):
         for sim, reader, status in (
             ("exit 0", "sleep 3", 0),
