@@ -6,12 +6,12 @@ Run in the directory with the summary_*.csv files:
     scalability_plotting.py [--numbers numbers.json]
 
 A summary is named for its run: summary_strong_N0256_ascent_render.csv, or
-..._r01.csv and so on for repeats. Every size found is plotted, and a size
-with repeats is shown by their median. The breakdown and the time per step
-show one repeat, so that the parts add up: the one with the median loop time or,
-of an even number, the faster of the middle two. Its total can then be less
-than the median in the scaling figures. Workloads not in STYLE (volume,
-isosurface) have no figure; their names are printed.
+..._r01.csv and so on for repeats. Every size found is plotted, and a size with
+repeats is shown by their median. The breakdown and the time per step show one
+repeat, so that the parts add up: the one with the median loop time or, of an
+even number, the faster of the middle two. Without its set-up part a bar can
+then be less than the median in the scaling figures. Workloads not in STYLE
+(volume, isosurface) have no figure; their names are printed.
 
 Times are sums over the steps of the mean over the simulation's ranks. "Loop"
 is total_step. Creating and opening the writer happens before the loop and is

@@ -42,6 +42,8 @@ def read_rank(filename):
             last = step
             times = steps.setdefault(step, {})
             times[operation] = times.get(operation, 0.0) + seconds
+    if not steps:
+        sys.exit(f"{filename}: no times. Remove it if it is not a rank of this run.")
     return steps
 
 
@@ -57,7 +59,8 @@ def parse_ascent_timings():
     kombyne = [f for f in files if is_kombyne(f)]
     if kombyne:
         print(f"Left out {len(kombyne)} Kombyne timing files ({kombyne[0]}, ...).")
-        files = sorted(set(files).difference(kombyne), key=rank_of)
+        other = set(kombyne)
+        files = [f for f in files if f not in other]
     if not files:
         sys.exit("No Ascent timing files found.")
     print(f"Found {len(files)} timing files.")
@@ -66,8 +69,6 @@ def parse_ascent_timings():
     operations = sorted(
         {op for rank in ranks for times in rank.values() for op in times}
     )
-    if not steps:
-        sys.exit("The timing files are empty.")
     output_data = {
         op: {
             str(step): [rank.get(step, {}).get(op) for rank in ranks] for step in steps

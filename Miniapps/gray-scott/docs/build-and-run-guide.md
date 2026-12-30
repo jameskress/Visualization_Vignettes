@@ -1061,7 +1061,7 @@ Navigate to the directory containing the `ascent_filter_times_*.csv` files and r
 python3 ascent_parse_timings.py
 ```
 
-A filter that did not run in a step is `null` there, not 0. Ascent appends to its files, so remove those of an earlier run first; the script stops if a file holds two runs. Kombyne's `timings.*.txt` files in the same directory are left out and named.
+A filter that did not run in a step is `null` there, not 0. Ascent appends to its files, so remove those of an earlier run first; the script stops if a file holds two runs. Kombyne's `timings.*.txt` files in the same directory are left out, and the script says how many. A file without times stops it.
 
 This will produce a single output file named `ascent_timings_summary.json`. This file is the input for the plotting script.
 
@@ -1105,7 +1105,7 @@ When enabled, Kombyne will generate one `timings.####.txt` file for each MPI ran
 
 #### Visualizing the Performance Data
 
-The `kombyne_timings_plotter.py` script is an all-in-one tool that parses all raw `timings.*.txt` files, aggregates the total time spent in each operation across all ranks, and generates a sunburst plot summarizing the results.
+The `kombyne_timings_plotter.py` script is an all-in-one tool that parses all raw `timings.*.txt` files, aggregates the total time spent in each operation across all ranks, and generates a sunburst plot summarizing the results. Ascent's timing files in the same directory are left out.
 
 ##### Dependencies
 

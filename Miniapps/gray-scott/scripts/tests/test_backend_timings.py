@@ -112,6 +112,14 @@ class AscentTimings(InTempDir):
         self.write("ascent_filter_times_1.csv", "0 a 3\n0 [to")
         self.assertNotEqual(self.parse()[0].returncode, 0)
 
+    def test_an_empty_file_is_not_a_rank_without_times(self):
+        """Such as Kombyne's of a killed run, which has no header to know it by."""
+        self.write("ascent_filter_times_0.csv", "0 a 1\n0 [total] 1\n")
+        self.write("timings.0001.txt", "")
+        r, _ = self.parse()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("timings.0001.txt", r.stderr)
+
     def test_a_plot_without_totals_is_an_error(self):
         self.write("s.json", '{"a": {"0": [1.0]}}')
         script = os.path.join(SCRIPTS, "ascent_timings_plotter.py")
