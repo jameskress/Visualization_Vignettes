@@ -1,0 +1,222 @@
+{
+    "2026-12-30T22:03:49.039409": {
+        "test_name": "gs09_spotCounting",
+        "metrics_schema": 12,
+        "execution_time": 12.481317999649049,
+        "memory_measurement_scope": "child-tree-pss",
+        "cpu_measurement_scope": "child-tree-sampled",
+        "cpu_seconds": 35.61,
+        "cpu_usage_percent": 285.3064075524819,
+        "memory_rss_mb": 1127.496,
+        "io_scope": "child-tree-proc-io",
+        "io_read_mb": 34.5078125,
+        "io_write_mb": 79.390625,
+        "io_rchar_mb": 167.39544010162354,
+        "io_wchar_mb": 56.63404083251953,
+        "peak_processes": 7,
+        "peak_threads": 23,
+        "cpu_user_seconds": 33.04,
+        "cpu_system_seconds": 2.57,
+        "memory_usage_mb": 560.759,
+        "memory_usage": 587998429.184,
+        "returncode": 0,
+        "timed_out": false,
+        "run_succeeded": true,
+        "subprocess_time": 12.403327,
+        "load_1m_at_start": 41.54,
+        "load_1m_at_end": 37.64,
+        "job_owns_its_nodes": false,
+        "storage_probe_meta_ms": 0.02,
+        "storage_probe_read_ms": 5.34,
+        "storage_probe_write_ms": 0.99,
+        "storage_probe_scope": "data-4MiB-uncached-write-64KiB-fsync",
+        "gpu_telemetry": [
+            {
+                "energy_j": 2339.6,
+                "index": 0,
+                "memory_peak_mib": 10210.0,
+                "power_mean_w": 186.8,
+                "power_peak_w": 202.41,
+                "samples": 13,
+                "util_mean_pct": 69.8,
+                "util_peak_pct": 100.0
+            },
+            {
+                "energy_j": 1610.5,
+                "index": 1,
+                "memory_peak_mib": 5379.0,
+                "power_mean_w": 129.4,
+                "power_peak_w": 138.0,
+                "samples": 13,
+                "util_mean_pct": 30.5,
+                "util_peak_pct": 75.0
+            }
+        ],
+        "gpu_memory_peak_mib": 10210.0,
+        "gpu_power_peak_w": 202.41,
+        "gpu_energy_joules": 3950.1,
+        "harness_rss_mb": 104.828125,
+        "insitu": [
+            {
+                "backend": "catalyst_insitu",
+                "backend_version": "Catalyst API 2.0, VTK 9.7.2",
+                "build_commit": "da018151df9e77dd3621654f8e3bc635d30bcbc6",
+                "build_install_id": "ec4a42b12e94",
+                "build_modules": null,
+                "bytes_written": 3874,
+                "git_commit": "da018151df9e77dd3621654f8e3bc635d30bcbc6",
+                "git_describe": "baselines/visit-3.4.2-paraview-6.1.0-1133-gda018151",
+                "git_dirty": false,
+                "image_verdict": null,
+                "ranks": 4,
+                "sim_s_per_step": 0.000956,
+                "startup": {
+                    "clock": "unix_s",
+                    "comm_split_done": {
+                        "max": 1798657418.291601,
+                        "min": 1798657418.291596
+                    },
+                    "loop_start": {
+                        "max": 1798657418.581089,
+                        "min": 1798657418.550208
+                    },
+                    "mpi_init_done": {
+                        "max": 1798657418.291451,
+                        "min": 1798657418.291366
+                    },
+                    "process_start": {
+                        "max": 1798657418.049998,
+                        "min": 1798657418.04103
+                    },
+                    "restart_read_done": {
+                        "max": 1798657418.294451,
+                        "min": 1798657418.294442
+                    },
+                    "writer_open_done": {
+                        "max": 1798657418.559527,
+                        "min": 1798657418.550191
+                    }
+                },
+                "startup_after_loop": {
+                    "clock": "unix_s",
+                    "first_output_done": 1798657419.461041,
+                    "first_step_done": 1798657419.461077
+                },
+                "variant": "catalyst",
+                "vis_first_step_s": 0.878256,
+                "vis_s_per_step": 0.010836
+            },
+            {
+                "backend": "pvti",
+                "backend_version": "VTK 9.7.2 vtkXMLPImageDataWriter, owned-cell pieces",
+                "build_commit": "da018151df9e77dd3621654f8e3bc635d30bcbc6",
+                "build_install_id": "ec4a42b12e94",
+                "build_modules": null,
+                "bytes_written": 42309295,
+                "git_commit": "da018151df9e77dd3621654f8e3bc635d30bcbc6",
+                "git_describe": "baselines/visit-3.4.2-paraview-6.1.0-1133-gda018151",
+                "git_dirty": false,
+                "image_verdict": null,
+                "ranks": 4,
+                "sim_s_per_step": 0.000948,
+                "startup": {
+                    "clock": "unix_s",
+                    "comm_split_done": {
+                        "max": 1798657423.574776,
+                        "min": 1798657423.574771
+                    },
+                    "loop_start": {
+                        "max": 1798657423.590909,
+                        "min": 1798657423.579269
+                    },
+                    "mpi_init_done": {
+                        "max": 1798657423.574651,
+                        "min": 1798657423.574578
+                    },
+                    "process_start": {
+                        "max": 1798657423.33818,
+                        "min": 1798657423.326809
+                    },
+                    "restart_read_done": {
+                        "max": 1798657423.577744,
+                        "min": 1798657423.577725
+                    },
+                    "writer_open_done": {
+                        "max": 1798657423.579272,
+                        "min": 1798657423.579258
+                    }
+                },
+                "startup_after_loop": {
+                    "clock": "unix_s",
+                    "first_output_done": 1798657423.618911,
+                    "first_step_done": 1798657423.618934
+                },
+                "variant": "pvti",
+                "vis_first_step_s": 0.025088,
+                "vis_s_per_step": 0.012136
+            }
+        ],
+        "verdicts": {
+            "run": true,
+            "image": null,
+            "image_statuses": {},
+            "numeric": null,
+            "csv": null,
+            "text": null,
+            "passed": true
+        },
+        "build": {
+            "tool": "insitu",
+            "version": null,
+            "launcher": "mpiexec",
+            "ranks": 4,
+            "nodes": 1,
+            "threads": 1,
+            "launcher_spec": "mpiexec"
+        },
+        "baseline": {
+            "ref": null,
+            "commit": "",
+            "image_sources": {}
+        },
+        "repo": {
+            "commit": "7acda27039b3",
+            "dirty": false
+        },
+        "machine_info": {
+            "system": "Linux",
+            "node": null,
+            "release": "5.15.0-190-generic",
+            "version": "#200-Ubuntu SMP Fri Aug 7 15:06:04 UTC 2026",
+            "machine": "x86_64",
+            "processor": "x86_64",
+            "paraview_version": null,
+            "visit_version": null,
+            "logical_cpus": 64,
+            "cpu_model": "AMD Ryzen Threadripper PRO 3975WX 32-Cores",
+            "memory_total_gb": 251.5,
+            "os_release": "Ubuntu 22.04.5 LTS",
+            "cpu_governor": "schedutil",
+            "cpu_driver": "acpi-cpufreq",
+            "cpu_max_mhz": 4369,
+            "cpu_boost": true,
+            "smt_active": true,
+            "numa_nodes": 1,
+            "thp": "madvise",
+            "hugepages_2m": 0,
+            "cpu_microcode": "0x830107c",
+            "kernel_cmdline_digest": "236f3bcbf4d6",
+            "gpus": [
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                },
+                {
+                    "name": "NVIDIA RTX A5000",
+                    "driver": "615.71.09"
+                }
+            ]
+        },
+        "run_id": "20261230T220336-f95ff7"
+    }
+}

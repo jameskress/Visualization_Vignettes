@@ -63,7 +63,7 @@ JSON
  ${FAKE_IMAGES:+\"images\": $FAKE_IMAGES,}
  "assertions": [
    {"name": "ascent: final image matches the baseline", "passed": true, "detail": ""},
-   {"name": "catalyst: final image ${FAKE_CATALYST_NAME:-matches the baseline}",
+   {"name": "${FAKE_CATALYST_LABEL:-catalyst}: final image ${FAKE_CATALYST_NAME:-matches the baseline}",
     "passed": ${FAKE_CATALYST:-true}, "detail": "${FAKE_DETAIL:-}"},
    {"name": "catalyst: step log complete", "passed": ${FAKE_STEPLOG:-true}, "detail": ""}]}
 JSON
@@ -314,6 +314,16 @@ class Runner(unittest.TestCase):
                 code, result = self.run_it("--tool", "insitu")
                 self.assertEqual(result["succeeded"], passes, result.get("error"))
                 self.assertEqual(code, 0 if passes else 1)
+
+    def test_a_picture_named_after_no_variant_needs_a_baseline_too(self):
+        # gs12 draws two looks, "same" and "cutaway", from one variant's data.
+        os.environ["FAKE_IMAGES"] = '["gs99_demo_ascent.png", "gs99_demo_same.png"]'
+        code, result = self.run_it("--tool", "insitu")
+        self.assertEqual(code, 1)
+        self.assertIn("no baseline image for same:", result["error"])
+        os.environ["FAKE_CATALYST_LABEL"] = "same"
+        code, result = self.run_it("--tool", "insitu")
+        self.assertEqual(code, 0, result.get("error"))
 
     def test_a_variant_with_a_baseline_that_drew_nothing_fails(self):
         # Somebody blessed a picture for it: it should have drawn one.

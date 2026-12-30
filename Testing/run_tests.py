@@ -2345,18 +2345,19 @@ def _apply_insitu_verdict(payload, output_root, ranks, started_at):
     else:
         # The validator only notes a missing baseline, so that run_local.sh
         # works before anything is blessed; in the suite it is a failure,
-        # as for every other vignette. A variant that measures and draws
-        # nothing has no final image in the results, and needs no baseline.
+        # as for every other vignette. Every final image in the results needs
+        # one, also when it is not named after a variant (gs12 draws two looks
+        # from one run); a variant that measures and draws nothing has no
+        # image there, and needs none.
         drawn = document.get("images")
-        missing = [
-            e["variant"]
-            for e in entries
-            if e["image_verdict"] is None
-            and (
-                not isinstance(drawn, list)
-                or any(str(i).endswith("_{0}.png".format(e["variant"])) for i in drawn)
-            )
-        ]
+        if isinstance(drawn, list):
+            compared = _baseline_verdicts(document)
+            prefix = os.path.basename(os.path.dirname(output_root)) + "_"
+            labels = [os.path.splitext(os.path.basename(str(i)))[0] for i in drawn]
+            labels = [n[len(prefix) :] if n.startswith(prefix) else n for n in labels]
+            missing = [label for label in labels if label not in compared]
+        else:
+            missing = [e["variant"] for e in entries if e["image_verdict"] is None]
         # One that somebody blessed a picture for should have drawn it.
         absent = [
             e["variant"]
