@@ -79,13 +79,13 @@ def load_jsonl(file_path):
                 r = json.loads(line)
                 t = r["t"]
                 row = {
-                    "step": r["step"],
-                    "rss_MB": r["rss_MB"],
+                    "step": int(r["step"]),
+                    "rss_MB": float(r["rss_MB"]),
                     "init_writer": t.get("create_writer", t.get("init_writer", 0.0)),
                     "writer_open": t.get("writer_open", 0.0),
                     "compute_step": t.get("compute_step", 0.0),
                     "write_step": t.get("write_step", 0.0),
-                    "total_step": t["total_step"],
+                    "total_step": float(t["total_step"]),
                 }
                 for name, value in t.items():
                     if name not in row and name != "create_writer":
@@ -106,8 +106,8 @@ def load_jsonl(file_path):
 
 
 def rank_count(run_dir):
-    """The number of ranks in the run's own record, or 0 for an old run, which
-    has none. A record that cannot be read is an error, not an old run."""
+    """The number of ranks in the run's own record (metadata.json), which every
+    run with JSONL logs has: one that is missing or cannot be read is an error."""
     run = Path(run_dir).resolve()
     run = run.parent if run.name == "steps" else run
     path = run / "metadata.json"
@@ -116,9 +116,7 @@ def rank_count(run_dir):
             ranks = int(json.load(f)["mpi"]["ranks"])
         if ranks < 1:
             raise ValueError(f"{ranks} ranks")
-    except FileNotFoundError:
-        return 0
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
         raise RuntimeError(f"{path}: cannot read the rank count ({e!r})") from e
     return ranks
 
@@ -159,7 +157,8 @@ def reduce_run_data(run_dir, output_csv, complete=False):
     # A step that some ranks did not log is a statistic over the others only.
     ranks = full_df.groupby("step").size()
     try:
-        recorded = rank_count(run_dir)
+        # The old CSV logs are from before metadata.json.
+        recorded = rank_count(run_dir) if loader is load_jsonl else 0
     except RuntimeError as e:
         if complete:
             raise

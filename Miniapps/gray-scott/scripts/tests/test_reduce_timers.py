@@ -79,9 +79,14 @@ class ReduceTimers(unittest.TestCase):
             ("null", '{"mpi": {"ranks": null}}'),
             ("zero", '{"mpi": {"ranks": 0}}'),
             ("a list", "[]"),
+            ("infinite", '{"mpi": {"ranks": Infinity}}'),
+            ("no file", None),
         ):
             with self.subTest(name):
-                self.write("metadata.json", text)
+                if text is None:
+                    os.remove(os.path.join(self.run_dir, "metadata.json"))
+                else:
+                    self.write("metadata.json", text)
                 r, rows = self.reduce("--complete")
                 self.assertNotEqual(r.returncode, 0)
                 self.assertIn("metadata.json", r.stderr)
@@ -93,7 +98,8 @@ class ReduceTimers(unittest.TestCase):
                 os.remove(self.out)
 
     def test_an_old_run_without_metadata_is_reduced(self):
-        self.write("node_0.jsonl", self.record(7, 1.0) + "\n")
+        """The CSV logs are older than metadata.json."""
+        self.write("rank_0.csv", HEADER + "7,10,0,0,1,0,1\n")
         r, rows = self.reduce("--complete")
         self.assertEqual((r.returncode, len(rows)), (0, 1), r.stderr)
         self.assertEqual(r.stderr, "")
@@ -119,6 +125,22 @@ class ReduceTimers(unittest.TestCase):
         self.write("node_1.jsonl", self.record(1, 1.0) + "\n")
         self.write("node_2.jsonl", self.record(1, 1.0, Vis_Time=None) + "\n")
         self.assertEqual(float(self.reduce()[1][1]["Vis_Time_mean"]), 4.0)
+
+    def test_a_step_time_that_is_null_stops_it(self):
+        """The mean would be over the other ranks only."""
+        self.write("metadata.json", '{"mpi": {"ranks": 2}}')
+        self.write("node_0.jsonl", self.record(1, 1.0) + "\n")
+        for name, bad in (
+            ("total_step", self.record(1, None)),
+            ("rss_MB", self.record(1, 1.0, rss=None)),
+            ("step", self.record(None, 1.0)),
+        ):
+            with self.subTest(name):
+                self.write("node_1.jsonl", bad + "\n")
+                r, rows = self.reduce()
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("node_1.jsonl:1", r.stderr)
+                self.assertEqual(rows, {})
 
     def test_the_old_csv_logs(self):
         self.write("rank_0.csv", HEADER + "1,10,0,0,1,0,1\n")

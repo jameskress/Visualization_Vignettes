@@ -200,6 +200,8 @@ class Reduce(InTempDir):
         rec = {"step": 1, "rss_MB": 1.0, "t": {"total_step": total}}
         with open(os.path.join(d, "steps", "node_0.jsonl"), "w") as f:
             f.write(json.dumps(rec) + "\n")
+        with open(os.path.join(d, "metadata.json"), "w") as f:
+            json.dump({"mpi": {"ranks": 1}}, f)
         os.utime(d, (when, when))
 
     def reduce(self):
@@ -234,6 +236,19 @@ class Reduce(InTempDir):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.total("summary_strong_N0256_baseline_r03.csv"), 1.0)
         self.assertFalse(os.path.exists(old))
+
+    def test_settings_that_cannot_be_read_are_not_a_timed_repeat(self):
+        run = "paper2_strong_N0256_baseline_r04"
+        self.attempt(run, "a", 1.0, 1000)
+        for text in ('{"L": 64, "count', "", "[]"):
+            with self.subTest(text):
+                with open(os.path.join(self.dir, run, "settings.json"), "w") as f:
+                    f.write(text)
+                r = self.reduce()
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn(run + "/settings.json", r.stdout)
+                left = [f for f in os.listdir(self.dir) if f.startswith("summary_")]
+                self.assertEqual(left, [])
 
     def test_a_failed_reduction_leaves_no_old_summary(self):
         self.attempt("paper2_weak_N0008_baseline", "a", 1.0, 1000)

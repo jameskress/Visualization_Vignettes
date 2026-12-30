@@ -51,7 +51,17 @@ for RUN_DIR in paper2_strong_* paper2_weak_* paper2_transit_*; do
     OUT="summary_${RUN_DIR#paper2_}.csv"
     # The extra run of --counters is slowed by perf and Darshan's tracing: it
     # is not one of the timed repeats, whose median the plots show.
-    if grep -Eq '"counters": *true' "$RUN_DIR/settings.json" 2>/dev/null; then
+    # Settings that cannot be read do not say, so that run is a failure.
+    COUNTERS=False
+    if [ -e "$RUN_DIR/settings.json" ] && ! COUNTERS=$(python -c \
+        'import json, sys; print(bool(json.load(open(sys.argv[1])).get("counters")))' \
+        "$RUN_DIR/settings.json" 2>/dev/null); then
+        echo "FAILED: cannot read $RUN_DIR/settings.json"
+        FAILED_RUNS+=("$RUN_DIR (settings.json cannot be read)")
+        rm -f "$OUT"
+        continue
+    fi
+    if [ "$COUNTERS" = True ]; then
         echo "Not a timed repeat (counters): $RUN_DIR"
         rm -f "$OUT"
         continue
