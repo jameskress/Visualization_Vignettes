@@ -10,11 +10,15 @@ project(Visualization_Vignettes_Miniapp
         LANGUAGES C CXX)
 
 
-# Make sure RPATH is used for installed targets
+# The library path in the programs (RPATH): $ORIGIN/../lib, then the directory
+# of every library they link. The install rules copy the built programs as
+# files (install(PROGRAMS), not install(TARGETS)). For a target it installs,
+# CMake ends the build path with ":", as room to rewrite it at install time,
+# and the loader reads each empty entry as the current directory. (So
+# "cmake --install --strip" does not strip them.)
 set(CMAKE_SKIP_BUILD_RPATH FALSE)
 set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
-set(CMAKE_INSTALL_RPATH "$ORIGIN/../lib")
-set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+list(PREPEND CMAKE_BUILD_RPATH "$ORIGIN/../lib")
 
 #------------------------------------------------------------------------------#
 # C++ Standard
@@ -465,8 +469,8 @@ endif()
 #------------------------------------------------------------------------------#
 # Install Rules
 #------------------------------------------------------------------------------#
-install(TARGETS gray-scott
-        RUNTIME DESTINATION .)
+# As a file, not a target: see the library path at the top.
+install(PROGRAMS $<TARGET_FILE:gray-scott> DESTINATION .)
 
 # Install config files and scripts from their respective directories.
 # The trailing slash on the directory path ensures the *contents* of the

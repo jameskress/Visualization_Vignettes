@@ -15,6 +15,18 @@ sacct.txt), and writes per-run totals:
   in job.txt, or else the steps' node lists) has usable samples.
 * Non-finite values (nan, inf) count as missing, and a counter needs values
   at both ends of the sampled interval.
+* A last line without its newline is dropped: the sampler was killed while
+  it wrote it.
+* nodes_ended_early: the nodes whose last sample came before the run ended
+  (PHASE run_end), or without that marker over 5 s before the median node's,
+  with the seconds missing. They still count as sampled, and the run totals
+  hold only what they recorded; a node that failed or a sampler that stopped
+  shows up here.
+* sample_gap_max_s: the longest time between two samples, per node and over
+  all nodes. A gap in the middle leaves the energy totals right (the last
+  minus the first counter value), but the mean and peak power and the peak
+  memory miss what happened in it, and a phase that starts or ends in it
+  has its energy interpolated across the gap.
 * Steps whose node list is not fully covered by samples get no sampled
   figures (nodes_expected and nodes_sampled say why).
 * Slurm: each numbered step's elapsed time, CPU seconds, peak task memory
@@ -51,6 +63,7 @@ import json
 import math
 import os
 import re
+import statistics
 import sys
 
 ENERGY_KEYS = ("pm_energy", "pm_cpu_energy", "pm_memory_energy")
@@ -75,6 +88,15 @@ def _num(text):
     return value if math.isfinite(value) else None
 
 
+def _rows(path):
+    """A sampler file's rows, without a last line cut off while written."""
+    with open(path, newline="") as handle:
+        lines = handle.read().splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines.pop()
+    return list(csv.DictReader(lines))
+
+
 def _increase(rows, key):
     """Last minus first value of a cumulative counter, or None.
 
@@ -93,8 +115,7 @@ def _increase(rows, key):
 
 
 def summarize_node(path, keep=None):
-    with open(path, newline="") as handle:
-        rows = list(csv.DictReader(handle))
+    rows = _rows(path)
     if keep is not None:
         keep[os.path.splitext(os.path.basename(path))[0]] = rows
     node = {"node": os.path.splitext(os.path.basename(path))[0], "samples": len(rows)}
@@ -104,6 +125,11 @@ def summarize_node(path, keep=None):
     node["interval_s"] = (
         round(t1 - t0, 3) if t0 is not None and t1 is not None else None
     )
+    times = [t for t in (_num(r["time_s"]) for r in rows) if t is not None]
+    if len(times) >= 2:
+        node["sample_gap_max_s"] = round(
+            max(b - a for a, b in zip(times, times[1:])), 1
+        )
     for key in ENERGY_KEYS:
         node[key.replace("pm_", "") + "_j"] = _increase(rows, key)
     powers = [_num(r.get("pm_power")) for r in rows]
@@ -213,6 +239,29 @@ def phase_energy(node_rows, phases, covered):
     return out
 
 
+# How far a node's last sample may lie before the median node's when the run
+# has no PHASE run_end (a killed job): the samplers do not stop in step.
+END_SPREAD_S = 5
+
+
+def ended_early(node_rows, phases):
+    """{node: seconds} for nodes whose samples stop before the run's end."""
+    last = {}
+    for node, rows in node_rows.items():
+        times = [t for t in (_num(r.get("time_s")) for r in rows) if t is not None]
+        if times:
+            last[node] = times[-1]
+    if not last:
+        return {}
+    end = phases.get("run_end")
+    if end is None:
+        end = statistics.median(last.values())
+        limit = end - END_SPREAD_S
+    else:
+        limit = end
+    return {n: round(end - t, 1) for n, t in sorted(last.items()) if t < limit}
+
+
 def _int(text):
     try:
         return int(text)
@@ -243,41 +292,39 @@ def cgroup_steps(tel_dir, steps=None):
         glob.glob(os.path.join(tel_dir, "nodes", "cgroup", "*.steps.csv"))
     ):
         node = os.path.basename(path)[: -len(".steps.csv")]
-        with open(path, newline="") as handle:
-            for row in csv.DictReader(handle):
-                st = row.get("step")
-                mem = _int(row.get("mem_current"))
-                if not st or mem is None:
-                    continue
-                st = het.get(st, {}).get(node, st)
-                n = per.setdefault(st, {"nodes": {}, "task_peak": None})[
-                    "nodes"
-                ].setdefault(node, {"peak": -1, "cpu": []})
-                if mem > n["peak"]:
-                    n.update(
-                        peak=mem,
-                        anon=_int(row.get("anon")),
-                        file=_int(row.get("file")),
-                        shmem=_int(row.get("shmem")),
-                    )
-                cpu = _int(row.get("cpu_usage_usec"))
-                t = _num(row.get("time_s"))
-                if cpu is not None and t is not None:
-                    n["cpu"].append((t, cpu))
+        for row in _rows(path):
+            st = row.get("step")
+            mem = _int(row.get("mem_current"))
+            if not st or mem is None:
+                continue
+            st = het.get(st, {}).get(node, st)
+            n = per.setdefault(st, {"nodes": {}, "task_peak": None})[
+                "nodes"
+            ].setdefault(node, {"peak": -1, "cpu": []})
+            if mem > n["peak"]:
+                n.update(
+                    peak=mem,
+                    anon=_int(row.get("anon")),
+                    file=_int(row.get("file")),
+                    shmem=_int(row.get("shmem")),
+                )
+            cpu = _int(row.get("cpu_usage_usec"))
+            t = _num(row.get("time_s"))
+            if cpu is not None and t is not None:
+                n["cpu"].append((t, cpu))
     for path in sorted(
         glob.glob(os.path.join(tel_dir, "nodes", "cgroup", "*.taskpeak.csv"))
     ):
         node = os.path.basename(path)[: -len(".taskpeak.csv")]
-        with open(path, newline="") as handle:
-            for row in csv.DictReader(handle):
-                st, pk = row.get("step"), _int(row.get("memory_peak"))
-                # Ranks only: older exports also carry Slurm's task_special.
-                if not str(row.get("task") or "").isdigit():
-                    continue
-                st = het.get(st, {}).get(node, st)
-                if st in per and pk is not None:
-                    cur = per[st]["task_peak"]
-                    per[st]["task_peak"] = pk if cur is None else max(cur, pk)
+        for row in _rows(path):
+            st, pk = row.get("step"), _int(row.get("memory_peak"))
+            # Ranks only: older exports also carry Slurm's task_special.
+            if not str(row.get("task") or "").isdigit():
+                continue
+            st = het.get(st, {}).get(node, st)
+            if st in per and pk is not None:
+                cur = per[st]["task_peak"]
+                per[st]["task_peak"] = pk if cur is None else max(cur, pk)
     expected = _step_nodes(steps)
     out = {}
     for st, d in sorted(per.items()):
@@ -465,25 +512,40 @@ def main(argv):
         )
     job_file = os.path.join(tel_dir, "job_id")
     usable = {n["node"] for n in nodes}
+    node_rows = {k: v for k, v in node_rows.items() if k in usable}
+    phases = read_phases(os.path.join(tel_dir, "phases.txt"))
+    early = ended_early(node_rows, phases)
+    totals["nodes_ended_early"] = len(early)
+    gaps = [n["sample_gap_max_s"] for n in nodes if "sample_gap_max_s" in n]
+    totals["sample_gap_max_s"] = max(gaps) if gaps else None
     summary = {
         "job_id": open(job_file).read().strip() if os.path.exists(job_file) else None,
         "totals": totals,
         "slurm_steps": steps,
         "nodes": nodes,
-        "phases": phase_energy(
-            {k: v for k, v in node_rows.items() if k in usable},
-            read_phases(os.path.join(tel_dir, "phases.txt")),
-            covered,
-        ),
+        "nodes_ended_early": early,
+        "phases": phase_energy(node_rows, phases, covered),
         "cgroup_steps": cgroup_steps(tel_dir, steps),
     }
     with open(out_path, "w") as handle:
         json.dump(summary, handle, indent=1, allow_nan=False)
     print(
-        "telemetry: {0} nodes, {1} J, mean node power {2} W".format(
-            totals["nodes_sampled"], totals["energy_j"], totals["node_power_mean_w"]
+        "telemetry: {0} nodes, {1} J, mean node power {2} W, "
+        "longest gap between samples {3} s".format(
+            totals["nodes_sampled"],
+            totals["energy_j"],
+            totals["node_power_mean_w"],
+            totals["sample_gap_max_s"],
         )
     )
+    if early:
+        worst = max(early, key=early.get)
+        print(
+            "telemetry: WARNING: the samples of {0} of {1} nodes end before the "
+            "run does ({2}: {3} s); the totals miss that part".format(
+                len(early), len(nodes), worst, early[worst]
+            )
+        )
     return 0
 
 

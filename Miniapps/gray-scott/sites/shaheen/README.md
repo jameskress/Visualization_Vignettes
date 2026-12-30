@@ -24,7 +24,7 @@ its own offscreen window and EGL is never touched:
 ```bash
 export VTK_DEFAULT_OPENGL_WINDOW=vtkOSOpenGLRenderWindow
 # OSPRay (used by the Paper 2 Catalyst scripts) loads its modules from here:
-export LD_LIBRARY_PATH=/scratch/kressjm/Visualization_Vignettes/software/paraview-6.2.1-gcc13-blocksort-build/install/lib:$LD_LIBRARY_PATH
+export LD_LIBRARY_PATH=/scratch/kressjm/Visualization_Vignettes/software/paraview-6.2.1-gcc13-blocksort-build/install/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 srun ... ./gray-scott --settings-file=settings.json
 ```
 
@@ -1673,6 +1673,15 @@ records, for every run:
   and load, and the Slingshot NIC's sent and received bytes and its NACK
   and retry counters, at 1 Hz, in `telemetry/<job id>/nodes/<host>.csv` (one directory per job, so a
   resubmitted run never mixes samples with an earlier job's).
+  Its wait is Bash's `read -t`, whose timer can get lost; a helper then ends
+  the wait within a minute, so each loss costs a node at most a minute of
+  samples. The summary records the longest gap between samples
+  (`sample_gap_max_s`) and names the nodes whose samples stop before the run
+  does, with the seconds missing (`nodes_ended_early`; without a
+  `PHASE run_end`, as in a killed job, over 5 s before the median node's).
+  The corpus index has the gap and the number of such nodes. The summaries
+  of 2058 runs, checked on 30 Dec 2026, showed no node that had stopped for
+  good this way.
   The sampler step runs with `--network=no_vni --mpi=none`: with Slurm's
   defaults it was given Slingshot network resources and a PMI wire-up it
   does not use, and MPI_Init in the run's own step then failed on some

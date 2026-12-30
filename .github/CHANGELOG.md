@@ -95,6 +95,11 @@ after this one keep the detailed notes from the local validation work.
   programs its own install put there. Two gray-scott builds cannot use one
   prefix or build directory at the same time, and a record withholds values
   that look like a token, a password or a key, or whose names do (#182).
+- gs09 SpotCounting: a Catalyst script counts and measures the pattern's
+  spots in situ every 100 steps, with Threshold and Connectivity, and saves
+  two small tables; the verdict checks them against a recount from the saved
+  grid and between rank counts. The README shows what adding up per-rank
+  counts and leaving the ghost cells in would give (#274).
 - Shaheen and Ibex: `build-gs-catalyst.sh` builds Gray-Scott for these
   vignettes against the site's ParaView 6.2.1 of December 2026, and
   `MODULES-catalyst.sh` loads that build whatever the module's default is.
@@ -222,6 +227,12 @@ carries the measurement behind each item below.
   and colour tables.
 
 ### Fixed
+- Gray-Scott and in situ vignette programs run from the build tree no longer
+  look for libraries in the current directory: CMake padded their library path
+  with empty entries. `cmake --install` now copies the built programs as they
+  are, so the installed in situ vignettes find their libraries. The site module
+  scripts and READMEs no longer leave an empty entry when `LD_LIBRARY_PATH`
+  was not set.
 - `is00_zeroCopyAdapter` failed on small fields with no defect: its memory check
   counted Conduit's own code, loaded by the first publish, as growth, and read
   a memory figure the kernel updates late. It now warms up first, reads the
