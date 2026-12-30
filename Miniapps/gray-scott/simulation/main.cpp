@@ -1,7 +1,6 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
-#include <climits>
 #include <cstdint>
 #include <vector>
 #include <string>
@@ -14,6 +13,7 @@
 
 #include "../../gray-scott/common/timer.hpp"
 #include "gray-scott.h"
+#include "stop_if_any_rank_failed.h"
 #include "writer.h"
 #include "writerType.h"
 
@@ -85,7 +85,7 @@ static const std::vector<OutputTypeInfo> &output_types()
 #ifdef USE_KOMBYNE
         {"kombyne", "ENABLE_KOMBYNELITE", true},
 #else
-        {"kombyne", "ENABLE_KOMBYNELITE", false},
+        {"kombyne", "ENABLE_KOMBYNELITE=ON or ENABLE_KOMBYNE_STUB", false},
 #endif
     };
     return types;
@@ -140,21 +140,29 @@ static void check_catalyst_implementation(const Settings &s, MPI_Comm app_comm, 
         error = "catalyst_implementation \"adios\" needs adios_config (the ADIOS2 XML shared with AdiosReplay)";
     else if (s.catalyst_implementation == "adios" && !std::ifstream(s.adios_config).good())
         error = "catalyst_implementation \"adios\": adios_config \"" + s.adios_config + "\" cannot be read";
-    // Every rank must reach the same decision: adios_config is read on each
-    // rank's own view of the file system, and a rank that returned while
-    // another waited to abort would hang in the next collective. The lowest
-    // failing rank reports, so there is always a message and only one (at
-    // 100k ranks, one line per rank would bury it).
-    int first_bad = error.empty() ? INT_MAX : rank;
-    MPI_Allreduce(MPI_IN_PLACE, &first_bad, 1, MPI_INT, MPI_MIN, app_comm);
-    if (first_bad == INT_MAX)
-        return;
-    if (rank == first_bad)
-        std::cerr << "Error (rank " << rank << "): " << error << "." << std::endl;
-    // Let the reporting rank finish writing before any rank's abort ends the job.
-    MPI_Barrier(app_comm);
-    MPI_Abort(MPI_COMM_WORLD, 1);
+    // adios_config is read on each rank's own view of the file system.
+    stop_if_any_rank_failed(error, app_comm, rank);
 }
+
+#ifdef USE_KOMBYNE
+// Kombyne needs its pipeline file, and a stub build needs libkombyne.so at run
+// time. Without this check the run finished with exit code 0 and no output.
+static void check_kombyne(const Settings &s, MPI_Comm app_comm, int rank)
+{
+    if (s.output_type != "kombyne")
+        return;
+    std::string error;
+    if (s.kombynelite_script_path.empty())
+        error = "output_type \"kombyne\" needs kombynelite_script_path (the Kombyne pipeline file)";
+    else if (!std::ifstream(s.kombynelite_script_path).good())
+        error = "kombynelite_script_path \"" + s.kombynelite_script_path + "\" cannot be read";
+#ifdef GS_KOMBYNE_STUB
+    else
+        error = WriterKombyne::loadError();
+#endif
+    stop_if_any_rank_failed(error, app_comm, rank);
+}
+#endif
 
 // method to check user input args and set up the program
 void checkArgs(int argc, char **argv, int rank, int numTasks)
@@ -337,6 +345,9 @@ int main(int argc, char **argv)
     Settings settings = Settings::from_json(fileName);
     check_output_type(settings.output_type, app_comm, rank);
     check_catalyst_implementation(settings, app_comm, rank);
+#ifdef USE_KOMBYNE
+    check_kombyne(settings, app_comm, rank);
+#endif
     // The checkpoint test is completed % checkpoint_freq; zero would divide by zero.
     if (settings.checkpoint && settings.checkpoint_freq <= 0)
     {
@@ -536,6 +547,12 @@ int main(int argc, char **argv)
                         impl_lib = lib;
                         break;
                     }
+#ifdef GS_KOMBYNE_STUB
+            // Likewise the libkombyne.so a stub build loaded: the Kombyne API
+            // has no version call. Null with Kombyne-lite, which is linked in.
+            if (settings.output_type == "kombyne")
+                impl_lib = WriterKombyne::libraryPath();
+#endif
             meta["backend"]["implementation_library"] = impl_lib;
             meta["vtk_version"] = vtkVersion::GetVTKVersion();
             meta["halo_bytes_per_step_rank0"] = sim.halo_bytes_per_step();

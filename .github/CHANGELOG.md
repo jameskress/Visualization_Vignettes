@@ -34,6 +34,11 @@ after this one keep the detailed notes from the local validation work.
   backend and reached the loop, and rank 0's first step and first output,
   in the simulation; the same six start-up marks in the in transit reader
   (#255).
+- A run with `kombyne` output stops with an error when Kombyne cannot be used
+  (no readable pipeline file, a failed start or an error it returns at a step); it used to
+  end with exit code 0 and no images. `ENABLE_KOMBYNE_STUB` builds the same
+  writer on the public Kombyne API stub, which loads `libkombyne.so` at run
+  time; the Kombyne-lite build is unchanged.
 - Docs written for people: a rewritten README, a getting-started guide, a
   tested Docker quick start, and `docs/in-situ-backends.md` (#49, #68, #87,
   #105).
