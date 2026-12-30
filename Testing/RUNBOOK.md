@@ -324,7 +324,9 @@ history: `ibex-egl-a100`, `ibex-egl-v100`, `ibex-egl-p100`,
 the GPU types Ibex has (checked with `sinfo -N -o "%G %T"` on 26 Oct 2026),
 and all but the P6000 were recorded that day: Ibex's two P6000 nodes have been
 `DOWN+DRAIN` with the admin reason "ZHARDWARE relocate" since 22 Oct 2026, so
-that configuration cannot be run until they return, if they do. Pin the GPU you
+that configuration cannot be run until they return, if they do. The P6000 and,
+since 28 Dec 2026, the RTX 2080 Ti are retired from the suite
+(`Testing/retired_configurations.json`): do not submit them. Pin the GPU you
 mean with a constraint, or you will not know which one you measured:
 
 ```bash
@@ -362,14 +364,15 @@ with `sinfo -N -o "%N %f %G"`).
 The other GPU types were checked the same way on 29 Nov 2026 (`sinfo`, and
 `machine_info.node` and `cpu_model` in the ParaView 6.2.1 records). Two of
 them span node kinds that time differently and are pinned to the kind of
-their 23 Nov record; the other two come in one kind and need only the GPU:
+their 23 Nov record; the P100 comes in one kind and needs only the GPU (so did
+the RTX 2080 Ti, now retired):
 
 | Configuration | GPU nodes by kind (Slurm feature) | Constraint for a recorded run |
 | :--- | :--- | :--- |
 | `ibex-egl-v100` | 16 with 3 or 4 GPUs (`cpu_intel_gold_6142`), 81 with 8 GPUs (`cpu_intel_platinum_8260`), 1 `cpu_intel_gold_6248` | `--constraint="v100&cpu_intel_gold_6142"` |
 | `ibex-egl-gtx1080ti` | 11 with 3 or 4 GPUs (`cpu_intel_e5_2699_v3`), 8 with 8 GPUs (`cpu_intel_gold_6142`) | `--constraint="gtx1080ti&cpu_intel_e5_2699_v3"` |
 | `ibex-egl-p100` | 10, all `cpu_intel_e5_2699_v3` | `--constraint=p100` |
-| `ibex-egl-rtx2080ti` | 4, all `cpu_intel_gold_6142` | `--constraint=rtx2080ti` |
+| `ibex-egl-rtx2080ti` | 4, all `cpu_intel_gold_6142` | none: retired 28 Dec 2026, do not submit |
 
 On the GTX 1080 Ti the Gold 6142 node ran the long vignettes 7 to 15% faster
 than the E5-2699 v3 node (ex04 72.8 s against 85.2 s), even though it ran on
@@ -765,6 +768,11 @@ from its spool, so the script finds `../MODULES.sh` through the submit
 directory, not through its own path (fixed 21 Oct 2026; before that every
 `.sbat` failed under `sbatch` with "pvbatch not found").
 
+`test_suite.py ... --submit` submits these scripts for you, and
+`--generate-metrics` compares the results once the jobs have ended. A vignette
+whose job is still in the queue is not submitted or run again; `Testing/README.md`
+("One run of a vignette at a time") says how to get past a job that is gone.
+
 ---
 
 ## 7. Shaheen III, GPU (`ppn`)
@@ -784,6 +792,11 @@ to `ppn11`, so read its history across that date as a change of node, not of
 VisIt), submitted
 from `Testing/` with the same `TESTS`, `RANKS` and `EXTRA` knobs as the workq
 ones. Run `TESTS="8"` first, for the reason below.
+
+The ParaView script sets `ROMIO_FSTYPE_FORCE=ufs:` when that is unset or empty,
+and keeps any other value. Cray MPICH's MPI-IO cannot open files on the `/tmp`
+of these nodes (XFS) without it, and ex13 then renders zeros. Set it yourself if
+you run ParaView there with `--stage-dir /tmp`.
 
 ```bash
 source ParaView_Vignettes/MODULES.sh egl     # paraview/6.2.1-egl
@@ -1170,7 +1183,8 @@ Run phase 1 with `--no-metrics` until it is clean. If phase 1 is messy, the
 problem is setup and phase 2 would only bury it.
 
 **Version differences are reported, not failed.** Two runs at the same tool
-version with a metric more than 10% apart is a regression and fails. Two runs
+version with a metric more than 10% apart is a regression: it is flagged in
+the summary report and leaves the exit code alone. Two runs
 at different versions get printed with both version numbers and recorded
 under `version_comparisons`, without failing, because the newest record is
 often deliberately the older build.
@@ -1394,7 +1408,8 @@ GS_MODULES_ASCENT=Miniapps/gray-scott/sites/<site>/MODULES-ascent.sh \
 RANKS=2 In_Situ_Vignettes/gs01_firstInSituImage/run_local.sh
 ```
 
-Running them through the suite (`test_suite.py`) is still to come (#184).
+The regression suite runs them with `--test_type insitu`: see "The in situ
+suite" in `Testing/README.md`.
 
 | Site | Dependencies | Catalyst binary | Ascent binary |
 |---|---|---|---|

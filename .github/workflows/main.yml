@@ -260,7 +260,7 @@ jobs:
           # Testing/test_ksl_docs_check.py. So do the in situ vignettes that
           # need no simulation (is*) and their build file: no job here
           # builds them, insitu-vignettes.yml does.
-          docs_re='(\.md$|(^|/)docs/|^LICENSE$|^Testing/(test_)?ksl_docs_check\.py$|^\.github/workflows/ksl-docs-check\.yml$|^vignettes\.json$|^Testing/(test_)?catalogue\.py$|^Testing/test_suite_test_lists\.py$|^Testing/test_ci_workspace\.py$|^In_Situ_Vignettes/(CMakeLists\.txt$|common/[^/]*\.h$|is[0-9]+_)|^\.github/workflows/insitu-vignettes\.yml$|^\.github/scripts/ci_insitu_vignettes\.sh$)'
+          docs_re='(\.md$|(^|/)docs/|^LICENSE$|^Testing/(test_)?ksl_docs_check\.py$|^\.github/workflows/ksl-docs-check\.yml$|^vignettes\.json$|^Testing/(test_)?catalogue\.py$|^Testing/test_suite_test_lists\.py$|^Testing/test_ci_workspace\.py$|^Testing/test_secret_scan\.py$|^\.github/workflows/lint\.yml$|^\.pre-commit-config\.yaml$|^\.gitleaks\.toml$|^\.gitleaksignore$|^In_Situ_Vignettes/(CMakeLists\.txt$|common/[^/]*\.h$|is[0-9]+_)|^\.github/workflows/insitu-vignettes\.yml$|^\.github/scripts/ci_insitu_vignettes\.sh$)'
           if ! echo "$changed" | grep -Evq "$docs_re"; then
             echo "documentation only: skip the image build and every suite"
             { echo "code=false"; echo "vignettes=false"; echo "arm64=false"; } >> "$GITHUB_OUTPUT"

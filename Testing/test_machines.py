@@ -17,10 +17,15 @@
 #
 # Author: James Kress, <james@jameskress.com>
 
+import contextlib
 import datetime
+import io
+import json
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dashboard  # noqa: E402
@@ -67,6 +72,34 @@ class TheCommittedDescriptions(unittest.TestCase):
                     machines.entry_problems(config, entry, config in retired), []
                 )
 
+    def test_a_retired_configuration_says_so_and_no_other_does(self):
+        # A retirement edits two files, the list and the description. The
+        # word goes in the notes: the Machines page puts "Retired." before
+        # the summary itself.
+        retired = set(dashboard.load_retired())
+        for config, entry in machines.load().items():
+            with self.subTest(config=config):
+                # notes is optional for an active configuration.
+                notes = entry.get("notes", "")
+                self.assertEqual(
+                    "Retired" in notes,
+                    config in retired,
+                    "Testing/retired_configurations.json and the notes in "
+                    "Testing/machines.json disagree on whether it is retired",
+                )
+                self.assertNotIn("Retired", entry["summary"])
+
+    def test_an_edit_of_either_file_runs_this_test(self):
+        # CodeRabbit on #294: a change to these two files alone started no
+        # harness tests, so nothing said that they disagreed.
+        here = os.path.dirname(os.path.abspath(__file__))
+        path = os.path.join(here, "..", ".github", "workflows", "harness-tests.yml")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        for name in ("machines.json", "retired_configurations.json"):
+            # For a push to master and for a pull request.
+            self.assertEqual(text.count("- 'Testing/{0}'\n".format(name)), 2, name)
+
     def test_every_configuration_with_results_is_described(self):
         histories = dashboard.load_histories()
         self.assertEqual(sorted({c for c, _ in histories} - set(machines.load())), [])
@@ -87,6 +120,38 @@ class TheCommittedDescriptions(unittest.TestCase):
         published = dashboard.public_machines()
         self.assertIn("workstation", published)
         self.assertNotIn("KW61316", repr(published))
+
+    def test_a_broken_file_or_entry_does_not_stop_the_build(self):
+        # A push to master only reports a broken machines.json: the results
+        # must still be published (pre-review of #271).
+        good = machines.load()["ibex-cpu"]
+        broken = {"a": "text", "b": dict(good, energy=5), "c": {}, "good": good}
+        for text, described in (
+            ("{not json", []),
+            ("[]", []),
+            (json.dumps(broken), ["good"]),
+        ):
+            with self.subTest(text=text[:10]), tempfile.TemporaryDirectory() as root:
+                os.makedirs(os.path.join(root, "Testing"))
+                path = os.path.join(root, machines.MACHINES_FILE)
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):
+                    dashboard.build_site(os.path.join(root, "out"), repo_root=root)
+                    published = dashboard.public_machines(root)
+                self.assertEqual(sorted(published), described)
+                self.assertIn("WARNING: Testing/machines.json", said.getvalue())
+                # An unreadable file is no different from a broken one.
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):
+                    with mock.patch.object(
+                        machines, "load", side_effect=PermissionError("no")
+                    ):
+                        self.assertEqual(dashboard.public_machines(root), {})
+                        with mock.patch.dict(dashboard._MACHINE_SITES, clear=True):
+                            self.assertEqual(dashboard.site_of("ibex-x"), "Ibex")
+                self.assertIn("WARNING: Testing/machines.json", said.getvalue())
 
 
 class HeadlineCounts(unittest.TestCase):
@@ -210,7 +275,7 @@ class MachinePages(unittest.TestCase):
         )
         self.assertIn("<h2>Other</h2>", out)
         self.assertIn("Retired. A CPU node.", out)
-        self.assertIn("No description yet: undescribed.", out)
+        self.assertIn("No description available: undescribed.", out)
 
 
 class ReviewFindings(unittest.TestCase):
