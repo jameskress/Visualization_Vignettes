@@ -143,20 +143,23 @@ env PATH="/home/kressjm/packages/cmake-3.28.1-linux-x86_64/bin:$PATH" \
 ```
 
 
-# adioscatalyst setup (This was an experiment, and does not work yet)
+# AdiosCatalyst (#224)
 
-export ADIOS2_DIR=/home/kressjm/spack/opt/spack/linux-ubuntu22.04-zen2/gcc-9.5.0/adios2-2.8.0-ir6hgwpiqtyqpavutzj7asibbjqbfjzf
-export catalyst_DIR=/home/kressjm/packages/catalyst/install
+v0.2 with a separate Catalyst 2.1.0, ParaView 6.2.1 and ADIOS2 2.13
+(checked 28 Dec 2026):
 
-export catalyst_DIR=/home/kressjm/packages/paraview-src/build_5.12.0/superbuild/catalyst/build
-export ParaView_DIR=/home/kressjm/packages/paraview-src/build_5.12.0/install
+```bash
+S=/media/kressjm/fastData/visualization-vignettes-stack/2026.11
+export catalyst_DIR=$HOME/packages/catalyst-2.1.0-install/lib/cmake/catalyst-2.1
+export ADIOS2_DIR=$S/install/adios2/lib/cmake/adios2
+sites/build-adioscatalyst.sh <source dir> <install>
+```
 
-export CATALYST_IMPLEMENTATION_PATH=/home/kressjm/packages/adioscatalyst/build/lib/catalyst
-export CATALYST_IMPLEMENTATION_NAME=adios
-
-export CATALYST_IMPLEMENTATION_PATHS="/home/kressjm/packages/paraview-src/build_5.12.0/install/lib/catalyst"
-export CATALYST_IMPLEMENTATION_NAME=paraview
-bin/AdiosReplay ../Examples/Commons/adios2.xml
+Configure the miniapp with the same `catalyst_DIR` and `ADIOS2_DIR`, and
+`VTK_DIR=$S/build/paraview/install/lib/cmake/paraview-6.2/vtk`. AdiosReplay
+runs with `CATALYST_IMPLEMENTATION_PATHS=$S/build/paraview/install/lib/catalyst`
+(`PARAVIEW_CATALYST_LIB` for `sites/run-adioscatalyst.sh`).
+How to run it: [in situ backends](../../docs/in-situ-backends.md).
 
 # Running locally
 
