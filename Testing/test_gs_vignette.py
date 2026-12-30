@@ -3660,8 +3660,11 @@ class ParaViewsPython(Temp):
                     handle.write(
                         ("from PIL import Image\n" if needs else "")
                         + "import json, os\n"
-                        "with open({0!r}, 'a') as f:\n"
-                        "    f.write({1!r} + os.environ.get('PYTHONPATH', '') + '\\n')\n".format(
+                        # gs09 also imports the launcher, to find ParaView.
+                        "if __name__ == '__main__':\n"
+                        "    with open({0!r}, 'a') as f:\n"
+                        "        f.write({1!r} + "
+                        "os.environ.get('PYTHONPATH', '') + '\\n')\n".format(
                             self.log, kind + " "
                         )
                     )
@@ -3790,6 +3793,8 @@ class ParaViewsPython(Temp):
             with open(os.path.join(packages, name), "w") as handle:
                 handle.write("Image = None\n")
         for name, script in self.vignettes():
+            if name.startswith("gs09"):
+                continue  # it draws nothing, so its verdict needs no package
             with self.subTest(vignette=name):
                 proc, calls = self.calls(script, GS_PYTHON=python, PYTHONPATH=packages)
                 self.assertEqual(proc.returncode, 0, proc.stdout)
