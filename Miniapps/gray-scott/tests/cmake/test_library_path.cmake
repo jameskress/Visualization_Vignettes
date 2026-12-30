@@ -7,6 +7,8 @@
 #     LD_LIBRARY_PATH=...:$LD_LIBRARY_PATH in the scripts and READMEs below
 #     <dir>: it ends in an empty entry when the variable was not set. Write
 #     LD_LIBRARY_PATH=...${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+#     Also an empty entry written out (/dir:). Only the usual spellings are
+#     known, not every one that a shell accepts.
 cmake_minimum_required(VERSION 3.16)
 
 set(_bad "")
@@ -37,13 +39,17 @@ if(SITES)
     if(_f MATCHES "/generated_scripts")
       continue()
     endif()
-    file(STRINGS ${_f} _lines REGEX "LD_LIBRARY_PATH=")
+    file(STRINGS ${_f} _lines REGEX "LD_LIBRARY_PATH[+]?=")
     foreach(_l IN LISTS _lines)
       # Leave out the safe form, ${LD_LIBRARY_PATH:+:...}, then look for the
-      # variable last (/dir:$LD_LIBRARY_PATH) or first.
+      # variable last (/dir:$LD_LIBRARY_PATH) or first, and for an empty entry
+      # written out (/dir:, :/dir or /a::/b).
       string(REGEX REPLACE "[$]{LD_LIBRARY_PATH:[+]:[$](LD_LIBRARY_PATH|{LD_LIBRARY_PATH})}" "" _rest "${_l}")
-      if(_rest MATCHES "LD_LIBRARY_PATH=(\"[^\"]*|[^ ]*):\"?[$]({LD_LIBRARY_PATH(:-)?}|LD_LIBRARY_PATH([^}A-Za-z0-9_]|$))"
-         OR _rest MATCHES "LD_LIBRARY_PATH=\"?[$]({LD_LIBRARY_PATH(:-)?}|LD_LIBRARY_PATH)\"?:")
+      if(_rest MATCHES "LD_LIBRARY_PATH[+]?=(\"[^\"]*|[^ ]*):\"?[$]({LD_LIBRARY_PATH(:?-)?}|LD_LIBRARY_PATH([^}A-Za-z0-9_]|$))"
+         OR _rest MATCHES "LD_LIBRARY_PATH=\"?[$]({LD_LIBRARY_PATH(:?-)?}|LD_LIBRARY_PATH)\"?:"
+         OR _rest MATCHES "LD_LIBRARY_PATH[+]?=[\"']?:"
+         OR _rest MATCHES "LD_LIBRARY_PATH[+]?=(\"[^\"]*|'[^']*|[^ \"';`]*)::"
+         OR _rest MATCHES "LD_LIBRARY_PATH[+]?=(\"[^\"]*:\"|'[^']*:'|[^ \"';`]*:([ ;`]|$))")
         string(APPEND _bad "\n  ${_f}: ${_l}")
       endif()
     endforeach()
