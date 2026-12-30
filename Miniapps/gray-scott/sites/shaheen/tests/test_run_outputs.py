@@ -6,6 +6,7 @@
 import csv
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -103,6 +104,18 @@ class RunOutputs(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, run)
             self.assertIn("steps", r.stderr)
         self.assertEqual(self.settings(RENDER)["steps"], 65041)
+
+    def test_no_line_per_rank_and_step_on_stderr(self):
+        """At INFO every rank prints a line each step; srun could not drain
+        them at 512 nodes, and a 2501-step run stalled (30 Dec 2026)."""
+        paper1 = "paper1_func_N0064_inline_ascent_render"
+        level = {RENDER: "WARNING", BASELINE: "WARNING", paper1: "INFO"}
+        r = self.generate(only=level)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for run, expected in level.items():
+            with open(os.path.join(self.tmp, "output", run + ".sbat")) as f:
+                found = re.findall(r"--logging-level=(\w+)", f.read())
+            self.assertEqual(found, [expected], run)
 
     def test_values_that_make_no_sense_are_refused(self):
         for flags in (

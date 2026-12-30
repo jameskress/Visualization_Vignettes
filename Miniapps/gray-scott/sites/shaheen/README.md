@@ -778,6 +778,11 @@ waits; from about 55 to 70 steps on it should not.
 Runs of another length are refused in a results directory that already holds
 the same run or a repeat of it.
 
+The simulation runs with `--logging-level=WARNING` (Paper 1's jobs with `INFO`,
+as they ran). At `INFO` every rank writes a line to stderr at every step, and
+long runs on 512 nodes or more can stall, because `srun` cannot collect the
+lines as fast as the ranks write them.
+
 ## Disk sizing (#198)
 
 The generator computes every run's disk need, before any file is written,
