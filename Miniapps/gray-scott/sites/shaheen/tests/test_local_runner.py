@@ -6,7 +6,7 @@ It is here, not under sites/kw61316, because a change to the generator breaks
 it: on 30 Dec 2026 it stopped on options the generator had gained, and behind
 that it started the 2048^3 and 4096^3 initialisations of studies it did not
 know. mpirun is a stub that records its command line and draws an empty image,
-or fails for the jobs named in FAIL_JOBS.
+or ends with FAIL_RC and no image for the jobs named in FAIL_JOBS.
 No signals are sent.
 """
 import glob
@@ -34,7 +34,7 @@ class LocalRunner(unittest.TestCase):
         self.stub(
             "bin/mpirun",
             f'echo "$@" lib_dir=$CATALYST_LIB_DIR >> {self.calls}\n'
-            'case "$PWD" in *"${FAIL_JOBS:-no job}"*) exit 1;; esac\n'
+            'case "$PWD" in *"${FAIL_JOBS:-no job}"*) exit $FAIL_RC;; esac\n'
             ": > data/image.png",
         )
         self.stub("aac/gray-scott", "exit 0")
@@ -45,8 +45,8 @@ class LocalRunner(unittest.TestCase):
             f.write("#!/bin/bash\n" + body + "\n")
         os.chmod(path, 0o755)
 
-    def run_it(self, *flags, gs=GS, cwd=None, fail=""):
-        env = dict(os.environ, FAIL_JOBS=fail)
+    def run_it(self, *flags, gs=GS, cwd=None, fail="", fail_rc=1):
+        env = dict(os.environ, FAIL_JOBS=fail, FAIL_RC=str(fail_rc))
         env["PATH"] = os.path.join(self.tmp, "bin") + os.pathsep + env["PATH"]
         self.work = os.path.join(self.tmp, "work")
         cmd = [sys.executable, os.path.join(gs, RUNNER), "--ranks", "2"]
@@ -126,8 +126,13 @@ class LocalRunner(unittest.TestCase):
         self.assertIn("PASSED, except 2 known failures", r.stdout)
 
     def test_any_other_failure_still_fails_the_run(self):
-        for fail in ("xport_transit_rdma_steps", "xport_transit_mpi_"):
-            r = self.run_it("--only", "xport_", fail=fail)
+        # The last one: a known job that ends well but draws nothing.
+        for fail, rc in (
+            ("xport_transit_rdma_steps", 1),
+            ("xport_transit_mpi_", 1),
+            ("xport_transit_mpi_steps", 0),
+        ):
+            r = self.run_it("--only", "xport_", fail=fail, fail_rc=rc)
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
             self.assertIn("FAILED", r.stdout.splitlines()[-1])
 

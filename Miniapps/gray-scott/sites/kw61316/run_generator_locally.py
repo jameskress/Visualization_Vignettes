@@ -303,7 +303,7 @@ def run_all(ranks):
     for i in jobs:
         d = results / i
         if "kombyne" in i and not args.akc:
-            print(f"SKIP {i:52s} (no --akc build)")
+            print(f"SKIP  {i:52s} (no --akc build)")
             continue
         rc, dt, otype = run(d, ranks)
         outs = [
@@ -321,15 +321,18 @@ def run_all(ranks):
         # A render job that exits 0 without images has still failed.
         no_images = rc == 0 and re.search(r"render|volume|isosurface", i) and not imgs
         passed = rc == 0 and not no_images
-        known = next((v for k, v in KNOWN_FAIL.items() if re.search(k, i)), None)
-        if not passed and known:
+        # Only an error of the job itself: not a hang (124), nor a missing image.
+        known = rc not in (0, 124) and next(
+            (v for k, v in KNOWN_FAIL.items() if re.search(k, i)), None
+        )
+        if known:
             known_failures.append((ranks, i))
-        ok &= passed or known is not None
-        label = "OK  " if passed else "KNOWN" if known else "FAIL"
+        ok &= passed or bool(known)
+        label = "OK   " if passed else "KNOWN" if known else "FAIL "
         print(
             f"{label} {i:52s} {otype:16s} rc={rc:<3d} {dt:5.0f}s "
             f"files={len(outs):3d} images={len(imgs):2d} ms/step={ms}{'  (no images)' if no_images else ''}"
-            f"{f'  ({known})' if known and not passed else ''}",
+            f"{f'  ({known})' if known else ''}",
             flush=True,
         )
     return results, ok
