@@ -79,6 +79,7 @@ TELEMETRY_COLUMNS = (
     "node_power_mean_w",
     "nodes_sampled",
     "nodes_expected",
+    "nodes_ended_early",
     "nic_tx_bytes",
     "nic_rx_bytes",
 )

@@ -57,8 +57,24 @@ trap 'exit 0' TERM INT
 # a second of the earlier loop (cut, cat, awk, sleep) made the 1024-node
 # simulation step 37 ms instead of 27 (sites/shaheen/README.md, "Core 0 and
 # the single slow rank at 1024 nodes"). Builtins read every source; read -t
-# on a pipe nobody writes to is the sleep.
+# on a pipe is the sleep.
 exec 9<> <(:)
+# Bash loses the timer of read -t when it fires just before the read starts,
+# and the read then never ends (AGENTS.md). A line from this helper ends it:
+# a node misses at most this many seconds of samples, not the rest of the
+# run. It is one sleep a minute, outside the loop, and only adds a sample.
+# The helper goes with the sampler; if that was killed outright, after its
+# current sleep.
+{
+  trap 'kill $! 2>/dev/null; exit 0' TERM
+  while kill -0 $$ 2>/dev/null; do
+    sleep "${GS_SAMPLER_WAKE:-60}" &
+    wait $!
+    echo
+  done
+} >&9 &
+waker=$!
+trap 'kill $waker 2>/dev/null' EXIT
 while :; do
   line=$(date +%s.%N)
   for k in $pm_keys; do
