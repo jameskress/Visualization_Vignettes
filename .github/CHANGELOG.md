@@ -231,6 +231,20 @@ carries the measurement behind each item below.
   and colour tables.
 
 ### Fixed
+- Gray-Scott and in situ vignette programs run from the build tree no longer
+  look for libraries in the current directory: CMake padded their library path
+  with empty entries. `cmake --install` now copies the built programs as they
+  are, so the installed in situ vignettes find their libraries. The site module
+  scripts and READMEs no longer leave an empty entry when `LD_LIBRARY_PATH`
+  was not set.
+- `is00_zeroCopyAdapter` failed on small fields with no defect: its memory check
+  counted Conduit's own code, loaded by the first publish, as growth, and read
+  a memory figure the kernel updates late. It now warms up first, reads the
+  exact figure and compares meshes held at the same time with real copies;
+  `--fault=copy`, `--fault=copy-one` and `--fault=leak` put each defect back to
+  show it is caught. A new GitHub-hosted
+  workflow builds and tests the in situ vignettes `is00` and `is01`, which no
+  CI job did before.
 - ParaView 6.2 compatibility, without changing a baseline: ex03 finds the
   contour normals under 6.2's `Gradients` name, ex05 accepts `CYCLE` as an int,
   and ex09 drops contour cells from blanked AMR cells, which 6.2's Contour no
