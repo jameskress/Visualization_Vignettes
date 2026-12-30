@@ -51,13 +51,24 @@ PYTHON="${GS_PYTHON:-python3}"
 # The sample: one .pvti file of step 900 (gs03_pvti.json), the data the
 # README opens in the ParaView GUI to build the pipeline. No verdict.
 if [ "${1:-}" = "sample" ]; then
-  "$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant pvti --ranks 2 \
+  "$PYTHON" -E "$COMMON" --vignette-dir "$HERE" --variant pvti --ranks 2 \
     --work "$OUT/sample" || exit $?
   echo "Open $OUT/sample/gs-0900.pvti in ParaView (README, step 2)."
   exit 0
 fi
-if ! "$PYTHON" -c "import PIL" 2>/dev/null; then
+# A ParaView module can point PYTHONPATH at the library of ParaView's own
+# Python, with which a Python of another version stops ("SRE module mismatch").
+# So when this one cannot load what the verdict needs, it gets -E, which
+# ignores the PYTHON* variables. The launcher always gets -E: it needs no
+# package, and hands the variables on to the run.
+CHECK=("$PYTHON")
+"$PYTHON" -c "import json; from PIL import Image" 2>/dev/null || CHECK+=(-E)
+if ! "${CHECK[@]}" -c "import json; from PIL import Image" 2>/dev/null; then
   echo "ERROR: $PYTHON has no Pillow; set GS_PYTHON to a Python 3 that does" >&2
+  exit 2
+fi
+if ! "$PYTHON" -E -c "import json"; then
+  echo "ERROR: $PYTHON does not start with -E; set GS_PYTHON to a Python 3 that does" >&2
   exit 2
 fi
 
@@ -138,20 +149,21 @@ for ranks in $RANKS; do
   args=()
   for variant in catalyst export; do
     run="$OUT/runs/${variant}_np${ranks}"
-    launch=("$PYTHON" "$COMMON" --vignette-dir "$HERE" --variant "$variant"
+    launch=("$PYTHON" -E "$COMMON" --vignette-dir "$HERE" --variant "$variant"
       --ranks "$ranks" --work "$run" ${gs_bin[@]+"${gs_bin[@]}"})
     if [ -z "$MODS" ]; then
       "${launch[@]}"
     else
       # A MODULES.sh may read variables that are not set. Modules that fail,
-      # in whatever way, are a refused launch (78).
+      # in whatever way, or that stop this Python, are a refused launch (78).
       # shellcheck disable=SC1090
-      (trap 'exit 78' EXIT; set +u; source "$MODS" && exec "${launch[@]}")
+      (trap 'exit 78' EXIT; set +u; source "$MODS" &&
+        "${launch[0]}" -E -c "import json" && exec "${launch[@]}")
     fi
     args+=(--run "$variant=$run" --sim-status "$variant=$?")
     [ -n "$first" ] && args+=(--reference-run "$variant=$OUT/runs/${variant}_np${first}")
   done
-  "$PYTHON" "$HERE/gs03_validate.py" --ranks "$ranks" "${args[@]}" \
+  "${CHECK[@]}" "$HERE/gs03_validate.py" --ranks "$ranks" "${args[@]}" \
     --output-dir "$OUT/np${ranks}" --testing-dir "$OUT/np${ranks}" "$@" || failed=1
   # Not one with a refused launch (78): its directory may hold an old run.
   [ -z "$first" ] && [[ "${args[*]} " != *"=78 "* ]] && first="$ranks"

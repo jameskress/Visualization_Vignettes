@@ -39,9 +39,8 @@ else
     MACHINE="${MACHINE_NAME:-shaheen3-ppn-gpu-${GPU:-L40}}"; TOL=""
 fi
 # PYTHONPATH must not reach any python but ParaView's. The paraview module prepends its
-# python3.12 dirs, which break every other python ("SRE module mismatch"), and the harness
-# runs child pythons (run_tests.py), so neither unsetting it here nor `python -E` is enough.
-# Instead pvbatch is reached through a wrapper that sets PYTHONPATH for itself only:
+# python3.12 dirs, which break every other python ("SRE module mismatch"), so it is unset.
+# pvbatch is reached through a wrapper that sets PYTHONPATH for itself only:
 # the user-site numpy (Shaheen's build ships none, so Python Annotation renders "(error)").
 IOPS=${VV_SW:-${SCRATCH_IOPS:-/scratch/$USER/iops}}   # VV_SW: software root on a machine without the iops layout (air-gapped kit)
 PVSITE=${VV_PV_SITE:-$IOPS/sw/pv-site}   # numpy for ParaView's own Python; VV_PV_SITE for a build with another Python

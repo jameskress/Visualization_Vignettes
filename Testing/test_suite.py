@@ -109,8 +109,12 @@ def build_run_command(test_dir, args):
     # 2026). The interpreter running this file has the suite's packages.
     if sys.platform == "win32":
         python_exec = sys.executable
-    cmd = [
-        python_exec,
+    cmd = [python_exec]
+    # Started with -E, because PYTHONPATH belongs to ParaView's Python: the
+    # child starts in the same shell.
+    if sys.flags.ignore_environment:
+        cmd.append("-E")
+    cmd += [
         run_tests_path,
         test_dir,
         "--tool",

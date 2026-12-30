@@ -120,6 +120,10 @@ after this one keep the detailed notes from the local validation work.
   <https://jameskress.github.io/Visualization_Vignettes/dashboard/>, with drift
   warnings, a tool-version axis, like-for-like vignette revisions and retired
   configurations (#107, #112, #116).
+- On Shaheen and Ibex the Catalyst runs of the gsNN vignettes start with the
+  suite's own Python: the ParaView module's `PYTHONPATH` no longer stops the
+  launcher or the verdict, and Gray-Scott still gets it.
+  `python -E test_suite.py` now starts `run_tests.py` with `-E` too (#311).
 
 **Docker image and CI**
 - The image moves to ParaView 6.2.1, ADIOS2 `release_213` at 8d7270164 and
