@@ -133,7 +133,7 @@ import gs_vignette
 lib = gs_vignette.catalyst_library_dir(os.path.abspath(os.path.expanduser(sys.argv[2])))
 print(os.path.normpath(os.path.join(lib, "..", "..", "bin", "pvpython")))' \
     "$2" "${gs_bin[1]:-${GS_BIN_CATALYST:-${GS_BIN:-}}}" 2>/dev/null)" || return 0
-  said="$(timeout 60 "$pvpython" -c "import numpy" 2>&1)"
+  said="$(timeout 60 "$pvpython" -c "import numpy" 2>&1)" || true # set -e
   [[ "$said" != *"No module named 'numpy'"* ]] || echo "$pvpython"
 }
 # Loaded as for a launch: outside a function, where declare would be local.

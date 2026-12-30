@@ -682,7 +682,7 @@ class Scripts(Temp):
             handle.write("declare -x CATALYST_LIB={0}\n".format(self.without))
             handle.write("export PYTHONPATH={0}\n".format(library))
             handle.write("export PYTHON=/none COMMON=/none MODS=/none\n")
-            handle.write("set -- /none /none\n")
+            handle.write("set -- /none /none; set -e\n")
         for script in (None, "gs09_ibex_runScript.sbat", "gs09_shaheen_runScript.sbat"):
             with self.subTest(script=script):
                 proc, calls = self.run_script(
