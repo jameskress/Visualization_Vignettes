@@ -22,7 +22,8 @@
 # CATALYST_LIB optional: ParaView's lib/catalyst; else GS_CATALYST_LIB_PATH
 #              (a site install's MODULES.sh), else found from GS_BIN's build
 # GS_PVBATCH   optional: pvbatch for the recount, from a ParaView that has
-#              NumPy; else found from the ParaView GS_BIN was built with
+#              NumPy; else found from the ParaView GS_BIN was built with.
+#              A MODULES.sh that sets either of these two wins over yours
 # RANKS        rank counts (default: "1 2 4")
 # GS_LAUNCHER  mpiexec (default), srun, or a command with {ranks}
 # GS_PYTHON    Python 3 for the verdict (default: python3)
