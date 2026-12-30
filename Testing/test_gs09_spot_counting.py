@@ -671,20 +671,22 @@ class Scripts(Temp):
         self.assertEqual(calls, [])
         # The one that the build's own MODULES.sh sets counts, here and in a job,
         # also when it points PYTHONPATH at another Python's library, as a
-        # ParaView module can, or sets a PYTHON of its own (#311).
+        # ParaView module can, or sets variables this script uses too (#311).
         library = os.path.join(self.dir, "library")
         os.makedirs(library)
         with open(os.path.join(library, "json.py"), "w") as handle:
             handle.write('raise AssertionError("SRE module mismatch")\n')
         with open(os.path.join(self.dir, "catalyst", "MODULES.sh"), "a") as handle:
             handle.write("export CATALYST_LIB={0}\n".format(self.without))
-            handle.write("export PYTHONPATH={0} PYTHON=/none\n".format(library))
+            handle.write("export PYTHONPATH={0}\n".format(library))
+            handle.write("export PYTHON=/none COMMON=/none MODS=/none\n")
         for script in (None, "gs09_ibex_runScript.sbat", "gs09_shaheen_runScript.sbat"):
             with self.subTest(script=script):
                 proc, calls = self.run_script(
                     script, RANKS="1", GS_BIN_CATALYST=self.catalyst
                 )
                 self.assertEqual(proc.returncode, 2, proc.stdout)
+                self.assertIn("has no NumPy", proc.stdout)
                 self.assertEqual(calls, [])
 
     def test_the_paraview_a_build_tree_names_is_asked(self):

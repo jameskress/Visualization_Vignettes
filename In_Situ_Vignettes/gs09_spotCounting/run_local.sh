@@ -124,25 +124,25 @@ fi
 # The script counts with NumPy, which a ParaView can be built without: said
 # here, not in a traceback on the first output step. The ParaView asked is
 # the one that runs the script, found as the launcher finds it. Whatever else
-# goes wrong here is left to the launch, which says it better.
-without_numpy() { # <Python>, as the modules may set a PYTHON of their own
+# goes wrong here is left to the launch, which says it better. Arguments,
+# because the modules can set variables of the same names as this script's.
+without_numpy() { # <Python> <launcher> [<modules>], in a subshell
   local pvpython said
+  if [ -n "${3:-}" ]; then
+    set +u
+    # shellcheck disable=SC1090
+    source "$3" >/dev/null 2>&1 || return 0
+  fi
   pvpython="$("$1" -E -c 'import os, sys
 sys.path.insert(0, os.path.dirname(sys.argv[1]))
 import gs_vignette
 lib = gs_vignette.catalyst_library_dir(os.path.abspath(os.path.expanduser(sys.argv[2])))
 print(os.path.normpath(os.path.join(lib, "..", "..", "bin", "pvpython")))' \
-    "$COMMON" "${gs_bin[1]:-${GS_BIN_CATALYST:-${GS_BIN:-}}}" 2>/dev/null)" || return 0
+    "$2" "${gs_bin[1]:-${GS_BIN_CATALYST:-${GS_BIN:-}}}" 2>/dev/null)" || return 0
   said="$(timeout 60 "$pvpython" -c "import numpy" 2>&1)"
   [[ "$said" != *"No module named 'numpy'"* ]] || echo "$pvpython"
 }
-if [ -z "$MODS" ]; then
-  missing="$(without_numpy "$PYTHON")"
-else
-  asked="$PYTHON"
-  # shellcheck disable=SC1090
-  missing="$(set +u; source "$MODS" >/dev/null 2>&1 && without_numpy "$asked")"
-fi
+missing="$(without_numpy "$PYTHON" "$COMMON" "$MODS")"
 if [ -n "$missing" ]; then
   echo "ERROR: $missing has no NumPy, which gs09 counts with; build Gray-Scott" \
        "with a ParaView that has it (README.md, \"Traps\")" >&2
