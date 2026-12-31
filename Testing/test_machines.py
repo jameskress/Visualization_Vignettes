@@ -19,6 +19,7 @@
 
 import contextlib
 import datetime
+import glob
 import io
 import json
 import os
@@ -103,6 +104,19 @@ class TheCommittedDescriptions(unittest.TestCase):
     def test_every_configuration_with_results_is_described(self):
         histories = dashboard.load_histories()
         self.assertEqual(sorted({c for c, _ in histories} - set(machines.load())), [])
+
+    def test_in_situ_records_are_of_described_configurations_too(self):
+        # The dashboard does not read these, so the test above did not see a
+        # check run's records that were committed with gs12.
+        records = os.path.join(
+            glob.escape(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            *("In_Situ_Vignettes", "*", "Testing", "performance_metrics_*.json")
+        )
+        named = {
+            os.path.basename(path)[len("performance_metrics_") : -len(".json")]
+            for path in glob.glob(records)
+        }
+        self.assertEqual(sorted(named - set(machines.load())), [])
 
     def test_the_site_matches_the_dashboard_grouping(self):
         for config, entry in machines.load().items():

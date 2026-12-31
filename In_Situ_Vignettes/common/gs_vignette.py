@@ -825,6 +825,32 @@ def launcher_command(launcher, ranks):
     return shlex.split(launcher.format(ranks=ranks))
 
 
+def refuse_if_running(work, doing):
+    """Stop when another launch is still using a run directory."""
+    owner = run_owner(work)
+    if owner:
+        raise SystemExit(
+            "error: {0} belongs to a launch that is still running (process "
+            "{1}); refusing to {2}".format(work, owner, doing)
+        )
+
+
+def mark_run(work, name):
+    """Say which launch is using a run directory (see run_owner). Written in
+    place, not through write_json: a launch killed before the marker has its
+    name would leave a directory no later launch may replace."""
+    with open(os.path.join(work, RUN_MARKER), "w") as marker:
+        json.dump(
+            {
+                "made_by": "In_Situ_Vignettes/common/gs_vignette.py",
+                "vignette": name,
+                "host": socket.gethostname(),
+                "pid": os.getpid(),
+            },
+            marker,
+        )
+
+
 def find_launcher(launcher, ranks):
     """launcher_command() for a launch from another directory. One that
     cannot be found is refused here, not after the last run is gone."""
@@ -891,8 +917,7 @@ def prepare_and_run(args):
         perf_base(work, settings)
     except RuntimeError as exc:
         raise SystemExit("error: {0}".format(exc))
-    posthoc = os.path.join(vignette_dir, "{0}_posthoc.py".format(prefix))
-    if args.variant == "pvti" and os.path.isfile(posthoc):
+    if args.variant == "pvti" and os.path.isfile(posthoc_script(vignette_dir)):
         pvbatch = paraview_tool(ran, "pvbatch", args.pvbatch, args.catalyst_lib)
     launcher = find_launcher(args.launcher, args.ranks)
 
@@ -909,25 +934,14 @@ def prepare_and_run(args):
                     work, RUN_MARKER
                 )
             )
-        owner = run_owner(work)
-        if owner:
-            raise SystemExit(
-                "error: {0} belongs to a launch that is still running (process "
-                "{1}); refusing to delete its evidence. Wait for it, or give "
-                "this run another directory (GS_OUTPUT).".format(work, owner)
-            )
+        refuse_if_running(
+            work,
+            "delete its evidence. Wait for it, or give this run another "
+            "directory (GS_OUTPUT).",
+        )
         shutil.rmtree(work)
     os.makedirs(work)
-    with open(os.path.join(work, RUN_MARKER), "w") as marker:
-        json.dump(
-            {
-                "made_by": "In_Situ_Vignettes/common/gs_vignette.py",
-                "vignette": name,
-                "host": socket.gethostname(),
-                "pid": os.getpid(),
-            },
-            marker,
-        )
+    mark_run(work, name)
 
     if actions:
         shutil.copy(actions, os.path.join(work, ASCENT_ACTIONS_NAME))
@@ -981,38 +995,95 @@ def prepare_and_run(args):
 
     # A post hoc step, for a vignette that has one (gs02, gs09): read the
     # files the simulation wrote and draw or count from them, on the same
-    # ranks. Its exit status and wall time, measured here so they include
-    # starting ParaView, go to posthoc_launch.json for the verdict.
+    # ranks.
     if pvbatch and status == 0:
-        command = launcher + [
-            pvbatch,
-            "--force-offscreen-rendering",
-            posthoc,
-            "--run-dir",
-            work,
-        ]
-        print(
-            "[{0}] post hoc: {1}".format(
-                name, " ".join(shlex.quote(c) for c in command)
-            )
-        )
-        sys.stdout.flush()
-        start = time.time()
-        with open(os.path.join(work, "posthoc.log"), "w") as log:
-            post_status = subprocess.call(
-                command, cwd=work, stdout=log, stderr=subprocess.STDOUT
-            )
-        wall = time.time() - start
-        with open(os.path.join(work, "posthoc_launch.json"), "w") as handle:
-            json.dump(
-                {"status": post_status, "wall_s": wall, "pvbatch": pvbatch}, handle
-            )
-        print(
-            "[{0}] post hoc exit status {1}, {2:.1f} s".format(name, post_status, wall)
-        )
-        if post_status != 0:
-            status = post_status
+        status = launch_posthoc(vignette_dir, work, launcher, pvbatch, args.ranks)
     return status
+
+
+def posthoc_script(vignette_dir):
+    prefix = os.path.basename(vignette_dir).split("_")[0]
+    return os.path.join(vignette_dir, "{0}_posthoc.py".format(prefix))
+
+
+def launch_posthoc(vignette_dir, work, launcher, pvbatch, ranks, look=None):
+    """Run the vignette's post hoc script with pvbatch on the files in a run
+    directory; returns its exit status. The status, the ranks and the wall
+    time, measured here so it includes starting ParaView, go to
+    posthoc_launch.json for the verdict. A vignette that draws its files in
+    several ways (gs12) names a `look`: the script gets it as --look, and the
+    record is posthoc_<look>_launch.json."""
+    name = os.path.basename(vignette_dir)
+    label = "posthoc_" + look if look else "posthoc"
+    command = launcher + [
+        pvbatch,
+        "--force-offscreen-rendering",
+        posthoc_script(vignette_dir),
+        "--run-dir",
+        work,
+    ]
+    if look:
+        command += ["--look", look]
+    record = os.path.join(work, label + "_launch.json")
+    # An earlier launch's record must not vouch for this one if it is killed.
+    if os.path.exists(record):
+        os.remove(record)
+    print("[{0}] post hoc: {1}".format(name, " ".join(shlex.quote(c) for c in command)))
+    sys.stdout.flush()
+    start = time.time()
+    with open(os.path.join(work, label + ".log"), "w") as log:
+        status = subprocess.call(
+            command, cwd=work, stdout=log, stderr=subprocess.STDOUT
+        )
+    wall = time.time() - start
+    write_json(
+        record, {"status": status, "wall_s": wall, "pvbatch": pvbatch, "ranks": ranks}
+    )
+    print("[{0}] post hoc exit status {1}, {2:.1f} s".format(name, status, wall))
+    return status
+
+
+def posthoc_only(args):
+    """Draw from a finished run again, without running the simulation."""
+    if args.set:
+        raise SystemExit(
+            "error: --set changes the simulation's settings, and "
+            "--posthoc-look runs no simulation"
+        )
+    vignette_dir = os.path.abspath(args.vignette_dir)
+    work = os.path.abspath(args.work)
+    record = os.path.join(work, LAUNCH_RECORD)
+    if not (os.path.isfile(os.path.join(work, RUN_MARKER)) and os.path.isfile(record)):
+        raise SystemExit(
+            "error: {0} is not a finished gs run directory; run the simulation "
+            "first".format(work)
+        )
+    name = os.path.basename(vignette_dir)
+    made_by = read_json(os.path.join(work, RUN_MARKER)).get("vignette")
+    if made_by != name:
+        raise SystemExit(
+            "error: {0} is a run of {1}, not of {2}".format(work, made_by, name)
+        )
+    if read_json(record).get("status") != 0:
+        raise SystemExit(
+            "error: the simulation in {0} failed; there is nothing to draw "
+            "from".format(work)
+        )
+    if not re.match(r"[a-z0-9]+$", args.posthoc_look):
+        raise SystemExit(
+            "error: --posthoc-look {0!r}: a name of small letters and "
+            "digits".format(args.posthoc_look)
+        )
+    ran = os.path.realpath(gs_binary(args.gs_bin, args.variant))
+    pvbatch = paraview_tool(ran, "pvbatch", args.pvbatch, args.catalyst_lib)
+    launcher = find_launcher(args.launcher, args.ranks)
+    # Marked as in use, so that a sweep started now on this host does not
+    # delete the files pvbatch is reading (run_owner sees no other host's).
+    refuse_if_running(work, "draw in it. Wait for it.")
+    mark_run(work, name)
+    return launch_posthoc(
+        vignette_dir, work, launcher, pvbatch, args.ranks, args.posthoc_look
+    )
 
 
 def plan_export(args, ran, vignette_dir, prefix, work):
@@ -1105,6 +1176,18 @@ def main(argv=None):
     parser.add_argument("--catalyst-lib", default=None)
     parser.add_argument("--pvbatch", default=None, help="for a post hoc or export step")
     parser.add_argument(
+        "--needs-pvbatch",
+        action="store_true",
+        help="a --posthoc-look follows this run: refuse to start it, and keep "
+        "the last one, when there is no pvbatch for that",
+    )
+    parser.add_argument(
+        "--posthoc-look",
+        metavar="LOOK",
+        help="run no simulation: draw from the finished run in --work, with "
+        "the post hoc script's --look LOOK",
+    )
+    parser.add_argument(
         "--set",
         action="append",
         metavar="KEY=JSON",
@@ -1112,7 +1195,13 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
     try:
-        status = prepare_and_run(args)
+        if args.posthoc_look is not None:
+            status = posthoc_only(args)
+        else:
+            if args.needs_pvbatch:
+                ran = os.path.realpath(gs_binary(args.gs_bin, args.variant))
+                paraview_tool(ran, "pvbatch", args.pvbatch, args.catalyst_lib)
+            status = prepare_and_run(args)
     except SystemExit as exc:
         print(exc, file=sys.stderr)
         return LAUNCH_REFUSED
@@ -1280,7 +1369,9 @@ def step_maxima(perf_dir, timers=("compute_step", "write_step")):
     """
     steps = {}
     rss = 0.0
-    for path in sorted(glob.glob(os.path.join(perf_dir, "steps", "*.jsonl"))):
+    for path in sorted(
+        glob.glob(os.path.join(glob.escape(perf_dir), "steps", "*.jsonl"))
+    ):
         with open(path) as handle:
             for line in handle:
                 line = line.strip()
@@ -1562,7 +1653,9 @@ def judge_images(ctx, variant, run_dir, pattern, expected):
 def sorted_images(run_dir, pattern):
     """A run's images in step order. The same order picks the final image
     of this run and of the reference run, so the two are the same step."""
-    return sorted(glob.glob(os.path.join(run_dir, pattern)), key=_image_order)
+    return sorted(
+        glob.glob(os.path.join(glob.escape(run_dir), pattern)), key=_image_order
+    )
 
 
 def final_image(images):

@@ -3670,6 +3670,12 @@ class ParaViewsPython(Temp):
                     )
             yield name, os.path.join(work, "run_local.sh")
 
+    @staticmethod
+    def launches(name):
+        """The launches of one rank count: two, but gs12 also draws twice
+        from the first run."""
+        return 4 if name.startswith("gs12") else 2
+
     def calls(self, script, *arguments, **env):
         open(self.log, "w").close()
         clean = {
@@ -3702,7 +3708,9 @@ class ParaViewsPython(Temp):
                 )
                 self.assertEqual(proc.returncode, 0, proc.stdout)
                 sim = "SIM " + self.library
-                self.assertEqual(calls, [sim, sim, "VERDICT "], proc.stdout)
+                self.assertEqual(
+                    calls, [sim] * self.launches(name) + ["VERDICT "], proc.stdout
+                )
 
     def test_modules_loaded_before_the_script(self):
         # As gs02's and gs03's site scripts do.
@@ -3711,7 +3719,8 @@ class ParaViewsPython(Temp):
                 proc, calls = self.calls(script, PYTHONPATH=self.library)
                 self.assertEqual(proc.returncode, 0, proc.stdout)
                 self.assertEqual(
-                    [c.split()[0] for c in calls], ["SIM", "SIM", "VERDICT"]
+                    [c.split()[0] for c in calls],
+                    ["SIM"] * self.launches(name) + ["VERDICT"],
                 )
                 self.assertEqual({c.split()[1] for c in calls}, {self.library})
                 if name.startswith("gs03"):
@@ -3731,7 +3740,7 @@ class ParaViewsPython(Temp):
             with self.subTest(vignette=name):
                 proc, calls = self.calls(script, PYTHONPATH=packages)
                 self.assertEqual(proc.returncode, 0, proc.stdout)
-                self.assertEqual(len(calls), 3, proc.stdout)
+                self.assertEqual(len(calls), self.launches(name) + 1, proc.stdout)
 
     def test_a_python_the_modules_break_is_a_refused_launch(self):
         # Whatever else stops it: the last run is still there, and must not
@@ -3803,7 +3812,7 @@ class ParaViewsPython(Temp):
             with self.subTest(vignette=name):
                 proc, calls = self.calls(script, GS_PYTHON=python, PYTHONPATH=packages)
                 self.assertEqual(proc.returncode, 0, proc.stdout)
-                self.assertEqual(len(calls), 3, proc.stdout)
+                self.assertEqual(len(calls), self.launches(name) + 1, proc.stdout)
                 # Without them it stops before the sweep.
                 proc, calls = self.calls(script, GS_PYTHON=python)
                 self.assertEqual((proc.returncode, calls), (2, []), proc.stdout)

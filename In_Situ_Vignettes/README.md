@@ -185,6 +185,7 @@ share. The plan is #170.
 | [`gs03_guiToCatalyst`](gs03_guiToCatalyst/README.md) | build the picture in the ParaView GUI, export the Catalyst script, run it in situ | implemented |
 | [`gs05_dataReduction`](gs05_dataReduction/README.md) | save a slice instead of the whole grid, and check it | implemented |
 | [`gs09_spotCounting`](gs09_spotCounting/README.md) | count and measure the pattern's spots while it runs, right on any number of ranks, and check the count from files | implemented |
+| [`gs12_hybridReduceThenPostHoc`](gs12_hybridReduceThenPostHoc/README.md) | save a surface and a slice in situ, then draw from them as often as you like | implemented |
 
 ```bash
 cd In_Situ_Vignettes/gs01_firstInSituImage

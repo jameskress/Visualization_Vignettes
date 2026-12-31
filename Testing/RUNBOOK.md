@@ -1418,5 +1418,6 @@ checkout they are in: give one a new prefix, then name your binary
 use the `MODULES.sh` beside it (for gs02, source that file). The repository's
 own `MODULES-catalyst.sh` and `MODULES-ascent.sh` for a cluster name installs
 made on 30 Dec 2026. With one of these files named, gs01 and gs05 run its
-install even when you have set the binary; gs03 and gs09 run your binary, in
-that file's environment, so it must be linked to the ParaView the file loads.
+install even when you have set the binary; gs03, gs09 and gs12 run your
+binary, in that file's environment, so it must be linked to the ParaView the
+file loads.

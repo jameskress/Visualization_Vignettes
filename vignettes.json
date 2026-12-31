@@ -1051,5 +1051,62 @@
         "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs09_shaheen_runScript.sbat"
       }
     }
+  },
+  "gs12": {
+    "title": "Reduce in situ, draw afterwards",
+    "summary": "Saves a surface and a slice of the Gray-Scott fields every 100 steps with ParaView Catalyst, then draws two different pictures from them with pvbatch, without running the simulation again; checks the first is the picture drawn in situ.",
+    "level": "HPC",
+    "tools": {
+      "ParaView": "In_Situ_Vignettes/gs12_hybridReduceThenPostHoc",
+      "Catalyst": "In_Situ_Vignettes/gs12_hybridReduceThenPostHoc"
+    },
+    "tasks": [
+      "save a surface and a slice in situ",
+      "write VTPD files with a Catalyst extractor",
+      "draw from saved extracts with pvbatch",
+      "change a picture without a new simulation",
+      "compare with a picture drawn in situ"
+    ],
+    "data_types": [
+      "structured grid",
+      "polygonal surface",
+      "time series",
+      "domain decomposition"
+    ],
+    "scale": "one node",
+    "concepts": [
+      "data reduction",
+      "in situ extracts",
+      "post hoc rendering",
+      "isosurface",
+      "slice",
+      "clipping",
+      "ghost cells"
+    ],
+    "synonyms": [
+      "hybrid in situ",
+      "extract-based workflow",
+      "VTPD",
+      "vtp",
+      "contour",
+      "change the colour map",
+      "change the camera",
+      "rerun",
+      "Gray-Scott",
+      "in situ"
+    ],
+    "thumbnail": "In_Situ_Vignettes/gs12_hybridReduceThenPostHoc/Testing/Baseline/gs12_hybridReduceThenPostHoc_cutaway.png",
+    "run": {
+      "ParaView": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs12_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs12_shaheen_runScript.sbat"
+      },
+      "Catalyst": {
+        "local": "GS_BIN=/path/to/gray-scott ./run_local.sh",
+        "ibex": "GS_BIN=/path/to/gray-scott sbatch gs12_ibex_runScript.sbat",
+        "shaheen": "GS_BIN=/path/to/gray-scott sbatch gs12_shaheen_runScript.sbat"
+      }
+    }
   }
 }
