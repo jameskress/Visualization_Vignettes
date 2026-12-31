@@ -1,323 +1,398 @@
-import pandas as pd
+#!/usr/bin/env python3
+"""Paper 2 scaling figures from the summary CSVs that reduce.sh writes.
+
+Run in the directory with the summary_*.csv files:
+
+    scalability_plotting.py [--numbers numbers.json]
+
+A summary is named for its run: summary_strong_N0256_ascent_render.csv, or
+..._r01.csv and so on for repeats. Every size found is plotted, and a size with
+repeats is shown by their median. The breakdown and the time per step show one
+repeat, so that the parts add up: the one with the median loop time or, of an
+even number, the faster of the middle two. Without its set-up part a bar can
+then be less than the median in the scaling figures. Workloads not in STYLE
+(volume, isosurface) have no figure; their names are printed.
+
+Times are sums over the steps of the mean over the simulation's ranks. "Loop"
+is total_step. Creating and opening the writer happens before the loop and is
+not in total_step, so the breakdown shows it as a part of its own.
+"""
+import argparse
+import glob
+import json
+import re
+import statistics
+import sys
+
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.ticker import ScalarFormatter
+import pandas as pd
 
-# ---------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------
-STRONG_NODES = [256, 1024, 4096]
-WEAK_NODES   = [8, 64, 512, 4096]
-TYPES        = ["baseline", "adios_data", "ascent_data", "ascent_render", "catalyst_data", "catalyst_render"]
-
-# --- NEW: Transit Definitions ---
-# Standard runs for the In-situ vs Transit bar chart
-TRANSIT_STANDARD = [
-    ("Small", 64, "small_N0064"),
-    ("Compressed", 512, "compressed_N0512"),
-    ("Hero", 4096, "hero_N4096")
+STYLE = {  # workload: (label, inline colour, in transit colour)
+    "baseline": ("Baseline", "#808080", None),
+    "adios_data": ("ADIOS (Data)", "#d62728", "#8b0000"),
+    "ascent_data": ("Ascent (Data)", "#98df8a", None),
+    "ascent_render": ("Ascent (Render)", "#2ca02c", "#006400"),
+    "catalyst_data": ("Catalyst (Data)", "#aec7e8", None),
+    "catalyst_render": ("Catalyst (Render)", "#1f77b4", "#00008b"),
+}
+TRANSIT_WORKLOADS = ["ascent_render", "catalyst_render", "adios_data"]
+# In transit runs and the inline run with the same nodes and grid.
+TRANSIT = [
+    ("small", 64, "weak_N0064"),  # 2048^3
+    ("compressed", 512, "weak_N0512"),  # 4096^3
+    ("hero3072", 3072, None),  # 8192^3: no inline run of this size
+    ("hero", 4096, "weak_N4096"),  # 8192^3
+]
+SWEEP = [  # staging nodes for 4096 simulation nodes
+    (64, "transit_sweep_64_N4096_S064"),
+    (128, "transit_sweep_128_N4096_S128"),
+    (256, "transit_hero_N4096"),
+    (384, "transit_sweep_384_N4096_S384"),
+]
+ONE_REPEAT = (
+    "With repeats: the median run by loop time, or the faster of the middle two"
+)
+SKIP_STEPS = 21  # the heartbeat leaves out the first output after the restart
+PARTS = [
+    ("compute", "Compute", "#D3D3D3"),
+    ("baseline_other", "Other, as in the baseline", "#A9A9A9"),
+    ("extra_other", "Other, beyond the baseline", "#87CEEB"),
+    ("unsplit_other", "Other (no baseline run)", "#FFFFFF"),
+    ("write", "Write/Render", "#4682B4"),
+    ("setup", "Writer set-up, before the loop", "#FFA07A"),
 ]
 
-# The "Carte Blanche" Sweep for the sweet-spot curve
-TRANSIT_SWEEPS = [
-    (64, "sweep_64_N4096_S064"),
-    (128, "sweep_128_N4096_S128"),
-    (256, "hero_N4096"),  # the hero run is the 256-staging-node point
-    (384, "sweep_384_N4096_S384")
-]
 
-# Visual Settings
-STEADY_STATE_SKIP_STEPS = 21  # skip the first output interval after restart
-NORMALIZE_X_AXIS = True
+def load(run):
+    """The summaries of a run and its repeats."""
+    names = glob.glob(f"summary_{run}.csv") + glob.glob(f"summary_{run}_r[0-9]*.csv")
+    return [pd.read_csv(name) for name in sorted(names)]
 
-colors = {
-    "baseline": "#808080",
-    "adios_data": "#d62728",
-    "ascent_data": "#98df8a",
-    "ascent_render": "#2ca02c",
-    "catalyst_data": "#aec7e8",
-    "catalyst_render": "#1f77b4",
-    # Added darker shades for transit bars
-    "adios_transit": "#8b0000",
-    "ascent_transit": "#006400",
-    "catalyst_transit": "#00008b"
-}
 
-labels = {
-    "baseline": "Baseline",
-    "adios_data": "ADIOS (Data)",
-    "ascent_data": "Ascent (Data)",
-    "ascent_render": "Ascent (Render)",
-    "catalyst_data": "Catalyst (Data)",
-    "catalyst_render": "Catalyst (Render)"
-}
+def median_repeat(repeats):
+    """The repeat with the median loop time; of an even number of repeats, the
+    faster of the middle two (ONE_REPEAT)."""
+    in_order = sorted(repeats, key=lambda df: df["total_step_mean"].sum())
+    return in_order[(len(in_order) - 1) // 2]
 
-def get_run_data(filename):
-    """Loads a summary CSV and returns the dataframe if successful."""
-    try:
-        return pd.read_csv(filename)
-    except FileNotFoundError:
+
+def split(df):
+    """The seconds in each of COLUMNS, and in the rest of the loop."""
+    t = {c: float(df[c + "_mean"].sum()) for c in COLUMNS}
+    t["other"] = max(0.0, t["total_step"] - t["compute_step"] - t["write_step"])
+    return t
+
+
+def seconds(run, *columns):
+    """Seconds in these timers, the median over the repeats, or None."""
+    repeats = load(run)
+    if not repeats:
         return None
+    return statistics.median(
+        float(sum(df[c + "_mean"].sum() for c in columns)) for df in repeats
+    )
 
-def print_publication_stats(name, df):
-    """Prints exhaustive statistics for the paper."""
-    print(f"\n[{name}]")
-    mem_mean = df['rss_MB_mean'].max()
-    print(f"  Peak Memory (MB) : Mean: {mem_mean:.2f}")
-    comp_mean = df['compute_step_mean'].sum()
-    print(f"  Total Compute (s): Mean: {comp_mean:.2f}")
-    write_mean = df['write_step_mean'].sum()
-    print(f"  Write/Render (s) : Mean: {write_mean:.2f}")
-    tot_mean = df['total_step_mean'].sum()
-    print(f"  Total Step (s)   : Mean: {tot_mean:.2f}")
 
-# ---------------------------------------------------------
-# 1. Print Publication Stats for All Found Runs
-# ---------------------------------------------------------
-print("\n=== PAPER 2 PUBLICATION STATISTICS (ACCUMULATED TIME) ===")
+def sizes(kind):
+    """The node counts that have a plotted summary of this kind."""
+    found = set()
+    for name in glob.glob(f"summary_{kind}_N*.csv"):
+        m = re.fullmatch(rf"summary_{kind}_N(\d+)_(\w+?)(_r\d+)?\.csv", name)
+        if m and m.group(2) in STYLE:
+            found.add(int(m.group(1)))
+    return sorted(found)
 
-for t in TYPES:
-    for n in STRONG_NODES:
-        fname = f"summary_strong_N{n:04d}_{t}.csv"
-        df = get_run_data(fname)
-        if df is not None:
-            print_publication_stats(f"Strong Scaling: N={n} {labels[t]}", df)
 
-for scale_name, n, prefix in TRANSIT_STANDARD:
-    for t in ["adios_data", "ascent_render", "catalyst_render"]:
-        fname = f"summary_transit_{prefix}_{t}.csv"
-        df = get_run_data(fname)
-        if df is not None:
-            print_publication_stats(f"Transit ({scale_name}): N={n} {labels[t]}", df)
+def not_plotted():
+    """The strong and weak scaling workloads here that have no figure."""
+    found = set()
+    for name in glob.glob("summary_*_N*.csv"):
+        m = re.fullmatch(r"summary_(strong|weak)_N\d+_(\w+?)(_r\d+)?\.csv", name)
+        if m and m.group(2) not in STYLE:
+            found.add(m.group(2))
+    return sorted(found)
 
-print("\n" + "="*60 + "\nGenerating Figures...")
 
-# ---------------------------------------------------------
-# 2. Strong Scaling (Time and Speedup)
-# ---------------------------------------------------------
-fig_time, ax_time = plt.subplots(figsize=(10, 6))
-fig_speed, ax_speed = plt.subplots(figsize=(10, 6))
+def scaling(kind):
+    """{workload: {"seconds": {nodes: s}, "ratio": {nodes: T_smallest / T}}}.
 
-for t in TYPES:
-    times, nodes = [], []
-    for n in STRONG_NODES:
-        df = get_run_data(f"summary_strong_N{n:04d}_{t}.csv")
-        if df is not None:
-            times.append(df['total_step_mean'].sum())
-            nodes.append(n)
-    if times:
-        ax_time.plot(nodes, times, 'o-', label=labels[t], color=colors[t], linewidth=2)
-        # Speedup is relative to the smallest node count, as the ideal line is.
-        if nodes[0] == STRONG_NODES[0]:
-            speedup = [times[0] / t_n for t_n in times]
-            ax_speed.plot(nodes, speedup, 'o-', label=labels[t], color=colors[t], linewidth=2)
+    The ratio is the speedup or the efficiency, against the smallest size that
+    any workload ran at; None for a workload without a run there.
+    """
+    out = {}
+    nodes = sizes(kind)
+    for workload in STYLE:
+        times = {n: seconds(f"{kind}_N{n:04d}_{workload}", "total_step") for n in nodes}
+        times = {n: t for n, t in times.items() if t is not None}
+        if not times:
+            continue
+        first = times.get(nodes[0])
+        ratio = {n: first / t for n, t in times.items()} if first else None
+        if ratio is None:
+            print(f"{kind} {workload}: no run on {nodes[0]} nodes, so no ratio")
+        out[workload] = {"seconds": times, "ratio": ratio}
+    return out
 
-ax_speed.plot(STRONG_NODES, [n/STRONG_NODES[0] for n in STRONG_NODES], '--', color='black', label='Ideal Speedup', alpha=0.5)
 
-for ax, title, ylabel in [(ax_time, 'Strong Scaling: Execution Time', 'Total Execution Time (s)'),
-                          (ax_speed, 'Strong Scaling: Speedup', f'Speedup (T_{STRONG_NODES[0]} / T_N)')]:
-    ax.set_xscale('log', base=2)
-    ax.set_yscale('log', base=2)
-    ax.set_xlabel('Number of Nodes (N)', fontsize=12)
-    ax.set_ylabel(ylabel, fontsize=12)
-    ax.set_title(title, fontsize=14, fontweight='bold')
-    ax.legend()
-    ax.grid(True, which="both", ls="--", alpha=0.5)
+def breakdown():
+    """{(workload, nodes): seconds in each of PARTS} of the strong scaling runs."""
+    out = {}
+    for workload in STYLE:
+        for n in sizes("strong"):
+            run = f"strong_N{n:04d}_"
+            repeats = load(run + workload)
+            if not repeats:
+                continue
+            # All parts from one repeat, so that they add up.
+            t = split(median_repeat(repeats))
+            other = t["other"]
+            bar = dict.fromkeys((key for key, _, _ in PARTS), 0.0)
+            baseline = load(run + "baseline")
+            if not baseline:
+                bar["unsplit_other"] = other
+            else:
+                base = split(median_repeat(baseline))["other"]
+                bar["baseline_other"] = min(other, base)
+                bar["extra_other"] = other - bar["baseline_other"]
+            bar["compute"], bar["write"] = t["compute_step"], t["write_step"]
+            bar["setup"] = t["init_writer"] + t["writer_open"]
+            out[workload, n] = bar
+    return out
 
-fig_time.savefig("paper2_strong_time.png", dpi=300)
-fig_speed.savefig("paper2_strong_speedup.png", dpi=300)
 
-# ---------------------------------------------------------
-# 3. Weak Scaling (Time and Efficiency)
-# ---------------------------------------------------------
-fig_wtime, ax_wtime = plt.subplots(figsize=(10, 6))
-fig_eff, ax_eff = plt.subplots(figsize=(10, 6))
-max_eff = 1.1
+COLUMNS = ["total_step", "compute_step", "write_step", "init_writer", "writer_open"]
 
-for t in TYPES:
-    times, nodes = [], []
-    for n in WEAK_NODES:
-        df = get_run_data(f"summary_weak_N{n:04d}_{t}.csv")
-        if df is not None:
-            times.append(df['total_step_mean'].sum())
-            nodes.append(n)
-    if times:
-        ax_wtime.plot(nodes, times, 's-', label=labels[t], color=colors[t], linewidth=2)
-        efficiency = [times[0] / t_n for t_n in times]
-        max_eff = max(max_eff, max(efficiency))
-        ax_eff.plot(nodes, efficiency, 's-', label=labels[t], color=colors[t], linewidth=2)
 
-ax_eff.axhline(y=1.0, color='black', linestyle='--', alpha=0.5, label='Ideal Efficiency')
-ax_eff.set_ylim(0, max_eff * 1.1)
+def check_lengths():
+    """Stop if the runs differ in their number of steps: times are sums over
+    the steps, so a shorter (or unfinished) run would look faster."""
+    lengths = {}
+    for kind in ("strong", "weak", "transit"):
+        for name in glob.glob(f"summary_{kind}_*.csv"):
+            lengths.setdefault(len(pd.read_csv(name)), []).append(name)
+    if len(lengths) > 1:
+        usual = max(lengths, key=lambda n: len(lengths[n]))
+        odd = [f"{f} ({n})" for n, fs in lengths.items() if n != usual for f in fs]
+        sys.exit(
+            f"Most runs have {usual} steps, these do not; move them away or "
+            "reduce them again: " + ", ".join(sorted(odd))
+        )
 
-for ax, title, ylabel in [(ax_wtime, 'Weak Scaling: Execution Time', 'Total Execution Time (s)'),
-                          (ax_eff, 'Weak Scaling: Efficiency', f'Efficiency (T_{WEAK_NODES[0]} / T_N)')]:
-    ax.set_xscale('log', base=8)
-    ax.set_xlabel('Number of Nodes (N)', fontsize=12)
-    ax.set_ylabel(ylabel, fontsize=12)
-    ax.set_title(title, fontsize=14, fontweight='bold')
-    ax.legend()
-    ax.grid(True, which="both", ls="--", alpha=0.5)
 
-fig_wtime.savefig("paper2_weak_time.png", dpi=300)
-fig_eff.savefig("paper2_weak_efficiency.png", dpi=300)
+def transit_pairs():
+    """{(name, nodes): {"inline <workload>": s, "in transit <workload>": s}}."""
+    out = {}
+    for name, n, inline in TRANSIT:
+        found = {}
+        for w in TRANSIT_WORKLOADS:
+            there = seconds(f"transit_{name}_N{n:04d}_{w}", "total_step")
+            here = seconds(f"{inline}_{w}", "total_step") if inline else None
+            if here is not None:
+                found["inline " + w] = here
+            if there is not None:
+                found["in transit " + w] = there
+        if any(key.startswith("in transit") for key in found):
+            out[name, n] = found
+    return out
 
-# ---------------------------------------------------------
-# 4. Heartbeat Plot (Focus on N=4096 Strong Scaling)
-# ---------------------------------------------------------
-loaded_heartbeats = []
-for t in TYPES:
-    df = get_run_data(f"summary_strong_N4096_{t}.csv")
-    if df is not None:
-        loaded_heartbeats.append((t, df))
 
-if loaded_heartbeats:
-    num_hb = len(loaded_heartbeats)
-    fig_hb, axes_hb = plt.subplots(nrows=(num_hb+1)//2, ncols=2, figsize=(14, 3 * ((num_hb+1)//2)), sharex=True)
-    axes_hb = axes_hb.flatten()
-    
-    for i, (t, df) in enumerate(loaded_heartbeats):
-        ax = axes_hb[i]
-        # Steps are in the 'step' column; restarts begin at 65000, 130000 or 200000.
-        df_plot = df[df['step'] >= df['step'].min() + STEADY_STATE_SKIP_STEPS]
-        if df_plot.empty:
-            df_plot = df
+def save(fig, name):
+    fig.savefig(name, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Wrote {name}")
 
-        idx = df_plot['step'] - df['step'].min() if NORMALIZE_X_AXIS else df_plot['step']
-        
-        ax.fill_between(idx, df_plot['total_step_p25'], df_plot['total_step_p75'], alpha=0.3, color=colors[t])
-        ax.plot(idx, df_plot['total_step_mean'], color=colors[t], label=labels[t])
-        ax.set_title(f"{labels[t]} (N=4096)", loc='left', fontsize=10, fontweight='bold')
-        ax.set_ylim(bottom=0, top=df_plot['total_step_mean'].max() * 1.2)
+
+def draw_scaling(kind, data, ratio_name, ratio_file):
+    title = kind.capitalize() + " scaling"
+    nodes = sizes(kind)
+    for what, ylabel, name in (
+        ("seconds", "Time in the step loop (s)", f"paper2_{kind}_time.png"),
+        ("ratio", f"{ratio_name} (T on {nodes[0]} nodes / T)", ratio_file),
+    ):
+        fig, ax = plt.subplots(figsize=(10, 6))
+        for w, d in data.items():
+            if d[what]:
+                ax.plot(
+                    list(d[what]),
+                    list(d[what].values()),
+                    "o-",
+                    label=STYLE[w][0],
+                    color=STYLE[w][1],
+                    linewidth=2,
+                )
+        if what == "ratio":
+            ideal = [n / nodes[0] if kind == "strong" else 1.0 for n in nodes]
+            ax.plot(nodes, ideal, "--", color="black", alpha=0.5, label="Ideal")
+        ax.set_xscale("log", base=2)
+        if kind == "strong":
+            ax.set_yscale("log", base=2)
+            ax.yaxis.set_major_formatter(lambda v, _: f"{v:g}")
+            low, high = ax.get_ylim()
+            if sum(low <= tick <= high for tick in ax.get_yticks()) < 2:
+                ax.set_yticks(np.linspace(low, high, 5))  # between powers of two
+                ax.yaxis.set_major_formatter(lambda v, _: f"{float(f'{v:.3g}'):g}")
+        else:
+            ax.set_ylim(bottom=0)
+        ax.set_xticks(nodes, [str(n) for n in nodes], rotation=45, ha="right")
+        ax.minorticks_off()
+        ax.set_xlabel("Simulation nodes")
+        ax.set_ylabel(ylabel)
+        ax.set_title(f"{title}: {'time' if what == 'seconds' else ratio_name.lower()}")
+        ax.grid(True, ls="--", alpha=0.5)
+        ax.legend()
+        save(fig, name)
+
+
+def draw_heartbeat():
+    n = sizes("strong")[-1]
+    runs = [(w, load(f"strong_N{n:04d}_{w}")) for w in STYLE]
+    runs = [(w, r) for w, r in runs if r]
+    rows = (len(runs) + 1) // 2
+    fig, axes = plt.subplots(rows, 2, figsize=(14, 3 * rows), squeeze=False)
+    axes = axes.flatten()
+    for ax, (w, repeats) in zip(axes, runs):
+        df = median_repeat(repeats)
+        since = df["step"] - df["step"].min()
+        if (since >= SKIP_STEPS).any():
+            df, since = df[since >= SKIP_STEPS], since[since >= SKIP_STEPS]
+        colour = STYLE[w][1]
+        ax.fill_between(
+            since,
+            df["total_step_p25"],
+            df["total_step_p75"],
+            alpha=0.3,
+            color=colour,
+            label="Middle half of the ranks",
+        )
+        ax.plot(since, df["total_step_mean"], color=colour, label="Mean over ranks")
+        top = max(df["total_step_mean"].max(), df["total_step_p75"].max())
+        ax.set_ylim(0, top * 1.1)
+        ax.set_title(STYLE[w][0], loc="left", fontsize=10, fontweight="bold")
+        ax.set_xlabel("Steps since the restart")
+        ax.set_ylabel("Time per step (s)")
         ax.grid(True, ls="--", alpha=0.4)
-    
-    fig_hb.suptitle('N=4096 Steady-State Heartbeat (excluding initialization)', fontsize=14, fontweight='bold')
-    plt.tight_layout(rect=[0, 0, 1, 0.96])
-    fig_hb.savefig("paper2_heartbeat_N4096.png", dpi=300)
-
-# ---------------------------------------------------------
-# 5. Overhead Stacked Bar (Strong Scaling Comparison)
-# ---------------------------------------------------------
-plt.figure(figsize=(12, 7))
-bar_names = []
-comp_stack, base_stack, situ_stack, write_stack = [], [], [], []
-
-for t in TYPES:
-    for n in STRONG_NODES:
-        df = get_run_data(f"summary_strong_N{n:04d}_{t}.csv")
-        if df is not None:
-            bar_names.append(f"{labels[t]}\nN={n}")
-            c = df['compute_step_mean'].sum()
-            w = df['write_step_mean'].sum()
-            total = df['total_step_mean'].sum()
-            
-            ref_df = get_run_data(f"summary_strong_N{n:04d}_baseline.csv")  # same node count
-            base_mpi = (ref_df['total_step_mean'].sum() - ref_df['compute_step_mean'].sum()) if ref_df is not None else 0
-            
-            comp_stack.append(c)
-            base_stack.append(base_mpi)
-            situ_stack.append(max(0, total - c - w - base_mpi))
-            write_stack.append(w)
-
-if bar_names:
-    x = np.arange(len(bar_names))
-    width = 0.7
-    plt.bar(x, comp_stack, width, label='Compute', color='#D3D3D3', edgecolor='black')
-    plt.bar(x, base_stack, width, bottom=comp_stack, label='Baseline MPI', color='#A9A9A9', edgecolor='black')
-    plt.bar(x, situ_stack, width, bottom=np.array(comp_stack)+np.array(base_stack), label='In-Situ Contention', color='#87CEEB', edgecolor='black')
-    plt.bar(x, write_stack, width, bottom=np.array(comp_stack)+np.array(base_stack)+np.array(situ_stack), label='Write/Render', color='#4682B4', edgecolor='black')
-    
-    plt.xticks(x, bar_names, rotation=45, ha='right', fontsize=9)
-    plt.ylabel('Total Time (s)')
-    plt.title('Strong Scaling Overhead Breakdown', fontweight='bold')
-    plt.legend(loc='upper left', bbox_to_anchor=(1, 1))
-    plt.tight_layout()
-    plt.savefig("paper2_overhead_scaling.png", dpi=300)
-
-# ---------------------------------------------------------
-# 6. In-Situ vs. In-Transit Comparison Bar Chart
-# ---------------------------------------------------------
-fig_trans, ax_trans = plt.subplots(figsize=(12, 6))
-
-group_labels = []
-situ_ascent, transit_ascent = [], []
-situ_catalyst, transit_catalyst = [], []
-situ_adios, transit_adios = [], []
-
-for scale_name, n, prefix in TRANSIT_STANDARD:
-    group_labels.append(f"{scale_name}\n(N={n})")
-    
-    # The transit sizes (64 nodes 2048^3, 512 nodes 4096^3, 4096 nodes 8192^3)
-    # are the weak scaling runs' sizes; strong scaling at 4096 nodes is 4096^3.
-    prefix_situ = f"summary_weak_N{n:04d}"
-    
-    def get_tot(fname):
-        df = get_run_data(fname)
-        return df['total_step_mean'].sum() if df is not None else np.nan  # missing, not zero
-        
-    situ_ascent.append(get_tot(f"{prefix_situ}_ascent_render.csv"))
-    transit_ascent.append(get_tot(f"summary_transit_{prefix}_ascent_render.csv"))
-    
-    situ_catalyst.append(get_tot(f"{prefix_situ}_catalyst_render.csv"))
-    transit_catalyst.append(get_tot(f"summary_transit_{prefix}_catalyst_render.csv"))
-    
-    situ_adios.append(get_tot(f"{prefix_situ}_adios_data.csv"))
-    transit_adios.append(get_tot(f"summary_transit_{prefix}_adios_data.csv"))
-
-if any(np.isfinite(v) and v > 0 for v in transit_ascent + transit_catalyst + transit_adios):
-    x = np.arange(len(group_labels))
-    width = 0.12  
-
-    ax_trans.bar(x - 2.5*width, situ_ascent, width, label='In-Situ Ascent', color=colors['ascent_render'])
-    ax_trans.bar(x - 1.5*width, transit_ascent, width, label='In-Transit Ascent', color=colors['ascent_transit'], hatch='//')
-
-    ax_trans.bar(x - 0.5*width, situ_catalyst, width, label='In-Situ Catalyst', color=colors['catalyst_render'])
-    ax_trans.bar(x + 0.5*width, transit_catalyst, width, label='In-Transit Catalyst', color=colors['catalyst_transit'], hatch='//')
-
-    ax_trans.bar(x + 1.5*width, situ_adios, width, label='In-Situ ADIOS', color=colors['adios_data'])
-    ax_trans.bar(x + 2.5*width, transit_adios, width, label='In-Transit ADIOS', color=colors['adios_transit'], hatch='//')
-
-    ax_trans.set_ylabel('Total Execution Time (s)', fontsize=12)
-    ax_trans.set_title('In-Situ vs. In-Transit Workflow Performance', fontsize=14, fontweight='bold')
-    ax_trans.set_xticks(x)
-    ax_trans.set_xticklabels(group_labels, fontsize=11)
-    ax_trans.legend(loc='upper left', bbox_to_anchor=(1.05, 1))
-    ax_trans.grid(True, axis='y', ls="--", alpha=0.5)
-
-    plt.tight_layout()
-    fig_trans.savefig("paper2_transit_comparison.png", bbox_inches="tight", dpi=300)
+        ax.legend(fontsize=8)
+    for ax in axes[len(runs) :]:
+        ax.remove()
+    fig.suptitle(
+        f"Time per step on {n} nodes, after the first {SKIP_STEPS} steps\n{ONE_REPEAT}"
+    )
+    fig.tight_layout()
+    save(fig, f"paper2_heartbeat_N{n}.png")
 
 
-# ---------------------------------------------------------
-# 7. NEW: In-Transit Staging Sweep Curve
-# ---------------------------------------------------------
-fig_sweep, ax_sweep = plt.subplots(figsize=(10, 6))
-sweep_plotted = False
+def draw_breakdown(bars):
+    fig, ax = plt.subplots(figsize=(max(8, 0.6 * len(bars) + 4), 7))
+    x = np.arange(len(bars))
+    bottom = np.zeros(len(bars))
+    for key, label, colour in PARTS:
+        height = np.array([bar[key] for bar in bars.values()])
+        if height.any():
+            ax.bar(
+                x,
+                height,
+                0.7,
+                bottom=bottom,
+                label=label,
+                color=colour,
+                edgecolor="black",
+            )
+            bottom += height
+    names = [f"{STYLE[w][0]}\nN={n}" for w, n in bars]
+    ax.set_xticks(x, names, rotation=45, ha="right", fontsize=9)
+    ax.set_ylabel("Time, mean over ranks (s)")
+    ax.set_title(f"Strong scaling: where the time goes\n{ONE_REPEAT}")
+    ax.legend(loc="upper left", bbox_to_anchor=(1, 1))
+    save(fig, "paper2_overhead_scaling.png")
 
-for t in ["adios_data", "ascent_render", "catalyst_render"]:
-    times = []
-    valid_nodes = []
-    for stage_nodes, sweep_prefix in TRANSIT_SWEEPS:
-        fname = f"summary_transit_{sweep_prefix}_{t}.csv"
-        df = get_run_data(fname)
-        if df is not None:
-            times.append(df['total_step_mean'].sum())
-            valid_nodes.append(stage_nodes)
-            
-    if times:
-        sweep_plotted = True
-        ax_sweep.plot(valid_nodes, times, 'o-', label=labels[t], color=colors.get(t, "black"), linewidth=2.5, markersize=8)
 
-if sweep_plotted:
-    ax_sweep.set_xlabel('Number of Staging Nodes (Ratio vs 4096 Sim Nodes)', fontsize=12)
-    ax_sweep.set_ylabel('Total Execution Time (s)', fontsize=12)
-    ax_sweep.set_title('N=4096 In-Transit Resource Sweet-Spot', fontsize=14, fontweight='bold')
-    ax_sweep.set_xticks([64, 128, 256, 384])
-    ax_sweep.set_xticklabels(['64\n(64:1)', '128\n(32:1)', '256\n(16:1)', '384\n(~10:1)'])
-    ax_sweep.grid(True, which="major", ls="--", alpha=0.6)
-    ax_sweep.legend()
-    
-    plt.tight_layout()
-    fig_sweep.savefig("paper2_transit_sweep_curve.png", dpi=300)
+def draw_transit(pairs):
+    fig, ax = plt.subplots(figsize=(12, 6))
+    x = np.arange(len(pairs))
+    keys = [f"{p} {w}" for w in TRANSIT_WORKLOADS for p in ("inline", "in transit")]
+    for i, key in enumerate(keys):
+        place, w = key.rsplit(" ", 1)
+        ax.bar(
+            x + (i - 2.5) * 0.13,
+            [d.get(key, np.nan) for d in pairs.values()],
+            0.13,
+            label=f"{STYLE[w][0]}, {place}",
+            color=STYLE[w][1 if place == "inline" else 2],
+            hatch=None if place == "inline" else "//",
+        )
+    ax.set_xticks(x, [f"{name}\n{n} simulation nodes" for name, n in pairs])
+    ax.set_ylabel("Simulation's time in the step loop (s)")
+    ax.set_title("Inline and in transit (in transit also uses 1 staging node per 16)")
+    ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1))
+    ax.grid(True, axis="y", ls="--", alpha=0.5)
+    save(fig, "paper2_transit_comparison.png")
 
-print("All scalability, heartbeat, overhead, and sweep figures generated.")
+
+def draw_sweep(sweep):
+    fig, ax = plt.subplots(figsize=(10, 6))
+    for w, times in sweep.items():
+        ax.plot(
+            list(times),
+            list(times.values()),
+            "o-",
+            label=STYLE[w][0],
+            color=STYLE[w][1],
+            linewidth=2.5,
+        )
+    staging = [n for n, _ in SWEEP]
+    ax.set_xticks(staging, [f"{n}\n({4096 / n:.3g}:1)" for n in staging])
+    ax.set_xlabel("Staging nodes (simulation nodes per staging node)")
+    ax.set_ylabel("Simulation's time in the step loop (s)")
+    ax.set_title("In transit on 4096 simulation nodes")
+    ax.set_ylim(bottom=0)
+    ax.grid(True, ls="--", alpha=0.6)
+    ax.legend()
+    save(fig, "paper2_transit_sweep_curve.png")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument(
+        "--numbers", help="also write the plotted numbers to this JSON file"
+    )
+    args = ap.parse_args()
+
+    check_lengths()
+    if not_plotted():
+        print("Not plotted: " + ", ".join(not_plotted()))
+    strong, weak = scaling("strong"), scaling("weak")
+    bars, pairs = breakdown(), transit_pairs()
+    sweep = {}
+    for w in TRANSIT_WORKLOADS:
+        times = {n: seconds(f"{run}_{w}", "total_step") for n, run in SWEEP}
+        times = {n: t for n, t in times.items() if t is not None}
+        if times:
+            sweep[w] = times
+    if not (strong or weak or pairs or sweep):
+        sys.exit("No summary_*.csv of a Paper 2 run here; run reduce.sh first.")
+
+    if strong:
+        draw_scaling("strong", strong, "Speedup", "paper2_strong_speedup.png")
+        draw_heartbeat()
+        draw_breakdown(bars)
+    if weak:
+        draw_scaling("weak", weak, "Efficiency", "paper2_weak_efficiency.png")
+    if pairs:
+        draw_transit(pairs)
+    if sweep:
+        draw_sweep(sweep)
+    if args.numbers:
+        numbers = {
+            "strong": strong,
+            "weak": weak,
+            "breakdown": {f"{w} N={n}": bar for (w, n), bar in bars.items()},
+            "transit": {f"{name} N={n}": d for (name, n), d in pairs.items()},
+            "sweep": sweep,
+        }
+        with open(args.numbers, "w") as f:
+            json.dump(numbers, f, indent=1)
+
+
+if __name__ == "__main__":
+    main()

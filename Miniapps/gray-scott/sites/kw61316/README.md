@@ -107,10 +107,10 @@ cmake \
 make
 mkdir run
 cd run
-ln -s ../kvvm-gray-scott .
+ln -s ../gray-scott .
 ln -s ../../sites/ibex/run-ibex.sbat .
 ln -s ../../sites/ibex/MODULES.sh .
-ln -s ../../configs/miniapp-settings/ibex-settings-catalyst-file-io.json .
+ln -s ../../configs/miniapp-settings/settings-vtk-pvti.json .
 
 # ADIOS setup
 

@@ -1,6 +1,23 @@
-import pandas as pd
+#!/usr/bin/env python3
+"""Step time and time breakdown of the runs whose summaries are here.
+
+Run in the directory with the summary_*.csv files that reduce_timers.py wrote
+(sites/shaheen/README.md, "Generate the stats"):
+
+    plot_performance.py [--numbers numbers.json]
+
+Times are sums over the steps of the mean over the simulation's ranks. Creating
+and opening the writer happens before the step loop and is not in total_step,
+so a bar is the loop plus that set-up. Where a log has no
+time for creating the writer, the bar is marked and the run is named.
+"""
+import argparse
+import json
+import sys
+
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from matplotlib.ticker import ScalarFormatter
 
 # ---------------------------------------------------------
@@ -11,15 +28,11 @@ from matplotlib.ticker import ScalarFormatter
 # export MPICH_OFI_CXI_COUNTER_REPORT=2   # Provides detailed timeout diagnostics
 # ---------------------------------------------------------
 
-# SETTINGS FOR THE PAPER
-STEADY_STATE_START = 65021  # Start at step 65021 to ensure all init is complete
-NORMALIZE_X_AXIS = True      # Align all runs to start at "Step 0" (Steps since restart)
+# The heartbeat starts this many steps after the restart, past the first output.
+SKIP_STEPS = 21
 
-# ---------------------------------------------------------
-# 1. Load the summarized data
-# ---------------------------------------------------------
 runs = {
-    "Baseline": "summary_baseline.csv", 
+    "Baseline": "summary_baseline.csv",
     "ADIOS (Data)": "summary_adios_data.csv",
     "Ascent (Data)": "summary_ascent_data.csv",
     "Ascent (Render)": "summary_ascent_render.csv",
@@ -28,203 +41,265 @@ runs = {
     "Catalyst (Render)": "summary_catalyst_render.csv",
     "Catalyst (In Transit)": "summary_catalyst_intransit_render.csv",
     "Kombyne (Data)": "summary_kombyne_data.csv",
-    "Kombyne (Render)": "summary_kombyne_render.csv"
+    "Kombyne (Render)": "summary_kombyne_render.csv",
 }
 
 # Define a clean color palette for the 10 runs
 # Ascent family uses greens, Catalyst family uses blues
 colors = {
-    "Baseline": "#808080",              # Grey
-    "ADIOS (Data)": "#d62728",          # Red
-    "Ascent (Data)": "#a1d99b",         # Light Green
-    "Ascent (Render)": "#41ab5d",       # Medium Green
-    "Ascent (In Transit)": "#006d2c",   # Dark Green
-    "Catalyst (Data)": "#9ecae1",       # Light Blue
-    "Catalyst (Render)": "#4292c6",     # Medium Blue
+    "Baseline": "#808080",  # Grey
+    "ADIOS (Data)": "#d62728",  # Red
+    "Ascent (Data)": "#a1d99b",  # Light Green
+    "Ascent (Render)": "#41ab5d",  # Medium Green
+    "Ascent (In Transit)": "#006d2c",  # Dark Green
+    "Catalyst (Data)": "#9ecae1",  # Light Blue
+    "Catalyst (Render)": "#4292c6",  # Medium Blue
     "Catalyst (In Transit)": "#084594",  # Dark Blue
-    "Kombyne (Data)": "#fccde5",        # Light Purple/Pink
-    "Kombyne (Render)": "#bc80bd"       # Medium Purple
+    "Kombyne (Data)": "#fccde5",  # Light Purple/Pink
+    "Kombyne (Render)": "#bc80bd",  # Medium Purple
 }
 
-labels = {
-    "Baseline": "Baseline",
-    "ADIOS (Data)": "ADIOS (Data)",
-    "Ascent (Data)": "Ascent (Data)",
-    "Ascent (Render)": "Ascent (Render)",
-    "Ascent (In Transit)": "Ascent (In Transit)",
-    "Catalyst (Data)": "Catalyst (Data)",
-    "Catalyst (Render)": "Catalyst (Render)",
-    "Catalyst (In Transit)": "Catalyst (In Transit)",
-    "Kombyne (Data)": "Kombyne (Data)",
-    "Kombyne (Render)": "Kombyne (Render)"
-}
-
-dataframes = {}
-for name, file_path in runs.items():
-    try:
-        dataframes[name] = pd.read_csv(file_path, index_col='step')
-    except FileNotFoundError:
-        print(f"Warning: '{file_path}' not found. Skipping {name} in plots.")
-
-if not dataframes:
-    print("No summary files loaded. Please run reduce_timers.py first.")
-    exit()
-
-# ---------------------------------------------------------
-# 2. Print Key Statistics for the Paper
-# ---------------------------------------------------------
-print("\n=== PUBLICATION STATISTICS (TOTAL ACCUMULATED TIME) ===")
-for name, df in dataframes.items():
-    print(f"\n[{name}]")
-    
-    # Memory (Peak across the run)
-    mem_mean = df['rss_MB_mean'].max()
-    mem_min = df['rss_MB_min'].max()
-    mem_max = df['rss_MB_max'].max()
-    print(f"  Peak Memory (MB) : Mean: {mem_mean:.2f} | Min: {mem_min:.2f} | Max: {mem_max:.2f}")
-    
-    # Compute
-    comp_mean = df['compute_step_mean'].sum()
-    comp_min = df['compute_step_min'].sum()
-    comp_max = df['compute_step_max'].sum()
-    print(f"  Total Compute (s): Mean: {comp_mean:.2f} | Lower Bound: {comp_min:.2f} | Upper Bound: {comp_max:.2f}")
-
-    # Write/Render
-    write_mean = df['write_step_mean'].sum()
-    write_min = df['write_step_min'].sum()
-    write_max = df['write_step_max'].sum()
-    print(f"  Write/Render (s) : Mean: {write_mean:.2f} | Lower Bound: {write_min:.2f} | Upper Bound: {write_max:.2f}")
-
-    # Total Step
-    tot_mean = df['total_step_mean'].sum()
-    tot_min = df['total_step_min'].sum()
-    tot_max = df['total_step_max'].sum()
-    print(f"  Total Step (s)   : Mean: {tot_mean:.2f} | Lower Bound: {tot_min:.2f} | Upper Bound: {tot_max:.2f}")
-
-
-# ---------------------------------------------------------
-# 3. Figure 1: The Heartbeat Plot (3-Column Layout, Frameworks by Row)
-# ---------------------------------------------------------
-# Reorganized to populate row-by-row:
-# Row 1: All Ascent
-# Row 2: All Catalyst
-# Row 3: Kombyne + ADIOS (Baseline removed as requested)
-heartbeat_layout = [
-    "Ascent (Data)",       "Ascent (Render)",       "Ascent (In Transit)",
-    "Catalyst (Data)",     "Catalyst (Render)",     "Catalyst (In Transit)",
-    "Kombyne (Data)",      "Kombyne (Render)",      "ADIOS (Data)"
+# The parts of a bar, from the bottom up.
+PARTS = [
+    ("compute", "Simulation Compute", "#D3D3D3"),
+    ("baseline_other", "Other, as in the Baseline (MPI)", "#A9A9A9"),
+    ("extra_other", "Other, beyond the Baseline", "#87CEEB"),
+    ("unsplit_other", "Other (no Baseline of this size)", "#FFFFFF"),
+    ("init_writer", "Init Writer (before the steps)", "#FFDAB9"),
+    ("writer_open", "Writer Open (before the steps)", "#FFA07A"),
+    ("write", "Write / Render", "#4682B4"),
 ]
 
-# Only plot if the data exists
-loaded_hb_names = [name for name in heartbeat_layout if name in dataframes]
+HEARTBEAT = [  # by row: Ascent, Catalyst, then Kombyne and ADIOS
+    "Ascent (Data)",
+    "Ascent (Render)",
+    "Ascent (In Transit)",
+    "Catalyst (Data)",
+    "Catalyst (Render)",
+    "Catalyst (In Transit)",
+    "Kombyne (Data)",
+    "Kombyne (Render)",
+    "ADIOS (Data)",
+]
 
-ncols = 3
-nrows = (len(loaded_hb_names) + ncols - 1) // ncols
 
-fig, axes = plt.subplots(nrows=nrows, ncols=ncols, figsize=(18, 3.5 * nrows), sharex=True)
-axes = np.atleast_1d(axes).flatten()
+def load():
+    dataframes = {}
+    for name, file_path in runs.items():
+        try:
+            dataframes[name] = pd.read_csv(file_path, index_col="step")
+        except FileNotFoundError:
+            print(f"Warning: '{file_path}' not found. Skipping {name} in plots.")
+    if not dataframes:
+        sys.exit("No summary files loaded. Please run reduce_timers.py first.")
+    if len({len(df) for df in dataframes.values()}) > 1:
+        print(
+            "WARNING: the runs differ in their number of steps, so their total "
+            "times do not compare: "
+            + ", ".join(f"{name}: {len(df)}" for name, df in dataframes.items()),
+            file=sys.stderr,
+        )
+    return dataframes
 
-for i, name in enumerate(loaded_hb_names):
-    df = dataframes[name]
-    ax = axes[i]
-    c = colors.get(name, '#333333')
-    
-    # Filter to show only steady state
-    df_plot = df[df.index >= STEADY_STATE_START]
-    if df_plot.empty: df_plot = df
-    
-    # Normalize X-axis
-    plot_index = df_plot.index
-    if NORMALIZE_X_AXIS:
-        plot_index = df_plot.index - df.index.min()
 
-    ax.fill_between(plot_index, 
-                     df_plot['total_step_p25'], 
-                     df_plot['total_step_p75'], 
-                     alpha=0.3, color=c, label='25%-75% Quartiles')
-    
-    ax.plot(plot_index, df_plot['total_step_mean'], color=c, linestyle='-', linewidth=1.5, label='Mean Time')
+def print_statistics(dataframes):
+    print("\n=== STATISTICS (ACCUMULATED OVER THE STEPS) ===")
+    for name, df in dataframes.items():
+        print(f"\n[{name}]")
+        rss = [df["rss_MB_" + s].max() for s in ("mean", "min", "max")]
+        print(
+            "  Peak Memory (MB) : Mean: {:.2f} | Min: {:.2f} | Max: {:.2f}".format(*rss)
+        )
+        for label, column in (
+            ("Total Compute (s)", "compute_step"),
+            ("Write/Render (s) ", "write_step"),
+            ("Total Step (s)   ", "total_step"),
+        ):
+            t = [df[f"{column}_{s}"].sum() for s in ("mean", "min", "max")]
+            print(
+                f"  {label}: Mean: {t[0]:.2f} | Lower Bound: {t[1]:.2f} "
+                f"| Upper Bound: {t[2]:.2f}"
+            )
 
-    ax.set_ylabel('Time (s)', fontsize=10)
-    ax.set_title(name, fontsize=12, fontweight='bold', loc='left', pad=3)
-    ax.grid(True, which="both", ls="--", alpha=0.5)
-    
-    # Consistent 20% Y-padding
-    ax.set_ylim(bottom=0, top=df_plot['total_step_mean'].max() * 1.20)
-    
-    formatter = ScalarFormatter()
-    formatter.set_scientific(False)
-    ax.yaxis.set_major_formatter(formatter)
-    ax.legend(loc='upper right', fontsize=8)
 
-# Clean up unused subplots
-for i in range(len(loaded_hb_names), len(axes)):
-    fig.delaxes(axes[i])
+def creation_not_recorded(dataframes):
+    """Runs whose log holds only zeros for creating the writer."""
+    return [name for name, df in dataframes.items() if not df["init_writer_mean"].any()]
 
-# Set x-labels for the bottom row
-for i in range(len(loaded_hb_names)):
-    if i >= len(loaded_hb_names) - ncols:
-        axes[i].set_xlabel('Steps Since Restart', fontsize=12)
 
-fig.suptitle('Steady-State Execution Heartbeat (excluding initialization)', 
-             fontsize=16, fontweight='bold', y=1.02)
-plt.tight_layout()
-plt.savefig("fig_heartbeat_plot.png", dpi=300, bbox_inches='tight')
+def breakdown(dataframes):
+    """{run: seconds in each of PARTS}; a run's parts add up to its set-up and
+    its step loop."""
+    bars, other = {}, {}
+    for name, df in dataframes.items():
+        t = {
+            c: float(df[c + "_mean"].sum())
+            for c in "total_step compute_step write_step init_writer writer_open".split()
+        }
+        other[name] = max(0.0, t["total_step"] - t["compute_step"] - t["write_step"])
+        bars[name] = dict.fromkeys((key for key, _, _ in PARTS), 0.0)
+        bars[name].update(
+            compute=t["compute_step"],
+            write=t["write_step"],
+            init_writer=t["init_writer"],
+            writer_open=t["writer_open"],
+        )
+    for name, bar in bars.items():
+        # Kombyne ran on fewer ranks than the baseline (the figure's note).
+        if "Baseline" in other and "Kombyne" not in name:
+            bar["baseline_other"] = min(other[name], other["Baseline"])
+            bar["extra_other"] = other[name] - bar["baseline_other"]
+        else:
+            bar["unsplit_other"] = other[name]
+    return bars
 
-# ---------------------------------------------------------
-# 4. Figure 2: Detailed Stacked Bar Chart (Total Overhead)
-# ---------------------------------------------------------
-plt.figure(figsize=(12, 8)) 
-names = list(dataframes.keys())
 
-compute_times = [dataframes[n]['compute_step_mean'].sum() for n in names]
-init_times    = [dataframes[n]['init_writer_mean'].sum() for n in names]
-open_times    = [dataframes[n]['writer_open_mean'].sum() for n in names]
-write_times   = [dataframes[n]['write_step_mean'].sum() for n in names]
-total_times   = [dataframes[n]['total_step_mean'].sum() for n in names]
+def axis_top(means, quartiles):
+    """Room above whichever is higher, the mean or the 75th percentile."""
+    return max(max(means), max(quartiles)) * 1.20
 
-raw_gaps = [tot - (comp + ini + opn + wrt) for tot, comp, ini, opn, wrt in zip(total_times, compute_times, init_times, open_times, write_times)]
-raw_gaps = [max(0, val) for val in raw_gaps]
 
-baseline_idx = names.index("Baseline") if "Baseline" in names else 0
-baseline_gap = raw_gaps[baseline_idx]
+def plot_heartbeat(dataframes):
+    names = [name for name in HEARTBEAT if name in dataframes]
+    if not names:
+        print("Warning: only the baseline is here, so no heartbeat plot.")
+        return
+    ncols = 3
+    nrows = (len(names) + ncols - 1) // ncols
+    fig, axes = plt.subplots(
+        nrows=nrows, ncols=ncols, figsize=(18, 3.5 * nrows), sharex=True
+    )
+    axes = np.atleast_1d(axes).flatten()
+    for i, name in enumerate(names):
+        df, ax = dataframes[name], axes[i]
+        since = df.index - df.index.min()
+        if (since >= SKIP_STEPS).any():
+            df, since = df[since >= SKIP_STEPS], since[since >= SKIP_STEPS]
+        ax.fill_between(
+            since,
+            df["total_step_p25"],
+            df["total_step_p75"],
+            alpha=0.3,
+            color=colors[name],
+            label="25%-75% Quartiles",
+        )
+        ax.plot(
+            since,
+            df["total_step_mean"],
+            color=colors[name],
+            linewidth=1.5,
+            label="Mean Time",
+        )
+        ax.set_ylabel("Time per Step (s)", fontsize=10)
+        ax.set_title(name, fontsize=12, fontweight="bold", loc="left", pad=3)
+        ax.grid(True, which="both", ls="--", alpha=0.5)
+        ax.set_ylim(0, axis_top(df["total_step_mean"], df["total_step_p75"]))
+        formatter = ScalarFormatter()
+        formatter.set_scientific(False)
+        ax.yaxis.set_major_formatter(formatter)
+        ax.legend(loc="upper right", fontsize=8)
+        if i >= len(names) - ncols:
+            ax.set_xlabel("Steps Since Restart", fontsize=12)
+            ax.tick_params(labelbottom=True)
+    for ax in axes[len(names) :]:
+        fig.delaxes(ax)
+    fig.suptitle(
+        f"Time per Step (after the first {SKIP_STEPS} steps)",
+        fontsize=16,
+        fontweight="bold",
+        y=1.02,
+    )
+    fig.tight_layout()
+    fig.savefig("fig_heartbeat_plot.png", dpi=300, bbox_inches="tight")
 
-sim_overhead_times = [min(baseline_gap, g) for g in raw_gaps]
-implicit_io_times  = [max(0, g - baseline_gap) for g in raw_gaps]
 
-bar_width = 0.8
-x_pos = np.arange(len(names))
+def plot_breakdown(bars, unrecorded=()):
+    fig, ax = plt.subplots(figsize=(12, 8))
+    x = np.arange(len(bars))
+    bottom = np.zeros(len(bars))
+    for key, label, colour in PARTS:
+        height = np.array([bar[key] for bar in bars.values()])
+        if height.any():
+            ax.bar(
+                x,
+                height,
+                0.8,
+                bottom=bottom,
+                color=colour,
+                edgecolor="black",
+                label=label,
+                zorder=3,
+            )
+            bottom += height
+    for i, name in enumerate(bars):
+        ax.text(
+            x[i],
+            bottom[i] + max(bottom) * 0.015,
+            f"{bottom[i]:.1f}s"
+            + ("*" if "Kombyne" in name else "")
+            + ("\u2020" if name in unrecorded else ""),
+            ha="center",
+            va="bottom",
+            fontweight="bold",
+            fontsize=11,
+            zorder=4,
+        )
+    ax.set_ylabel("Accumulated Time, Mean over Ranks (seconds)", fontsize=12)
+    ax.set_title(
+        "Time Breakdown: Writer Set-up and All Steps", fontsize=14, fontweight="bold"
+    )
+    ax.set_xticks(x, list(bars), fontsize=10, rotation=25, ha="right")
+    ax.set_ylim(0, max(bottom) * 1.12)
+    # Beside the bars, so that it cannot hide one.
+    ax.legend(
+        loc="upper left", bbox_to_anchor=(1.01, 1), fontsize=10, edgecolor="black"
+    )
+    ax.grid(axis="y", linestyle="--", alpha=0.7, zorder=0)
+    if any("Kombyne" in name for name in bars):
+        fig.text(
+            0.1,
+            0.02,
+            "* Note: Kombyne runs executed on 1024 procs (32 nodes) vs. 4096 procs "
+            "(64 nodes) for other runs.",
+            ha="left",
+            fontsize=9,
+            style="italic",
+        )
+    if unrecorded:
+        fig.text(
+            0.1,
+            0.0,
+            "\u2020 The time to create the writer was not recorded, so it is missing "
+            "from this bar.",
+            ha="left",
+            fontsize=9,
+            style="italic",
+        )
+    fig.tight_layout(rect=[0, 0.05, 1, 1])
+    fig.savefig("fig_overhead_stacked_bar.png", dpi=300, bbox_inches="tight")
 
-plt.bar(x_pos, compute_times, width=bar_width, color='#D3D3D3', edgecolor='black', label='Simulation Compute', zorder=3)
-b_sim = compute_times
-plt.bar(x_pos, sim_overhead_times, bottom=b_sim, width=bar_width, color='#A9A9A9', edgecolor='black', label='Baseline Sim Overhead (MPI)', zorder=3)
-b_implicit = np.add(b_sim, sim_overhead_times)
-plt.bar(x_pos, implicit_io_times, bottom=b_implicit, width=bar_width, color='#87CEEB', edgecolor='black', label='Implicit In-Situ Contention', zorder=3)
-b_init = np.add(b_implicit, implicit_io_times)
-plt.bar(x_pos, init_times, bottom=b_init, width=bar_width, color='#FFDAB9', edgecolor='black', label='Init Writer', zorder=3)
-b_open = np.add(b_init, init_times)
-plt.bar(x_pos, open_times, bottom=b_open, width=bar_width, color='#FFA07A', edgecolor='black', label='Writer Open', zorder=3)
-b_write = np.add(b_open, open_times)
-plt.bar(x_pos, write_times, bottom=b_write, width=bar_width, color='#4682B4', edgecolor='black', label='Write / Render', zorder=3)
 
-stack_totals = np.add(b_write, write_times)
-for i, total in enumerate(stack_totals):
-    label = f"{total:.1f}s"
-    if "Kombyne" in names[i]: label += "*"
-    plt.text(x_pos[i], total + (max(stack_totals) * 0.015), label, ha='center', va='bottom', fontweight='bold', fontsize=11, zorder=4)
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--numbers", help="also write the bars' numbers to this JSON file")
+    args = ap.parse_args()
+    dataframes = load()
+    print_statistics(dataframes)
+    bars = breakdown(dataframes)
+    plot_heartbeat(dataframes)
+    unrecorded = creation_not_recorded(dataframes)
+    if unrecorded:
+        print(
+            "WARNING: the time to create the writer was not recorded: "
+            + ", ".join(unrecorded),
+            file=sys.stderr,
+        )
+    plot_breakdown(bars, unrecorded)
+    if args.numbers:
+        with open(args.numbers, "w") as f:
+            json.dump(bars, f, indent=1)
+    print("Figures written.")
 
-plt.ylabel('Total Accumulated Time (seconds)', fontsize=12)
-plt.title('Total Execution Time Breakdown (Sum of All Steps)', fontsize=14, fontweight='bold')
-plt.xticks(x_pos, names, fontsize=10, rotation=25, ha='right')
-plt.ylim(0, max(stack_totals) * 1.12)
-plt.legend(loc='upper left', fontsize=10, framealpha=0.9, edgecolor='black').set_zorder(5)
-plt.grid(axis='y', linestyle='--', alpha=0.7, zorder=0)
 
-if any("Kombyne" in n for n in names):
-    plt.figtext(0.1, 0.02, "* Note: Kombyne runs executed on 1024 procs (32 nodes) vs. 4096 procs (64 nodes) for other runs.", 
-                ha="left", fontsize=9, style='italic')
-
-plt.tight_layout(rect=[0, 0.05, 1, 1])
-plt.savefig("fig_overhead_stacked_bar.png", dpi=300, bbox_inches='tight')
-
-print("Final publication figures generated.")
+if __name__ == "__main__":
+    main()

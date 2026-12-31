@@ -50,12 +50,18 @@ def p75(x):
 
 
 def load_csv(file_path):
-    """Loads only the necessary columns from a single rank's CSV to save memory."""
+    """Loads only the necessary columns from a single rank's CSV to save memory.
+
+    As for the JSONL logs, a file that cannot be read, or that lacks a value,
+    stops the reduction rather than leave that rank out.
+    """
     try:
-        return pd.read_csv(file_path, usecols=COLS)
-    except Exception as e:
-        print(f"Error reading {file_path}: {e}")
-        return pd.DataFrame()
+        df = pd.read_csv(file_path, usecols=COLS)
+    except (OSError, ValueError) as e:  # pandas' parser errors are ValueErrors
+        raise RuntimeError(f"{file_path}: cannot read it ({e})") from e
+    if df.empty or df.isna().any(axis=None):
+        raise RuntimeError(f"{file_path}: no step records, or one is cut")
+    return df
 
 
 def load_jsonl(file_path):
@@ -73,13 +79,13 @@ def load_jsonl(file_path):
                 r = json.loads(line)
                 t = r["t"]
                 row = {
-                    "step": r["step"],
-                    "rss_MB": r["rss_MB"],
+                    "step": int(r["step"]),
+                    "rss_MB": float(r["rss_MB"]),
                     "init_writer": t.get("create_writer", t.get("init_writer", 0.0)),
                     "writer_open": t.get("writer_open", 0.0),
                     "compute_step": t.get("compute_step", 0.0),
                     "write_step": t.get("write_step", 0.0),
-                    "total_step": t["total_step"],
+                    "total_step": float(t["total_step"]),
                 }
                 for name, value in t.items():
                     if name not in row and name != "create_writer":
@@ -99,7 +105,23 @@ def load_jsonl(file_path):
     return pd.DataFrame(rows)
 
 
-def reduce_run_data(run_dir, output_csv):
+def rank_count(run_dir):
+    """The number of ranks in the run's own record (metadata.json), which every
+    run with JSONL logs has: one that is missing or cannot be read is an error."""
+    run = Path(run_dir).resolve()
+    run = run.parent if run.name == "steps" else run
+    path = run / "metadata.json"
+    try:
+        with open(path, encoding="utf-8") as f:
+            ranks = int(json.load(f)["mpi"]["ranks"])
+        if ranks < 1:
+            raise ValueError(f"{ranks} ranks")
+    except (OSError, ValueError, KeyError, TypeError, OverflowError) as e:
+        raise RuntimeError(f"{path}: cannot read the rank count ({e!r})") from e
+    return ranks
+
+
+def reduce_run_data(run_dir, output_csv, complete=False):
     print(f"Processing directory: {run_dir}...")
 
     # New-format step files first; fall back to the old per-rank CSVs.
@@ -129,11 +151,29 @@ def reduce_run_data(run_dir, output_csv):
     with multiprocessing.Pool(workers) as pool:
         dfs = list(pool.imap(loader, files, chunksize=chunk))
 
-    # Filter out any empty dataframes caused by read errors
-    dfs = [df for df in dfs if not df.empty]
-
     # 2. Concatenate into one master dataframe
     full_df = pd.concat(dfs, ignore_index=True)
+
+    # A step that some ranks did not log is a statistic over the others only.
+    ranks = full_df.groupby("step").size()
+    try:
+        # The old CSV logs are from before metadata.json.
+        recorded = rank_count(run_dir) if loader is load_jsonl else 0
+    except RuntimeError as e:
+        if complete:
+            raise
+        print(f"WARNING: {e}; a missing rank would not be seen", file=sys.stderr)
+        recorded = 0
+    expected = max(ranks.max(), recorded)
+    short = ranks[ranks < expected]
+    if not short.empty:
+        message = (
+            f"{run_dir}: not every rank logged every step: step {short.index[0]} "
+            f"has {short.iloc[0]} of {expected} ranks ({len(short)} such steps)"
+        )
+        if complete:
+            raise RuntimeError(message)
+        print("WARNING: " + message, file=sys.stderr)
 
     # Define the exhaustive statistical metrics we want for every column
     metrics = ["mean", "min", "max", p25, p75]
@@ -164,6 +204,11 @@ if __name__ == "__main__":
         "output_file",
         help="Name of the output summary CSV (e.g., summary_catalyst.csv)",
     )
+    parser.add_argument(
+        "--complete",
+        action="store_true",
+        help="fail, rather than warn, when a rank did not log every step or the run's rank count cannot be read",
+    )
     args = parser.parse_args()
 
-    reduce_run_data(args.input_dir, args.output_file)
+    reduce_run_data(args.input_dir, args.output_file, args.complete)
