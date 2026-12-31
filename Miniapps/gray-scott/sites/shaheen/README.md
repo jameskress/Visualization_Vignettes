@@ -246,8 +246,7 @@ cannot be read stops the generator (unknown is not "no Kombyne"), unless
 `--kombyne off` is given. When the
 jobs are not written, the generator deletes
 `paper1_func_N0064_inline_kombyne_data.sbat` and `_render.sbat` from
-`--output-dir` if an earlier generation left them, since `orchestrate.py`
-submits every `*.sbat` it finds there. `orchestrate.py --backend kombyne`
+`--output-dir` if an earlier generation left them. `orchestrate.py --backend kombyne`
 then says it finds no Kombyne runs (and where they come from) and submits
 nothing. Any selection that matches no run does the same rather than send
 out the initialisations alone, which the type and backend filters let
@@ -646,7 +645,14 @@ python3 reduce_timers.py paper1_func_N0064_baseline/perf/<run> summary_baseline.
 ## Generate and submit
 `generate_experiments.py` writes one sbatch script per run into
 `generated_scripts/` and a run directory per run under `--results-dir`.
-`orchestrate.py` selects and submits them. `generate_experiments.py`
+`orchestrate.py` selects and submits them. It takes only the runs that the
+last generation listed in `generated_scripts/run_sizes.tsv`, and only scripts
+that write to the `--results-dir` it is given. A script left by an earlier
+generation (more repeats, another `--transit-gaps`, another results directory)
+is named (`[NOT LISTED]`, `[OTHER RESULTS]`) and left out. The list is written
+new each time, with `--only-runs` and `--sizes-only` too, so give the options
+that add runs (`--repeats`, `--counters`, `--transit-gaps`) every time.
+`generate_experiments.py`
 writes the paths it is given into those scripts unquoted, so it accepts
 only letters, digits and `. _ - + /` in them (no spaces or other shell
 characters) and stops otherwise; `orchestrate.py` does not check them.
@@ -717,8 +723,8 @@ back. It appends one line per submission (time, seed, run, nodes, Slurm job)
 to `<results-dir>/submissions.tsv`.
 
 `corpus_index.py` writes `<prefix>_repeats.csv` next to the index: per
-configuration (one row for each way it was launched: `fixed_addresses`,
-`catalyst_staged`), the number of runs and, for the reader and writer step,
+configuration (one row for each way it was launched, `fixed_addresses` and
+`catalyst_staged`, and for each length, `steps` and `plotgap`), the number of runs and, for the reader and writer step,
 `Vis_Time`, `ADIOS_Wait` and io times, the median, minimum, maximum, spread
 and the outlier runs (further from the median than 3 scaled median absolute
 deviations, at least 10% of the median and at least 50 ms). With only two
@@ -747,6 +753,41 @@ Large runs (since 21 Nov 2026):
   count that is not a power of two splits L unevenly by at most one cell
   per rank (at 3072 nodes, 85 or 86 cells in z at 4096^3).
 
+### Outputs per run and steps between them
+
+A Paper 2 run has 3 outputs, 20 steps apart (41 steps), unless the generator
+is told otherwise:
+
+* `--outputs N`: N outputs for every Paper 2 run that writes no full data.
+  Baselines get the same number of steps.
+* `--data-outputs N`: the same for the runs that write full data. They have a
+  setting of their own because each output stays on disk until the run is
+  reduced: at 3072 nodes one Catalyst or Ascent output is about 197,000
+  files. Overwriting the last output instead would change what is measured
+  (see Reader overwrite below).
+* `--transit-gaps STEPS ...`: also generates the in transit rendering runs
+  with that many steps between outputs, as
+  `paper2_transit_<name>_g<STEPS>_N...`. A gap must divide 1000, so that the
+  first output is at the restart step.
+
+The first output of a run costs more than the later ones, so 3 outputs leave
+two to measure a later one with. In 64-node runs with 26 outputs (2048^3,
+Nov 2026), the median of 2 consecutive later outputs was up to 14% from the
+median of all 25 for inline rendering and up to 86% for inline full data;
+with 10 it was up to 2% and 20%.
+
+The gap decides whether an in transit simulation waits for its reader. At 512
+nodes (4096^3, runs of 6 Dec 2026) 20 steps take about 1.1 s and the reader
+needs 3.1 s (Catalyst) to 3.7 s (Ascent) for a slice, so the simulation always
+waits; from about 55 to 70 steps on it should not.
+
+Runs of another length are refused in a results directory that already holds
+the same run or a repeat of it.
+
+The simulation runs with `--logging-level=WARNING`. At `INFO` every rank writes
+a line to stderr at every step, and long runs on 512 nodes or more can stall,
+because `srun` cannot collect the lines as fast as the ranks write them.
+
 ## Disk sizing (#198)
 
 The generator computes every run's disk need, before any file is written,
@@ -768,8 +809,9 @@ from the settings the run will run with, and records it three ways:
   2026) such runs are left out instead (`Refusing <id> ...`): no script is
   written and no run directory is made. Every script already in the output
   directory whose run cannot fit is removed, because `orchestrate.py`
-  submits every `*.sbat`; that includes other repeat layouts (`<id>.sbat`,
-  `<id>_rNN.sbat`), each judged by its own size: a run this generation
+  submits every run that is listed, refused ones included; that includes other
+  repeat layouts (`<id>.sbat`, `<id>_rNN.sbat`), which it would leave out but
+  which could be submitted by hand, each judged by its own size: a run this generation
   writes by this generation's settings, any other by the settings recorded
   in its run directory (`Kept ...: its own run fits` when a refused
   configuration's older script fits), and one with no recorded settings by
@@ -795,13 +837,15 @@ Which settings a run is sized from (`sized_from`):
   disk, and the checkpoints held beside every run are the real ones.
 
 `--sizes-only` writes `run_sizes.tsv` and nothing else, for a sweep that is
-already generated (pass `--repeats` as it was generated, so the IDs match).
+already generated (pass `--repeats`, `--counters` and `--transit-gaps` as it
+was generated: `orchestrate.py` leaves out a run that is not listed).
 
 How a run is sized (`run_output_estimate`):
 
 * **Output steps**: every step from the restart step (the parent
   checkpoint's) to `steps` that is a multiple of `plotgap`, as
-  `simulation/main.cpp` loops; 3 for the Paper 2 runs, none for a baseline
+  `simulation/main.cpp` loops; 3 for the Paper 2 runs unless `--outputs` or `--data-outputs` says
+  otherwise, none for a baseline
   (its `plotgap` is past its last step). With `overwrite_last_step` (Paper 1
   inline data, or the reader with `--transit-data-overwrite`) one step is
   kept.
@@ -828,7 +872,12 @@ How a run is sized (`run_output_estimate`):
   x, y and z slices), 8 MB allowed (2 to 5 MB written).
 * **Every run**: 2 MB and 2 files per node, plus 512 MB and 200 files, for
   logs, the per-node timings and telemetry before the reduction tars them
-  (6.8 GB and about 8,230 files at their largest for a 4096-node run).
+  (6.8 GB and about 8,230 files at their largest for a 4096-node run of 41
+  steps). Every further step adds 550 bytes per simulation rank (508 to 510
+  measured): a 4096-node run of 2501 steps needs about 355 GB until its
+  reduction. Above 256 MB of step log per node, about 7,600 steps, the
+  program writes one file per rank instead of one per node, and they are
+  counted.
 * **Checkpoints held**: every initialisation the runs restart from (9.14
   TiB for 1024^3 to 8192^3), counted on disk where it exists, otherwise
   sized as a one-step BP5 write. The existing checkpoints were written with

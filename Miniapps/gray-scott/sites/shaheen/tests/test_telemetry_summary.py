@@ -509,6 +509,21 @@ class CountersRepeatNotPooled(unittest.TestCase):
         )
 
 
+class LengthsNotPooled(unittest.TestCase):
+    def test_runs_of_another_length_or_gap_are_summarised_apart(self):
+        rows = [
+            {"id": f"c_r{i:02d}", "repeat_of": "c", "steps": steps, "plotgap": gap}
+            for i in (1, 2, 3)
+            for steps, gap in ((65041, 20), (65501, 20), (65501, 100))
+        ]
+        rows.append({"id": "c_r04", "repeat_of": "c"})  # no settings found
+        out = corpus_index.summarize_repeats(rows)
+        self.assertEqual(
+            [(o["steps"], o["plotgap"], o["runs"]) for o in out],
+            [(None, None, 1), (65041, 20, 3), (65501, 20, 3), (65501, 100, 3)],
+        )
+
+
 # ---- CodeRabbit on #262 (each failed before its fix)
 
 

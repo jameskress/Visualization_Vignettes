@@ -18,7 +18,8 @@ differ by more than 24/255 (README.md, Testing).
 
 --aac is a build with ADIOS2, Ascent, Catalyst and the analysis reader;
 --akc a build with Kombyne (its jobs are skipped without one). Exits 1 if a
-job fails or an image comparison is over budget.
+job fails, other than those in KNOWN_FAIL, or an image comparison is over
+budget.
 """
 import argparse
 import glob
@@ -43,6 +44,17 @@ PIXEL_BUDGET = 0.001  # fraction of pixels allowed above PIXEL_TOL
 # different slabs, its colours change with the rank count (#42). The
 # Paper 2 scripts pin the range and pass.
 KNOWN_OVER = {r"paper1_.*transit.*catalyst_render": "#42, Paper 1 colour range"}
+# Jobs that fail for a known reason: reported as KNOWN, and the run can still
+# pass. Open MPI connects two separate mpiruns only through an ompi-server,
+# which this script does not start, and says so: a job that fails without that
+# message, or is ended by a signal, failed for another reason.
+# Job: (the message, the reason shown)
+KNOWN_FAIL = {
+    r"^xport_transit_mpi_steps_": (
+        "does not support accept/connect",
+        "two mpiruns need an ompi-server",
+    )
+}
 
 ap = argparse.ArgumentParser(
     description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -81,6 +93,10 @@ if not args.catalyst_lib:
     sys.exit(
         "Set --catalyst-lib or CATALYST_IMPLEMENTATION_PATHS to ParaView's lib/catalyst."
     )
+# Each job starts in its own directory, where a relative path means another one.
+for name in ("aac", "akc", "catalyst_lib"):
+    if getattr(args, name):
+        setattr(args, name, os.path.abspath(getattr(args, name)))
 
 work = pathlib.Path(args.work).resolve()
 MARKER = ".run_generator_locally"
@@ -200,6 +216,12 @@ def add_adios_matrix(results):
             (d / "settings.json").write_text(json.dumps(s, indent=4))
 
 
+def first_failure(codes):
+    """The first of these exit codes, or the first that says a signal ended the
+    program: that one is never a known failure. 0 if there is none."""
+    return next((c for c in codes if c < 0 or c >= 128), codes[0] if codes else 0)
+
+
 def run(d, ranks):
     stage = d / "settings-stage.json"
     s = json.loads((d / "settings.json").read_text())
@@ -261,7 +283,7 @@ def run(d, ranks):
     while any(p.poll() is None for p in procs):
         failed = [p.returncode for p in procs if p.poll() not in (None, 0)]
         if failed or time.time() - t0 > 1800:
-            rc = failed[0] if failed else 124
+            rc = first_failure(failed) if failed else 124
             for p in procs:
                 if p.poll() is None:
                     p.kill()
@@ -271,7 +293,7 @@ def run(d, ranks):
         p.wait()
     for f in logs:
         f.close()
-    rc = rc or next((p.returncode for p in procs if p.returncode), 0)
+    rc = rc or first_failure([p.returncode for p in procs if p.returncode])
     out = "".join(
         (d / f"run.{i}.out").read_text(errors="replace") for i in range(len(cmds))
     )
@@ -294,7 +316,7 @@ def run_all(ranks):
     for i in jobs:
         d = results / i
         if "kombyne" in i and not args.akc:
-            print(f"SKIP {i:52s} (no --akc build)")
+            print(f"SKIP  {i:52s} (no --akc build)")
             continue
         rc, dt, otype = run(d, ranks)
         outs = [
@@ -312,17 +334,30 @@ def run_all(ranks):
         # A render job that exits 0 without images has still failed.
         no_images = rc == 0 and re.search(r"render|volume|isosurface", i) and not imgs
         passed = rc == 0 and not no_images
-        ok &= passed
+        # Not a hang (124), a signal (negative, or 128 and more from mpirun) or
+        # a missing image.
+        known = None
+        if 0 < rc < 128 and rc != 124:
+            log = (d / "run.log").read_text(errors="replace")
+            for job, (message, why) in KNOWN_FAIL.items():
+                if re.search(job, i) and message in log:
+                    known = why
+        if known:
+            known_failures.append((ranks, i))
+        ok &= passed or bool(known)
+        label = "OK   " if passed else "KNOWN" if known else "FAIL "
         print(
-            f"{'OK  ' if passed else 'FAIL'} {i:52s} {otype:16s} rc={rc:<3d} {dt:5.0f}s "
-            f"files={len(outs):3d} images={len(imgs):2d} ms/step={ms}{'  (no images)' if no_images else ''}",
+            f"{label} {i:52s} {otype:16s} rc={rc:<3d} {dt:5.0f}s "
+            f"files={len(outs):3d} images={len(imgs):2d} ms/step={ms}{'  (no images)' if no_images else ''}"
+            f"{f'  ({known})' if known else ''}",
             flush=True,
         )
     return results, ok
 
 
 def compare_images(dirs):
-    """Pixel differences of each job's images between the first and each other rank count."""
+    """Pixel differences of each job's images between the first and each other rank
+    count. A rank count at which the job is a known failure is left out."""
     try:
         import numpy as np
         from PIL import Image
@@ -332,9 +367,9 @@ def compare_images(dirs):
         )
         return False
     ok = True
-    ref_tag, ref = dirs[0]
     print(
-        f"== images against {ref_tag} (budget {PIXEL_BUDGET:.1%} of pixels above {PIXEL_TOL}/255)"
+        "== images against the first rank count that has them "
+        f"(budget {PIXEL_BUDGET:.1%} of pixels above {PIXEL_TOL}/255)"
     )
 
     def images(d):
@@ -345,9 +380,14 @@ def compare_images(dirs):
         }
 
     names = sorted({p.name for _, d in dirs for p in d.iterdir() if p.is_dir()})
+    failed = {(f"np{ranks}", name) for ranks, name in known_failures}
     for name in names:
+        ran = [(tag, d) for tag, d in dirs if (tag, name) not in failed]
+        if not ran:
+            continue  # reported above; no images to compare
+        ref_tag, ref = ran[0]
         job = ref / name
-        for tag, other in dirs[1:]:
+        for tag, other in ran[1:]:
             mine, theirs = images(job), images(pathlib.Path(other) / name)
             imgs = sorted(mine | theirs)
             worst, missing = 0.0, False
@@ -384,11 +424,12 @@ def compare_images(dirs):
                     if known
                     else "OVER"
                 )
-                print(f"{label} {job.name:52s} vs {tag}: {worst:.3%}")
+                print(f"{label} {job.name:52s} {ref_tag} vs {tag}: {worst:.3%}")
     return ok
 
 
 all_ok = True
+known_failures = []  # (ranks, job)
 dirs = []
 for r in args.ranks:
     results, ok = run_all(r)
@@ -396,5 +437,7 @@ for r in args.ranks:
     dirs.append((f"np{r}", results))
 if len(dirs) > 1:
     all_ok &= compare_images(dirs)
-print("PASSED" if all_ok else "FAILED")
+n = len(known_failures)
+note = f", except {n} known failure{'s' if n > 1 else ''}" if n else ""
+print("PASSED" + note if all_ok else "FAILED")
 sys.exit(0 if all_ok else 1)
