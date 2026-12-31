@@ -5,6 +5,9 @@
 # compare with). Because all three use the same code, a picture drawn from the
 # saved surface should be the picture drawn in situ, and the verdict checks it.
 
+import os
+import sys
+
 from paraview.simple import (
     Clip,
     ColorBy,
@@ -17,6 +20,10 @@ from paraview.simple import (
     Show,
     Slice,
 )
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "Testing"))
+from vignette_common import apply_color_preset, number_format  # noqa: E402
 
 IMAGE_SIZE = [1024, 768]
 # Beside the middle (6.4) of the 128 x 128 x 128 cells, which are 0.1 wide. The
@@ -66,13 +73,15 @@ def _view(position):
     return view
 
 
-def _colour(data, view, name, preset, low, high, corner):
-    """Show `data` coloured by point array `name` on a fixed range."""
+def _colour(data, view, name, presets, low, high, corner):
+    """Show `data` coloured by point array `name` on a fixed range. `presets`
+    are the names that ParaView versions have for one colour map: some do not
+    say when a name is not theirs, which apply_color_preset does."""
     display = Show(data, view)
     ColorBy(display, ("POINTS", name))
     # After Show and ColorBy, which would otherwise rescale the map.
     lut = GetColorTransferFunction(name)
-    lut.ApplyPreset(preset, True)
+    apply_color_preset(lut, presets)
     lut.AutomaticRescaleRangeMode = "Never"
     lut.RescaleTransferFunction(low, high)
     display.SetScalarBarVisibility(view, True)
@@ -81,16 +90,16 @@ def _colour(data, view, name, preset, low, high, corner):
     bar.ComponentTitle = ""
     if corner:
         bar.WindowLocation = corner
-    # ParaView 6 takes std::format specs for these.
+    # Two decimals, in the form that this ParaView takes: 6.1 changed it.
     bar.AutomaticLabelFormat = 0
-    bar.LabelFormat = "{:<#.2f}"
-    bar.RangeLabelFormat = "{:<#.2f}"
+    for which in ("LabelFormat", "RangeLabelFormat"):
+        setattr(bar, which, number_format(bar, "%-#.2f", which))
 
 
 def draw_same(surface_data, slice_data=None):
     """The in situ picture: the whole surface, coloured by u."""
     view = _view([17.5, 14.3, 19.2])
-    _colour(surface_data, view, "u", "Cool to Warm", 0.15, 0.5, None)
+    _colour(surface_data, view, "u", ("Cool to Warm",), 0.15, 0.5, None)
     return view
 
 
@@ -109,8 +118,10 @@ def draw_cutaway(surface_data, slice_data):
     ends.Value = 0.2
     ends.Invert = 0  # keep v > 0.2
     view = _view([1.8, 11.8, 21.4])
-    _colour(half, view, "u", "Viridis", 0.15, 0.5, "Lower Right Corner")
-    _colour(ends, view, "v", "Inferno", 0.2, 0.45, "Lower Left Corner")
+    viridis = ("Viridis", "Viridis (matplotlib)")
+    inferno = ("Inferno", "Inferno (matplotlib)")
+    _colour(half, view, "u", viridis, 0.15, 0.5, "Lower Right Corner")
+    _colour(ends, view, "v", inferno, 0.2, 0.45, "Lower Left Corner")
     return view
 
 

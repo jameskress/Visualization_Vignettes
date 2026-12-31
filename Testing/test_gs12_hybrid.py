@@ -508,9 +508,12 @@ class PosthocLook(Temp):
         self.assertTrue(os.path.exists(record))
         # What a launch killed here would leave behind.
         self.pvbatch = self.script("pvbatch", "ls -A > '%s'" % self.log)
-        self.run_look("same")
+        os.remove(self.log)
+        self.assertEqual(self.run_look("same").returncode, 0)
         with open(self.log) as handle:
-            self.assertNotIn("posthoc_same_launch.json", handle.read().split())
+            seen = handle.read().split()
+        self.assertIn("saved.vtpd", seen)
+        self.assertNotIn("posthoc_same_launch.json", seen)
 
     def test_a_refused_redraw_keeps_the_record_of_the_one_before(self):
         self.finished()
@@ -742,6 +745,50 @@ class Scripts(Temp):
             look["owned"]("part"), self.simple.RemoveGhostInformation.return_value
         )
         self.simple.RemoveGhostInformation.assert_called_once_with(Input="part")
+
+    def test_the_colours_and_labels_are_the_same_in_paraview_6_0(self):
+        # 6.1 renamed the colour maps and takes other number formats. 6.0.1
+        # says nothing about a name or a format that is not its own: it keeps
+        # the colours it had, and prints the format on every tick.
+        of_a_kind = property(lambda _: types.SimpleNamespace(), lambda *_: None)
+        self.simple.Clip = type(
+            "Clip", (), {"__init__": lambda *_, **__: None, "ClipType": of_a_kind}
+        )
+        for old, default, wanted in (
+            ("", "{:<#6.3g}", "{:<#.2f}"),
+            (" (matplotlib)", "%-#6.3g", "%-#.2f"),
+        ):
+            maps, bar = {}, mock.MagicMock()
+            bar.GetPropertyValue.return_value = default
+            self.simple.GetScalarBar.return_value = bar
+
+            class Map(types.SimpleNamespace):
+                has = ["Viridis" + old, "Inferno" + old, "Cool to Warm", "Jet"]
+                points = "default"
+
+                def ApplyPreset(self, name, rescale):
+                    self.points = name if name in self.has else self.points
+
+                def GetPropertyValue(self, name):
+                    return [self.points] if name == "RGBPoints" else None
+
+                def RescaleTransferFunction(self, low, high):
+                    self.range = (low, high)
+
+            self.simple.GetColorTransferFunction.side_effect = (
+                lambda name, maps=maps, kind=Map: maps.setdefault(name, kind())
+            )
+            with self.subTest(names=old or "new"):
+                look = self.run_script("gs12_look.py")
+                look["LOOKS"]["cutaway"]("surface", "slice")
+                self.assertEqual(maps["u"].points, "Viridis" + old)
+                self.assertEqual(maps["v"].points, "Inferno" + old)
+                self.assertEqual(
+                    (bar.LabelFormat, bar.RangeLabelFormat), (wanted, wanted)
+                )
+                look["LOOKS"]["same"]("surface")
+                self.assertEqual(maps["u"].points, "Cool to Warm")
+                self.assertEqual(maps["u"].range, (0.15, 0.5))
 
 
 class RunLocal(Temp):
