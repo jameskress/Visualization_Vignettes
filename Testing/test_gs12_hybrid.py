@@ -767,6 +767,7 @@ class Scripts(Temp):
                 points = "default"
 
                 def ApplyPreset(self, name, rescale):
+                    self.range = None
                     self.points = name if name in self.has else self.points
 
                 def GetPropertyValue(self, name):
@@ -783,9 +784,12 @@ class Scripts(Temp):
                 look["LOOKS"]["cutaway"]("surface", "slice")
                 self.assertEqual(maps["u"].points, "Viridis" + old)
                 self.assertEqual(maps["v"].points, "Inferno" + old)
+                self.assertEqual(maps["u"].range, (0.15, 0.5))
+                self.assertEqual(maps["v"].range, (0.2, 0.45))
                 self.assertEqual(
                     (bar.LabelFormat, bar.RangeLabelFormat), (wanted, wanted)
                 )
+                maps.clear()
                 look["LOOKS"]["same"]("surface")
                 self.assertEqual(maps["u"].points, "Cool to Warm")
                 self.assertEqual(maps["u"].range, (0.15, 0.5))

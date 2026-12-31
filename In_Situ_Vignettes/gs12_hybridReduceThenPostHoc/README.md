@@ -62,8 +62,9 @@ GS_BIN=/path/to/gray-scott python3 -E ../common/gs_vignette.py --vignette-dir . 
 
 The next `./run_local.sh` uses your edit too, and its baseline check fails
 until you undo it. `--ranks` may be smaller than the run's. Draw one look at a
-time in a run directory: of two started at the same moment, only one is noted
-there, and a new run could replace the directory while the other still draws.
+time in a run directory: of two started at the same moment, or on two nodes,
+only one is noted there, and a new run could replace the directory while the
+other still draws.
 On a cluster, draw inside a job, after loading the build's `MODULES.sh` and
 setting `GS_LAUNCHER` as the `.sbat` file does. `-E` lets your Python start
 after a ParaView module has pointed `PYTHONPATH` at ParaView's own.
