@@ -29,7 +29,9 @@ run_dir = os.path.abspath(args.run_dir)
 def saved(name):
     """{step: file} of the saved surface or slice."""
     found = {}
-    for path in glob.glob(os.path.join(run_dir, "gs12_" + name + "_*.vtpd")):
+    for path in glob.glob(
+        os.path.join(glob.escape(run_dir), "gs12_" + name + "_*.vtpd")
+    ):
         found[int(re.search(r"_(\d+)\.vtpd$", path).group(1))] = path
     return found
 

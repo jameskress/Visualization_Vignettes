@@ -1369,7 +1369,9 @@ def step_maxima(perf_dir, timers=("compute_step", "write_step")):
     """
     steps = {}
     rss = 0.0
-    for path in sorted(glob.glob(os.path.join(perf_dir, "steps", "*.jsonl"))):
+    for path in sorted(
+        glob.glob(os.path.join(glob.escape(perf_dir), "steps", "*.jsonl"))
+    ):
         with open(path) as handle:
             for line in handle:
                 line = line.strip()
@@ -1651,7 +1653,9 @@ def judge_images(ctx, variant, run_dir, pattern, expected):
 def sorted_images(run_dir, pattern):
     """A run's images in step order. The same order picks the final image
     of this run and of the reference run, so the two are the same step."""
-    return sorted(glob.glob(os.path.join(run_dir, pattern)), key=_image_order)
+    return sorted(
+        glob.glob(os.path.join(glob.escape(run_dir), pattern)), key=_image_order
+    )
 
 
 def final_image(images):

@@ -60,7 +60,9 @@ def saved_bytes(run_dir, name):
     """Every byte saved for it: the index files and their directories."""
     return sum(
         gs_vignette.tree_bytes(path) if os.path.isdir(path) else os.path.getsize(path)
-        for path in glob.glob(os.path.join(run_dir, "gs12_{0}_*".format(name)))
+        for path in glob.glob(
+            os.path.join(glob.escape(run_dir), "gs12_{0}_*".format(name))
+        )
     )
 
 
@@ -137,18 +139,24 @@ def judge_look(ctx, verify, args, run, look):
     """One pvbatch run on the saved data. Returns (pictures, wall time); the
     time is None when pvbatch failed or ran on another rank count."""
     run_dir = run["run_dir"]
+    check = "{0}: pvbatch drew from the saved data and exited cleanly".format(look)
+    status = args.look_statuses.get(look)
+    if status == gs_vignette.LAUNCH_REFUSED:
+        # The record and the pictures that are there are an earlier redraw's.
+        why = "the launch was refused; the launcher's output says why"
+        ctx.assert_true(check, False, why)
+        return [], None
     path = os.path.join(run_dir, "posthoc_{0}_launch.json".format(look))
     launch = gs_vignette.read_json(path) if os.path.isfile(path) else None
-    if args.look_statuses.get(look) == gs_vignette.LAUNCH_REFUSED:
-        why = "the launch was refused; the launcher's output says why"
-    elif launch:
+    if launch:
         why = "see {0}/posthoc_{1}.log".format(run_dir, look)
     else:
         why = "pvbatch did not run (the simulation failed?), or was stopped"
+    if status:
+        why = "exit status {0}; {1}".format(status, why)
+    # --look-status is optional: without it, the record alone says how it went.
     drawn = ctx.assert_true(
-        "{0}: pvbatch drew from the saved data and exited cleanly".format(look),
-        launch is not None and launch["status"] == 0,
-        why,
+        check, launch is not None and launch["status"] == 0 and not status, why
     )
     pattern = "gs12_{0}_*.png".format(look)
     images, last = gs_vignette.judge_images(

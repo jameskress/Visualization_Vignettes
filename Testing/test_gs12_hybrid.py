@@ -53,7 +53,8 @@ def load():
 
 class Temp(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.mkdtemp()
+        # GS_OUTPUT may hold what glob reads as a pattern: every test runs there.
+        self.dir = tempfile.mkdtemp(suffix="[x]")
         self.addCleanup(shutil.rmtree, self.dir)
 
 
@@ -348,15 +349,49 @@ class Verdict(Temp):
         self.assertEqual(self.row(text, "then another look"), ["-", "9.00"])
         self.assertIn("catalyst/posthoc_cutaway.log", text)
 
-    def test_a_refused_look_says_so(self):
+    def test_a_refused_look_says_so_and_is_not_judged_by_an_earlier_one(self):
+        # A refused redraw keeps the record and the pictures of the last one.
         run = self.catalyst()
-        os.remove(os.path.join(run, "posthoc_cutaway_launch.json"))
         more = ["--look-status", "same=0", "--look-status", "cutaway=78"]
+        for kept in (True, False):
+            if not kept:
+                os.remove(os.path.join(run, "posthoc_cutaway_launch.json"))
+            with self.subTest(record_kept=kept):
+                _, failed, results, text = self.judge(run, self.fresh_insitu(), *more)
+                self.assertEqual(
+                    failed,
+                    ["cutaway: pvbatch drew from the saved data and exited cleanly"],
+                )
+                self.assertIn("the launch was refused", text)
+                self.assertEqual(self.row(text, "then another look"), ["-", "9.00"])
+                self.assertEqual(
+                    [a for a in results["assertions"] if a["name"][:8] == "cutaway:"],
+                    [a for a in results["assertions"] if not a["passed"]],
+                )
+                name = "gs12_hybridReduceThenPostHoc_cutaway.png"
+                self.assertFalse(os.path.exists(os.path.join(self.dir, "out", name)))
+
+    def test_a_refused_first_look_is_not_compared_with_the_in_situ_one(self):
+        run = self.catalyst()
+        more = ["--look-status", "same=78"]
         _, failed, _, text = self.judge(run, self.insitu(), *more)
+        self.assertEqual(
+            failed,
+            ["same: pvbatch drew from the saved data and exited cleanly", AS_IN_SITU],
+        )
+        self.assertEqual(self.row(text, "start to every picture"), ["-", "9.00"])
+
+    def test_the_status_run_local_saw_counts_beside_the_record(self):
+        # The launcher was stopped after pvbatch had left its record, say.
+        run = self.catalyst()
+        _, failed, _, text = self.judge(
+            run, self.insitu(), "--look-status", "cutaway=143"
+        )
         self.assertEqual(
             failed, ["cutaway: pvbatch drew from the saved data and exited cleanly"]
         )
-        self.assertIn("the launch was refused", text)
+        self.assertIn("exit status 143", text)
+        self.assertEqual(self.row(text, "then another look"), ["-", "9.00"])
 
     def test_the_final_pictures_are_compared_with_the_vignette_s_baselines(self):
         # Without VV_BASELINE_DIR, those beside the vignette's scripts.
