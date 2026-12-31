@@ -193,7 +193,7 @@ def judge_against_insitu(ctx, verify, saved, insitu, expected):
     differ = []
     for step in expected:
         if step not in ours or step not in theirs:
-            differ.append("{0}: a picture is missing".format(step))
+            differ.append("{0}: no picture to compare".format(step))
             continue
         result = verify.compare_single_image(
             theirs[step], ours[step], verify.DEFAULT_IMAGE_TOLERANCE

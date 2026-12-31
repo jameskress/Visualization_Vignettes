@@ -109,7 +109,7 @@ class TheCommittedDescriptions(unittest.TestCase):
         # The dashboard does not read these, so the test above did not see a
         # check run's records that were committed with gs12.
         records = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            glob.escape(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
             *("In_Situ_Vignettes", "*", "Testing", "performance_metrics_*.json")
         )
         named = {
